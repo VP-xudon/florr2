@@ -1,0 +1,278 @@
+// game-snap.js — 快照应用（LocalServer 的 mixin）
+//
+// 服务端快照 -> 客户端视图：本机对账、生物/花瓣/场地/投射物/远端玩家的字段回填。
+// 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
+
+const GameSnapSystem = {
+// 预测位置 -> 权威位置的软校正。
+// 客户端预测"自主移动 + 击退"（零延迟手感），接触推挤由服务端权威结算，
+// 两者每帧相差几像素；按速率收敛把这个偏差吃掉，只有极端偏差才直接吸附。
+_reconcile(dt) {
+  const p = this.player, t = this._netPos;
+  if (!t || p.dead) return;
+  const dx = t.x - p.x, dy = t.y - p.y;
+  const d2 = dx * dx + dy * dy;
+  if (d2 > RECONCILE_SNAP * RECONCILE_SNAP) { p.x = t.x; p.y = t.y; return; }
+  if (d2 < 0.0025) return;                       // <0.05px：视为重合，省掉无意义的写入
+  const k = 1 - Math.exp(-RECONCILE_RATE * dt);
+  p.x += dx * k; p.y += dy * k;
+},
+
+// ---------------- 快照 / 事件：客户端与"服务端"的唯一下行入口 ----------------
+// 快照里是纯数据；这里负责：
+//   ① 生物按 netId 差分镜像（新增 -> 建视图 Mob；消失 -> 标记退场后回收）
+//   ② 回填战斗结果（hp / dead / 死因 / 无敌），本地玩家位置仍用预测值
+//   ③ 维护插值缓冲（prev/next + blend），低频服务器时自动抹平
+_applySnap(snap) {
+  const p = this.player;
+  if (!snap) return;
+  // 记录本快照覆盖的模拟时长：插值步长按它算，而不是硬编码 1/25
+  if (snap.dt > 0) this._snapDt = snap.dt;
+  // 收到快照 = 与服务端连通：刷新健康度，脱节悬浮框立刻消失
+  this._lastSnapAt = performance.now();
+  this._clearNetLost();
+  if (snap.projectiles) this._applyProjectiles(snap.projectiles, snap.dt || SNAP_DT);
+  // F3 指标：快照间隔归零 + 计数（不参与任何逻辑）
+  this.perf.snapAge = 0;
+  this.perf.snapCount = (this.perf.snapCount || 0) + 1;
+
+  // ---- 本地玩家对账：只取服务端权威的"结果类"字段，位置仍信自己的预测 ----
+  if (snap.player) {
+    const sp = snap.player;
+    const wasDead = p.dead;
+    // 防御非有限数：快照可能是远端 JSON（Infinity/NaN 会被序列化成 null），
+    // 灌进 hp/maxHp 会让血条与平滑管线一路 NaN 到画面。
+    const sHp = Number.isFinite(sp.hp) ? sp.hp : p.hp;
+    const sMax = Number.isFinite(sp.maxHp) && sp.maxHp > 0 ? sp.maxHp : p.maxHp;
+    p.hp = Math.min(sHp, sMax); p.maxHp = sMax; p.dead = sp.dead; p.killedBy = sp.killedBy;
+    // 经验 / 等级：服务端权威，左上角状态框的等级条读这三个字段
+    if (Number.isFinite(sp.level)) p.level = sp.level;
+    if (Number.isFinite(sp.xp)) p.xp = sp.xp;
+    if (Number.isFinite(sp.xpNext)) p.xpNext = sp.xpNext;
+    // 客户端不跑 hurt()/die()，死亡这一刻要在这里补一次：花瓣转退场幽灵 + 尸体旋转。
+    // 少了它花瓣会"啪一下消失"，且 _petalGen 只有在 die() 里才会与实体一起清空。
+    if (p.dead && !wasDead) p.die();
+    // 无敌状态以服务端为准（花瓣/技能给的无敌必须能立刻反映到光晕与白血条上）
+    if (sp.invuln > p.invuln) InvulnFX.add(p, 'server', sp.invuln);
+    else if (sp.invuln <= 0 && p.invulnSrc && p.invulnSrc.server != null) {
+      InvulnFX.remove(p, 'server');
+    }
+    // 受伤红闪：服务端权威置位，客户端只负责按时间渐隐（见 Player.update）。
+    // 取"更亮"的那个，避免本地已衰减到一半时被快照覆盖成更暗的值。
+    if (sp.hurtT > (p.hurtT || 0)) p.hurtT = sp.hurtT;
+    // 死亡旋转角：服务端 die() 里随机生成，必须回填，否则客户端尸体不旋转
+    if (sp.dead) p.deathRot = sp.deathRot;
+    // 只记录权威位置，由 _reconcile 每帧按速率收敛（不再在这里硬拉，避免攒到阈值瞬移）
+    this._netPos = { x: sp.x, y: sp.y };
+    // 花瓣插值的基准：同一份快照里玩家的权威位置。花瓣位置存成"相对它的偏移"，
+    // 客户端预测怎么跑，花瓣环都跟着花心（见 Player._netLerp）。
+    p.netSelf = { x: sp.x, y: sp.y };
+  }
+
+  // ---- 花瓣战斗状态：转成 slot -> 状态 的表，交给 _syncPetals 回填 ----
+  // （客户端不跑战斗，必须靠这个才能看到花瓣掉血/红闪/碎掉重装）
+  // 这里立即应用一次，不用等下一帧的 _syncPetals —— 否则掉血/碎裂会慢一帧才看到。
+  if (snap.petals) {
+    // netPetals 复用同一个 Map，键由 petalNetKey 生成（槽位 | 子序号 | 世代号）。
+    const map = this._petalNetMap || (this._petalNetMap = new Map());
+    map.clear();
+    for (const q of snap.petals) map.set(petalNetKey(q.slot, q.sub, q.gen), q);
+    p.netPetals = map;
+    // 插值步长 = 本快照覆盖的真实间隔（见 Player._netLerp）：不夹停才能消除微顿。
+    p._netSpan = this._snapDt;
+    p._applyNetPetalStates();
+  }
+
+  // ---- 场级实体（网）：全部来自服务端，客户端只渲染 ----
+  // 玩家的网与蜘蛛的网合并成同一张表（p.netWebs），共用同一套到期/退场流程。
+  // 服务端不再下发的网 = 已经消失 -> 客户端走【同一个】EntityFX.despawn。
+  if (snap.webs) {
+    if (!p.netWebs) p.netWebs = createEntitySet('web');
+    const seen = this._webSeen || (this._webSeen = new Set());
+    seen.clear();
+    for (const w of snap.webs) {
+      if (!w) continue;
+      seen.add(w.id);
+      let f = p.netWebs.find((x) => x && x.netId === w.id);
+      if (!f) {
+        f = { netId: w.id, x: w.x, y: w.y, r: w.r, owner: w.owner };
+        p.netWebs.add(f);
+      }
+      f.x = w.x; f.y = w.y; f.r = w.r; f.owner = w.owner;
+      // 到期：客户端不自己算时间，完全跟随服务端的离场标记与进度
+      if (w.exiting) {
+        if (!f.exiting) EntityFX.despawn(f);
+        if ((w.exitT || 0) > (f.exitT || 0)) f.exitT = w.exitT;
+      }
+    }
+    // 服务端已经回收（连退场都播完了）：就地补离场，由 netWebs.sweep 回收
+    p.netWebs.forEach((f) => {
+      if (f && !seen.has(f.netId) && !f.exiting) EntityFX.despawn(f);
+    });
+  }
+
+  // ---- 生物差分镜像 ----
+  // 复用同一个 Set：每次快照 new 一个 4000+ 项的 Set 是纯 GC 压力。
+  const seen = this._seen || (this._seen = new Set());
+  seen.clear();
+  // ---- 远端生物只留坐标，不建视图 ----
+  // 全图 4000+ 只若每一只都在客户端建一个 Mob 视图（视图对象很重：几十个字段 + 轮廓），
+  // 内存与 GC 压力会把帧率拖垮（"莫名其妙卡死"多半就是 GC 尖峰）。
+  // 远处的个体屏幕上根本看不见，只有小地图/F3 需要知道它们在哪 —— 那就只记坐标。
+  const px = p.x, py = p.y;
+  // 近处半径覆盖实际相机视口（含相机与玩家的偏移）+ 交互余量。
+  // 相机缩放会平滑变化，因此每份快照都重算；不能缓存未缩放时的半径。
+  const nearR = this._nearR = this.viewRadius() + 300;
+  const nearR2 = nearR * nearR;
+  let farN = 0;
+  let farX = this._farX, farY = this._farY;
+  this._mobTotal = snap.ents.length + ((snap.far && snap.far.length) || 0);
+  for (const e of snap.ents) {
+    const dx = e.x - px, dy = e.y - py;
+    // Super / Eternal 永远建视图：Boss 血条要按稀有度挑它们（哪怕在视野边缘外）。
+    const boss = e.rarity === 'super' || e.rarity === 'eternal';
+    if (!boss && dx * dx + dy * dy > nearR2) {
+      if (farN >= farX.length) {           // 容量不够就翻倍（远端个体可能有几千只）
+        const nx = new Float32Array(farX.length * 2);
+        const ny = new Float32Array(farY.length * 2);
+        nx.set(farX); ny.set(farY);
+        farX = this._farX = nx; farY = this._farY = ny;
+      }
+      farX[farN] = e.x; farY[farN] = e.y; farN++;
+      continue;
+    }
+    seen.add(e.id);
+    let v = this.mobViews.get(e.id);
+    if (!v) {
+      // 新增：用快照里的 type/rarity/level 建一个"视图 Mob"（只负责外观与碰撞外形）
+      const type = MOB_BY_ID[e.typeId];
+      if (!type) continue;
+      v = new Mob(type, e.x, e.y, e.level, e.rarity);
+      v.netId = e.id;
+      v.px = e.x; v.py = e.y; v.tx = e.x; v.ty = e.y; v.blend = 1;
+      v.gone = false;
+      this.mobViews.set(e.id, v);
+      this.mobs.push(v);
+    } else if (v.gone) {
+      // 实体重新进入近视图：撤销回收标记；活体若正在退场则重新入场。
+      v.gone = false;
+      if (!e.dead && v.exiting) EntityFX.spawn(v, 'mob');
+    }
+    // 最新权威状态 -> 插值目标
+    v.px = v.x; v.py = v.y;          // 从"当前显示位置"起步，避免跳变
+    v.tx = e.x; v.ty = e.y;
+    v.blend = 0;
+    v.hp = e.hp; v.maxHp = e.maxHp; v.dead = e.dead;
+    v.vx = e.vx || 0; v.vy = e.vy || 0;   // 只用于推挤的动能项（视图实体不积分位置）
+    // 受伤齐射（Dandelion）：每颗绒球 2 bit 的状态位图（0 挂着 / 1 已发射 / 2 被打掉）
+    v.puffMask = e.puff | 0;
+    if (e.artSvg && v.artSvg !== e.artSvg) {
+      v.artSvg = e.artSvg;
+      v.artRot = mobArtRot(e.artSvg);
+      v.shape = v.hull = null;             // 贴图变化后按新主体重新提取碰撞轮廓
+    }
+    if (e.pollenShot) v.pollenShot = true;
+    // 尾针（Missile）按 id 复用同一个客户端对象：同一个实体从"挂载"过渡到"飞行"
+    // 也还是这一份对象（见 _applyProjectiles 的收养），不重建、不复制状态。
+    if (e.hornetMissile) {
+      const src = e.hornetMissile;
+      let ms = v.hornetMissile;
+      if (!ms || ms.id !== src.id) {
+        ms = (typeof structuredClone === 'function')
+          ? structuredClone(src) : Object.assign({}, src);
+        ms.id = src.id;
+        ms.px = src.x; ms.py = src.y;
+        ms.tx = src.x; ms.ty = src.y;
+        ms.blend = 1;
+        ms.bt = null;          // null = 已在目标点，不需要插值（见 _tickMobViews）
+        // 新实体入场：走通用实体引擎（Q 弹 + 渐显），再沿用服务端已经走过的生命周期
+        EntityFX.spawn(ms, 'projectile');
+        ms.age = src.age || 0;
+        ms.hurtT = src.hurtT || 0;
+        if (src.exiting) {
+          EntityFX.despawn(ms);
+          ms.exitT = src.exitT || 0;
+        }
+        v.hornetMissile = ms;
+      } else {
+        const wasExiting = !!ms.exiting;
+        const dispX = (ms.x != null) ? ms.x : src.x;
+        const dispY = (ms.y != null) ? ms.y : src.y;
+        Object.assign(ms, src);              // 权威字段（facing/hp/exiting/exitT…）
+        ms._kind = 'projectile';
+        // 插值起点 = 上一条快照的权威位置（首次出现才退回当前显示位置）
+        ms.px = (ms.tx == null) ? dispX : ms.tx;
+        ms.py = (ms.ty == null) ? dispY : ms.ty;
+        ms.tx = src.x; ms.ty = src.y;        // 插值目标 = 服务端权威位置
+        ms.blend = 0;
+        ms.bt = 0;                           // 插值计时归零（按时间推进，不夹停）
+        // 退场由快照的 exiting/exitT 驱动：本地也走同一条曲线（否则会永远挂在尾巴上）
+        if (src.exiting && !wasExiting) {
+          ms.exiting = false;
+          EntityFX.despawn(ms);
+          ms.exitT = src.exitT || 0;
+        }
+      }
+      ms._kind = 'projectile';
+    } else if (v.hornetMissile) {
+      // 服务端已经没有挂载态尾针：已发射的那枚会被 _applyProjectiles 收养（引用被搬走），
+      // 走到这里说明它被打碎了 —— 补一次通用退场，播完再摘掉引用。
+      // 绝不能直接置 null：那等于"凭空消失"，也正是 F3 里那个幽灵碰撞箱的来源之一。
+      const gone = v.hornetMissile;
+      if (this.hornetProjectiles.get(gone.id) === gone) {
+        // 同一个对象已经在飞行态表里（发射了）：只摘掉挂载引用，退场由飞行那条线负责
+        v.hornetMissile = null;
+      } else {
+        if (!gone.exiting) EntityFX.despawn(gone);
+        if (EntityFX.done(gone)) v.hornetMissile = null;
+      }
+    }
+    if (e.segIdx != null) v.segIdx = e.segIdx;   // 节序号：多节链不做逐节插值
+    if (e.plateStyle) v.plateStyle = e.plateStyle;   // 名牌显示模式（头节经典 / 其余主角血条式）
+    v.hpBarTag = e.hpBarTag || null;                 // 血条下方额外标签（召唤物 = 'Summon'）
+    v.faction = e.faction || 'enemy';                // 阵营（客户端只用于表现，不参与判定）
+    v.isSummon = !!e.isSummon;
+    // 表现层状态【表驱动】：字段清单只在 net/protocol.js 的 FX_FIELDS 里声明一次。
+    // 服务端按 get() 写、客户端按 as/merge 回填 —— 不存在"服务端加了字段、客户端没回填"。
+    if (e.dead && !v.exiting) EntityFX.despawn(v);   // 先离场，再对齐退场进度
+    const fx = e.fx;
+    if (fx) {
+      for (const k in FX_FIELDS) {
+        const d = FX_FIELDS[k];
+        const val = fx[k];
+        if (d.merge === 'max') { if (val > (v[d.as] || 0)) v[d.as] = val; }
+        else v[d.as] = val ? 1 : 0;
+      }
+    }
+    // 朝向平滑跟随（服务端每帧给值，这里做一次短插值，转向更顺）
+    if (e.facing != null) v.facing = lerpAngle(v.facing, e.facing, 0.35);
+  }
+  // 其它玩家（多人）：轻量视图，位置/花瓣全部来自服务端
+  this._applyRemotePlayers(snap.players);
+
+  // 远处生物（服务端精简下发）：[id, typeId, rarity, level, x, y]
+  if (snap.far && snap.far.length) {
+    for (let i = 0; i < snap.far.length; i++) {
+      const f = snap.far[i];
+      if (farN >= farX.length) {
+        const nx = new Float32Array(farX.length * 2);
+        const ny = new Float32Array(farY.length * 2);
+        nx.set(farX); ny.set(farY);
+        farX = this._farX = nx; farY = this._farY = ny;
+      }
+      farX[farN] = f[4]; farY[farN] = f[5]; farN++;
+    }
+  }
+
+  // 消失：服务端已回收的个体 -> 播放完退场渐隐再移除
+  this._farN = farN;
+  for (const v of this.mobs) {
+    // 【退场强绑定】"从快照里消失"也必须走通用退场：不能凭空消失。
+    // 服务端可能刚好在两次快照之间把生物打死并回收（那 0.1s 的死亡窗口很短），
+    // 客户端压根没看见 dead —— 这时也要补一个退场动画。
+    if (!v.gone && !seen.has(v.netId)) { v.gone = true; this._goneDirty = true; }
+    if (v.gone && !v.exiting) EntityFX.despawn(v);
+  }
+}};
+
+Object.assign(Game.prototype, GameSnapSystem);

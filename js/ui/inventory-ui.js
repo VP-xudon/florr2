@@ -1,0 +1,285 @@
+// inventory-ui.js — 背包窗口（LocalServer 的 mixin）
+//
+// 快捷栏与背包格子的构建/刷新/交换动画、图鉴计数镜像、背包请求入口。
+// 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
+
+const InventoryUI = {
+// ---------------- 底部常驻快捷栏：上行主槽（装备）+ 下行副槽（临时存储） ----------------
+// 行尺寸用 CSS zoom 整体缩放（0.9 / 0.75），描边、圆角、字体等所有子元素同步缩放。
+// 卡槽格子完全静态，不参与任何动画/变换，只作为对齐辅助。
+//
+// 采用增量更新而不是 innerHTML 清空重建：
+//   .qslot 元素复用，只有卡牌内容变化时才替换内部的 .card，
+//   这样连续切换多个栏位时，各栏位的入换动画互不打断。
+renderInvBar(p) {
+  this._rowsVer++;                       // 行结构可能变化：失效卡槽矩形缓存
+  this._renderRow(this.refs.slotRow, p.slots, 'slot', false);
+  this._renderRow(this.refs.subRow, p.subSlots, 'subslot', true);
+},
+
+// 卡槽"水缸"阴影已改由 _reloadTick 在卡牌 canvas 内板内驱动（cards.js drawHpShadow）。
+// 增量渲染一行：格子数量不够就补、多出来就删；内容没变的格子原样保留（动画不被打断）。
+_renderRow(rowEl, cards, drop, isSub) {
+  while (rowEl.children.length < cards.length) {
+    rowEl.appendChild(this._makeCell(drop, rowEl.children.length, isSub));
+  }
+  while (rowEl.children.length > cards.length) rowEl.lastElementChild.remove();
+  for (let i = 0; i < cards.length; i++) {
+    this._updateCell(rowEl.children[i], cards[i], drop, i, isSub);
+  }
+},
+
+_makeCell(drop, i, isSub) {
+  const box = document.createElement('div');
+  box.className = 'qslot';
+  box.dataset.drop = drop; box.dataset.idx = i;
+  const inner = document.createElement('div');
+  inner.className = 'qinner';
+  if (isSub) {
+    // 副槽格子正下方的数字快捷键提示（放在 .qinner 内，随副槽缩放同步缩放）
+    const num = document.createElement('div');
+    num.className = 'qnum';
+    num.textContent = '[' + ((i + 1) % 10) + ']';   // 第 10 个显示 [0] 而非 [10]
+    inner.appendChild(num);
+  }
+  if (drop === 'slot') {
+    // 花瓣血量"水缸"阴影改画在卡牌 canvas 内板上（与 reload 阴影同层同色，见
+    // cards.js drawHpShadow / ui.js _reloadTick），不再用 DOM 层。
+  }
+  box.appendChild(inner);
+  box._cardKey = '\u0000none';           // 强制首次一定建卡面
+  return box;
+},
+
+// 只在该格卡牌确实变化时才换 .card；否则整个格子（含进行中的动画）原封不动
+_updateCell(box, card, drop, i, isSub) {
+  const inner = box.firstElementChild;
+  if (!inner) return;
+  const num = inner.querySelector('.qnum');
+  if (num) num.textContent = '[' + ((i + 1) % 10) + ']';
+  const key = card ? (card.type.key + '|' + card.rarity) : '';
+  if (box._cardKey === key) {
+    // key 没变 -> 保留现有 DOM（关键：进行中的动画不被打断）。
+    // 但必须把可见性复位：拖拽/点击时 _beginPointer 会把源卡临时设成 visibility:hidden，
+    // 若在这里直接返回，那张卡就再也显示不出来了 —— 表现为
+    //   ① 把卡拖出再放回原槽，该槽变空槽；
+    //   ② 主/副槽互换「同属性」花瓣时吞掉一张（两边 key 相同，双双被跳过）。
+    // 例外：_dropHidden 表示"卡正在飞入该槽、还没落到位"，此刻不能提前显示。
+    const keep = inner.querySelector('.card');
+    if (keep && !keep._dropHidden) keep.style.visibility = '';
+    return;
+  }
+  box._cardKey = key;
+  const old = inner.querySelector('.card');
+  // 旧卡面连同其事件监听、以及它的数量角标兄弟节点一起移除（否则会残留一排孤立的 xN）
+  if (old) { if (old._countEl) old._countEl.remove(); old.remove(); }
+  if (!card) return;
+  // live：只有【主卡槽】里的卡才跟随玩家状态（如 Third Eye 的眼珠）；
+  // 背包 / 副槽 / 掉落物里的同一张卡必须静止（用户要求"没装上就不动"）。
+  const cardEl = CardRenderer.createCard({
+    rarity: card.rarity, svg: card.type.svg, live: drop === 'slot'
+  });
+  cardEl.style.visibility = '';
+  inner.appendChild(cardEl);
+  this._bindCard(cardEl, card, { type: drop, index: i },
+    () => { if (isSub) { if (this.onSubClick) this.onSubClick(i); }
+            else if (this.onSlotClick) this.onSlotClick(i); });
+  this._bindTip(cardEl, card.type, card.rarity);
+},
+
+// 显式垂直交换动画：cols=null 整排互换；否则只动指定列。
+// 不记录卡的初始行数——交换后主槽卡一定来自同列副槽、反之亦然，矩形由固定卡槽直接给出。
+animateRowSwap(cols) {
+  const main = this.refs.slotRow, sub = this.refs.subRow;
+  if (!main || !sub) return;
+  const n = main.children.length;
+  const list = (cols == null) ? Array.from({ length: n }, (_, i) => i) : cols;
+  const zm = parseFloat(getComputedStyle(main).zoom) || 1;
+  const zs = parseFloat(getComputedStyle(sub).zoom) || 1;
+  for (const i of list) {
+    const mb = main.children[i], sb = sub.children[i];
+    if (!mb || !sb) continue;
+    // 用 .qinner 的视觉矩形（副槽被 scale 缩小，布局矩形与视觉矩形不一致）
+    const mr = (mb.querySelector('.qinner') || mb).getBoundingClientRect();
+    const sr = (sb.querySelector('.qinner') || sb).getBoundingClientRect();
+    const mc = mb.querySelector('.card'), sc = sb.querySelector('.card');
+    // 冷却结算与阴影动画都要等翻转动画完全播完才开始
+    this._holdReload(i);
+    // zoom 传卡片所在行（即目标行）的缩放，两行缩放不同，传错会让位移量偏差约 20%
+    const a1 = mc ? this._flipVertical(mc, sr, mr, zm,
+      () => this._releaseReload(i)) : false;   // 主槽卡：从副槽出发落回主槽
+    const a2 = sc ? this._flipVertical(sc, mr, sr, zs,
+      () => this._releaseReload(i)) : false;   // 副槽卡：从主槽出发落回副槽
+    if (!a1) this._releaseReload(i);      // 没动画可播（位移可忽略）-> 立即放行，否则冷却永远不开始
+    if (!a2) this._releaseReload(i);
+  }
+},
+
+// 卡面从 fromRect 平滑回到其原位（toRect）：按两行「实测矩形」算出斜向位移 + 等比缩放。
+// 上下两行 zoom 不同（0.9 / 0.75），卡槽并不对齐，必须同时补 X 与 Y。
+// 终点严格回到 transform:''（本槽原位），到位后不会有残留偏移；多列可同时播放。
+// 返回 true 表示确实播了动画（调用方据此决定是否放行装填计时）。
+//
+// 【关键】起始状态必须【同步】写好：Anim.play 只在下一帧才第一次 apply，若不先摆好起始
+// 变换，卡片会在自己的槽位（= 终点）上先显示一帧，看起来就是"飞入之前卡牌就已经在那儿了"。
+_flipVertical(cardEl, fromRect, toRect, zoom, onSettled) {
+  const dx = ((fromRect.left + fromRect.width / 2) - (toRect.left + toRect.width / 2)) / zoom;
+  const dy = ((fromRect.top + fromRect.height / 2) - (toRect.top + toRect.height / 2)) / zoom;
+  const s = (toRect.width > 0) ? fromRect.width / toRect.width : 1;
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(s - 1) < 0.01) {
+    if (onSettled) onSettled();
+    return false;
+  }
+  const setT = (x, y, k) => {
+    cardEl.style.transition = 'none';
+    cardEl.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${k.toFixed(4)})`;
+  };
+  setT(dx, dy, s);                     // ← 同步摆好起始位，消除那一帧的"提前显示"
+  Anim.play(cardEl, {
+    from: { dx, dy, s },
+    to: { dx: 0, dy: 0, s: 1 },
+    dur: 0.5,                       // 0.5s
+    ease: Anim.ease.out,            // 起步快、收尾缓：同样 0.5s 但观感更利落，不拖沓
+    apply: (el, st) => setT(st.dx, st.dy, st.s),
+    onDone: (el) => { el.style.transform = ''; if (onSettled) onSettled(); }
+  });
+  return true;
+},
+
+// ---------------- 背包窗口 = 全部花瓣画廊（每张卡带数量角标） ----------------
+// 调试模式 ?mode=debug：全部显示 ∞，怎么拿都拿不空；否则每种默认 2 张。
+// 结构只建一次，之后只更新数量与显隐。整表重建一次会创建几十上百个 canvas、
+// 各自的 ResizeObserver 与强制重排，因此重建成本只付一次。
+renderInventory() {
+  if (!this.isBagVisible()) { this._invDirty = true; return; }   // 关着：只标脏
+  this._invDirty = false;
+  if (!this._invBuilt) this._buildInventory();
+  this._syncInventoryCounts();
+},
+
+// 只刷新"数量角标 + 是否显示"，不动 DOM 结构、不重画卡面
+_syncInventoryCounts() {
+  if (!this._invCells) return;
+  const visible = new Map();     // rarity -> 是否还有可见卡
+  for (const [key, rec] of this._invCells) {
+    const n = this._galleryCount(key);
+    if (rec.n !== n) { rec.n = n; CardRenderer.setCount(rec.cv, n); }
+    const show = n > 0;
+    if (rec.shown !== show) { rec.shown = show; rec.cell.style.display = show ? '' : 'none'; }
+    if (show) visible.set(rec.rar, true);
+  }
+  for (const [rar, grp] of this._invGroups) {
+    const show = !!visible.get(rar);
+    const cur = grp.style.display !== 'none';
+    if (cur !== show) grp.style.display = show ? '' : 'none';
+  }
+},
+
+// 非调试模式的初始库存：只有 1 张 common Basic（STARTER_INV_KEY），其余一律 0。
+// 其它卡牌不再"天然存在"于背包，必须靠打怪掉落获得；调试模式仍为 ∞ 方便调试。
+_gcDefault(key) {
+  if (window.__debug) return Infinity;
+  const invKey = (typeof STARTER_INV_KEY !== 'undefined') ? STARTER_INV_KEY : null;
+  return (invKey && key === invKey) ? 1 : 0;
+},
+
+// 客户端背包 = 服务端库存的【只读镜像】。这里只渲染，不作为权威。
+_applyInventory(inv) {
+  if (!inv || typeof inv !== 'object') return;
+  this._gc = Object.create(null);
+  for (const k in inv) this._gc[k] = inv[k];
+  if (this.refs.inv && !this.refs.inv.classList.contains('hidden')) this.renderInventory();
+  if (this.isCraftVisible()) this._craftSyncList();
+},
+
+// 统一背包请求：所有增减都经服务端，回执携带【整份】新背包覆盖镜像。
+// 返回 Promise（null = 无网络层），调用方只在需要结果时 await。
+_invRequest(op, key, n) {
+  const net = window.__game && window.__game.net;
+  if (!net || typeof net.request !== 'function') return Promise.resolve(null);
+  return net.request('inv', { op, key, n }).then((r) => {
+    if (r && r.inventory) this._applyInventory(r.inventory);
+    return r;
+  }).catch(() => null);
+},
+
+// 启动时从服务端拉取一次权威库存（Game 构造后 window.__game 才可用）
+syncInventoryFromServer() { return this._invRequest('get'); },
+
+// 画廊卡数量（调试=∞）；拿空(<=0)后该卡不再渲染。只读镜像，不在此扣减。
+_galleryCount(key) {
+  // 调试模式统一走 ∞：服务端回执里的真实数字（例如初始 Basic 的 1）会覆盖镜像，
+  // 不能再让它把"调试库存"压成有限值 —— 否则合成列表会显示 x1、连 5 张都装不进去。
+  if (window.__debug) return Infinity;
+  if (!this._gc) this._gc = {};
+  if (!(key in this._gc)) this._gc[key] = this._gcDefault(key);
+  return this._gc[key];
+},
+
+// 装备取卡：预判只看镜像；实际扣除由服务端核实，回执纠正镜像。
+_decGallery(card) {
+  const key = card.type.key + '|' + card.rarity;
+  if (window.__debug) return true;
+  if (this._galleryCount(key) <= 0) return false;
+  this._invRequest('take', key, 1);
+  return true;
+},
+
+// 取消拖拽 / 装备失败回滚：由服务端加回，客户端不改镜像。
+_incGallery(card) {
+  if (window.__debug) return;
+  this._invRequest('return', card.type.key + '|' + card.rarity, 1);
+},
+
+// 拾取掉落 / 指令赠卡：服务端 +n，客户端只渲染它的回执。
+addGalleryCount(type, rarity, n) {
+  if (window.__debug) return;
+  this._invRequest('add', type.key + '|' + rarity, n > 0 ? n : 1);
+},
+
+// 生成一个「稀有度分组」：分割条 + 等级名字 + 卡片网格。
+// 【每张卡都建好】但数量为 0 的先隐藏 —— 这样后续刷新只需要改 display 与角标文字，
+// 不再重建 DOM（重建 = 每个 canvas 一次强制重排，见 renderInventory 的注释）。
+_rarGroup(name, color, petals, rarity) {
+  const group = document.createElement('div');
+  group.className = 'rar-group';
+  group.style.color = color;
+  const div = document.createElement('div');
+  div.className = 'rar-divider';
+  const lineCol = '#4981B1';   // 分割线 = 与窗口边框同色（只有中心字母是稀有度色）
+  div.innerHTML =
+    `<span class="rar-line" style="background:${lineCol}"></span>` +
+    `<span class="rar-name" style="color:${color}">${name}</span>` +
+    `<span class="rar-line" style="background:${lineCol}"></span>`;
+  group.appendChild(div);
+  const grid = document.createElement('div');
+  grid.className = 'rar-grid';
+  for (const p of petals) {
+    const key = p.key + '|' + rarity;
+    const n = this._galleryCount(key);
+    const cell = document.createElement('div');
+    cell.className = 'cardcell';
+    const cv = CardRenderer.createCard({
+      rarity, svg: p.svg, count: n,
+      pad: 0.0756, radius: 0.0588   // 背包卡牌：描边/圆角按卡面比例同步缩小
+    });
+    cell.appendChild(cv);
+    const card = { type: p, rarity };
+    this._bindCard(cell, card, { type: 'gallery', index: -1 },
+      () => {
+        // 数量已在「按下」时原子扣过，这里只负责装备，绝不再动数量
+        if (!this.onGalleryCardClick) return;
+        const ok = this.onGalleryCardClick(card);
+        if (!ok) this._incGallery(card);   // 装备失败（无空槽等）：回滚按下的那张，避免丢卡
+      });  // gallery 支持拖拽和点击
+    this._bindTip(cell, p, rarity);
+    grid.appendChild(cell);
+    const show = n > 0;
+    if (!show) cell.style.display = 'none';
+    this._invCells.set(key, { cell, cv, n, rar: rarity, shown: show });
+  }
+  group.appendChild(grid);
+  return group;
+}};
+
+Object.assign(UI, InventoryUI);
