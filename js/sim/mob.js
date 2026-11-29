@@ -120,7 +120,10 @@ class Mob {
     this.threat = [];                   // 仇恨表 [{ ent, dmg }]：死亡前永久累计，追击累计伤害最高的来源
     this.brood = null;                  // 蚁后：自己产下的蚁卵/孵出的兵蚁（存活计数用）
     this.avenger = null;                // 复仇型幼蚁：只会死追这个玩家（无视距离），玩家死亡后清空
-    this.lastHitByPlayer = new Map();   // 每只生物分别记录各玩家最近一次实际非毒单击伤害
+    this.lastHitByPlayer = new Map();   // 每只生物分别记录各玩家最近一次实际非毒单击伤害（Orange 连击要用）
+    // 累计伤害（掉落分发用）：与 lastHitByPlayer 分开 —— 后者是"最近一击"，会互相覆盖，
+    // 拿它当"总伤害"会让高血量生物永远达不到 3% 门槛（单次伤害只是它的零头）。
+    this.dmgByPlayer = new Map();
     this.honeyT = 0;                    // 被蜜影响的累计时长（秒）
     this.honeyImmune = false;           // 被蜜影响满 40s 后永久免疫所有蜜
     this.kbX = 0; this.kbY = 0; // 反弹冲量速度（px/s，指数衰减到 0）
@@ -789,26 +792,12 @@ class Mob {
       // 黑框内先画淡灰缓冲条（慢速跟随、轻微过冲），再画主条（快速跟随）；
       // 两者平时重合，掉血瞬间缓冲条才露出来 —— 由 _tickHpSmooth 驱动。
       const rad = Math.min(bh / 2, 6);
-      roundRectPath(ctx, bx, barY, bw, bh, rad);
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fill();
       const gRatio = clamp((this.ghostHp == null ? this.hp : this.ghostHp) / this.maxHp, 0, 1);
       const dRatio = clamp((this.dispHp == null ? this.hp : this.dispHp) / this.maxHp, 0, 1);
-      if (gRatio > 0) {
-        roundRectPath(ctx, bx, barY, Math.max(bh, bw * gRatio), bh, rad);
-        ctx.fillStyle = '#b9bec8';
-        ctx.fill();
-      }
-      if (dRatio > 0) {
-        roundRectPath(ctx, bx, barY, Math.max(bh, bw * dRatio), bh, rad);
-        // 剩余血量：绿 -> 红 连续渐变（与主角血条同一 helper）
-        ctx.fillStyle = hpBarColor(dRatio);
-        ctx.fill();
-      }
-      ctx.lineWidth = Math.max(1.2, bh * 0.22);
-      ctx.strokeStyle = '#000';
-      roundRectPath(ctx, bx, barY, bw, bh, rad);
-      ctx.stroke();
+      drawHpBar(ctx, {
+        x: bx, y: barY, w: bw, h: bh, radius: rad,
+        ratio: dRatio, ghost: gRatio, back: 'rgba(0,0,0,0.55)'
+      });
 
       // 稀有度（本色，右对齐到血条右端）
       ctx.textAlign = 'right';
@@ -834,22 +823,10 @@ class Mob {
       // 只画一条血条，贴在本体底边下方；满血不显示、掉血才渐显；不显示名称与稀有度。
       const bw = HPBAR_W, bh = HPBAR_H;
       const bx = this.x - bw / 2, barY = this.y + this.r + 4;
-      const rad = Math.min(bh / 2, 6);
       const dRatio = clamp((this.dispHp == null ? this.hp : this.dispHp) / this.maxHp, 0, 1);
       ctx.save();
       ctx.globalAlpha = this.hpBarA;
-      roundRectPath(ctx, bx, barY, bw, bh, rad);
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fill();
-      if (dRatio > 0) {
-        roundRectPath(ctx, bx, barY, Math.max(bh, bw * dRatio), bh, rad);
-        ctx.fillStyle = hpBarColor(dRatio);        // 绿 -> 红 连续渐变（与主角同一 helper）
-        ctx.fill();
-      }
-      ctx.lineWidth = Math.max(1.2, bh * 0.22);
-      ctx.strokeStyle = '#000';
-      roundRectPath(ctx, bx, barY, bw, bh, rad);
-      ctx.stroke();
+      drawHpBar(ctx, { x: bx, y: barY, w: bw, h: bh, ratio: dRatio, back: 'rgba(0,0,0,0.55)' });
       ctx.restore();
     }
   }

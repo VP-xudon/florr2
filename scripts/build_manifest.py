@@ -5,7 +5,7 @@ ASSETS = os.path.join(ROOT, 'assets')
 TILES_DIR = os.path.join(ASSETS, 'static', 'tiles')
 MOB_DIR = os.path.join(ASSETS, 'mobs')
 PETAL_DIR = os.path.join(ASSETS, 'petals')
-MANIFEST_JSON = os.path.join(ASSETS, 'manifest.json')
+MAPS_DIR = os.path.join(ASSETS, 'static', 'maps')
 
 # 从 wikipetal.html 提取的真实花瓣表：list of {id,en,zh,fanmade}（按 dump 文件号索引）
 PETALS_REAL = []
@@ -138,11 +138,9 @@ for t in tsj.get('tiles', []):
         'category': cat, 'props': props, 'tileset': 'tileset'
     })
 
-# 地图
-with open(MANIFEST_JSON, encoding='utf-8-sig') as f:
-    mj = json.load(f)
-maps = [{'name': fn.replace('.tmj', ''), 'file': 'assets/static/tiles/' + fn}
-        for fn in mj['categories']['maps']['files']]
+# 地图：直接扫目录（不再依赖 assets/manifest.json —— 项目不再保留任何预处理 json）
+maps = [{'name': fn[:-4], 'file': 'assets/static/tiles/' + fn}
+        for fn in sorted(os.listdir(MAPS_DIR)) if fn.endswith('.tmj')]
 
 # 同名实体关联（生物 <-> 同名卡片）：按英文名在花瓣/生物序中定位
 def pos_of(en):

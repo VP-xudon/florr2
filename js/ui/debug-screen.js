@@ -22,40 +22,40 @@ const DebugScreen = {
     root.className = 'hidden';
     root.innerHTML = `
       <div class="f3-col">
-        <div class="f3-head">${I18N.t('F3/Frame', 'Frame')}</div>
-        ${row('fps', I18N.t('F3/Fps', 'FPS'))}
-        ${row('sps', I18N.t('F3/Steps', 'Sim steps'))}
-        ${row('frameMs', I18N.t('F3/FrameMs', 'Frame'))}
-        ${row('updateMs', I18N.t('F3/UpdateMs', 'Update'))}
-        ${row('renderMs', I18N.t('F3/RenderMs', 'Render'))}
-        ${row('heap', I18N.t('F3/Heap', 'JS heap'))}
-        <div class="f3-head">${I18N.t('F3/Player', 'Player')}</div>
-        ${row('x', I18N.t('F3/X', 'X'))}
-        ${row('y', I18N.t('F3/Y', 'Y'))}
-        ${row('cp', I18N.t('F3/Region', 'Checkpoint'))}
-        ${row('facing', I18N.t('F3/Facing', 'Facing'))}
-        ${row('speed', I18N.t('F3/Speed', 'Speed'))}
-        ${row('maxSpeed', I18N.t('F3/MaxSpeed', 'Max'))}
-        ${row('mode', I18N.t('F3/Mode', 'Mode'))}
-        ${row('hp', I18N.t('F3/Hp', 'HP'))}
-        ${row('inv', I18N.t('F3/Invuln', 'Invulnerable'))}
+        <div class="f3-head">${I18N.t('F3/Frame')}</div>
+        ${row('fps', I18N.t('F3/Fps'))}
+        ${row('sps', I18N.t('F3/Steps'))}
+        ${row('frameMs', I18N.t('F3/FrameMs'))}
+        ${row('updateMs', I18N.t('F3/UpdateMs'))}
+        ${row('renderMs', I18N.t('F3/RenderMs'))}
+        ${row('heap', I18N.t('F3/Heap'))}
+        <div class="f3-head">${I18N.t('F3/Player')}</div>
+        ${row('x', I18N.t('F3/X'))}
+        ${row('y', I18N.t('F3/Y'))}
+        ${row('cp', I18N.t('F3/Region'))}
+        ${row('facing', I18N.t('F3/Facing'))}
+        ${row('speed', I18N.t('F3/Speed'))}
+        ${row('maxSpeed', I18N.t('F3/MaxSpeed'))}
+        ${row('mode', I18N.t('F3/Mode'))}
+        ${row('hp', I18N.t('F3/Hp'))}
+        ${row('inv', I18N.t('F3/Invuln'))}
       </div>
       <div class="f3-col">
-        <div class="f3-head">${I18N.t('F3/Engine', 'Engine')}</div>
-        ${row('mobs', I18N.t('F3/Mobs', 'Mobs'))}
-        ${row('visible', I18N.t('F3/Visible', 'On screen'))}
-        ${row('asleep', I18N.t('F3/Asleep', 'Sleeping'))}
-        ${row('drops', I18N.t('F3/Drops', 'Drops'))}
-        ${row('cards', I18N.t('F3/Cards', 'Ground cards'))}
-        ${row('parts', I18N.t('F3/Particles', 'Particles'))}
-        ${row('texts', I18N.t('F3/Texts', 'Damage texts'))}
-        ${row('tick', I18N.t('F3/Tick', 'Server tick'))}
-        ${row('snap', I18N.t('F3/SnapAge', 'Snapshot age'))}
-        ${row('pred', I18N.t('F3/PredErr', 'Prediction error'))}
-        <div class="f3-head">${I18N.t('F3/Petals', 'Petals')}</div>
+        <div class="f3-head">${I18N.t('F3/Engine')}</div>
+        ${row('mobs', I18N.t('F3/Mobs'))}
+        ${row('visible', I18N.t('F3/Visible'))}
+        ${row('asleep', I18N.t('F3/Asleep'))}
+        ${row('drops', I18N.t('F3/Drops'))}
+        ${row('cards', I18N.t('F3/Cards'))}
+        ${row('parts', I18N.t('F3/Particles'))}
+        ${row('texts', I18N.t('F3/Texts'))}
+        ${row('tick', I18N.t('F3/Tick'))}
+        ${row('snap', I18N.t('F3/SnapAge'))}
+        ${row('pred', I18N.t('F3/PredErr'))}
+        <div class="f3-head">${I18N.t('F3/Petals')}</div>
         <div id="f3Petals" class="f3-petals"></div>
       </div>
-      <div class="f3-hint">${I18N.t('F3/Hint', 'F3: toggle this screen    C: collision boxes')}</div>
+      <div class="f3-hint">${I18N.t('F3/Hint')}</div>
     `;
     document.body.appendChild(root);
     this.refs = { root, petals: root.querySelector('#f3Petals') };
@@ -184,14 +184,14 @@ const DebugScreen = {
       const pct = (maxHp > 0) ? Math.round(clamp(100 * hp / maxHp, 0, 100)) + '%' : '—';
       const reloading = (typeof p.reloadDone === 'function') ? !p.reloadDone(i) : false;
       let state;
-      if (reloading) state = I18N.t('F3/Reload', 'Reload');
-      else if (!live) state = I18N.t('F3/Dead', 'dead');
+      if (reloading) state = I18N.t('F3/Reload');
+      else if (!live) state = I18N.t('F3/Dead');
       else state = rotTxt;
       const color = rar ? ' style="color:' + rar.color + '"' : '';
       bits.push('<div class="f3-petal"><b>' + i + '</b> <span' + color + '>' +
         esc(name) + '</span> <i>' + pct + '</i> <em>' + esc(state) + '</em></div>');
     }
-    const html = bits.length ? bits.join('') : '<div class="f3-petal">' + I18N.t('F3/None', 'none') + '</div>';
+    const html = bits.length ? bits.join('') : '<div class="f3-petal">' + I18N.t('F3/None') + '</div>';
     if (this.refs.petals._html !== html) {
       this.refs.petals.innerHTML = html;
       this.refs.petals._html = html;

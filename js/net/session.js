@@ -1,0 +1,300 @@
+// session.js — 会话 / 事件投递 / 复活与传送（LocalServer 的 mixin）
+//
+// 会话创建与掉线保留、事件队列与广播扇出、复活点结算、/tp 校验、输入上行、装备同步。
+// 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
+
+const SessionSystem = {
+// 单机会话 = 主会话；多会话（Node 服务端）通过 sessId 指定。
+_primary() { return this.sessions.values().next().value || null; },
+
+session(sessId) {
+  if (sessId != null) return this.sessions.get(sessId) || null;
+  return this._primary();
+},
+
+_playerOf(sessId) {
+  const s = this.session(sessId);
+  return s ? s.player : null;
+},
+
+// 新建一个会话（玩家权威副本）。playerTemplate 可为空 -> 用初始装备与服务端默认血量。
+addSession(id, playerTemplate) {
+  if (id == null) id = ++this._sessSeq;
+  if (this.sessions.has(id)) return this.sessions.get(id);
+  const tpl = playerTemplate || null;
+  const sess = {
+    id,
+    name: (tpl && tpl.name) || ('Guest #' + (1000 + Math.floor(Math.random() * 9000))),
+    player: null,
+    input: { dx: 0, dy: 0, mode: 'normal' },
+    viewR: MOB_ACTIVE_R,
+    inventory: Object.create(null),
+    pendingCraft: null,
+    pendingResult: null,
+    slotSig: '',
+    events: [],
+    cpOf: null, cpMax: -1, cpIdx: 0, cpStays: CP_RESPAWN_STAYS, cpAcc: 0,
+  };
+  // 权威玩家副本：复用 Player 类（移动 + 花瓣 + 装填全都在），
+  // 这样战斗判定用的是与服务端完全一致的物理，不需要另写一套。
+  const p = new Player();
+  p.sess = sess;
+  sess.player = p;
+  p.slots = (tpl && tpl.slots) ? tpl.slots : this._starterSlots();
+  p.name = sess.name;
+  // 血量相关全部从模板继承（maxHp/hp 与血条平滑值）。
+  // 非有限数一律拒绝：Infinity/NaN 灌进权威副本后，战斗、平滑血条、快照都会一路 NaN。
+  p.maxHp = (tpl && Number.isFinite(tpl.maxHp) && tpl.maxHp > 0) ? tpl.maxHp : FLOWER_BASE_HP;
+  p.hp = (tpl && Number.isFinite(tpl.hp)) ? Math.min(tpl.hp, p.maxHp) : p.maxHp;
+  // Soil 的生命上限加成以【模板上限】为基准（权威副本与客户端同口径）
+  p.baseMaxHp = p.maxHp;
+  p.recompute();
+  // 出生状态统一走 Player.resetForSpawn：出生无敌 + 花瓣实体/世代号/装填 与客户端同源。
+  // 少了出生无敌时，服务端副本从第 0 帧起就能被打 -> 客户端被快照置为 dead -> 一碰就死。
+  const spawn = (tpl && Number.isFinite(tpl.x) && Number.isFinite(tpl.y))
+    ? { x: tpl.x, y: tpl.y }
+    : ((this.map && this.map.spawnCheckpointPoint)
+      ? this.map.spawnCheckpointPoint(p.r || 22) : { x: 0, y: 0 });
+  p.resetForSpawn(spawn);
+  p.webSink = this.fields;        // 玩家生成的网（Web 花瓣）统一进 server.fields（场级实体单源）
+  // 调试模式给一张"取之不尽"的库存（用大数代替 Infinity，保证可 JSON 序列化）。
+  const sk = (typeof STARTER_INV_KEY !== 'undefined') ? STARTER_INV_KEY : null;
+  if (sk && !(sk in sess.inventory)) sess.inventory[sk] = 1;
+  this.sessions.set(id, sess);
+  this.players.push(p);
+  if (!this.player) this.player = p;
+  this.spawnT = 0;
+  this._autoInit();
+  return sess;
+},
+
+// 掉线保留（grace）：WS 断开时【先不销毁】会话，玩家留在世界里等着重连。
+// 客户端带着旧 id 回来（join.resume）就能原地接上 —— 这才谈得上
+// "掉线没太久、服务端玩家还在线 -> 立刻继续游戏"。超过 DETACH_GRACE 才真删。
+detachSession(id) {
+  const sess = this.session(id);
+  if (!sess) return false;
+  sess.detachedAt = this.t;
+  return true;
+},
+
+// 重连接上：清掉掉线标记，返回同一个会话（玩家实体、背包、待合成全都在）
+reattachSession(id) {
+  const sess = this.session(id);
+  if (!sess || !sess.detachedAt) return null;
+  sess.detachedAt = 0;
+  return sess;
+},
+
+// 清掉超时未归的掉线会话（每 1s 扫一次，代价可忽略）
+purgeDetached() {
+  const GRACE = (typeof DETACH_GRACE_TICKS === 'number') ? (DETACH_GRACE_TICKS * TICK_DT) : 30;
+  if (this._purgeT != null && this.t - this._purgeT < 1) return;
+  this._purgeT = this.t;
+  for (const [id, sess] of this.sessions) {
+    if (!sess.detachedAt) continue;
+    if (this.t - sess.detachedAt < GRACE) continue;
+    this.removeSession(id);
+  }
+},
+
+removeSession(id) {
+  const sess = this.sessions.get(id);
+  if (!sess) return;
+  this.sessions.delete(id);
+  const p = sess.player;
+  if (p) {
+    p.dead = true;
+    EntityFX.despawn(p);
+    const i = this.players.indexOf(p);
+    if (i >= 0) this.players.splice(i, 1);
+    if (this.player === p) this.player = this.players[0] || null;
+    if (p.petals) for (const b of p.petals) { b.dead = true; EntityFX.despawn(b); }
+  }
+},
+
+// 服务端初始装备：与客户端 _resetPlayer 完全同源（4 common Basic + 1 common Rose）。
+_starterSlots() {
+  const slots = emptySlots();
+  const basic = (typeof STARTER_BASIC_KEY !== 'undefined')
+    ? PETAL_TYPES.find((t) => t.key === STARTER_BASIC_KEY) : null;
+  const rose = (typeof STARTER_ROSE_KEY !== 'undefined')
+    ? PETAL_TYPES.find((t) => t.key === STARTER_ROSE_KEY) : null;
+  const nBasic = Math.min(4, slots.length);
+  for (let i = 0; i < nBasic; i++) if (basic) slots[i] = { type: basic, rarity: 'common', lunge: 0 };
+  if (rose && nBasic < slots.length) slots[nBasic] = { type: rose, rarity: 'common', lunge: 0 };
+  return slots;
+},
+
+// 网络上行里的卡面只带 key/rarity，权威副本按 PETAL_TYPES 还原成完整类型对象。
+_cardFromWire(c) {
+  if (!c) return null;
+  if (c.type) return c;
+  const type = PETAL_TYPES.find((t) => t.key === c.key) || null;
+  return type ? { type, rarity: c.rarity, lunge: 0 } : null;
+},
+
+// 绑定地图与玩家副本；本地单机在 init 后调用一次。
+// 调用方必须先把 ?hp=N 等调试参数应用到 playerTemplate：
+// 客户端每帧会用快照的 hp 覆盖自己，服务端副本的初始血量必须与之一致。
+attach(map, playerTemplate) {
+  this.map = map;
+  // 本地单机（LocalNet）在 attach 时传入玩家模板 -> 立即建 0 号会话。
+  // 真服务端（node server.js）传 null：会话只由 WebSocket 的 join 创建，
+  // 否则会凭空多出一个没人控制的影子玩家（快照里还会被当成“其它玩家”画出来）。
+  if (playerTemplate && !this.sessions.size) this.addSession(0, playerTemplate);
+  this._autoInit();
+},
+
+// 客户端装备发生变化时把最新 slots 同步给权威副本（按签名去重，避免每帧 recompute）
+syncLoadout(slots, hold, sessId) {
+  const sess = this.session(sessId);
+  const p = sess && sess.player;
+  if (!p || !slots) return;
+  // 换卡动画期间的"装填暂停"是客户端表现层状态，必须上行同步给权威副本，
+  // 否则两端装填进度不一致。
+  if (hold && p.reloadHold) {
+    if (p.reloadHold.length !== hold.length) p.reloadHold = hold.slice();
+    else for (let i = 0; i < hold.length; i++) p.reloadHold[i] = !!hold[i];
+  }
+  // 【卡对象身份必须保持】：`_tickReload` 用 `r.card !== c` 判断"这一格换了卡"，
+  // 每次上行都重建一批卡对象会让【所有】槽位被判定成"刚换上来" -> 全部重新装填
+  //（表现就是"卸下一张花瓣，所有花瓣一起消失重装填"）。
+  // 只有 key/rarity 真的变了才换成新对象，其余槽原样复用。
+  const prevSlots = p.slots || [];
+  const cards = slots.map((c, i) => {
+    const card = this._cardFromWire(c);
+    if (!card) return null;
+    const prev = prevSlots[i];
+    if (prev && prev.type === card.type && prev.rarity === card.rarity) {
+      prev.lunge = card.lunge;          // 数值字段照常跟随上行
+      return prev;
+    }
+    return card;
+  });
+  const sig = cards.map((c) => (c ? c.type.key + c.rarity : '-')).join(',');
+  if (sig === sess.slotSig) return;
+  sess.slotSig = sig;
+  p.slots = cards;
+  p.recompute();
+},
+
+applyInput(input, sessId) {
+  const sess = this.session(sessId);
+  if (!sess) return;
+  sess.input = input || { dx: 0, dy: 0, mode: 'normal' };
+  // 视野半径是"客户端知道、服务端不知道"的信息（窗口大小 + 相机缩放 + 相机偏移），
+  // 所以由客户端每帧上报。非法值忽略，绝不把醒/睡半径写成 NaN。
+  if (input && Number.isFinite(input.viewR) && input.viewR > 0) sess.viewR = input.viewR;
+},
+
+requestRespawn(sessId) {
+  const sess = this.session(sessId);
+  const p = sess && sess.player;
+  if (!p) return null;
+  const pos = this._respawnPos(sess);
+  // 统一重置：与客户端 Game.respawn 调用同一个方法，字段清单只有一份
+  p.resetForSpawn(pos);
+  for (const m of this.ents) if (m.threat) m.threat.length = 0;   // 重生后仇恨豁免
+  // 客户端要跟着把预测副本搬到同一个点（否则会被下一帧快照硬拽过去）
+  this._event(sess, { kind: 'respawned', x: pos.x, y: pos.y, cp: pos.idx });
+  return pos;
+},
+
+// ---------------- 复活点（地图 checkpoints 区域） ----------------
+// 地图顺序 = (level 升序, 距原点升序)，也就是由近及远的推进顺序。
+// 复活点是【检查点】（走过就记住位置），不是可"收集"的东西 —— 所以：
+//   · 只有"走到过更远的检查点"才会改变复活策略，而且全程【不弹任何提示】
+//   · 走到更远的检查点 -> 复活点重置为"它的上一个"，并【强制重新保底 3 次】
+//   · 复活落在当前复活点；在该点满 3 次后重新结算：往前推一个（最多推到最远到访点）
+_ensureCheckpoints(sess) {
+  const cps = (this.map && this.map.checkpoints) || [];
+  if (sess.cpOf === cps) return;
+  sess.cpOf = cps;
+  sess.cpMax = -1;                        // 走到过的最远检查点下标（-1 = 还没到过）
+  sess.cpIdx = 0;                         // 当前使用的复活点下标
+  sess.cpStays = CP_RESPAWN_STAYS;        // 当前复活点还剩几次保底
+  sess.cpAcc = 0;
+},
+
+_checkCheckpoints(sess) {
+  this._ensureCheckpoints(sess);
+  const p = sess.player;
+  if (!p || p.dead || !this.map || !this.map.checkpointAt) return;
+  const i = this.map.checkpointAt(p.x, p.y);
+  if (i < 0 || i <= sess.cpMax) return;   // 没走进更远的检查点：什么都不做
+  sess.cpMax = i;
+  sess.cpIdx = Math.max(0, i - 1);        // "最远检查点的上一个"
+  sess.cpStays = CP_RESPAWN_STAYS;        // 更远 -> 强制重新保底 3 次
+},
+
+_respawnPos(sess) {
+  this._ensureCheckpoints(sess);
+  const cps = (this.map && this.map.checkpoints) || [];
+  if (!cps.length) return { x: 0, y: 0, idx: -1 };
+  // 站立半径按玩家本体：复活点必须是"整个人站得下"的位置，而不是只有一个空点。
+  const pr = (sess.player && sess.player.r) ? sess.player.r : 22;
+  if (sess.cpMax < 0) {
+    // 还没走到过任何检查点：就在【等级最低的那个复活区域】里随机复活（不固定回原点 0,0）
+    const base = this.map.checkpointSpawnPoint ? this.map.checkpointSpawnPoint(cps[0], pr) : { x: 0, y: 0 };
+    return { x: base.x, y: base.y, idx: 0 };
+  }
+  if (sess.cpStays <= 0) {                // 保底用完 -> 重新结算复活点
+    sess.cpIdx = Math.min(sess.cpIdx + 1, sess.cpMax);
+    sess.cpStays = CP_RESPAWN_STAYS;
+  }
+  sess.cpStays--;
+  const cp = cps[Math.min(sess.cpIdx, cps.length - 1)];
+  // 复活落地：整片检查点区域内【随机】一个能站人的位置（不再固定区域中心）
+  const pos = this.map.checkpointSpawnPoint ? this.map.checkpointSpawnPoint(cp, pr) : { x: 0, y: 0 };
+  return { x: pos.x, y: pos.y, idx: sess.cpIdx };
+},
+
+// /tp 确认后调用：只有"真正能站人"的坐标才传送，否则返回错误文案键（不挪人）。
+teleport(x, y, sessId) {
+  const sess = this.session(sessId);
+  const p = sess && sess.player;
+  if (!p || !this.map) return 'Chat/CommandError/InternalError';
+  const fx = Number(x), fy = Number(y);
+  if (!isFinite(fx) || !isFinite(fy)) return 'Chat/Command/tp/Usage';
+  if (this.map.isInside && !this.map.isInside(fx, fy)) return 'Chat/Command/tp/Blocked';
+  if (this.map.solidAtPoint && this.map.solidAtPoint(fx, fy)) return 'Chat/Command/tp/Blocked';
+  // 半径内压墙也算"到不了"：collide 会把圆心推开，推得明显就说明目标位置嵌在墙里
+  // （map.collide 返回的是 [x, y] 数组，不是对象）
+  if (this.map.canStandAt && !this.map.canStandAt(fx, fy, p.r || 22)) {
+    return 'Chat/Command/tp/Blocked';
+  }
+  p.x = fx; p.y = fy; p.vx = 0; p.vy = 0;
+  if (p.petals) for (const b of p.petals) { b.x = fx; b.y = fy; b.vx = 0; b.vy = 0; }
+  this._event(sess, { kind: 'teleported', x: fx, y: fy });
+  return null;
+},
+
+// 定向事件：只投给某个会话（受伤 / 复活 / 传送 / 指令回执）。
+_event(sess, ev) {
+  if (!ev) return;
+  if (sess) sess.events.push(ev);
+  else this._events.push(ev);
+},
+
+// 广播事件：所有会话都能收到（聊天、全场飘字、系统公告、击杀）。
+_broadcast(ev) { if (ev) this._events.push(ev); },
+
+_fanoutEvents() {
+  if (!this._events.length) return;
+  for (const s of this.sessions.values()) {
+    // 掉线中的会话不收广播：没人 drain，30s 会攒出几千条；重连后重新开始收。
+    if (s.detachedAt) continue;
+    for (let i = 0; i < this._events.length; i++) s.events.push(this._events[i]);
+  }
+  this._events.length = 0;
+},
+
+// 取走某个会话的待投递事件（含广播扇出）；不传 sessId 时退回旧的全局队列（LocalNet 兼容）。
+drainEvents(sessId) {
+  const sess = this.session(sessId);
+  if (sess) { const e = sess.events; sess.events = []; return e; }
+  const e = this._events; this._events = []; return e;
+}};
+
+if (typeof LocalServer !== 'undefined') Object.assign(LocalServer.prototype, SessionSystem);

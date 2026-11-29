@@ -14,8 +14,43 @@ body {
 #game { display: block; position: absolute; inset: 0; }
 .hidden { display: none !important; }
 
+/* 断线悬浮框：屏幕【上半部分的中央】（不是贴顶边缘）。
+   与服务端脱节（一段时间收不到快照）时显示，重连成功立刻消失。 */
+#netLost {
+  position: fixed;
+  left: 50%;
+  top: 24%;
+  transform: translate(-50%, -50%);
+  padding: 12px 24px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, .62);
+  color: #fff;
+  font: 800 18px/1.25 Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: .3px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 600;                 /* 高于聊天浮动层(500)、低于 Loading 蒙版(900) */
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .55);
+}
+
 /* HUD */
 #hud { position: absolute; inset: 0; pointer-events: none; }
+
+/* 左上角玩家状态框：头像 + 通用血条 + 等级条（在 #topBtns 下方，整体 0.6×）
+   三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。
+   血条与游戏内通用血条同一套画法：黑框 #2b2b33 + 灰色残影 + 纯色主条（hpBarColor）。 */
+#playerHud {
+  position: absolute; left: 16px; top: 74px;
+  width: 184px; height: 55px;
+  pointer-events: none; z-index: 46;
+  user-select: none;
+}
+#playerHud canvas { position: absolute; display: block; }
+#phFx   { left: 0; top: -30px; width: 184px; height: 120px; z-index: 1; pointer-events: none; }
+#phBars { left: -2px; top: -2px; width: 188px; height: 59px; z-index: 2; pointer-events: none; }
+#phFace { left: 0; top: 0; width: 46px; height: 46px; z-index: 3; pointer-events: none; }
+/* 死亡：整块灰掉（与死亡界面同口径，不闪烁） */
+#playerHud.dead { filter: grayscale(1) brightness(.65); }
 
 /* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
@@ -160,16 +195,31 @@ body {
   position: fixed; left: 0; top: 0; z-index: 500; pointer-events: none;
 }
 
-/* 死亡效果：全屏径向灰黑晕影（置于所有 UI 之下、pointer-events:none 不挡交互）
-   + 面板从屏幕下方滑入渐显（0.35s 回弹曲线）。退出反向，播完再摘除 DOM。 */
+/* 死亡效果：全屏【边缘晕影】压暗（置于所有 UI 之下、pointer-events:none 不挡交互）
+   + 面板从屏幕下方滑入渐显（0.35s 回弹曲线）。退出反向，播完再摘除 DOM。
+   【纯色】项目美术规则：禁止任何渐变（linear/radial-gradient），一律纯色。
+   晕影用 inset box-shadow 的模糊做边缘过渡（不是渐变 API），中心只压一点点，
+   所以是"四周黑、中间还看得见"的晕，而不是一整块纯黑。 */
 .death-vignette {
   position: fixed; inset: 0; z-index: 10;   /* 高于 canvas(0)、低于所有 UI(45+) */
   pointer-events: none;
-  background: radial-gradient(ellipse at center,
-    rgba(0, 0, 0, 0) 50%, rgba(16, 16, 16, 0.6) 80%, rgba(6, 6, 6, 0.92) 100%);
+  background: rgba(8, 8, 8, .22);
+  box-shadow: inset 0 0 240px 110px rgba(8, 8, 8, .95);
   opacity: 0; transition: opacity 0.45s ease;
 }
 .death-vignette.on { opacity: 1; }
+
+/* 濒死晕影：血量 ≤30% 时屏幕四周渐渐压暗，随血量平滑变化。
+   与死亡晕影同一套做法（inset box-shadow 做边缘过渡，不是渐变）；
+   强度只由 JS 改 opacity —— 不要把 box-shadow 写成 inline 字符串，
+   Chromium 下这种 inline inset 阴影有时不重绘（实测不显示）。 */
+.lowhp-vignette {
+  position: fixed; inset: 0; z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
+  pointer-events: none;
+  background: rgba(8, 8, 8, .14);
+  box-shadow: inset 0 0 200px 150px rgba(8, 0, 0, .95);
+  opacity: 0;
+}
 .death-overlay {
   position: fixed; inset: 0; z-index: 900;
   display: flex; align-items: center; justify-content: center;
@@ -322,15 +372,16 @@ body {
 }
 .craft-btn {
   min-width: 56px; padding: 4px 6px; border-radius: 5px; cursor: pointer;
-  border: 2.4px solid #242424; background: #8a8a8a; color: #fff;
+  border: 2.4px solid #a07640; background: #8a8a8a; color: #fff;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-size: 12px; font-weight: 800;
   -webkit-text-stroke: 1.2px #1e1e1e; paint-order: stroke fill;
   transition: transform .08s;
 }
 .craft-btn:active { transform: scale(.95); }
-/* 不足 5 张：灰色 + 略深描边，明确"不可用"，不再只是不能点 */
-.craft-btn:disabled {
-  cursor: default; background: #5a5a5a; border-color: #3a3a3a;
+/* 不足 5 张或合成中：全灰禁用（与合成完毕后的禁用效果一致） */
+.craft-btn:disabled,
+.craft-btn.crafting {
+  cursor: default; background: #5a5a5a; border-color: #6e5030;
   color: #c2c2c2; -webkit-text-stroke-color: #222;
 }
 .craft-chance {

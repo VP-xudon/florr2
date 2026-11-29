@@ -21,7 +21,7 @@ Object.assign(UI, {
     // 地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方
     const nm = document.createElement('div');
     nm.id = 'mmName';
-    nm.textContent = I18N.t('Maps/garden/Name', 'Garden');
+    nm.textContent = I18N.t('Maps/garden/Name');
     document.body.appendChild(nm);
     this.refs.mmName = nm;
     // 悬浮进入二档：按指针位置每帧做矩形判定，不用 mouseenter。
@@ -65,11 +65,12 @@ Object.assign(UI, {
       // 第 1 档显示人物周围的局部视野：Antennae 拉远相机（camZoom < 1）后，
       // 边长与覆盖的瓦片数一起按 1/camZoom 放大，比例尺保持不变。
       // 量化到 0.05 档：阻尼中的 camZoom 每帧都在变，直接进 key 会不断重置 0.6s 过渡。
+      // 尺寸【固定】，只有覆盖范围随相机缩放变化：Antennae 拉远后同样是这么大一块，
+      // 但里面画的地图更多（比例尺 = 屏幕 / 小地图 一致）。
       const zoom = Math.max(0.01, g.camZoom || 1);
       const base = 160 * 0.5;
-      const maxK = Math.max(1, Math.min(W, H) * 0.45 / base);
-      const viewK = clamp(Math.round((1 / zoom) * 20) / 20, 1, maxK);
-      size = base * viewK; span = tile * 6 * viewK;
+      const viewK = clamp(Math.round((1 / zoom) * 20) / 20, 1, 8);
+      size = base; span = tile * 6 * viewK;
       alpha = 1; centered = false; full = false;
     }
     const tx = centered ? (W - size) / 2 : (W - size - 12);

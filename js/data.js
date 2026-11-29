@@ -7,17 +7,63 @@
 
 // 稀有度（用户指定的精确配色，从低到高）：纯色底板，无渐变
 const RARITIES = {
-  common:    { name: I18N.t('Rarities/common/Name', 'Common'),       color: '#7EEF6D', weight: 64    }, // 草绿
-  unusual:   { name: I18N.t('Rarities/unusual/Name', 'Unusual'),     color: '#FFE65D', weight: 24    }, // 淡黄
-  rare:      { name: I18N.t('Rarities/rare/Name', 'Rare'),           color: '#4D52E3', weight: 9     }, // 紫蓝
-  epic:      { name: I18N.t('Rarities/epic/Name', 'Epic'),           color: '#861FDE', weight: 3.2   }, // 紫
-  legendary: { name: I18N.t('Rarities/legendary/Name', 'Legendary'), color: '#DE1F1F', weight: 1.1   }, // 大红
-  mythic:    { name: I18N.t('Rarities/mythic/Name', 'Mythic'),       color: '#1FDBDE', weight: 0.32  }, // 天蓝
-  ultra:     { name: I18N.t('Rarities/ultra/Name', 'Ultra'),         color: '#FF2B75', weight: 0.07  }, // 粉红
-  super:     { name: I18N.t('Rarities/super/Name', 'Super'),         color: '#2BFFA3', weight: 0.02  }, // 荧光绿
-  eternal:   { name: I18N.t('Rarities/eternal/Name', 'Eternal'),     color: '#EEEEEE', weight: 0.004 }  // 苍白（super 上级）
+  common:    { name: I18N.t('Rarities/common/Name'),       color: '#7EEF6D', weight: 64    }, // 草绿
+  unusual:   { name: I18N.t('Rarities/unusual/Name'),     color: '#FFE65D', weight: 24    }, // 淡黄
+  rare:      { name: I18N.t('Rarities/rare/Name'),           color: '#4D52E3', weight: 9     }, // 紫蓝
+  epic:      { name: I18N.t('Rarities/epic/Name'),           color: '#861FDE', weight: 3.2   }, // 紫
+  legendary: { name: I18N.t('Rarities/legendary/Name'), color: '#DE1F1F', weight: 1.1   }, // 大红
+  mythic:    { name: I18N.t('Rarities/mythic/Name'),       color: '#1FDBDE', weight: 0.32  }, // 天蓝
+  ultra:     { name: I18N.t('Rarities/ultra/Name'),         color: '#FF2B75', weight: 0.07  }, // 粉红
+  super:     { name: I18N.t('Rarities/super/Name'),         color: '#2BFFA3', weight: 0.02  }, // 荧光绿
+  eternal:   { name: I18N.t('Rarities/eternal/Name'),     color: '#EEEEEE', weight: 0.004 }  // 苍白（super 上级）
 };
 const RARITY_ORDER = ['common', 'unusual', 'rare', 'epic', 'legendary', 'mythic', 'ultra', 'super', 'eternal'];
+
+// ---------------- 经验 / 等级 ----------------
+// 官方等级表（1~300 级）：LEVEL_XP[i] = 从 (i+1) 级升到 (i+2) 级所需的 XP。
+// 累计值 = 前面所有项之和（官方表里的 Cumulative XP Required 列）。
+// 数据量太大，用紧凑字符串存，启动时 split 一次；游戏运行时只读数组。
+const LEVEL_XP = (
+  '15,170,300,470,630,850,1100,1400,1700,2100,' +
+  '2600,3100,3700,4400,5200,6100,7200,8300,9700,11000,' +
+  '13000,15000,17000,20000,23000,26000,30000,35000,39000,45000,' +
+  '51000,58000,66000,75000,85000,97000,110000,120000,140000,160000,' +
+  '180000,200000,230000,260000,290000,330000,370000,420000,470000,530000,' +
+  '590000,670000,750000,840000,950000,1100000,1200000,1300000,1500000,1700000,' +
+  '1900000,2100000,2400000,2600000,3000000,3300000,3700000,4200000,4600000,5200000,' +
+  '5800000,6500000,7300000,8100000,9100000,10000000,11000000,13000000,14000000,16000000,' +
+  '18000000,20000000,22000000,24000000,27000000,30000000,34000000,38000000,42000000,47000000,' +
+  '52000000,58000000,65000000,73000000,81000000,90000000,100000000,110000000,120000000,140000000,' +
+  '150000000,170000000,190000000,210000000,240000000,260000000,290000000,330000000,360000000,400000000,' +
+  '450000000,500000000,560000000,620000000,690000000,770000000,850000000,950000000,1100000000,1200000000,' +
+  '1300000000,1400000000,1600000000,1800000000,2000000000,2200000000,2500000000,2700000000,3000000000,3400000000,' +
+  '3700000000,4200000000,4600000000,5100000000,5700000000,6300000000,7000000000,7800000000,8700000000,9600000000,' +
+  '11000000000,12000000000,13000000000,15000000000,16000000000,18000000000,20000000000,22000000000,25000000000,27000000000,' +
+  '30000000000,34000000000,37000000000,41000000000,46000000000,51000000000,57000000000,63000000000,70000000000,77000000000,' +
+  '86000000000,95000000000,110000000000,120000000000,130000000000,140000000000,160000000000,180000000000,200000000000,220000000000,' +
+  '240000000000,270000000000,300000000000,330000000000,370000000000,410000000000,450000000000,500000000000,550000000000,610000000000,' +
+  '680000000000,750000000000,840000000000,930000000000,1000000000000,1100000000000,1300000000000,1400000000000,1500000000000,1700000000000,' +
+  '1900000000000,2100000000000,2300000000000,2600000000000,2900000000000,3200000000000,3500000000000,3900000000000,4300000000000,4800000000000,' +
+  '5300000000000,5900000000000,6500000000000,7200000000000,8000000000000,8900000000000,9800000000000,11000000000000,12000000000000,13000000000000,' +
+  '15000000000000,16000000000000,18000000000000,20000000000000,22000000000000,25000000000000,27000000000000,30000000000000,34000000000000,37000000000000,' +
+  '41000000000000,46000000000000,50000000000000,56000000000000,62000000000000,69000000000000,76000000000000,84000000000000,93000000000000,100000000000000,' +
+  '110000000000000,130000000000000,140000000000000,150000000000000,170000000000000,190000000000000,210000000000000,230000000000000,260000000000000,290000000000000,' +
+  '320000000000000,350000000000000,390000000000000,430000000000000,470000000000000,530000000000000,580000000000000,640000000000000,710000000000000,790000000000000,' +
+  '870000000000000,970000000000000,1100000000000000,1200000000000000,1300000000000000,1400000000000000,1600000000000000,1800000000000000,2000000000000000,2200000000000000,' +
+  '2400000000000000,2700000000000000,2900000000000000,3300000000000000,3600000000000000,4000000000000000,4400000000000000,4900000000000000,5400000000000000,6000000000000000,' +
+  '6600000000000000,7300000000000000,8100000000000000,9000000000000000,9900000000000000,11000000000000000,12000000000000000,13000000000000000,15000000000000000,16000000000000000,' +
+  '18000000000000000,20000000000000000,22000000000000000,25000000000000000,27000000000000000,30000000000000000,33000000000000000,37000000000000000,41000000000000000,45000000000000000,' +
+  '50000000000000000,55000000000000000,61000000000000000,68000000000000000,75000000000000000,83000000000000000,92000000000000000,100000000000000000,110000000000000000,120000000000000000'
+).split(',').map(Number);
+
+const XP_MAX_LEVEL = LEVEL_XP.length;      // 300
+
+// 升到下一级所需 XP（1 级 -> 2 级 = LEVEL_XP[0] = 15）。满级返回 Infinity。
+function xpForLevel(level) {
+  const i = Math.max(1, level | 0) - 1;
+  return (i < LEVEL_XP.length) ? LEVEL_XP[i] : Infinity;
+}
+
 
 // 合成成功率表（按【目标稀有度】）——服务端权威计算与客户端显示共用同一份，
 // 不允许在 UI 里另存一份。目标一律由服务端从材料稀有度推导，不采信客户端上报。
@@ -54,7 +100,7 @@ const ENABLED_PETAL_SLUGS = new Set([
   'basic', 'light', 'rose', 'stinger', 'pollen', 'honey', 'peas', 'leaf',
   'faster', 'third_eye', 'web', 'antennae', 'orange', 'missile', 'wax',
   'rice', 'corn', 'wing', 'ant_egg', 'clover', 'glass', 'basil', 'shovel', 'soil',
-  'rock', 'moon_rock', 'dandelion'
+  'rock', 'moon_rock', 'dandelion', 'heavy'
 ]);
 // 不受 reach 模式影响的花瓣（按住空格时轨道半径不放大，保持基础距离）：
 //   rose = 治疗型，延长轨道只会让回血更难命中主角，不计算延长效果。
@@ -309,15 +355,15 @@ const PETAL_RARITY_OVERRIDES = {
   // Shovel（铲子）：没有伤害/血量，只有【装填时间】—— 按稀有度递减（官方表）。
   // 数值只影响 reload；"+2.0s"是遁地时长，写在 PETAL_TRAITS.shovel.burrow.dur。
   shovel: {
-    common:    { dmg: 0, hp: 0, reload: 15.0 },
-    unusual:   { dmg: 0, hp: 0, reload: 13.1 },
-    rare:      { dmg: 0, hp: 0, reload: 11.8 },
-    epic:      { dmg: 0, hp: 0, reload: 10.1 },
-    legendary: { dmg: 0, hp: 0, reload: 8.5 },
-    mythic:    { dmg: 0, hp: 0, reload: 6.9 },
-    ultra:     { dmg: 0, hp: 0, reload: 5.2 },
-    super:     { dmg: 0, hp: 0, reload: 3.6 },
-    eternal:   { dmg: 0, hp: 0, reload: 2.0 },
+    common:    { dmg: 0, hp: 0, reloadTicks: 375 },
+    unusual:   { dmg: 0, hp: 0, reloadTicks: 328 },
+    rare:      { dmg: 0, hp: 0, reloadTicks: 295 },
+    epic:      { dmg: 0, hp: 0, reloadTicks: 252 },
+    legendary: { dmg: 0, hp: 0, reloadTicks: 212 },
+    mythic:    { dmg: 0, hp: 0, reloadTicks: 172 },
+    ultra:     { dmg: 0, hp: 0, reloadTicks: 130 },
+    super:     { dmg: 0, hp: 0, reloadTicks: 90 },
+    eternal:   { dmg: 0, hp: 0, reloadTicks: 50 },
   },
   // Third Eye：装备型饰品，没有伤害/血量，只有 attackRange（reach 模式下多伸出去的距离，px）
   third_eye: {
@@ -342,6 +388,19 @@ const PETAL_RARITY_OVERRIDES = {
     ultra:     { dmg: 16038,  hp: 21870 },
     super:     { dmg: 48114,  hp: 65610 },
     eternal:   { dmg: 144342, hp: 196830 },
+  },
+  // Heavy（重）：重击型花瓣，冷却固定 10s。伤害 / 血量按用户给的表（Rare 起才有卡；
+  // 本作没有 Unique 稀有度，那一档与 Eternal 同值，故不单列）。
+  // rotSpeed = 【隐藏属性】：每张 Heavy 降低 0.4 rad/s 的最大转速，与 Faster 一起求和；
+  // 负值不会被悬浮框显示（tooltip 只渲染 rotSpeed > 0 的行），结算见 Player.recompute。
+  heavy: {
+    rare:      { dmg: 81,    hp: 450,    rotSpeed: -0.4 },
+    epic:      { dmg: 243,   hp: 1350,   rotSpeed: -0.4 },
+    legendary: { dmg: 729,   hp: 4050,   rotSpeed: -0.4 },
+    mythic:    { dmg: 2187,  hp: 12150,  rotSpeed: -0.4 },
+    ultra:     { dmg: 6561,  hp: 36450,  rotSpeed: -0.4 },
+    super:     { dmg: 19683, hp: 109350, rotSpeed: -0.4 },
+    eternal:   { dmg: 59049, hp: 328050, rotSpeed: -0.4 },
   },
   // Moon Rock（月石）：只有 Ultra 起才有；伤害/血量按官方表。
   // radius = 实体碰撞圆半径（px，隐藏属性），逐档 175 / 200 / 225
@@ -481,16 +540,17 @@ const STAT_LABEL_COLORS = {
 //   maxMobRarity           可吸引的最高生物稀有度表
 const PETAL_TRAITS = {
   // —— 8 种启用花瓣的吸附属性（唯一来源，行为层只读它）——
-  basic: { sticky: false },
+  // auraUltra：普通光环门槛是 super/eternal，Basic 在 ultra 就开始冒（唯一的例外，用数据声明）
+  basic: { sticky: false, auraUltra: true },
   light: { sticky: false },
   rose: { sticky: false },
   stinger: { sticky: false },
-  leaf: { reload: 1.8, healOverTime: true, sticky: false },
-  orange: { reload: 1.5, sticky: false },
-  pollen: { reload: 2.0, reloadText: '2.0s + 0.5s', detachAfter: 0.5, sticky: false },
+  leaf: { reloadTicks: 45, healOverTime: true, sticky: false },
+  orange: { reloadTicks: 38, sticky: false },
+  pollen: { reloadTicks: 50, reloadText: '2.0s + 0.5s', detachAfter: 0.5, sticky: false },
   // Peas：固定按 detect 的距离公转（不随模式伸/缩），模式只影响它的特殊效果与判定。
   peas: {
-    reload: 1.5, detachAfter: 0.05, launch: { count: 4, speedK: 1.3, life: 2.0 },
+    reloadTicks: 38, detachAfter: 0.05, launch: { count: 4, speedK: 1.3, life: 2.0 },
     sticky: false, fixedReach: 'detect'
   },
   // Missile（导弹）：常态绕玩家公转、【尖端朝外】；reach 模式加载完成即沿当前轨道角
@@ -499,38 +559,38 @@ const PETAL_TRAITS = {
   // 发射走与 Peas 完全相同的那条链路（launch 能力字段 + 引擎默认 detach），
   // launchRadial 只声明"方向取轨道角"。
   missile: {
-    reload: 1.5, launchMode: 'reach',
+    reloadTicks: 38, launchMode: 'reach',
     launch: { count: 1, speedK: 1.3, life: 2.0 }, launchRadial: true,
     orientOutward: true, noReach: true, orbitK: 0.55, sticky: false
   },
   // 蜜会被生物吸住并贴在表面（吸血式"拉仇恨"的载体），其它花瓣保持轨道运动。
   honey: {
-    reload: 2.0, reloadText: '2.0s + 0.5s', detachAfter: 0.5,
+    reloadTicks: 50, reloadText: '2.0s + 0.5s', detachAfter: 0.5,
     sticky: true, attractMobs: true, holdReloadUntilDeath: true, noDamage: true,
     maxMobRarity: HONEY_MAX_MOB_RARITY
   },
   // Faster：普通攻击花瓣（数值见 PETAL_RARITY_OVERRIDES），额外给主角加最大转速。
   // 它"活泼"的飘动由 PetalFX 的 orbitOffset 注册项实现——数据层不描述表现。
-  faster: { reload: 2.5, sticky: false },
+  faster: { reloadTicks: 62, sticky: false },
   // Third Eye：装备型饰品（accessory）——
   //   · 不进入轨道、没有装填、不参与战斗，固定在人物额头并随朝向转动；
   //   · 同种不可堆叠：装备多个时只有最左边那格生效，其余强制为暗灰未装填态；
   //   · 效果 = reach 模式下把花瓣再向外伸 attackRange 像素（见 PETAL_RARITY_OVERRIDES）。
   // sticky 必须显式声明（特性表完整性断言要求每张启用花瓣都有 boolean）
-  third_eye: { accessory: true, stackable: false, noDamage: true, sticky: false, reload: 0 },
+  third_eye: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0 },
   // Antennae（触角）：装备型饰品（同 Third Eye 的形态：不进轨道、无战斗、固定在人物身上）。
   //   效果 = 视野扩大：bonus.sight（0.10 = 看得远 10%），由相机缩放实现（平滑过渡）。
   //   同种不可堆叠：视野是全局能力，重复装备没有意义（只有最左边那格生效）。
-  antennae: { accessory: true, stackable: false, noDamage: true, sticky: false, reload: 0 },
+  antennae: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0 },
   // Web：reach 模式下脱轨、顺惯性飞出，0.5s 后自毁并原地张开一张网（由 PetalFX 接管）。
   //   web.duration = 网的存在时长（秒）；web.radius 按稀有度在 PETAL_RARITY_OVERRIDES 里。
   //   装填立刻开始（不像 Honey 那样等实体消失），与 Pollen 同款"放下就走"。
-  web: { reload: 3.0, reloadText: '3.0s + 0.5s', detachAfter: 0.05, sticky: false, web: { duration: 10 } },
+  web: { reloadTicks: 75, reloadText: '3.0s + 0.5s', detachAfter: 0.05, sticky: false, web: { duration: 10 } },
   // Wax（蜡块）：装填 30s；加载好【立刻】脱轨（不需要 reach），落在玩家旁边；
   // 卡面跟着实体走，实体死了才重新装填（holdReloadUntilDeath）。
   // noDamage = 不造成伤害；不吸引生物（没有 attractMobs）。
   wax: {
-    reload: 30, reloadText: '30.0s', sticky: false, noDamage: true,
+    reloadTicks: 750, reloadText: '30.0s', sticky: false, noDamage: true,
     autoDetach: true, holdReloadUntilDeath: true
   },
   // Clover（幸运草）：普通攻击花瓣（伤害/血量/幸运都在 PETAL_RARITY_OVERRIDES）。
@@ -539,19 +599,19 @@ const PETAL_TRAITS = {
   // 【同种不可堆叠】（与 Third Eye / Antennae 同口径）：一个玩家只有最左边那格生效。
   // 注意这是"卡不可叠"，不是"效果不可叠"：不同玩家各带一张时，各自那份幸运照常加算
   // （_ambientLuck 是逐玩家求和，见 server.js）。
-  clover: { reload: 2.5, reloadText: '2.5s', sticky: false, stackable: false },
+  clover: { reloadTicks: 62, reloadText: '2.5s', sticky: false, stackable: false },
   // Basil（罗勒）：增疗花瓣 —— 没有伤害、没有血量、也没有碰撞箱；
   // 它不参与战斗结算（noDamage + noHealth + noPush），只挂着给玩家的回血加成（healBonus）。
   // 图层同 Glass（overMobs）：没有碰撞的花瓣画在生物之上，否则会被生物整个盖住。
   basil: {
-    reload: 2.5, reloadText: '2.5s', sticky: false, noDamage: true,
+    reloadTicks: 62, reloadText: '2.5s', sticky: false, noDamage: true,
     noPush: true, noKnockback: true, noHealth: true, overMobs: true
   },
   // Glass（玻璃）：没有碰撞箱（不分离、不被推）、不传递击退、也没有血量；
   // 与生物接触时【单向】结算一次伤害（生物那份打不过来：它没有 health），
   // 然后进入 interval 秒的冷却期，期内不再结算 —— 注意 interval ≠ reload。
   glass: {
-    reload: 2.5, reloadText: '2.5s', sticky: false,
+    reloadTicks: 62, reloadText: '2.5s', sticky: false,
     noPush: true, noKnockback: true, noHealth: true, overMobs: true
   },
   // Soil（泥土）：普通攻击花瓣（伤害/血量按稀有度，见 PETAL_RARITY_OVERRIDES.soil），
@@ -561,7 +621,7 @@ const PETAL_TRAITS = {
   //   · soil.speedMul = 0.75：最大移速 ×0.75，多件【按乘积】叠加。
   // 三个数值都走 PetalFX.bonus -> Player.recompute 求和/求积，行为层不判断 slug。
   soil: {
-    reload: 2.5, reloadText: '2.5s', sticky: false,
+    reloadTicks: 62, reloadText: '2.5s', sticky: false,
     soil: { radius: 5, speedMul: 0.75 }
   },
   // Shovel（铲子）：不参与任何实体碰撞/结算（与 Basil 同口径：noDamage + noHealth +
@@ -571,7 +631,7 @@ const PETAL_TRAITS = {
   //   · 遁地者隐身（生物感知不到、也没有碰撞箱），只留一片灰色阴影。
   // reload 按稀有度递减，在 PETAL_RARITY_OVERRIDES.shovel 里（15.0s -> 2.0s）。
   shovel: {
-    reload: 15.0, reloadText: null, sticky: false,
+    reloadTicks: 375, reloadText: null, sticky: false,
     noDamage: true, noPush: true, noKnockback: true, noHealth: true, overMobs: true,
     burrow: { mode: 'detect', dur: 2.0 }
   },
@@ -579,19 +639,19 @@ const PETAL_TRAITS = {
   // 单个蛋实体死亡 -> 原地召唤一只【玩家阵营】的同等级 Soldier Ant（0.25 尺寸/数值）；
   // 该蛋【不立刻重装填】，等召唤物死亡后才开始 60s 冷却。
   ant_egg: {
-    reload: 60, reloadText: '60.0s', sticky: false, noDamage: true,
+    reloadTicks: 1500, reloadText: '60.0s', sticky: false, noDamage: true,
     summon: { slug: 'soldier_ant', scale: 0.25 },
     holdReloadUntilSummonDead: true
   },
   // Rice：极快装填的普通攻击花瓣
-  rice: { reload: 0.05, reloadText: '0.05s', sticky: false },
+  rice: { reloadTicks: 1, reloadText: '0.05s', sticky: false },
   // Corn：高血量普通攻击花瓣
-  corn: { reload: 7.0, reloadText: '7.0s', sticky: false },
+  corn: { reloadTicks: 175, reloadText: '7.0s', sticky: false },
   // Wing：reach 模式下轨道距离在 [reach, reach + 2.5×天然reach] 之间按三角函数平滑摆动，
   //   周期 2s；自转每秒 2 圈（独立于公转）；自转轴心 = 外边缘圆弧的圆心
   //   （由 wingPivot 在对位时补偿，见 PetalFX）。
   wing: {
-    reload: 3.0, reloadText: '3.0s', sticky: false,
+    reloadTicks: 75, reloadText: '3.0s', sticky: false,
     reachWave: { spanK: 5.0, period: 2.0 },
     selfSpin: TAU * 2,
     // 自转轴心 = 【半月形外边缘那条圆弧的圆心】（用户口径：圆弧要一直落在同一个固定圆上）。
@@ -607,7 +667,11 @@ const PETAL_TRAITS = {
   },
   // Rock（石头）：普通攻击/坦克花瓣（数值见 PETAL_RARITY_OVERRIDES.rock）。
   // 行为与 Basic 完全同一套：轨道 + 实体碰撞 + 双向结算，没有任何专属逻辑。
-  rock: { reload: 3.0, reloadText: '3.0s', sticky: false },
+  rock: { reloadTicks: 75, reloadText: '3.0s', sticky: false },
+  // Heavy（重）：冷却固定 10s（官方表每档都是 10.0s），其余行为与普通花瓣完全一致。
+  // 降低转速的隐藏属性不在这里 —— 它是【数值】（逐档 rotSpeed），走 PETAL_RARITY_OVERRIDES，
+  // 这样 Player.recompute 的求和入口天然把它和 Faster 一起结算。
+  heavy: { reloadTicks: 250, reloadText: '10.0s', sticky: false },
   // Moon Rock（月石）：加载好【立刻】脱轨（autoDetach），在玩家附近随机生成；
   //   · 不绕玩家公转，自己随机游走（selfMove：每 2000 tick 换向、撞墙立刻转向）；
   //   · 卡面跟着实体走，实体死了才重新装填（holdReloadUntilDeath，100s）；
@@ -620,11 +684,11 @@ const PETAL_TRAITS = {
   //   · 命中敌人时给目标叠一层【减疗】状态（每次 +20%，加号叠加、上限 100%，持续 30s），
   //     healDown 只描述数据，扣减统一走 StatusFX.healMul（任何回血来源都生效）。
   dandelion: {
-    reload: 1.0, reloadText: '1.0s', sticky: false, orientOutward: true,
-    healDown: { amount: 0.2, dur: 30, max: 1, cooldown: 1.0 }
+    reloadTicks: 25, reloadText: '1.0s', sticky: false, orientOutward: true,
+    healDown: { amount: 0.2, durTicks: 750, max: 1, cooldown: 1.0 }
   },
   moon_rock: {
-    reload: 100, reloadText: '100.0s', sticky: false,
+    reloadTicks: 2500, reloadText: '100.0s', sticky: false,
     autoDetach: true, holdReloadUntilDeath: true, selfMove: true,
     // 攻击磨损系数：它的碰撞圆半径 175~225，一次会同时压住十几只生物。
     // 磨损是【每只生物每 tick】按最大耐久 0.4% 扣的，叠起来就是 100%/秒
@@ -679,7 +743,7 @@ function buildPetalTypes() {
       spd: (p.stats && p.stats.spd) || 0,
       // 冷却秒数：优先用显式的 reload；否则取 stats.spd（目前只有 Basic 走这条）。
       // 注意 stats.spd 的本义是移动速度修正值（Rose 为 -12），所以有 reload 字段时以它为准。
-      reload: (p.reload != null) ? p.reload : Math.max(0, (p.stats && p.stats.spd) || 0),
+      reloadTicks: Math.round(((p.reload != null) ? p.reload : Math.max(0, (p.stats && p.stats.spd) || 0)) * TICK_HZ),
       reloadText: p.reloadText || null,          // 冷却的展示文本（如 "3.5s + 1.5s"），为空则按 reload 生成
       rarityMultipliers: p.rarityMultipliers || null,  // 稀有度倍率表（仅Basic有）
       rarityStats: p.rarityStats || null,        // 各稀有度数值表（Rose 有：dmg/hp/heal）
@@ -763,8 +827,9 @@ function buildPetalTypes() {
     // 冷却与展示文案同样来自 PETAL_TRAITS。
     // registry 里这些卡没有 reload 字段，若走 stats.spd 回退会取到"移速修正"值，
     // 得到 16s 这种错误冷却 —— 所以冷却必须由数据表显式声明。
-    if (tr.reload != null) t.reload = tr.reload;
+    if (tr.reloadTicks != null) t.reloadTicks = tr.reloadTicks;
     if (tr.reloadText) t.reloadText = tr.reloadText;
+    t.auraUltra = !!tr.auraUltra;      // 高稀有度光环的额外门槛（见 petalHasAura）
     out.push(t);
     PETAL_BY_ID[id] = t;
   }
@@ -775,6 +840,16 @@ function buildPetalTypes() {
 function petalMaxMobRarity(type, rarity) {
   if (!type || !type.maxMobRarity) return null;
   return type.maxMobRarity[rarity] || null;
+}
+
+// 花瓣是否冒【高稀有度光环】：稀有度 ≥ super 一律冒；另外个别类型声明了 auraUltra，
+// 在 ultra 档也冒（当前只有 Basic）。判定只读数据，不按 slug 分支。
+function petalHasAura(type, rarity) {
+  if (!type) return false;
+  const ri = RARITY_ORDER.indexOf(rarity);
+  if (ri < 0) return false;
+  if (ri >= RARITY_ORDER.indexOf('super')) return true;
+  return ri === RARITY_ORDER.indexOf('ultra') && !!type.auraUltra;
 }
 
 // 按稀有度取花瓣数值：优先 rarityStats（整表，如 Rose），其次 rarityMultipliers（倍率表，如
@@ -794,7 +869,7 @@ function petalStatsFor(type, rarity) {
     // 场地型花瓣（Web）：落地网的半径 + 存在时长（0 = 没有这一项）
     radius: o.radius || 0, duration: o.duration || dur,
     // 装填秒数（Shovel 等按稀有度递减的卡）：null = 该稀有度没单独声明
-    reload: (o.reload != null) ? o.reload : null,
+    reloadTicks: (o.reloadTicks != null) ? o.reloadTicks : null,
     // 花朵生命上限加成（Soil 的 Flower Health）：装备时加到主人物身上
     flowerHp: o.flowerHp || 0
   });
@@ -816,7 +891,7 @@ function petalStatsFor(type, rarity) {
       healBonus: s.healBonus || 0,
       radius: (s.radius || 0) * (mult.radius || 1),
       duration: s.duration || dur,
-      reload: null,
+      reloadTicks: null,
       flowerHp: 0
     };
   }
@@ -837,12 +912,16 @@ function petalWearK(body) {
   return (t && t.wearK != null) ? t.wearK : 1;
 }
 
+// 某张卡【按稀有度】的装填秒数 —— 装填计时的唯一入口，也是 tick -> 秒的唯一换算点。
+// 取值顺序：rarityStats[rarity].reloadTicks > type.reloadTicks > stats.spd（注册表给的秒，兜底）。
+// 客户端预测副本与服务端权威副本都读它，两端永远不会各算一套。
 function petalReloadOf(card) {
   const t = card && card.type;
   if (!t) return 0;
   const st = petalStatsFor(t, card.rarity);
-  if (st && st.reload != null) return st.reload;
-  if (t.reload != null) return t.reload;
+  const ticks = (st && st.reloadTicks != null) ? st.reloadTicks
+    : (t.reloadTicks != null ? t.reloadTicks : null);
+  if (ticks != null) return ticks * TICK_DT;      // tick -> 秒
   return Math.max(0, t.spd || 0);
 }
 
@@ -895,6 +974,30 @@ const MOB_RARITY_OVERRIDES = {
     ultra:     { hp: 14580000,   dmg: 7290,  armor: 583, exp: 227398 },
     super:     { hp: 437400000,  dmg: 21870, armor: 583, exp: 13608888 },
     eternal:   { hp: 2624400000, dmg: 65610, armor: 583, exp: 13608888 },
+  },
+  // Dandelion 蒲公英（id 36）：官方表整表写实（障碍型）。
+  //   本体 Health/Damage/Armor/XP + 周边小绒球的 Missile Health/Damage（发射物）。
+  //   Duration（小绒球存活 5s）走 MOB_TRAITS.dandelion.puffSalvo.life。
+  //   本作没有 Unique 档，官方表里 Unique 与 Eternal 同值，故不单列。
+  36: {
+    common:    { hp: 25,        dmg: 15,    armor: 1,   exp: 1,
+                 missileHp: 2.5,       missileDmg: 15,    missileDur: 5 },
+    unusual:   { hp: 93.8,      dmg: 45,    armor: 2,   exp: 1,
+                 missileHp: 12.5,      missileDmg: 45,    missileDur: 5 },
+    rare:      { hp: 337.5,     dmg: 135,   armor: 7,   exp: 3,
+                 missileHp: 62.5,      missileDmg: 135,   missileDur: 5 },
+    epic:      { hp: 1350,      dmg: 405,   armor: 22,  exp: 23,
+                 missileHp: 312.5,     missileDmg: 405,   missileDur: 5 },
+    legendary: { hp: 8100,      dmg: 1215,  armor: 65,  exp: 211,
+                 missileHp: 1562.5,    missileDmg: 1215,  missileDur: 5 },
+    mythic:    { hp: 78975,     dmg: 3645,  armor: 194, exp: 2823,
+                 missileHp: 7812.5,    missileDmg: 3645,  missileDur: 5 },
+    ultra:     { hp: 3645000,   dmg: 10935, armor: 583, exp: 120569,
+                 missileHp: 39062.5,   missileDmg: 10935, missileDur: 5 },
+    super:     { hp: 109350000, dmg: 32805, armor: 583, exp: 7133325,
+                 missileHp: 195312.5,  missileDmg: 32805, missileDur: 5 },
+    eternal:   { hp: 656100000, dmg: 98415, armor: 583, exp: 7133325,
+                 missileHp: 976562.5,  missileDmg: 98415, missileDur: 5 },
   },
   // Baby Ant 幼蚁（id 5）：官方表整表写实（Passive，被打了才反击）。
   5: {
@@ -1051,7 +1154,7 @@ const MOB_TRAITS = {
   soldier_ant: { speed: 'player', follow: { start: 420, stop: 240 }, sizeTier: -1 },
   // 工蚁：与人蚁同一套移速口径（用户要求"速度属性和 Soldier Ant 相同"）；
   // 阵营走 registry（Neutral）= 中立，被打了才反击 —— 不要在这里加仇恨/追击字段。
-  worker_ant: { speed: 'player', sizeTier: -1 },
+  worker_ant: { speed: 'player', sizeTier: -1, antRole: 'worker' },
   // 幼蚁：Passive（不会主动生成仇恨），移速走 registry 默认值。
   // 体型校正：主体球（唯一体节）的直径要对齐同级 Worker 的【第一体节（较大的那个球）】。
   // 素材内球径（各自 viewBox 归一化宽度）：Baby 0.8678 / Worker 大球 0.7346，
@@ -1059,7 +1162,7 @@ const MOB_TRAITS = {
   baby_ant: { sizeScale: 0.8465, sizeTier: -1 },
   // Ant Egg 蚁卵（生物）：障碍型 —— 速度 0（Mob 构造据此判定 obstacle）、
   // 无穷重量（immovable）：不被推挤、不吃击退，位置固定。
-  ant_egg: { speed: 0, chaseMult: 0, immovable: true },
+  ant_egg: { speed: 0, chaseMult: 0, immovable: true, onDeath: 'spawnEggAvenger' },
   // Queen Ant 蚁后：移速与兵蚁同一口径；AI 在 ai.js 的 'queen_ant' 里，
   // 产卵参数是【属性】而不是第二套 AI（服务端消费 queenEggReq）。
   queen_ant: {
@@ -1068,7 +1171,8 @@ const MOB_TRAITS = {
     // 体型对齐：以【头部第一节圆】为标准，和兵蚁同级头一样大。
     // 素材里 蚁后头径 40.83 / viewBox 84.361 = 0.4840，兵蚁头径 29.17 / 44.027 = 0.6626，
     // 所以等比放大 0.6626 / 0.4840 ≈ 1.369（否则整只蚁后看起来比兵蚁还小）。
-    sizeScale: 1.369,
+    // 再 ×2：蚁后要明显比兵蚁大一圈（用户要求"大小变为现在的 2x"）。
+    sizeScale: 1.369 * 2,
     queen: { minRarity: 'rare', max: 7, eggCd: 1.5, hatch: 1.0 }
   },
   // Rock 石头：障碍型生物 —— 速度 0 + 无穷重量（同 Ant Egg），位置永远不动。
@@ -1078,6 +1182,41 @@ const MOB_TRAITS = {
   //   sizeScale：与同稀有度虫子同一体型口径（半径 = 基础视觉半径）。
   rock: {
     speed: 0, immovable: true, sizeScale: 1.0
+  },
+  // Dandelion 蒲公英（生物）：障碍型（速度 0 + 无穷重量），原地不动。
+  //   · 碰撞箱 = 素材里【中心本体那个圆】的矢量提取（assets/crbs/mobs/36.crb），
+  //     周边的 10 个小绒球不算碰撞体（它们是发射物）；
+  //   · 本体挨打时【按顺序依次】发射周边小绒球（一击致死则一次性全发），
+  //     小绒球直直朝外飞、与同级 Hornet 导弹同速、5s 后消失；
+  //   · 本体与小绒球碰到敌对阵营都给一层【减疗】（与花瓣版 Dandelion 同一套状态）。
+  //   puffSalvo 是【数据】：引擎只看有没有这个字段，不判断 slug。
+  //   几何全部来自 assets/mobs/36.svg 的矢量实测（viewBox 73.462 为分母）：
+  //     本体圆 R=17.7、绒球 R=7、绒球中心距=30、辐条内端=16.6、辐条宽=4.667
+  dandelion: {
+    // sizeScale 2.0：本体 + 绒球 + 辐条整体放大一倍（几何都按 drawSize 换算，一起变）。
+    // 碰撞半径同步变大（diam = 基础直径 × sizeScale），否则会出现"看得见打不到"。
+    speed: 0, immovable: true, sizeScale: 2.0,
+    puffSalvo: {
+      count: 10,
+      phaseDeg: 225,          // 第 0 颗的方向（素材实测：225° 起、每 36° 一颗）
+      stepDeg: 36,
+      bodyR: 0.24092,         // 17.7 / 73.462（绘制半径，× drawSize）
+      puffR: 0.09529,         // 7 / 73.462
+      puffDist: 0.40837,      // 30 / 73.462（绒球中心到本体中心）
+      spokeR0: 0.22600,       // 16.6 / 73.462（辐条内端）
+      spokeW: 0.06353,        // 4.667 / 73.462
+      // 辐条（黑色柄）：从 spokeR0 到 puffDist。发射时【断开】：
+      // 外层跟着绒球飞走（flying puff 背后的那截），内层留在本体上（残留黑柄）。
+      stemLen: 0.18237,       // (30 - 16.6) / 73.462
+      stubK: 0.35,            // 残留在本体上的比例上限（0.35 = 根部留一小截）
+      // 每根残留柄的长度在 [stubKMin, stubK] 之间按【序号哈希】取值：
+      // 两端用同一个哈希算，不需要额外下发数据；上限就是原来的 0.35，不会更长。
+      stubKMin: 0.10,
+      fireIntervalTicks: 13,  // 第一次受伤后，每隔 13 ticks（≈0.5s）依次发射一颗（不会停）
+      speedK: 1.3,            // × PLAYER_BASE_SPEED（与同级 Hornet 导弹完全一致）
+      life: 5,                // 小绒球存活时间（秒）
+      healDown: { amount: 0.2, durTicks: 750 }
+    }
   },
   // Ant Hole 蚁穴：障碍型（速度 0 + 无穷重量），原地不动。
   // passWith = 蚂蚁家族与它【没有碰撞】：从洞里爬出来的蚂蚁可以直接踩在洞上。
@@ -1092,6 +1231,10 @@ const MOB_TRAITS = {
     // 蚁穴本身按权重参与 garden 组的轮盘（见 MOB_GROUPS），全图期望 7~8 个；
     // 这里只兜住"一整局一个都没随机到"的极小概率，不是"每个生成区保底一只"。
     spawnMin: 1,
+    // 蚁穴需要每 tick 推进（受伤放怪）；受伤时调用服务端的 antHoleHurt。
+    // 系统代码只读这两个字段，不再写 `slug === 'ant_hole'`。
+    holeTick: true,
+    onHurt: 'antHoleHurt',
     passWith: ['baby_ant', 'worker_ant', 'soldier_ant', 'queen_ant', 'ant_egg'],
     hole: {
       step: 0.07,
@@ -1226,8 +1369,17 @@ function buildMobTypes() {
       chaseMult: (mt.chaseMult != null) ? mt.chaseMult : null,   // null = 通用追击倍率
       wanderFactor: (mt.wanderFactor != null) ? mt.wanderFactor : 1,
       hideHpBar: !!mt.hideHpBar,
+      // 生命周期钩子：数据表声明"受伤/死亡时调哪个服务端行为"，系统代码按名字分派，
+      // 不再写 `m.type.slug === 'xxx'`。新增物种行为 = 数据加一行 + 加一个方法。
+      onHurt: mt.onHurt || null,
+      onDeath: mt.onDeath || null,
+      holeTick: !!mt.holeTick,
+      antRole: mt.antRole || null,
       // 弹幕型（Hornet）：每次射击后的冷却秒数，按稀有度给（common 3 → eternal 0.8）
       shootCd: mt.shootCd || null,
+      // 受伤齐射（Dandelion）：{ count, phaseDeg, stepDeg, puffDist…, life, healDown }
+      // 纯数据：引擎只问"有没有这个字段"，不判断 slug。
+      puffSalvo: mt.puffSalvo || null,
       // 产卵型（Bumble Bee）：每 pollenEvery 秒在尾部生一颗同等级 Pollen（0 = 不产）
       pollenEvery: mt.pollenEvery || 0,
       missileHp: 0, missileDmg: 0, missileDur: 0
@@ -1251,6 +1403,17 @@ const MOB_TYPES = _mobs.list;
 const PETAL_BY_ID = _petals.byId;
 const MOB_BY_ID = _mobs.byId;
 
+// slug -> 类型 的索引：系统代码里"按名字取一个类型"一律走这里，
+// 不再写 `XXX_TYPES.find(t => t.slug === 'yyy')`（线性扫全表，而且满屏都是特判的样子）。
+// 表在构建期一次性建好；运行期只读。
+const PETAL_BY_SLUG = Object.create(null);
+for (const t of PETAL_TYPES) if (t && t.slug) PETAL_BY_SLUG[t.slug] = t;
+const MOB_BY_SLUG = Object.create(null);
+for (const t of MOB_TYPES) if (t && t.slug) MOB_BY_SLUG[t.slug] = t;
+
+function petalTypeOf(slug) { return (slug && PETAL_BY_SLUG[slug]) || null; }
+function mobTypeOf(slug) { return (slug && MOB_BY_SLUG[slug]) || null; }
+
 // Bumble Bee 尾部产出的 Pollen：它是【静止的敌对实体】，走生物实体链路。
 // 客户端 _applySnap 用 MOB_BY_ID[typeId] 建视图，所以必须在这里正式登记一个类型，
 // 否则服务端生成了、快照也发了，客户端却因为找不到 typeId 直接 continue -> 永远看不见。
@@ -1259,7 +1422,7 @@ const POLLEN_SHOT_TYPE = {
   id: POLLEN_SHOT_ID, slug: 'pollen_shot',
   // 名字同样走 i18n（Mobs/pollen_shot/*，见 js/i18n-extra.js）：
   // 它是「生物实体」而不是花瓣，不能借 Petals/pollen 的词条。
-  name: I18N.t('Mobs/pollen_shot/Name', 'Pollen'),
+  name: I18N.t('Mobs/pollen_shot/Name'),
   svg: 'pollen', artSvg: 'pollen', type: 'Hostile',
   tier: 1, hp: 1, dmg: 0, armor: 0, exp: 0, speed: 0,
   sizeScale: 0.5, hideHpBar: true,
@@ -1308,8 +1471,13 @@ const MOB_DROP_ITEMS = {
   // Spider / 蜘蛛：Faster + Web + Third Eye（Magic Eye 是 Third Eye 的魔法变种，仅登记不显示）
   spider: ['faster', 'web', 'third_eye', 'magic_eye'],
   bumble_bee: ['honey', 'pollen', 'wax'],
+  // Rock 岩石（障碍型生物）：Rock + Heavy + Moon Rock（官方 Wiki 三个页签，
+  // 三张专属表见 MOB_DROP_TABLE_MOB.rock）。顺序 = 悬浮框展示顺序 = 掷骰顺序。
+  rock: ['rock', 'heavy', 'moon_rock'],
   // Hornet / 黄蜂：Missile + Orange + Antennae（Magic Missile 是魔法变种，仅登记不显示）
-  hornet: ['missile', 'orange', 'antennae', 'magic_missile']
+  hornet: ['missile', 'orange', 'antennae', 'magic_missile'],
+  // Dandelion 蒲公英（生物）：只掉花瓣形式的 Dandelion（官方 Wiki 单页签）
+  dandelion: ['dandelion']
 };
 
 // 个别生物的每种掉落物有【各自】的稀有度分布。蜜蜂的 Stinger / Pollen / Honey 是三张不同的表：
@@ -1623,6 +1791,55 @@ const MOB_DROP_TABLE_MOB = {
           super:     [['mythic', 0.127], ['ultra', 0.873]],
           eternal:   [['mythic', 0.127], ['ultra', 0.873]],
         }
+      },
+      // Rock 岩石（id 1）：官方 Wiki 的 Rock / Heavy / Moon Rock 三个页签。
+      // 行 = 生物稀有度，列 = 掉落物稀有度；空格子 = 这一档不掉这件。
+      // 三件各自独立掷骰（见 rollMobDrops），所以一次死亡可能同时掉多件。
+      rock: {
+        // Rock：本体，从 Common 档就有
+        rock: {
+          common:    [['common', 0.455], ['unusual', 0.101]],
+          unusual:   [['common', 0.613], ['unusual', 0.348]],
+          rare:      [['common', 0.014], ['unusual', 0.883], ['rare', 0.103]],
+          epic:      [['unusual', 0.197], ['rare', 0.727], ['epic', 0.076]],
+          legendary: [['rare', 0.207], ['epic', 0.763], ['legendary', 0.031]],
+          mythic:    [['epic', 0.212], ['legendary', 0.783], ['mythic', 0.005]],
+          ultra:     [['legendary', 0.498], ['mythic', 0.500], ['ultra', 0.002]],
+          super:     [['mythic', 0.539], ['ultra', 0.461]],
+          eternal:   [['mythic', 0.539], ['ultra', 0.461]],
+        },
+        // Heavy：Rare 起才有（Common / Unusual 档石头不掉 Heavy）
+        heavy: {
+          rare:      [['rare', 0.035]],
+          epic:      [['rare', 0.392], ['epic', 0.026]],
+          legendary: [['rare', 0.591], ['epic', 0.399], ['legendary', 0.010]],
+          mythic:    [['epic', 0.596], ['legendary', 0.402], ['mythic', 0.002]],
+          ultra:     [['legendary', 0.792], ['mythic', 0.207], ['ultra', 0.001]],
+          super:     [['mythic', 0.814], ['ultra', 0.186]],
+          eternal:   [['mythic', 0.814], ['ultra', 0.186]],
+        },
+        // Moon Rock：官方页签只有 Ultra 一列 —— 即"任何 Ultra 及以上的石头都掉【Ultra】月石"，
+        // 概率随石头稀有度上升（0.01% -> 2%）。
+        moon_rock: {
+          ultra:     [['ultra', 0.0001]],
+          super:     [['ultra', 0.020]],
+          eternal:   [['ultra', 0.020]],
+        }
+      },
+      // Dandelion 蒲公英（生物）：只掉花瓣形式的 Dandelion（官方 Wiki 单页签）。
+      // 行 = 生物稀有度，列 = 掉落花瓣稀有度；空格子 = 这一档不掉。
+      dandelion: {
+        dandelion: {
+          common:    [['unusual', 0.194]],
+          unusual:   [['unusual', 0.579]],
+          rare:      [['unusual', 0.805], ['rare', 0.195]],
+          epic:      [['unusual', 0.039], ['rare', 0.815], ['epic', 0.146]],
+          legendary: [['rare', 0.043], ['epic', 0.897], ['legendary', 0.060]],
+          mythic:    [['epic', 0.045], ['legendary', 0.946], ['mythic', 0.009]],
+          ultra:     [['legendary', 0.248], ['mythic', 0.748], ['ultra', 0.005]],
+          super:     [['mythic', 0.290], ['ultra', 0.710]],
+          eternal:   [['mythic', 0.290], ['ultra', 0.710]],
+        }
       }
     };
   })()
@@ -1858,18 +2075,44 @@ const MOB_GROUPS = {
            ['ant_hole', 0.05]]
 };
 
+// 全图附加权重：不管区里写了什么物种，轮盘上都【再加】这一份。
+// 数值口径 = 石头（rock）在 garden 组里的基准权重 0.5：
+//   · ant_hole  += 0.4 × 0.5 = 0.2   （蚁穴）
+//   · dandelion += 1.0 × 0.5 = 0.5   （蒲公英，与石头等权）
+// 只作用于"确实会刷怪的区"（_noSpawn 区仍然不刷）。
+const SPAWN_ROCK_WEIGHT = 0.5;
+const SPAWN_GLOBAL_BONUS = {
+  ant_hole: SPAWN_ROCK_WEIGHT * 0.4,
+  dandelion: SPAWN_ROCK_WEIGHT * 1.0
+};
+
+// 把全图附加权重并进某个区的物种表（已有该物种就加权重，没有就追加一条）。
+function applySpawnBonus(list) {
+  if (!list) return list;
+  for (const slug in SPAWN_GLOBAL_BONUS) {
+    const add = SPAWN_GLOBAL_BONUS[slug];
+    if (!(add > 0)) continue;
+    const t = MOB_TYPES.find((m) => m.slug === slug);
+    if (!t) continue;
+    const it = list.find((x) => x.type === t);
+    if (it) it.weight += add;
+    else list.push({ type: t, weight: add });
+  }
+  return list;
+}
+
 // 兜底物种（生成区解析不出任何有效物种时使用）
 const DEFAULT_SPAWN_SLUG = 'ladybug';
 
 // 难度 -> 稀有度。difficulty 由地图生成区提供（实测 -5 ~ 75）：
 // 每个稀有度有一个"门槛"，难度超过门槛越多，掷中的概率越接近 1（S 型曲线）。
 // 所以出生区(-5~0)几乎只有 common/unusual，高难区才会有 legendary 以上。
-const RARITY_DIFF_T = [0, 6, 14, 24, 38, 55, 75];   // unusual..super 的门槛
+const RARITY_DIFF_THRESHOLD = [0, 6, 14, 24, 38, 55, 75];   // unusual..super 的门槛
 function rollMobRarityByDifficulty(diff) {
   const d = isFinite(diff) ? diff : 0;
   let idx = 0;
-  for (let r = 0; r < RARITY_DIFF_T.length; r++) {
-    const p = 1 / (1 + Math.exp(-(d - RARITY_DIFF_T[r]) / 6));
+  for (let r = 0; r < RARITY_DIFF_THRESHOLD.length; r++) {
+    const p = 1 / (1 + Math.exp(-(d - RARITY_DIFF_THRESHOLD[r]) / 6));
     if (Math.random() >= p) break;
     idx = r + 1;
   }
@@ -1914,7 +2157,7 @@ function applyLuckToRarity(rarity, luck) {
 // 会被跳过并在控制台提示一次；蚂蚁全家（ant_hole / queen_ant / ant_egg / soldier_ant /
 // worker_ant / baby_ant）与障碍型 Rock 都已收录。
 // 蜈蚣 slug = registry 英文名小写转下划线："Centipede" -> "centipede"（id 12）
-const SPAWNABLE_MOB_SLUGS = new Set(['ladybug', 'bee', 'bumble_bee', 'centipede', 'spider', 'hornet', 'soldier_ant', 'worker_ant', 'baby_ant', 'ant_egg', 'queen_ant', 'ant_hole', 'rock']);
+const SPAWNABLE_MOB_SLUGS = new Set(['ladybug', 'bee', 'bumble_bee', 'centipede', 'spider', 'hornet', 'soldier_ant', 'worker_ant', 'baby_ant', 'ant_egg', 'queen_ant', 'ant_hole', 'rock', 'dandelion']);
 
 // 地图（官方导出的 .tmj）里的名字 → 物种 slug。
 // 兵蚁在 TMJ 里的旧写法是 ant_soldier（"兵蚁"词序），而官方英文名是 Soldier Ant（slug = soldier_ant），

@@ -1,0 +1,643 @@
+// net/combat.js — 战斗结算与掉落（LocalServer 的 mixin）
+//
+// 覆盖：固定步长的战斗结算 -> 命中/护甲/击退 -> 死亡 -> 经验 -> 按玩家分发掉落 -> 拾取。
+// 全是"读实体状态、改实体状态、发事件"的逻辑，没有自己的成员；
+// 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例。
+// 新增/修改战斗或掉落规则只改这个文件（别再往 server.js 里加 _hitMob / _distributeDrops 之类）。
+
+const CombatSystem = {
+// 5) 战斗结算：固定 25 tick/s（SNAP_DT）
+sysCombat(dt) {
+  this._combatAcc += dt;
+  while (this._combatAcc >= SNAP_DT) {
+    this._combatAcc -= SNAP_DT;
+    this._combatTick();
+  }
+},
+
+// 花瓣 vs 生物【实体分离】的"生物一侧"：生物被推出花瓣轮廓。
+//   · 反质量份额：花瓣越重，生物让得越多（与实体推挤 physicsPush 同一套权重）；
+//   · 保留 PETAL_CONTACT_SKIN 的穿透量：推成"刚好相切"下一 tick 判不到接触，
+//     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
+//   · 单帧位移封顶 16px：一发把巨型生物"弹开半张屏"是错的，其余的下一帧继续；
+//   · 被刚性粘合的链节不动：它们的位置每步末尾由 _solveChains 按轨迹重摆，
+//     推了会被立刻覆盖，只会产生"被推开又拉回"的高频抖动。
+_separateMobFromPetal(m, b, hit) {
+  if (!m || !hit || hit.depth <= PETAL_CONTACT_SKIN) return;
+  // 没有碰撞箱的花瓣（Glass）：生物不被它推开（花瓣一侧同样跳过，见 Player._separatePetalFromMobs）
+  if (b.card && b.card.type && b.card.type.noPush) return;
+  if (m._chainLocked) return;
+  const invP = 1 / (b.weight || 1);
+  const invM = 1 / (m.weight || 1);
+  const shareM = invM / ((invP + invM) || 1);
+  // 落位型实体（Wax）是不可推动的障碍：单帧分离上限提高到 40px，
+  // 低于生物单帧位移时会靠持续挤压穿过去。
+  const cap = b.anchor ? 40 : 16;
+  const push = Math.min((hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareM, cap);
+  if (push > 0) { m.x -= hit.nx * push; m.y -= hit.ny * push; }
+},
+
+// src = 伤害来源（缺省 = 玩家）。仇恨是按"谁打的"记账的：花瓣/花朵本体的伤害就是玩家，
+// 但召唤物打敌人时来源是那只召唤物、敌人打召唤物时来源是那只敌人 ——
+// 一律记在玩家头上会让召唤物把自己的主人当成最恨的目标（真正的"莫名丢仇恨"）。
+_hitMob(m, toMob, src) {
+  if (toMob <= 0) return false;
+  const from = src || this.player;
+  const r = m.hurt(toMob, from);
+  if (r.applied > 0) {
+    // 蚁穴挨打：工蚁转敌对 + 按血量批次补员（40 只的总量与占比由池子保证）
+    // 受伤钩子由数据声明（MOB_TRAITS.ant_hole.onHurt = 'antHoleHurt'）。
+    // 方法名不带下划线，实际实现是 _antHoleHurt —— 两种写法都接受。
+    if (m.type && m.type.onHurt) this._mobHook(m, m.type.onHurt);
+    // 受伤齐射（Dandelion）：数据驱动，有 puffSalvo 就有这个能力，引擎不判断物种。
+    // 【只有打本体才会触发】—— 绒球被打掉走的是投射物结算，不会走到这里。
+    // 第一次受伤只是"上表"：之后每 fireInterval 秒依次发射一颗，直到全部发完（不会停）。
+    if (m.type && m.type.puffSalvo && typeof MobFX !== 'undefined' && MobFX.armPuffs) {
+      MobFX.armPuffs(m);
+    }
+    // 伤害榜 / 掉落归属只统计玩家本人造成的伤害
+    if (Number.isFinite(toMob) && from && from.sess) {
+      if (m.lastHitByPlayer) m.lastHitByPlayer.set(from, r.applied);   // 最近一击（Orange 用）
+      if (m.dmgByPlayer) m.dmgByPlayer.set(from, (m.dmgByPlayer.get(from) || 0) + r.applied);
+    }
+    m.pendDmg = (m.pendDmg || 0) + r.applied;
+    if (!(m.dmgTextT > 0)) {
+      // 飘字聚合窗口：每 tick 结算一次，若逐 tick 弹字会被刷屏（25 条/秒），
+      // 这里聚合成 0.12s 一条 —— 数值是该窗口内【真实累计】的伤害。
+      m.dmgTextT = 0.12;
+      (this._dmgList || (this._dmgList = [])).push(m);   // 见 _combatTick 末尾
+    }
+  }
+  if (r.killed) {
+    // 击杀：立刻把累计真实伤害作为一条飘字弹出（不等聚合窗口），再发击杀事件
+    this._flushDmg(m);
+    // 经验：击杀【敌对】生物给 XP（玩家阵营的召唤物不给）。等级/经验是服务端权威，
+    // 客户端只读快照里的 xp/level/xpNext 渲染进度条。
+    if (from && from.sess && m.faction !== 'player' && !m.isSummon) this._grantXp(from, m);
+    // 掉落：按玩家【各自】掷骰分发（见 _distributeDrops）。
+    // 客户端不再自己 roll，也不会看到别人那一份。
+    this._distributeDrops(m);
+    // Super 及以上：全服系统公告（伤害榜榜首 + 稀有度配色）
+    this._announceBossKill(m);
+    // Ant Egg（生物）被击碎：50% 原地召出复仇幼蚁（蚁后产的无敌卵不算）
+    // 死亡钩子同样由数据声明（MOB_TRAITS.ant_egg.onDeath）；蚁后产的无敌卵不触发
+    if (m.type && m.type.onDeath && !m.queenEgg) this._mobHook(m, m.type.onDeath);
+    this._events.push({
+      kind: 'kill', id: m.netId, mobId: (m.type.id != null ? m.type.id : m.name),
+      level: m.level, rarity: m.rarity,
+      chain: !!m.chainLong,                // 超长蜈蚣的节：客户端据此追加【隐藏掉落】
+      // 玩家阵营的生物（Ant Egg 召唤物）不产生任何掉落物
+      noDrop: (m.faction === 'player'),
+      x: m.x, y: m.y                       // 掉落物出现在生物死亡位置
+    });
+  }
+  return !!(r.killed);
+},
+
+// 掉落分发：每个玩家【各自】掷一份骰子（看到的掉落不同），但要满足两条门槛：
+//   1. 对这只生物造成的伤害 ≥ 其最大血量的 DROP_MIN_DMG_RATIO（3%）—— 防"躺赢"；
+//   2. 在伤害榜前 DROP_TOP_N（20）名 —— 防"人太多、资源不够分"。
+// 伤害来源用 m.lastHitByPlayer（只记玩家本人造成的真实伤害），比 threat 干净
+//（threat 里混着蜜的 1e9 假仇恨）。
+_distributeDrops(m) {
+  if (!m || !m.type) return;
+  if (m.faction === 'player') return;                      // 召唤物不掉落
+  // 用【累计伤害】表；老实体没有这张表时退回 lastHitByPlayer
+  const acc = m.dmgByPlayer || m.lastHitByPlayer;
+  if (!acc || !acc.size) return;
+  const list = [];
+  for (const [p, dmg] of acc) {
+    if (!p || !p.sess) continue;
+    list.push({ p, dmg });
+  }
+  if (!list.length) return;
+  list.sort((a, b) => b.dmg - a.dmg);
+  const minDmg = (m.maxHp || 0) * DROP_MIN_DMG_RATIO;
+  const n = Math.min(list.length, DROP_TOP_N);
+  for (let i = 0; i < n; i++) {
+    const it = list[i];
+    if (it.dmg < minDmg) break;                            // 已按伤害降序：后面只会更少
+    const drops = this._rollDrops(m, it.p, it.p.sess.id);
+    if (drops) this._event(it.p.sess, { kind: 'drops', drops, x: m.x, y: m.y });
+  }
+},
+
+// 单次掷骰：服务端掷好并登记"认领表"。每个 id 只能被【登记它的那位玩家】认领。
+// 认领表有存活时间：掉落到期消失后记录自动失效，不会无限增长。
+_rollDrops(m, from, ownerId) {
+  if (!m || !m.type) return null;
+  if (m.faction === 'player') return null;                 // 召唤物不掉落
+  const mobId = (m.type.id != null ? m.type.id : m.name);
+  const magician = !!(from && from.magician);
+  let got = (typeof rollMobDrops === 'function') ? (rollMobDrops(mobId, m.rarity, magician) || []) : [];
+  // 超长蜈蚣的隐藏掉落：与普通掉落并存，独立掷骰
+  if (m.chainLong && typeof CHAIN_LONG_DROPS !== 'undefined') {
+    const art = (typeof petalArtOf === 'function') ? petalArtOf('basic') : null;
+    for (const hd of CHAIN_LONG_DROPS) {
+      if (Math.random() < hd.chance) {
+        got.push({
+          slug: 'basic', svg: art ? art.svg : null, name: art ? art.name : 'Basic',
+          rarity: hd.rarity, chance: hd.chance
+        });
+      }
+    }
+  }
+  if (!got.length) return null;
+  if (!this._dropClaims) this._dropClaims = new Map();
+  const out = [];
+  for (const it of got) {
+    const type = (typeof PETAL_TYPES !== 'undefined')
+      ? PETAL_TYPES.find((t) => t && t.slug === it.slug) : null;
+    if (!type) continue;
+    const id = (this._dropSeq = (this._dropSeq || 0) + 1);
+    this._dropClaims.set(id, {
+      key: type.key + '|' + it.rarity,
+      x: m.x, y: m.y,
+      owner: (ownerId == null) ? null : ownerId,           // 只有掷出这份掉落的玩家能捡
+      exp: this.t + DROP_CLAIM_TICKS * TICK_DT
+    });
+    out.push({ id, slug: it.slug, svg: it.svg, rarity: it.rarity, chance: it.chance });
+  }
+  return out.length ? out : null;
+},
+
+// 拾取：只认服务端登记过的 id，且必须离掉落点足够近。
+// 回执带整份新背包，客户端直接覆盖镜像（与 inv 请求同一条口径）。
+pickup(ids, sessId) {
+  const sess = this.session(sessId);
+  const p = sess && sess.player;
+  if (!p || !Array.isArray(ids) || !this._dropClaims) return null;
+  let n = 0;
+  for (const id of ids) {
+    const rec = this._dropClaims.get(id);
+    if (!rec) continue;                                   // 已被拿走 / 已过期
+    // 归属校验用【解析后的会话 id】：单机 handleRequest 不带 sessId（解析为主会话），
+    // 直接比原始参数会把单机玩家自己的掉落也挡掉。
+    if (rec.owner != null && rec.owner !== sess.id) continue;   // 别人那份掉落，捡不了
+    if (rec.exp < this.t) { this._dropClaims.delete(id); continue; }
+    const dx = rec.x - p.x, dy = rec.y - p.y;
+    if (dx * dx + dy * dy > DROP_PICK_RANGE * DROP_PICK_RANGE) continue;
+    this._dropClaims.delete(id);
+    this._invSet(sess, rec.key, this._invCount(sess, rec.key) + 1);
+    n++;
+  }
+  return { picked: n, inventory: this._invSnapshot(sess) };
+},
+
+// 击杀给经验 + 升级结算（服务端权威）。
+// 经验表见 js/data.js 的 LEVEL_XP（官方 1~300 级，xpForLevel(level) = 升下一级所需）。
+_grantXp(p, m) {
+  const rs = (m.type && m.type.rarityStats) ? m.type.rarityStats[m.rarity] : null;
+  const gain = Math.max(1, Math.round((rs && rs.exp) || 0));
+  p.xp = (p.xp || 0) + gain;
+  let up = 0;
+  while (p.level < XP_MAX_LEVEL) {
+    const need = xpForLevel(p.level);
+    if (!(p.xp >= need)) break;
+    p.xp -= need;
+    p.level++;
+    up++;
+  }
+  p.xpNext = xpForLevel(p.level);
+  if (!Number.isFinite(p.xpNext)) { p.xpNext = 0; p.xp = 0; }   // 满级：不再累积
+  if (up > 0) this._event(p.sess, { kind: 'levelUp', level: p.level, up });
+},
+
+// Super / Eternal 生物被击杀 -> 全服系统公告：
+//   "A(An) <Rarity> <MobName> was destroyed by <PlayerName>"
+//   · 稀有度、生物名与正文一样取自被击杀生物；
+//   · 玩家名 = 伤害榜榜首（threat 里累计真实伤害最高者；蜜是拉仇恨的假数据，排除）；
+//   · 文字颜色 = 被击杀生物的稀有度色（客户端 Chat 用 ev.color）。
+_announceBossKill(m) {
+  if (!m) return;
+  const ri = RARITY_ORDER.indexOf(m.rarity);
+  if (ri < RARITY_ORDER.indexOf('super')) return;      // 只播报 super / eternal
+  if (m.segIdx != null && !m.isHeadSeg) return;        // 多节生物只有头节播报
+  let top = null, best = -1;
+  for (const t of m.threat || []) {
+    if (!t.ent || t.ent.honey) continue;               // 蜜不是伤害来源
+    if (t.dmg > best) { best = t.dmg; top = t.ent; }
+  }
+  const killer = (top && top.name) ? top.name : 'Guest';
+  const rarName = I18N.t('Rarities/' + m.rarity + '/Name', m.rarity);
+  const mobName = m.name || (m.type && m.type.name) || 'Mob';
+  const art = /^[aeiou]/i.test(rarName) ? 'An' : 'A';
+  const color = (typeof RARITIES !== 'undefined' && RARITIES[m.rarity])
+    ? RARITIES[m.rarity].color : '#fff';
+  this._events.push({
+    kind: 'sys', channel: 'global', color,
+    text: I18N.tf('Chat/Sys/BossDestroyed',
+      { 0: art, 1: rarName, 2: mobName, 3: killer },
+      art + ' ' + rarName + ' ' + mobName + ' was destroyed by ' + killer)
+  });
+},
+
+// 把某个怪在聚合窗口内累计的真实伤害作为一条飘字事件发出（普通命中也要有伤害反馈，
+// 之前只在击杀分支 push -> 所以"只有死亡才显示那一击"）。
+_flushDmg(m) {
+  if (!(m.pendDmg > 0)) { m.dmgTextT = 0; return; }
+  this._events.push({
+    kind: 'dmg', x: m.x, y: m.y - m.r * 0.5, r: m.r,
+    text: String(Math.round(m.pendDmg)), color: DAMAGE_TEXT_COLOR
+  });
+  m.pendDmg = 0; m.dmgTextT = 0;
+},
+
+// 战斗结算：只负责"谁掉多少血/谁该被弹开"，并把结果写成事件交给客户端表现。
+// 反弹总量恒定，按稀有度查表分配；玩家份额由事件带回客户端，叠加到它的预测位置上。
+_combatTick() {
+  for (const sess of this.sessions.values()) {
+    if (sess.player) this._combatTickFor(sess.player);
+  }
+},
+// 单个玩家的花瓣 / 花朵本体与世界的结算。_combatTick 对每个会话各跑一遍：
+// 花瓣与花朵是【每个玩家自己的】，生物 / 尾针 / 召唤物是共享的。
+_combatTickFor(p) {
+  if (!p) return;
+  // 接触的两种"节奏"，口径完全不同，别混：
+  //   kbT = 传能冷却：击退是【离散事件】，一次接触只传一次动能（PetalFX 自己判）；
+  //   伤害 = 【每 tick 结算一次，一次就是完整面板值】，没有冷却、没有摊平系数。
+  const TICK_DT = SNAP_DT;
+  for (const b of p.petals) {
+    if (b.kbT > 0) b.kbT = Math.max(0, b.kbT - TICK_DT);
+    // Interval 冷却（Glass）：与 kbT 一样是每 tick 递减的实体计时
+    if (b.intervalT > 0) b.intervalT = Math.max(0, b.intervalT - TICK_DT);
+  }
+  for (const projectile of this.hornetProjectiles.values()) {
+    if (projectile.dead || projectile.exiting) continue;
+    const owner = projectile.owner;
+    const radius = projectile.radius || 8;
+    // 本 tick 的移动轨迹（上一 tick 位置 -> 当前位置）：判定用扫掠，不用点。
+    const sx0 = projectile.x - (projectile.vx || 0) * TICK_DT;
+    const sy0 = projectile.y - (projectile.vy || 0) * TICK_DT;
+    for (const b of p.petals) {
+      if (b.dead || b.fxNoCombat) continue;
+      // 【统一实体接口】没有血量的花瓣（Basil / Glass / Shovel）不参与任何实体结算：
+      // 连"被尾针扫到"都不该发生 —— 它们本来就没有碰撞箱。
+      if (!PetalFX.canBeHit(b)) continue;
+      const rr = PETAL_R + radius;
+      if (this._segNearDist(sx0, sy0, projectile.x, projectile.y, b.x, b.y) > rr) continue;
+      const stats = petalStatsFor(b.card.type, b.card.rarity);
+      if (b.hp == null) { b.hp = b.maxHp = (stats.hp || 30); }
+      const incoming = this._dmg(PetalFX.damageOf(b, owner, p, stats.dmg), projectile.armor || 0);
+      const toPetal = this._dmg(projectile.dmg || 0, b.armor);
+      if (toPetal > 0) { b.hp -= toPetal; EntityFX.hurt(b); }
+      if (incoming > 0) {
+        const applied = Math.min(incoming, projectile.hp);
+        projectile.hp -= applied;
+        EntityFX.hurt(projectile);
+        this._events.push({ kind: 'dmg', x: projectile.x, y: projectile.y,
+          r: radius, text: String(Math.round(applied)), color: DAMAGE_TEXT_COLOR });
+        if (projectile.hp <= 0) {
+          projectile.hp = 0; projectile.dead = true;
+          EntityFX.despawn(projectile);
+          // 绒球被打掉：记进母体位图（之后母体发射时直接跳过它）
+          if (projectile.kind === 'puff' && typeof MobFX !== 'undefined' && MobFX.onPuffDestroyed) {
+            MobFX.onPuffDestroyed(projectile);
+          }
+          break;
+        }
+      }
+      b.hp -= b.maxHp * PETAL_ATTACK_DUR * petalWearK(b);
+      if (b.hp <= 0) { this._destroyPetal(b, p); continue; }
+    }
+    if (projectile.dead || projectile.exiting) continue;
+    // 挂载态的绒球（还长在蒲公英上）不会主动伤到玩家 —— 只有飞出去的才会。
+    if (projectile.flight === false) continue;
+    // 遁地：玩家没有碰撞箱，尾针直接穿过去
+    if (p.burrowT > 0) continue;
+    const dx = p.x - projectile.x, dy = p.y - projectile.y;
+    if (this._segNearDist(sx0, sy0, projectile.x, projectile.y, p.x, p.y)
+      > (projectile.radius || 8) + p.r) continue;
+    // 减疗（Dandelion 绒球）：碰到敌对阵营就挂一层 —— 与伤害是否被护甲吃干净无关。
+    // 与花瓣版 Dandelion 同一套状态（StatusFX.heal_down），所有回血来源统一受影响。
+    const hd = projectile.healDown;
+    if (hd && typeof StatusFX !== 'undefined') {
+      StatusFX.add(p, 'heal_down', { durTicks: hd.durTicks || 750, value: hd.amount || 0.2 });
+      this._event(p.sess, { kind: 'healDown', amount: hd.amount || 0.2, durTicks: hd.durTicks || 750 });
+    }
+    const damage = this._dmg(projectile.dmg, p.armor);
+    if (damage > 0 && p.hurt(damage, owner)) {
+      const d = Math.hypot(dx, dy) || 1;
+      const share = (KNOCKBACK_SHARE[(owner && owner.rarity) || 'common'] || KNOCKBACK_SHARE.common)[0];
+      const total = FLOWER_KNOCKBACK * p.r * 2 * share;
+      applyKnockback(p, dx / d, dy / d, total);
+      this._event(p.sess, { kind: 'hurt', ux: dx / d, uy: dy / d, total, shake: true });
+    }
+    projectile.dead = true;
+    EntityFX.despawn(projectile);
+  }
+  // ---- 持续回血（Leaf）已迁入 PetalFX 的 passive 效果 ----
+  // 规则：只要实体加载好且未死亡就每帧回 heal×dt（封顶 maxHp、不弹字）。
+  // 放在 PetalFX.tick 里而不是这里，理由：
+  //   · 它属于"花瓣种类的能力"，不该在战斗循环里按 slug 特判；
+  //   · PetalFX.tick 在 Player.update 中逐花瓣推进，天然在命中判定之外；
+  //   · 战斗 tick 是 25Hz，回血写在这里会被节流成阶梯状。
+  // 只见"醒着"的个体（this._awake 由 sysMobs 每步重建）：
+  // 休眠生物距玩家 > activeR()（视野 + 余量），而花瓣射程远小于它，不可能接触 ——
+  // 跳过它们等于省掉全图 4500+ 只 × 花瓣数 × 25Hz 的轮廓判定。
+  const awake = this._awake || this.ents;
+  // 玩家阵营的召唤物（Ant Egg 的内容物）：它们就是普通 Mob，只是阵营不同。
+  // 位置分离已经在 sysPush 里交给 physicsPush 了，这里只收拢一份名单，
+  // 供下面的敌对生物循环按【阵营】结算接触伤害。
+  const summons = this._summonList || (this._summonList = []);
+  summons.length = 0;
+  for (let i = 0; i < awake.length; i++) {
+    const m = awake[i];
+    if (!m.dead && m.faction === 'player') summons.push(m);
+  }
+  // 尾针是"可被花瓣伤害的实体"，和生物一样走【同一套结算链路】：
+  //   · 碰撞判定用实体自己的 shape（11_missile.crb）
+  //   · 伤害 = 花瓣 dmg - 目标 armor（this._dmg）
+  //   · 扣血 / 红闪 / 飘字 / 退场 全部交给 MobFX.hurtStinger + EntityFX
+  // 发射前（st.missile）和发射后（st.projectiles）都算 —— 它们是同一个实体。
+  const stingerCrb = (typeof CRB !== 'undefined') ? CRB.get('11_missile') : null;
+  for (const m of awake) {
+    if (m.dead) continue;
+    // —— 召唤物 vs 这只敌对生物 ——
+    // 与花瓣/花朵本体同一个战斗 tick、同一个 _dmg/_hitMob：
+    // 阵营相同不结算，阵营不同就双向掉血。
+    if (summons.length && (m.faction || 'enemy') !== 'player') {
+      for (let si = 0; si < summons.length; si++) {
+        const s = summons[si];
+        if (s.dead || s === m) continue;
+        // 接触判定只有这一个入口（与花瓣命中、玩家↔生物全部同源）。
+        // 不要在调用方另写半径/皮厚——那就是第二套碰撞判定。
+        if (!_pairHit(s, m)) continue;
+        const toEnemy = this._dmg(s.dmg || 0, m.armor || 0);
+        const toSummon = this._dmg(m.dmg || 0, s.armor || 0);
+        if (toEnemy > 0) this._hitMob(m, toEnemy, s);
+        if (toSummon > 0 && !s.dead) this._hitMob(s, toSummon, m);
+        if (m.dead) break;
+      }
+    }
+    const st = m.hornet;
+    const stingers = [];
+    if (st && st.missile) stingers.push(st.missile);
+    if (st && st.projectiles) for (const pr of st.projectiles) stingers.push(pr);
+    for (const stinger of stingers) {
+      if (!stinger || stinger.dead || stinger.exiting) continue;
+      const radius = stinger.radius || 8;
+      const sc = stinger.shape || stingerCrb;
+      // CRB 的归一化坐标是【素材坐标系】（未旋转）：判定必须套用与贴图相同的旋转，
+      // 否则 F3 画的（旋转后）与实际判定（未旋转）不是一个形状。
+      const sRot = (stinger.facing || 0) - MISSILE_TIP_ANGLE;
+      const sC = Math.cos(sRot), sS = Math.sin(sRot);
+      const sPts = (sc && sc.pts) ? sc.pts.map(([vx, vy]) => [
+        vx * sC - vy * sS, vx * sS + vy * sC,
+      ]) : null;
+      for (const b of p.petals) {
+        if (b.dead || b.fxNoCombat) continue;
+        // 【统一实体接口】没有血量的花瓣（Basil / Glass / Shovel）不参与任何实体结算
+        if (!PetalFX.canBeHit(b)) continue;
+        const dx = b.x - stinger.x, dy = b.y - stinger.y;
+        const rr = PETAL_R + radius;
+        if (dx * dx + dy * dy > rr * rr * 4) continue;      // 粗判
+        if (sPts && typeof polyVsCircle === 'function') {
+          const h = polyVsCircle(sPts, stinger.x, stinger.y,
+            stinger.collSize || radius, b.x, b.y, PETAL_R);
+          if (!h) continue;
+        } else if (dx * dx + dy * dy > rr * rr) continue;
+        const stats = petalStatsFor(b.card.type, b.card.rarity);
+        // 【血量必须在这里初始化】：与"花瓣 vs 生物"段同一口径。
+        // 少了这一行，b.hp 为 undefined -> b.hp -= dmg 变成 NaN -> 永远 > 0
+        // -> 花瓣既不显示掉血也不会碎（Peas 脱轨后"掉完血还继续飞"就是这个）。
+        if (b.hp == null) { b.hp = b.maxHp = (stats.hp || 30); }
+        // 【双向结算】与"花瓣 vs 生物"完全同一个公式：伤害方 dmg − 受击方 armor，
+        // 钳到 0、全额扣、不做削峰；两侧永远成对出现。
+        const attack = PetalFX.damageOf(b, m, p, stats.dmg);
+        const toStinger = this._dmg(attack, stinger.armor || 0);
+        const toPetal = this._dmg(stinger.dmg || 0, b.armor);
+        if (toPetal > 0) { b.hp -= toPetal; EntityFX.hurt(b); }
+        if (toStinger > 0) {
+          const dealt = MobFX.hurtStinger(m, stinger, toStinger);
+          if (dealt > 0) {
+            this._events.push({ kind: 'dmg', x: stinger.x, y: stinger.y,
+              r: radius, text: String(Math.round(dealt)), color: DAMAGE_TEXT_COLOR });
+          }
+        }
+        // 攻击磨损：与撞生物同一口径（按最大耐久的固定比例，每 tick 一次）
+        b.hp -= b.maxHp * PETAL_ATTACK_DUR * petalWearK(b);
+        if (b.hp <= 0) { this._destroyPetal(b, p); continue; }
+      }
+      // 尾针 → 玩家：与生物撞玩家同一套（this._dmg 减护甲、p.hurt 带无敌、
+      // 统一击退份额、统一退场）。飞行中才接触伤害。
+      const pdx = p.x - stinger.x, pdy = p.y - stinger.y;
+      // 遁地：玩家没有碰撞箱，尾针直接穿过去
+      const hitPlayer = p.burrowT <= 0
+        && pdx * pdx + pdy * pdy <= (radius + p.r) * (radius + p.r);
+      if (stinger.flight && hitPlayer) {
+        const damage = this._dmg(stinger.dmg, p.armor);
+        if (damage > 0) {
+          const hurt = p.hurt(damage, m);
+          if (hurt) {
+            const d = Math.hypot(pdx, pdy) || 1;
+            const total = FLOWER_KNOCKBACK * p.r * 2;
+            const share = (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[0];
+            applyKnockback(p, pdx / d, pdy / d, total * share);
+            this._event(p.sess, { kind: 'hurt', ux: pdx / d, uy: pdy / d, total: total * share, shake: true });
+          }
+          stinger.exiting = true;
+          stinger.dead = true;
+          EntityFX.despawn(stinger);
+        }
+      }
+    }
+    // —— 花瓣 vs 昆虫（严格按 SVG 轮廓多边形判定，不再用外接圆）——
+    // 玩家阵营的召唤物不与玩家、玩家的花瓣交战（同阵营）。
+    if (m.faction === 'player') continue;
+    for (const b of p.petals) {
+      if (b.dead || b.fxNoCombat) continue;
+      // Peas 喷射中的实体【照常参与伤害结算】：它此刻只是 stationary + 有自己的速度，
+      // 仍是一个正常实体，血量/命中/伤害全部走下面这条通用链路。
+      // 2s 后的移除由 Player._syncPetals 负责（服务端副本同样跑那套，因此两侧一致）。
+      const hit = entityHitMob(m, b);          // Wax 用自己的六边形，其余用圆
+      if (!hit) continue;
+      const st = petalStatsFor(b.card.type, b.card.rarity);
+      const pt = b.card.type || {};
+      // 没有血量的花瓣（Glass）：不初始化 hp，也不挨打/磨损（它本来就打不碎）
+      if (!pt.noHealth && b.hp == null) { b.hp = b.maxHp = (st.hp || 30); }
+      //（Leaf 的持续回血不在这里 —— 见下方独立循环，它不该依赖"是否命中生物"）
+      // ---- 花瓣 vs 生物（nx/ny = 接触法线，由生物表面指向花瓣）----
+      // 这里只算公共量（质量 / 反质量份额 / 接近速度），传能规则由 PetalFX.onHit 决定。
+      // 实体分离由本方法 + Player._separatePetalFromMobs 共同完成（两边各推一半）。
+      // 【所有花瓣一视同仁】：不再有"有的花瓣穿过生物、有的会被挡住"的分叉，
+      // 那套 solid 分派正是"花瓣和生物根本不结算碰撞"的来源。
+      const nx = hit.nx, ny = hit.ny;
+      const approach = Math.max(0, -((b.vx || 0) * nx + (b.vy || 0) * ny));
+      // 相对法向速度：生物自己撞上来也算一次接触（花瓣停在原地被撞同样要传动能）。
+      // 只用花瓣自身速度的话，"站着不动让怪撞"永远传不出力，两种花瓣都不弹。
+      const relN = Math.abs(((b.vx || 0) - (m.vx || 0)) * nx + ((b.vy || 0) - (m.vy || 0)) * ny);
+      // 撞击质量 = Legendary 档常量：花瓣自身的稀有度/血量/等级/速度不参与击退强度
+      //（旧口径按 b.maxHp 算，导致"好花瓣撞得更狠"，已按用户口径统一）。
+      const jmass = PETAL_KB_MASS_LEGENDARY;
+      const jshare = (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[1];
+      // wP = 花瓣在【击退引擎】里的重量（不是实体分离用的 weight）：
+      //   同稀有度生物重量 × 递减份额（common ×0.5 → eternal ×0.05，见 sim/constants.js）。
+      // 花瓣比同等级生物轻得多，动量传递就小得多 —— 这是"花瓣击退别太猛"的唯一调参入口。
+      const wP = petalWeight(b), wM = m.weight || 1;
+      const invP = 1 / wP, invM = 1 / wM, invSum = (invP + invM) || 1;
+      const shareP = invP / invSum, shareM = invM / invSum;   // 各自的"可动份额"（反质量分配）
+      // 质量悬殊系数：等重（=同等级实体之间）恒为 1，悬殊时按重量比开方缩放。
+      // 【仅】作用于生物击退，钳在 [KB_DISPARITY_MIN, KB_DISPARITY_MAX]；
+      // 实体之间的推动 / 位移分离不走这里，按反质量自然分配，【不设上限】。
+      const kbBoost = clamp(Math.sqrt(wP / wM), KB_DISPARITY_MIN, KB_DISPARITY_MAX);
+      // ---- ① 物理分离（"生物一侧"）：生物被推出花瓣轮廓 ----
+      // 花瓣一侧的分离在 Player._separatePetalFromMobs 里做（两端同源），
+      // 这里只动生物（生物只有服务端能动）。两边加起来 = 完整的一对多体碰撞。
+      // 带 shape 的花瓣（Wax）的碰撞统一由 physicsTick 的物理段处理，
+      // 这里只分离普通花瓣（战斗系统的接触分离）—— 一个实体只进一套体系。
+      // 没有碰撞箱的花瓣（Glass）：穿透生物，不做位置分离
+      if (!pt.noPush && !b.shape) this._separateMobFromPetal(m, b, hit);
+      // ---- ② 接触传能（撞上去那一下的击退 / 揉搓），所有花瓣同一套 ----
+      // 不传递击退的花瓣（Glass）：跳过传能
+      if (!pt.noKnockback) {
+        PetalFX.onHit(b, p, {
+          dt: TICK_DT, mob: m, hit, approach, relN, jmass, jshare,
+          wP, wM, shareP, shareM, kbBoost
+        });
+      }
+      // ---- ③ 伤害：每 tick 结算一次，一次就是完整面板值 ----
+      // 两侧永远成对出现，只有"这一侧没有攻击力"（数值为 0）才是 0，不存在单向掉血。
+      // 双向走【同一个公式】：伤害方 dmg - 受击方 armor，钳到 0，全额扣，不做任何削峰。
+      // 所以"伤害 ≥ 耐久"就是当 tick 直接碎（common 瓢虫 10 vs common basic 10、
+      // rare 瓢虫 90 vs 任何低稀有度花瓣，都是一下没），不会出现"贴着磨一会才碎"。
+      // Interval 冷却（Glass）：本次接触不结算伤害，等冷却结束才允许下一次。
+      // 与 reload 是两件事：reload 管"这张卡什么时候重新长出一片"，
+      // Interval 管"同一片实体两次伤害之间至少隔多久"。
+      const interval = st.interval || 0;
+      if (interval > 0 && (b.intervalT || 0) > 0) { if (m.dead) break; continue; }
+      const attack = PetalFX.damageOf(b, m, p, st.dmg);
+      const toMob = this._dmg(attack, m.armor);
+      // 【统一实体接口】能不能挨打只问 PetalFX.canBeHit（noHealth = 不参与实体结算）
+      const canBeHit = PetalFX.canBeHit(b);
+      if (canBeHit) {
+        const toPetal = this._dmg(m.dmg, b.armor);
+        if (toPetal > 0) {
+          b.hp -= toPetal; EntityFX.hurt(b);
+        }
+      }
+      if (toMob > 0) this._hitMob(m, toMob, p);
+      // 减疗（Dandelion）：命中叠一层 —— 加号叠加（+20%/+40%…）、上限由数据表声明。
+      // 【一次攻击 ≠ 一 tick】：接触伤害是每 tick 结算的，直接每 tick 叠会在一瞬间顶满 100%，
+      // 所以按数据表声明的 cooldown（秒）做实体级节流 —— 每秒最多叠一层（与 reload 同量级）。
+      // 只把状态挂在【被命中者】身上；扣减统一走 StatusFX.healMul，
+      // 所以 Leaf / Rose 以及以后任何回血来源都自动受影响。
+      const hd = pt.healDown;
+      if (hd) {
+        b.hdCd = Math.max(0, (b.hdCd || 0) - TICK_DT);
+        if (toMob > 0 && b.hdCd <= 0) {
+          b.hdCd = (hd.cooldown != null) ? hd.cooldown : 1.0;
+          if (typeof StatusFX !== 'undefined') {
+            StatusFX.add(m, 'heal_down', { durTicks: hd.durTicks || 750, value: hd.amount || 0.2 });
+          }
+        }
+      }
+      if (interval > 0) b.intervalT = interval;    // 结算完立刻进入 Interval 冷却
+      if (canBeHit) {
+        // 攻击磨损：按最大耐久比例、每 tick 磨损（PETAL_ATTACK_DUR 本来就是按 25Hz 定的）
+        // wearK：体积型花瓣（月石）一次压住很多只生物，需要按数据缩小自磨损。
+        b.hp -= b.maxHp * PETAL_ATTACK_DUR * petalWearK(b);
+        if (b.hp <= 0) this._destroyPetal(b, p);
+      }
+      if (m.dead) break;
+    }
+    if (m.dead || p.dead) continue;
+    // —— 花朵本体 vs 昆虫（体伤）——
+    // 遁地：玩家在地下，既没有碰撞箱也不该输出体伤 —— 整段跳过。
+    if (p.burrowT > 0) continue;
+    // 同样用 SVG 轮廓多边形判定；+0.5 余量保证"贴着"也能结算体伤。
+    // 花朵本体作为实体：把体伤视为本体的 Damage(bodyDmg)、血量视为本体 Health(hp)，与怪一视同仁双向结算。
+    const phit = mobHitTest(m, p.x, p.y, p.r + 0.5);
+    if (phit) {
+      // 体伤（出手）：与花瓣同口径 —— 每 tick 结算一次完整面板值。
+      const toMob = this._dmg(p.bodyDmg, m.armor);
+      // 体伤（挨打）：同样给面板值；真正的节流在花朵自己身上
+      //（Player.hurt → hurtInvuln 受伤无敌帧），全项目唯一带无敌帧的实体。
+      const toFlower = this._dmg(m.dmg, p.armor);
+      if (toMob > 0) this._hitMob(m, toMob, p);
+      if (toFlower > 0) {
+        const hurt = p.hurt(toFlower, m);
+        // 中毒（蜘蛛等）：命中花朵就把该稀有度的中毒总量施加给玩家。
+        // 总量 / 每秒速率 = 本次中毒的持续时长；扣血由 Player._tickPoison 每帧均摊。
+        // 只在【真的造成了伤害】时施加（被无敌帧挡掉的那一下不应挂毒）。
+        const poison = (m.poison > 0 && m.poisonRate > 0)
+          ? { durTicks: Math.round((m.poison / m.poisonRate) * TICK_HZ), rate: m.poisonRate, src: m.netId } : null;
+        if (hurt && !p.dead && poison && typeof StatusFX !== 'undefined') {
+          // 服务端权威副本先挂上（生物/血量就在这里算）。
+          // src = 蜘蛛的实体 id：同源毒只刷新时长，不同蜘蛛各占一层、dps 相加。
+          StatusFX.add(p, 'poison', { durTicks: poison.durTicks, value: poison.rate, src: poison.src });
+        }
+        // 本体接触减疗（Dandelion）：数据在 type.puffSalvo.healDown 上，不判断物种。
+        const bodyHd = (m.type && m.type.puffSalvo && m.type.puffSalvo.healDown) || null;
+        if (hurt && !p.dead && bodyHd && typeof StatusFX !== 'undefined') {
+          StatusFX.add(p, 'heal_down', { durTicks: bodyHd.durTicks || 750, value: bodyHd.amount || 0.2 });
+        }
+        if (hurt && !p.dead) {
+          const ux = phit.nx, uy = phit.ny;
+          // 击退总位移 = FLOWER_KNOCKBACK × 主角直径，按稀有度份额在双方之间分配。
+          const total = FLOWER_KNOCKBACK * p.r * 2;
+          const sh = KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common;
+          const playerKb = total * sh[0];
+          if (!m.dead) applyKnockback(m, -ux, -uy, total * sh[1]);
+          applyKnockback(p, ux, uy, playerKb);
+          // poison 一并带给客户端：状态效果不进快照，客户端靠这条事件给自己挂毒
+          //（否则只有服务端那份玩家会掉血、会变紫，本地看到的永远是正常脸）。
+          this._event(p.sess, {
+            kind: 'hurt', ux, uy, total: playerKb, shake: true, poison,
+            healDown: bodyHd ? { amount: bodyHd.amount || 0.2, durTicks: bodyHd.durTicks || 750 } : null
+          });
+        }
+      }
+    }
+  }
+  // —— Honey 的仇恨吸引 ——
+  // 蜜不造成伤害（st.dmg = 0，上面的花瓣循环里自然不结算），只负责"挨打"；
+  // 这里把它写进周围生物的仇恨表，让它们转火来啃蜜而不是玩家。
+  // 限制条件：只在 HONEY_PULL_R 内、且稀有度不超过该蜜的 Max Mob Rarity。
+  const TICK = SNAP_DT;
+  // 先挑出静止在地上、可能吸引仇恨的花瓣；通常一朵都没有，整段可直接跳过。
+  const attr = this._attr || (this._attr = []);
+  attr.length = 0;
+  for (const b of p.petals) {
+    if (b.dead || !b.stationary || !b.card) continue;
+    attr.push(b);
+  }
+  if (attr.length) for (const m of this.ents) {
+    if (m.dead || m.honeyImmune || m.sleeping) continue;
+    let hit = null;                       // 本 tick 范围内能吸引它的一坨蜜
+    for (const b of attr) {
+      // 能否吸引：能力字段（attractMobs / maxMobRarity）+ 范围，统一由 PetalFX 判定。
+      // 该稀有度【没登记上限】（如 common 蜜）-> 什么都吸引不了，而不是"什么都不限"。
+      if (!PetalFX.canAttract(b, p, m)) continue;
+      // 仇恨值取"远高于任何伤害"，且 topThreat() 里蜜强制首位 —— 双重保证优先啃蜜
+      if (!m.threat.some((t) => t.ent === b)) m.threat.push({ ent: b, dmg: 1e9 });
+      if (!hit) hit = b;
+    }
+    if (!hit) continue;
+    // 被蜜影响累计满 40s -> 永久免疫所有蜜（之后无论再放多少蜜都不理）
+    m.honeyT = (m.honeyT || 0) + TICK;
+    if (m.honeyT >= HONEY_IMMUNE_T) {
+      m.honeyImmune = true;
+      m.threat = m.threat.filter((t) => !(t.ent && t.ent.honey));
+    }
+  }
+
+  // 伤害飘字聚合窗口结算：只遍历"这一窗内有未结算伤害"的那几只（_hitMob 里挂进来），
+  // 不再每 tick 扫全图 4000+ 只。
+  const dl = this._dmgList;
+  if (dl && dl.length) {
+    let w = 0;
+    for (let i = 0; i < dl.length; i++) {
+      const m = dl[i];
+      if (!(m.dmgTextT > 0)) continue;          // 已结算 / 已击杀刷新过
+      m.dmgTextT -= SNAP_DT;
+      if (m.dmgTextT <= 0) this._flushDmg(m);
+      else dl[w++] = m;
+    }
+    dl.length = w;
+  }
+},
+};
+
+if (typeof LocalServer !== 'undefined') Object.assign(LocalServer.prototype, CombatSystem);

@@ -150,33 +150,18 @@ const BossBar = {
     ctx.strokeStyle = 'rgba(0,0,0,0.72)';
     ctx.stroke();
 
-    // 血条：与主角血条同一套绘制口径 ——
-    //   底色 #2b2b33（无敌时插值到白）、灰色残影 #b9bec8（慢跟随）、主条 hpBarColor（连续渐变）、
-    //   黑色描边。无敌期间三者一起用 invulnA 做连续插值，不是硬切换。
-    // 内条高度按背板高度等比取（32/40 = 0.8，上下各留 10%），改条高时不会变成"厚背板里一根细条"。
+    // 血条：与主角/生物血条同一份绘制（render/hp-bar.js）。
+    // 背板内已经缩过一次（padX / 0.8 高），所以这里 pad = 0，只把描边调细。
     const padX = 6 * k;
     const iw = bwv - padX * 2;
     const ih = bhv * 0.8;
-    const ir = ih / 2;
     const ix = cx - bwv / 2 + padX;
     const iy = cy - ih / 2;
-    roundRectPath(ctx, ix, iy, iw, ih, ir);
-    ctx.fillStyle = mixHex('#2b2b33', INVULN_BAR_BACK, gold);
-    ctx.fill();
-    if (ghost > 0) {
-      roundRectPath(ctx, ix, iy, Math.max(ih, iw * ghost), ih, ir);
-      ctx.fillStyle = mixHex('#b9bec8', INVULN_BAR_BACK, gold);
-      ctx.fill();
-    }
-    if (hp > 0) {
-      roundRectPath(ctx, ix, iy, Math.max(ih, iw * hp), ih, ir);
-      ctx.fillStyle = mixHex(hpBarColor(hp), INVULN_BAR_FILL, gold);
-      ctx.fill();
-    }
-    ctx.lineWidth = Math.max(1.2, ih * 0.1);
-    ctx.strokeStyle = '#000';
-    roundRectPath(ctx, ix, iy, iw, ih, ir);
-    ctx.stroke();
+    drawHpBar(ctx, {
+      x: ix, y: iy, w: iw, h: ih, radius: ih / 2,
+      ratio: hp, ghost: ghost, invulnA: gold,
+      stroke: Math.max(1.2, ih * 0.1)
+    });
 
     // 文字：名称在上、稀有度在下，都水平居中；黑描边保证压在血条上也读得清。
     // 字号统一 1.8 倍（名称 16 -> 28.8、稀有度 10 -> 18）。

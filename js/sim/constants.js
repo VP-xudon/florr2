@@ -62,7 +62,7 @@ const BEE_S_AMP_MIN_K = 0.2;          // Eternal 摆幅 / Common 摆幅
 const BEE_S_LEN_MAX_K = 2.0;          // Eternal 单个 S 长度 / Common 长度
 // 花瓣实体的绘制尺寸（与 draw() 里的 size 必须同一套，阵型偏移要用它换算）
 const PETAL_ENT_SIZE = 15 * 0.9;      // 13.5：花瓣视觉缩至原 0.9
-const PEAS_FLIGHT_T = 2.0;            // Peas 喷射后的存活时长（s）：到点强制移除
+const PEAS_FLIGHT_TICKS = 50;         // Peas 喷射后的存活时长：2s × 25 = 50 ticks
 // 蜈蚣（多节生物）的移速不在这里定：由它自己的 AI 定义（js/ai.js 的 centipede.init）
 // 从基础 wanderSpeed 推出 0.65×，并记录 _centSpeedCap 供引擎做硬上限。
 // 新增物种的移速口径同理 —— 写在各自 AI 的 init 里，不再往这张常量表里堆特判。
@@ -72,15 +72,16 @@ const PEAS_FLIGHT_T = 2.0;            // Peas 喷射后的存活时长（s）：
 const PLAYER_R_STD = 22 * 0.6;        // ≈13.2
 // 花瓣【自转】：独立于公转（绕主角的轨道运动），从实体加载好那一刻起持续、缓慢地转。
 // 绘制朝向 = 公转朝向(阵型基准) + 自转；普通花瓣则完全用自转（不再由轨道位置反推）。
-// 【默认口径】「公转 + 自转 = PETAL_SELF_TURN_T 秒一圈」（用户口径：2s 一圈）。
+// 【默认口径】「公转 + 自转 = PETAL_SELF_TURN_TICKS 一圈」（用户口径：3 秒 = 75 ticks）。
+// 这是【所有没声明 selfSpin 的花瓣】的默认自转；声明了 selfSpin 的（Wing = 每秒 2 圈）用它。
 // 绘制角 = 公转角(drawRot) + selfRot，所以 selfRate 要减去公转角速度，
 // 两者叠加后才是玩家看到的那一圈。
 // 每片花瓣在生成那一刻算出并固定 b.selfRate，之后改变公转（/rot-speed、Faster）
 // 不会反过来修改它。
 // 不同花瓣要不同的自转速度时，在它的注册项/数据里声明 selfSpin（rad/s，优先于上式）；
 // orientOutward（Missile）与落位实体（Wax）不走默认自转。
-const PETAL_SELF_TURN_T = 2;          // 合计一圈所需秒数
-const PETAL_SELF_SPIN = 0.9;          // 兜底自转速度（rad/s，仅当上面的秒数非法时）
+const PETAL_SELF_TURN_TICKS = 75;     // 一圈 75 ticks（= 3 秒 × 25）；单位是 tick，不是秒
+const PETAL_SELF_SPIN = 0.9;          // 兜底自转速度（rad/s，仅当上面的 tick 数非法时）
 // 实体重量按【横截面积(直径²)】换算：直径差 N 倍 -> 重量差 N² 倍。
 // 例：super 直径约为 common 的 ~11 倍 -> ~121 倍重（用户要求面积而非线性）。
 // 障碍型生物 ×5；花朵本体 = unusual 重量；花瓣 = 对应稀有度重量。
@@ -124,17 +125,65 @@ const FLOWER_BODY_DMG    = 20;    // 花朵本体伤害（体伤）基础值
 const FLOWER_HURT_INVULN = 0.2;
 // 场地型实体（Web 的网）给站在上面的实体刷状态的间隔：略大于一次 tick，
 // 这样"离开网之后大约这么久自然解除"，不会一走出来就瞬间失效、也不会残留。
-const STATUS_FIELD_REFRESH = 0.25;
-// Legend+ 蜘蛛的自铺蛛网：每 SPIDER_WEB_EVERY 秒在原地铺一张，SPIDER_WEB_DUR 秒后消失。
+// 场地状态（蛛网减速）每次刷新给的时长：0.25s × 25 = 6 ticks
+const STATUS_FIELD_REFRESH_TICKS = 6;
+// 濒死晕影的起始血量比例：≤ 这个值屏幕四周开始出现暗角，越低越浓，死亡时最大。
+const LOW_HP_RATIO = 0.30;
+// Legend+ 蜘蛛的自铺蛛网：每 SPIDER_WEB_EVERY_TICKS 在原地铺一张，SPIDER_WEB_DUR_TICKS 后消失。
 // 网的存在时间到了【不是凭空消失】，而是走通用退场（见 sim/exit.js 的 EntityFX）。
 // 网的半径按蜘蛛稀有度取 Web 花瓣同档的 radius（见 LocalServer._fieldTick）。
-const SPIDER_WEB_EVERY = 1.5;
-const SPIDER_WEB_DUR = 5;
-// ---- 模拟节奏（唯一来源）----
-// 战斗结算 25 tick/s、快照 25Hz、生物大招冷却按 tick 计算 —— 三者是同一个数。
-// 需要它的模块一律读 SNAP_DT / SNAP_HZ，不许再写 1 / 25 或另起别名。
-const SNAP_HZ = 25;
-const SNAP_DT = 1 / SNAP_HZ;
+const SPIDER_WEB_EVERY_TICKS = 38;     // 1.5s × 25 = 37.5 -> 38
+const SPIDER_WEB_DUR_TICKS = 125;      // 5s × 25
+
+// ============================================================================
+// 【时间单位：tick —— 引擎里唯一允许的计数方式】
+//   1 tick = 1 / TICK_HZ 秒，TICK_HZ = 25。
+//   tick 与【服务端 step 强绑定】：LocalServer.step() 跑一次 = 1 tick，
+//   战斗结算 / 快照 / 生物 AI / 状态时长 / 冷却 全部按 tick 计数。
+//   规则：
+//     · 任何"多久一次 / 持续多久 / 冷却多长"的数值，一律写成【整数 tick】，
+//       常量名以 _TICKS 结尾（例：3 秒一圈 = 75 ticks）；
+//     · 只有参与物理积分（dt 是秒）的那一刻才乘 TICK_DT 换算，
+//       换算点越少越好，且必须就地注明"这里把 tick 换成秒"；
+//     · 新增计时器请直接数 tick（`t += 1` 每 step 一次），不要再累加 dt。
+//   TICK_HZ 是唯一来源：SNAP_HZ / SNAP_DT 是它的别名（同一个 tick，不是第二种单位）。
+// ============================================================================
+const TICK_HZ = 25;
+const TICK_DT = 1 / TICK_HZ;
+const SNAP_HZ = TICK_HZ;               // 别名：快照/战斗结算就是 tick
+const SNAP_DT = TICK_DT;               // 别名：同上
+// 掉线保留时长：WS 断开后会话先不销毁，客户端带着旧 id 重连可原地接上。
+// 超过这个时间没回来才算真的离开（服务端 removeSession）。
+const DETACH_GRACE_TICKS = 750;        // 30s × 25
+
+// 掉落物认领：服务端登记 id 的有效期（到期后掉落已消失，记录自动失效），
+// 以及拾取时允许的最大距离（比客户端判定半径略宽松，容忍位置插值误差）。
+const DROP_CLAIM_TICKS = 375;          // 15s × 25
+const DROP_PICK_RANGE = 140;
+// 掉落分发门槛（防"躺赢"与"资源不够分"）：每个玩家【各自】掷一份，
+// 但只有【造成伤害 ≥ 生物最大血量的 3%】且【在伤害榜前 20 名】的玩家才分得到。
+const DROP_MIN_DMG_RATIO = 0.03;
+const DROP_TOP_N = 20;
+
+// ---- 客户端断线判定（毫秒）----
+// 【例外说明】这三条是【墙钟】超时（判断"多久没收到网络包"），不是模拟时间，
+// 所以用毫秒而不是 tick —— tick 只在模拟/服务端时间轴上计数。
+// 多久收不到快照算"脱节"（25Hz 下 1.2s = 30 份，绝不误报）
+const NET_LOST_MS = 1200;
+// 脱节超过这么久：强制换一条连接（普通 resync 只在 socket 已死时才重连）
+const NET_FORCE_MS = 6000;
+// 再久就放弃，回开始界面重新 Connecting -> Ready
+const NET_GIVEUP_MS = 25000;
+
+// 花瓣位置插值的【渲染延迟】。
+// 客户端总是渲染"上一份快照到这一份快照之间"的位置：k 严格落在 [0,1]，
+// 不外推就不会冲过头再被拉回（那正是"花瓣一直抖、像低刷新率"的根因）。
+// 【必须正好一份间隔】：延迟 <1 份会在两份快照之间"提前停住"，
+// 延迟 >1 份会让 rt 落到上一份之前、k 恒为 0（整段卡住等快照，实测 2 份时 25% 的步数是 0 位移）。
+// 时间基准是【模拟时钟 simT】而不是 performance.now()：同一渲染帧里连跑 2 步时
+// 墙钟完全相同，插值不会前进 —— 一半步数 0 位移、下一帧补两步，就是"一抖一抖"。
+// 代价只有 40ms 的相位延迟 —— 绕圈的花瓣完全看不出来。
+const NET_PETAL_LAG = SNAP_DT;
 
 // ---- 大招（Super / Eternal 专属）----
 // "1000 tick" = 40 秒（25 tick/s，见 SNAP_DT）。
@@ -278,6 +327,9 @@ const PETAL_DETECT    = 0.5;    // detect 模式收缩系数：轨道半径 ×0.
 const PETAL_REACH    = 2;     // 花瓣中点到主角边缘的距离 = 主角直径(2r) -> reach = r + 2r
 const PETAL_R        = 14 * 0.9;  // 12.6：花瓣碰撞半径缩至原 0.9
 const PETAL_SPIN     = 1.375 * 2; // 2.75：默认花瓣转速 2 倍
+// 最大转速的【硬下限】（rad/s）：Heavy 的隐藏减速再叠加也不能把转速压到这条线以下。
+// 与 PETAL_SPIN 同一个量纲（rad/s），只由 Player.recompute 读取。
+const ROT_MIN = 0.1;
 let ROT_SCALE = 1;                // 花瓣转速缩放（/rot-speed 0.0~1.0；全局，客户端/服务端共用保持同步）
 // 主人物【最高移动速度】倍率（/speed 指令设置；1 = 默认）。
 // 用全局而不是每个 Player 实例各存一份：客户端预测副本与服务端权威副本必须同速，
@@ -291,16 +343,23 @@ const MOVE_DRAG_ACTIVE = 5;    // 有输入时的阻尼(1/s)：加速 / 转向�
 const MOVE_DRAG_IDLE = 3.5;    // 松开输入时的阻尼：滑行时间常数 ≈0.29s
 
 // ---- 花瓣吸附（果冻手感）----
-// 生物边缘到花瓣的距离 ≤ 0.75 倍花瓣直径 -> 强力吸过去（吸力远大于回轨力，吸上就难回来）；
-// 吸住后贴附在生物轮廓表面，被轨道拖着"揉搓"，满足任一条件即松手回轨道：
-//   ① 被轨道拉开超过 2.5 倍花瓣直径（绝对容差，不再叠加吸住时的差值 -> 不会越黏越远）
+// 生物【轮廓边缘】到花瓣的距离 ≤ 玩家属性"花瓣吸引范围"（默认 15px）-> 强力吸过去
+//（吸力远大于回轨力，吸上就难回来）。吸住后贴附在生物轮廓表面，被轨道拖着"揉搓"，
+// 满足任一条件即松手回轨道：
+//   ① 与【正常轨道目标】的距离超过 4 倍吸引范围（= 被拉得太远，弹回去）
 //   ② 该生物已离开玩家附近（不在吸附有效范围内）
-//   ③ 单次吸附超过 PETAL_PULL_HOLD_T 秒（否则玩家站着不动时花瓣会永久黏在生物表面）
+// 不再有"单次吸附时长上限"：用户口径是"持续被吸引、持续击退"，
+// 生物死亡 / 被拉太远 / 跑远 才是脱钩条件。
 const PETAL_D = PETAL_R * 2;
-const PETAL_PULL_RANGE = 0.75;     // 触发距离（× 花瓣直径，按生物轮廓算）
-const PETAL_PULL_BREAK = 2.5;      // 松手阈值（× 花瓣直径，绝对容差）
+// 【花瓣吸引范围】= 玩家属性（px），默认 15。口径：花瓣实体到生物【轮廓边缘】
+//（不是中心）的距离 ≤ 该值 -> 受到一个远大于回轨力的吸引，朝生物撞上去。
+// 数值可在 PetalFX.bonus 里加 pullRange 扩展，这里只是默认值。
+const PETAL_PULL_BASE_RANGE = 15;
+// 旧口径（× 花瓣直径）保留给 nearMobs 的预筛余量，不再作为触发距离。
+const PETAL_PULL_RANGE = 0.75;
+const PETAL_PULL_BREAK_K = 4;      // 松手阈值（× 吸引范围）：与【正常轨道目标】的距离超过它即脱钩
+const PETAL_PULL_BREAK = 2.5;      // 旧口径（× 花瓣直径），仅在 pullRange 非法时兜底
 const PETAL_PULL_K = 3.2;          // 吸附时的弹簧刚度倍率
-const PETAL_PULL_HOLD_T = 1.0;     // 单次吸附最长时长（秒）
 const PETAL_PULL_CD = 0.5;         // 松手后对该生物的再吸附冷却（秒），避免立刻又黏上去
 
 // ---- 滞留型花瓣（Pollen / Honey）脱离轨道后的物理 ----
@@ -372,3 +431,12 @@ const SLOW_TILE_SPEED = 0.4;
 //   出场：渐显 + Q 弹缩放；退场：放大 + 渐隐 / 只渐隐。
 // 任何实体离场都必须先 EntityFX.despawn()，再由 EntityFX.tickList/tickEntity 回收；
 // 绝不允许直接 splice/pop（那会让实体凭空消失）。
+
+// ---- 头顶说话气泡 ----
+// 只在收到普通聊天（kind === 'chat'）的一方生成，跟随说话者头顶、零延迟。
+// 入场 0.2s 内从 0.4 倍"冒泡式"涨到 1（带一点回弹），最后 0.7s 渐隐。
+const BUBBLE_LIFE = 5.2;
+const BUBBLE_IN = 0.2;
+const BUBBLE_OUT = 0.7;
+const BUBBLE_MAX_W = 210;    // 单行最大宽度（px，世界坐标）；超出按字符折行
+const BUBBLE_MAX_LINES = 4;  // 最多几行，多的用省略号

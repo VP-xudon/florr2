@@ -254,7 +254,7 @@ const CardRenderer = (function () {
     return (tip) => {
       const t0 = tip || 0;
       const step = TAU / n;
-      const r = (n === 2) ? 0.56 : 0.66;      // 环半径（单位 = 单体直径 D）
+      const r = (n === 2) ? 0.42 : 0.52;      // 环半径（单位 = 单体直径 D），紧凑略重合
       const out = [];
       for (let i = 0; i < n; i++) {
         const a = -Math.PI / 2 + i * step;

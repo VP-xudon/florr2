@@ -271,8 +271,8 @@ const UI = {
       <!-- 背包窗口：所有花瓣 × 全部稀有度 -->
       <div id="inventory" class="window hidden">
         <div class="win-head">
-          <span class="win-title">${I18N.t('UI/Inventory/Title', 'Inventory')}</span>
-          <div class="win-subtitle">${I18N.t('UI/Inventory/Instructions', 'Drag a petal to equip it')}</div>
+          <span class="win-title">${I18N.t('UI/Inventory/Title')}</span>
+          <div class="win-subtitle">${I18N.t('UI/Inventory/Instructions')}</div>
           <button class="win-close" data-close="bag">
             <img src="assets/ui/btn-close.svg?v=2" alt="">
           </button>
@@ -285,7 +285,7 @@ const UI = {
       <!-- 合成窗口：上半 = 5 个材料槽 + 合成按钮，下半 = 背包卡按种类排列（与图鉴同一套行样式） -->
       <div id="craft" class="window hidden">
         <div class="win-head">
-          <span class="win-title">${I18N.t('UI/Craft/Title', 'Craft')}</span>
+          <span class="win-title">${I18N.t('UI/Craft/Title')}</span>
           <button class="win-close" data-close="craft">
             <img src="assets/ui/btn-close.svg?v=2" alt="">
           </button>
@@ -306,7 +306,7 @@ const UI = {
       <!-- 图鉴窗口（同一矢量风格） -->
       <div id="dex" class="window hidden">
         <div class="win-head">
-          <span class="win-title">${I18N.t('UI/MobGallery/Title', 'Pokédex')}</span>
+          <span class="win-title">${I18N.t('UI/MobGallery/Title')}</span>
           <span id="dexCount" class="win-count"></span>
           <button class="win-close" data-close="dex">
             <img src="assets/ui/btn-close.svg?v=2" alt="">
@@ -318,62 +318,62 @@ const UI = {
       <!-- 设置窗口（主色 = 设置按钮主色 #aaaaaa，描边 #8c8c8c） -->
       <div id="settings" class="window hidden">
         <div class="win-head">
-          <span class="win-title">${I18N.t('UI/Settings/Title', 'Settings')}</span>
+          <span class="win-title">${I18N.t('UI/Settings/Title')}</span>
           <button class="win-close" data-close="settings">
             <img src="assets/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <!-- 分栏顺序：Game / Controls / Graphics / Credits（Credits 放最后一栏） -->
         <div class="set-tabs">
-          <button class="set-tab on" data-tab="game">${I18N.t('UI/Settings/Tab/Game', 'Game')}</button>
-          <button class="set-tab" data-tab="controls">${I18N.t('UI/Settings/Tab/Controls', 'Controls')}</button>
-          <button class="set-tab" data-tab="graphics">${I18N.t('UI/Settings/Tab/Graphics', 'Graphics')}</button>
-          <button class="set-tab" data-tab="credits">${I18N.t('UI/Settings/Tab/Credits', 'Credits')}</button>
+          <button class="set-tab on" data-tab="game">${I18N.t('UI/Settings/Tab/Game')}</button>
+          <button class="set-tab" data-tab="controls">${I18N.t('UI/Settings/Tab/Controls')}</button>
+          <button class="set-tab" data-tab="graphics">${I18N.t('UI/Settings/Tab/Graphics')}</button>
+          <button class="set-tab" data-tab="credits">${I18N.t('UI/Settings/Tab/Credits')}</button>
         </div>
         <div class="win-body">
           <div class="set-panel" data-panel="game">
             <label class="set-row">
-              <span>${I18N.t('UI/Settings/Language', 'Language')}</span>
+              <span>${I18N.t('UI/Settings/Language')}</span>
               <select id="setLang">
                 <option value="en_US">English</option>
                 <option value="zh_CN">简体中文</option>
               </select>
             </label>
-            <div class="set-note">${I18N.t('UI/Settings/Restart', 'Restart the game to apply.')}</div>
+            <div class="set-note">${I18N.t('UI/Settings/Restart')}</div>
             <label class="set-row">
-              <span>${I18N.t('UI/Settings/Debug', 'Debug mode')}</span>
+              <span>${I18N.t('UI/Settings/Debug')}</span>
               <!-- 通用勾选框（与聊天面板同款，见 CSS .set-check） -->
               <span class="set-check" id="setDebug"><i class="set-box"><b class="set-fill"></b></i></span>
             </label>
           </div>
           <div class="set-panel hidden" data-panel="controls">
             <label class="set-row">
-              <span>${I18N.t('UI/Settings/KeyboardMove', 'Keyboard movement')}</span>
+              <span>${I18N.t('UI/Settings/KeyboardMove')}</span>
               <span class="set-check" id="setKeyboard"><i class="set-box"><b class="set-fill"></b></i></span>
             </label>
-            <div class="set-note">${I18N.t('UI/Settings/MouseNote', 'Unchecked: the flower follows the mouse cursor.')}</div>
+            <div class="set-note">${I18N.t('UI/Settings/MouseNote')}</div>
           </div>
           <div class="set-panel hidden" data-panel="graphics">
             <label class="set-row">
-              <span>${I18N.t('UI/Settings/ShowMobHpBar', 'Show mob health bars')}</span>
+              <span>${I18N.t('UI/Settings/ShowMobHpBar')}</span>
               <span class="set-check" id="setShowHpBar"><i class="set-box"><b class="set-fill"></b></i></span>
             </label>
             <label class="set-row">
-              <span>${I18N.t('UI/Settings/ShowFeedback', 'Show feedback numbers')}</span>
+              <span>${I18N.t('UI/Settings/ShowFeedback')}</span>
               <span class="set-check" id="setShowFeedback"><i class="set-box"><b class="set-fill"></b></i></span>
             </label>
-            <div class="set-note">${I18N.t('UI/Settings/ApplyNow', 'Changes apply immediately.')}</div>
+            <div class="set-note">${I18N.t('UI/Settings/ApplyNow')}</div>
           </div>
           <div class="set-panel hidden" data-panel="credits">
             <div class="set-credits">
-              ${I18N.t('UI/Settings/CreditsBy', 'Powered by VP_xudon')}<br>
-              ${I18N.t('UI/Settings/CreditsGithub', 'Github')}
+              ${I18N.t('UI/Settings/CreditsBy')}<br>
+              ${I18N.t('UI/Settings/CreditsGithub')}
             </div>
           </div>
         </div>
       </div>
 
-      <div id="loading"><div id="loadAnim"></div><span id="loadText">${I18N.t('UI/Title/Loading', 'Loading...')}</span><div id="studioLogo" class="hidden"></div></div>
+      <div id="loading"><div id="loadAnim"></div><span id="loadText">${I18N.t('UI/Title/Loading')}</span><div id="studioLogo" class="hidden"></div></div>
     `;
     document.body.appendChild(root);
     this.root = root;
@@ -410,14 +410,14 @@ const UI = {
     // 回车等，导致非主动的焦点交互（如空格开关 Mob Gallery）。鼠标点击不受影响。
     [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn].forEach(b => { if (b) b.tabIndex = -1; });
     // 按钮悬浮提示：使用与卡牌同款式的 canvas 悬浮框，不用原生 title
-    this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title', 'Inventory'));
-    this._bindSimpleTip(this.refs.craftBtn, () => I18N.t('UI/Craft/Title', 'Craft'));
-    this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title', 'Mob Gallery'));
-    this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title', 'Settings'));
+    this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title'));
+    this._bindSimpleTip(this.refs.craftBtn, () => I18N.t('UI/Craft/Title'));
+    this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title'));
+    this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title'));
     this._initSettings();
     // 红色矢量叉 -> 关闭对应窗口
     root.querySelectorAll('.win-close').forEach((b) => {
-      this._bindSimpleTip(b, () => I18N.t('UI/Close', 'Close'));
+      this._bindSimpleTip(b, () => I18N.t('UI/Close'));
       b.addEventListener('click', () => {
         const t = b.dataset.close;
         if (t === 'bag') { if (this.onBagToggle) this.onBagToggle(); }
@@ -456,37 +456,59 @@ const UI = {
     window.addEventListener('scroll', () => { if (this._tipOn) this._hideTip(); }, true);
   },
 
-  setBagVisible(v) {
-    this.refs.inv.classList.toggle('hidden', !v);
-    if (!v) { this._hideTip(); return; }
-    // 关着的时候所有改动只标脏，真正打开时才刷新（见 renderInventory）
-    if (this._invDirty || !this._invBuilt) this.renderInventory();
+  // ---------- 窗口（背包 / 合成 / 图鉴 / 设置）----------
+  // 窗口表：新增一个窗口 = 这里加一行 + DOM 里加一个 .window 节点。
+  // 显示/隐藏、关闭时收悬浮框、打开时刷新、isAnyWindowOpen 全部走这张表，不再各写一遍。
+  _windowTable() {
+    if (this._windows) return this._windows;
+    this._windows = {
+      bag: {
+        el: () => this.refs.inv,
+        // 关着的时候所有改动只标脏，真正打开时才刷新（见 renderInventory）
+        onOpen: () => { if (this._invDirty || !this._invBuilt) this.renderInventory(); }
+      },
+      craft: { el: () => this.refs.craft, onOpen: () => this.renderCraft() },
+      dex: { el: () => this.refs.dex },
+      settings: { el: () => this.refs.settings }
+    };
+    return this._windows;
   },
-  isBagVisible() { return !this.refs.inv.classList.contains('hidden'); },
+  setWindow(name, v) {
+    const w = this._windowTable()[name];
+    const el = w && w.el();
+    if (!el) return;
+    el.classList.toggle('hidden', !v);
+    if (!v) { this._hideTip(); return; }
+    if (w.onOpen) w.onOpen();
+  },
+  isWindowOpen(name) {
+    const w = this._windowTable()[name];
+    const el = w && w.el();
+    return !!el && !el.classList.contains('hidden');
+  },
+
+  setBagVisible(v) { this.setWindow('bag', v); },
+  isBagVisible() { return this.isWindowOpen('bag'); },
   toggleBag() { if (this.onBagToggle) this.onBagToggle(); },
 
-  setDexVisible(v) { this.refs.dex.classList.toggle('hidden', !v); if (!v) this._hideTip(); },
-  isDexVisible() { return !this.refs.dex.classList.contains('hidden'); },
+  setDexVisible(v) { this.setWindow('dex', v); },
+  isDexVisible() { return this.isWindowOpen('dex'); },
   toggleDex() { if (this.onDexToggle) this.onDexToggle(); },
 
-  // ---------- 合成窗口 ----------
-  setCraftVisible(v) {
-    this.refs.craft.classList.toggle('hidden', !v);
-    if (!v) { this._hideTip(); return; }
-    this.renderCraft();
-  },
-  isCraftVisible() { return !this.refs.craft.classList.contains('hidden'); },
+  setCraftVisible(v) { this.setWindow('craft', v); },
+  isCraftVisible() { return this.isWindowOpen('craft'); },
   toggleCraft() { if (this.onCraftToggle) this.onCraftToggle(); },
 
-  // ---------- 设置窗口 ----------
-  setSettingsVisible(v) { this.refs.settings.classList.toggle('hidden', !v); if (!v) this._hideTip(); },
-  isSettingsVisible() { return !this.refs.settings.classList.contains('hidden'); },
+  setSettingsVisible(v) { this.setWindow('settings', v); },
+  isSettingsVisible() { return this.isWindowOpen('settings'); },
   toggleSettings() { if (this.onSettingsToggle) this.onSettingsToggle(); },
 
   // 是否有【任意窗口】打开。所有"窗口打开时应当暂停"的逻辑都走这一个入口，
-  // 以后新增窗口只要在这里加一项即可，不会出现"某个窗口忘了判断"的情况。
+  // 新增窗口只要进 _windowTable 就自动生效。
   isAnyWindowOpen() {
-    return this.isBagVisible() || this.isCraftVisible() || this.isDexVisible() || this.isSettingsVisible();
+    const t = this._windowTable();
+    for (const k in t) if (this.isWindowOpen(k)) return true;
+    return false;
   },
 
   // 分栏切换 + 设置项（写 Cookie；除语言外都当场生效）
@@ -629,6 +651,300 @@ const UI = {
     el.style.display = 'none';
   },
 
+  // ---------------- 断线悬浮框 ----------------
+  // 与服务端脱节时显示在屏幕【上半部分中央】（不是贴顶边缘）；重连成功立刻消失。
+  // 文案固定英文（用户口径："Connection Lost, Reconnecting..."）。
+  setNetLost(on) {
+    let el = this._netLostEl;
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'netLost';
+      el.textContent = 'Connection Lost, Reconnecting...';
+      el.classList.add('hidden');
+      document.body.appendChild(el);
+      this._netLostEl = el;
+    }
+    el.classList.toggle('hidden', !on);
+  },
+
+  // ---------------- 左上角玩家状态框 ----------------
+  // 三层画布（自下而上）：粒子 < 血条/等级条 < 头像。
+  // · 血条 = 游戏内通用血条的同一套画法：黑框 #2b2b33 + 灰色残影(ghostHp) +
+  //   纯色主条(hpBarColor(dispHp))，长度按阻尼平滑变化，绝无渐变。
+  // · 血条的横向轴线 = 头像的轴线（同一条水平中心线），左端被头像压住一点。
+  // · 等级条在黑框里，位于血条正下方、更短（从头像右缘开始，不被覆盖）。
+  // · 头像用主人物同一份 drawFace（状态实时跟随）。
+  // 尺寸（CSS px，整体 0.6×）：面板 184×55 / 头像 46 / 血条 156×23 / 等级条 134×8。
+  // 血条黑框从 hpX 起（被头像压住一段），但【填充】只从 hpFillX（头像右缘）开始 —— 滑动部分不被遮挡。
+  // 等级条左缘比血条可见段再收回 4px，右缘与血条右缘对齐（W）。
+  // fx 画布比面板高（上下各留出空间），粒子才不会一出条就飞出裁剪区。
+  // cvPad：条画布四周多留的像素 —— 条的右缘正好落在 W 上，外描边有一半在画布外会被裁掉，
+  //        表现就是"右端圆角被切平"。多留 2px 就够（描边最粗 1.5）。
+  _PH: { W: 184, H: 55, face: 46, hpX: 28, hpH: 23, hpFillX: 52,
+         lvX: 50, lvW: 122, lvH: 8, gap: 3, cvPad: 2,
+         fxTop: -30, fxH: 120 },
+
+  mountPlayerHud() {
+    if (this._phEl) return this._phEl;
+    const el = document.createElement('div');
+    el.id = 'playerHud';
+    el.innerHTML =
+      '<canvas id="phFx"></canvas>' +
+      '<canvas id="phBars"></canvas>' +
+      '<canvas id="phFace"></canvas>';
+    document.body.appendChild(el);
+    this._phEl = el;
+    this._phFace = el.querySelector('#phFace');
+    this._phBars = el.querySelector('#phBars');
+    this._phFx = el.querySelector('#phFx');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._phDpr = dpr;
+    const P0 = this._PH;
+    // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）
+    // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）。
+    // 条画布四周多留 cvPad：条的右缘正好落在 W 上，外描边有一半会画出画布外被裁掉
+    // （表现就是"右端圆角被切平"）。多留 2px 后描边完整，圆角是圆的。
+    const PAD = P0.cvPad || 0;
+    const sizes = [[this._phFace, P0.face, P0.face, 0],
+      [this._phBars, P0.W + PAD * 2, P0.H + PAD * 2, PAD],
+      [this._phFx, P0.W, P0.fxH, 0]];
+    for (const [cv, w, h, pad] of sizes) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      const c = cv.getContext('2d');
+      if (c) c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr);
+    }
+    this._phBarsCtx = this._phBars.getContext('2d');
+    this._phFxCtx = this._phFx.getContext('2d');
+    this._phCache = {};
+    this._phParticles = [];
+    this._phHoverLevel = false;
+    // 悬停等级条 -> 文字切换成"本级已有/本级需要"。
+    // 容器本身 pointer-events:none（不挡游戏点击），所以监听挂在 document 上按矩形判定。
+    if (!this._phHoverBound) {
+      this._phHoverBound = true;
+      document.addEventListener('mousemove', (e) => {
+        const el2 = this._phEl;
+        if (!el2) return;
+        const r = el2.getBoundingClientRect();
+        const P = this._PH;
+        const lvY = (P.face - P.hpH) / 2 + P.hpH + P.gap;
+        const x = e.clientX - r.left, y = e.clientY - r.top;
+        const on = x >= P.lvX && x <= P.lvX + P.lvW && y >= lvY - 2 && y <= lvY + P.lvH + 2;
+        if (on !== this._phHoverLevel) { this._phHoverLevel = on; this._phBarsSig = ''; }
+      }, { passive: true });
+    }
+    return el;
+  },
+
+  // 头像 = 主角脸的放大版：直接调 Player.drawFace（世界里的本体走的是同一个方法）
+  _drawHudFace(p) {
+    const cv = this._phFace;
+    if (!cv || !p || typeof p.drawFace !== 'function') return;
+    const sig = [p.mode, (p.modeT || 0).toFixed(2), (p.poisonFx || 0).toFixed(2),
+      (p.facing || 0).toFixed(2), p.dead ? 1 : 0].join('|');
+    if (this._phFaceSig === sig) return;
+    this._phFaceSig = sig;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const P = this._PH;
+    ctx.clearRect(0, 0, P.face, P.face);
+    p.drawFace(ctx, P.face / 2, P.face / 2, P.face * 0.46);
+  },
+
+  // 血条 + 等级条（一条水平中心线与头像同轴）
+  _drawHudBars(p) {
+    const ctx = this._phBarsCtx;
+    if (!ctx) return;
+    const P = this._PH;
+    const maxHp = p.maxHp > 0 ? p.maxHp : 1;
+    const hpR = Math.max(0, Math.min(1, (p.dispHp == null ? p.hp : p.dispHp) / maxHp));
+    const ghR = Math.max(0, Math.min(1, (p.ghostHp == null ? p.hp : p.ghostHp) / maxHp));
+    const need = p.xpNext > 0 ? p.xpNext : 0;
+    const xpTarget = need > 0 ? Math.max(0, Math.min(1, (p.xp || 0) / need)) : 1;
+    // 经验条长度【平滑变化】：用阻尼追随目标值（dispHp 那套口径）。
+    // 由 updatePlayerHud 每帧推进，这里只读当前显示值。
+    const xpR = (this._phXpDisp == null) ? xpTarget : this._phXpDisp;
+    const lv = p.level || 1;
+    const name = p.name || 'Guest';
+    const hover = !!this._phHoverLevel;
+    // 签名：只在视觉真的变化时重画
+    const sig = [hpR.toFixed(3), ghR.toFixed(3), xpR.toFixed(3), lv, name, hover].join('|');
+    if (this._phBarsSig === sig) return;
+    this._phBarsSig = sig;
+
+    const hpY = (P.face - P.hpH) / 2;                       // 与头像同一条水平轴线
+    const hpW = P.W - P.hpX;
+    const lvY = hpY + P.hpH + P.gap;
+    const lvW = P.lvW;
+    // 清整块画布（含 cvPad 留白）：用单位变换，否则只清到逻辑区域、留白里会残留上一帧
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+
+    // 血条：黑框被头像压住左端，填充从头像右缘开始（滑动部分不被遮挡），再内缩一点
+    drawHpBar(ctx, {
+      x: P.hpX, y: hpY, w: hpW, h: P.hpH,
+      ratio: hpR, ghost: ghR, pad: 2.5, fillX: P.hpFillX, stroke: 1.5, radius: P.hpH / 2
+    });
+    // 名字（压在血条上）：Ubuntu 800 + 纯黑描边（与生物名牌/卡面同款漫画字）
+    ctx.save();
+    ctx.font = '800 14.4px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = '#000';
+    const nameCx = (P.hpFillX + P.W) / 2;                   // 可见段居中
+    ctx.strokeText(name, nameCx, hpY + P.hpH / 2 + 0.5, P.W - P.hpFillX - 10);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(name, nameCx, hpY + P.hpH / 2 + 0.5, P.W - P.hpFillX - 10);
+    ctx.restore();
+
+    // 等级条：同一套画法（固定黄色填充，同样内缩），更矮更短，左缘对齐血条可见段
+    drawHpBar(ctx, {
+      x: P.lvX, y: lvY, w: lvW, h: P.lvH,
+      ratio: xpR, ghost: xpR, fill: '#cbd42c',
+      pad: 1.2, stroke: 1, radius: P.lvH / 2
+    });
+    ctx.save();
+    ctx.font = '800 7px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#000';
+    const txt = hover
+      ? (this._phXpText(p) + ' / ' + this._phNum(need))
+      : I18N.tf('UI/Level/Short', { 0: lv });
+    ctx.strokeText(txt, P.lvX + lvW / 2, lvY + P.lvH / 2 + 0.5, lvW - 6);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(txt, P.lvX + lvW / 2, lvY + P.lvH / 2 + 0.5, lvW - 6);
+    ctx.restore();
+  },
+
+  // 经验数字：小于 1 万用一位小数（115.0），大了用 k/M 缩写，避免撑爆等级条
+  _phNum(n) {
+    if (typeof fmtNum === 'function') return fmtNum(n);
+    return String(Math.round(n));
+  },
+  _phXpText(p) {
+    const xp = p.xp || 0;
+    const need = p.xpNext || 0;
+    if (need >= 10000) return this._phNum(xp);
+    return xp.toFixed(1);
+  },
+
+  // 升级：从等级条迸发黄色方块粒子（粒子层在最底下）。
+  // 坐标在 fx 画布内：fx 画布比面板高（上下各留 fxTop 的余量），粒子才有空间飞出条外。
+  burstXpParticles(count) {
+    const el = this._phEl || this.mountPlayerHud();
+    if (!el || !this._phFxCtx) return;
+    const P = this._PH;
+    const yOff = -P.fxTop;                                   // 面板坐标 -> fx 画布坐标
+    const barCx = P.lvX + P.lvW / 2;
+    const lvTop = (P.face - P.hpH) / 2 + P.hpH + P.gap;      // 等级条顶边（面板坐标）
+    const spawnY = lvTop - 1 + yOff;                         // 从条的上边缘冒出来，先看到再被条挡住
+    const halfW = P.lvW * 0.5;
+    const n = Math.max(12, Math.min(90, count || 60));
+    const arr = this._phParticles || (this._phParticles = []);
+    for (let i = 0; i < n; i++) {
+      // 以"向上炸开"为主，左右略散
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.15;
+      const sp = 70 + Math.random() * 130;
+      arr.push({
+        x: barCx + (Math.random() - 0.5) * halfW * 1.8,
+        y: spawnY + (Math.random() - 0.5) * 3,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 0.75 + Math.random() * 0.65, age: 0,
+        s: 3 + Math.random() * 3.5, rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 10
+      });
+    }
+    if (arr.length > 260) arr.splice(0, arr.length - 260);
+    this._phFxDirty = true;
+  },
+
+  _tickHudParticles(dt) {
+    const arr = this._phParticles;
+    const ctx = this._phFxCtx;
+    if (!ctx) return;
+    const P = this._PH;
+    ctx.clearRect(0, 0, P.W, P.fxH);
+    if (!arr || !arr.length) { this._phFxDirty = false; return; }
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const q = arr[i];
+      q.age += dt;
+      if (q.age >= q.life) { arr.splice(i, 1); continue; }
+      q.vy += 190 * dt;                 // 重力（比真实轻，保证在画布内走完弧线）
+      q.vx *= 0.99; q.vy *= 0.99;
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      q.rot += q.vr * dt;
+      const k = 1 - q.age / q.life;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, k * 1.35));
+      ctx.translate(q.x, q.y);
+      ctx.rotate(q.rot);
+      ctx.fillStyle = (k > 0.5) ? '#ffe95a' : '#cbd42c';   // 纯色方块，无渐变
+      ctx.fillRect(-q.s / 2, -q.s / 2, q.s, q.s);
+      ctx.restore();
+    }
+    if (!arr.length) ctx.clearRect(0, 0, P.W, P.fxH);      // 最后一帧必须清掉，否则残留
+  },
+
+  // ---------------- 濒死晕影 ----------------
+  // 血量 ≤ LOW_HP_RATIO(30%) 时，屏幕四周的暗角【逐渐出现】并随血量平滑加深；
+  // 高于 30% 完全消失；死亡时到达最大（与死亡晕影接力）。
+  // 实现：只用 inset box-shadow 的模糊做边缘过渡（不是渐变），符合"美术只用纯色"。
+  _lowHpEl: null,
+  _lowHpK: 0,
+  mountLowHpVignette() {
+    if (this._lowHpEl) return this._lowHpEl;
+    const el = document.createElement('div');
+    el.className = 'lowhp-vignette';
+    document.body.appendChild(el);
+    this._lowHpEl = el;
+    return el;
+  },
+  updateLowHpVignette(p, dt) {
+    const el = this._lowHpEl || this.mountLowHpVignette();
+    if (!el || !p) return;
+    const maxHp = p.maxHp > 0 ? p.maxHp : 1;
+    const ratio = Math.max(0, Math.min(1, p.hp / maxHp));
+    // 目标强度：0 = 不显示；死亡直接拉满，与死亡晕影接力
+    const target = p.dead ? 1
+      : (ratio >= LOW_HP_RATIO ? 0 : (1 - ratio / LOW_HP_RATIO));
+    // 阻尼：出现【快】（血量一掉立刻压上来），超过 30% 时【慢慢】消退 —— 两个方向不对称
+    const rate = (target > (this._lowHpK || 0)) ? 7.0 : 3.2;
+    const k = damp(this._lowHpK || 0, target, rate, Math.min(0.05, dt || 0.016));
+    this._lowHpK = k;
+    // 只改 opacity：阴影的模糊/扩散写死在 CSS 里。
+    // （实测：把 box-shadow 写成 inline 字符串时 Chromium 不重绘，整层不显示。）
+    const op = (k < 0.004) ? 0 : Math.min(1, 0.30 + 0.70 * k);
+    el.style.opacity = op.toFixed(3);
+  },
+
+  // 每帧刷新（只在数值变化时重画）
+  updatePlayerHud(p) {
+    const el = this._phEl || this.mountPlayerHud();
+    if (!el || !p) return;
+    const now = performance.now();
+    const dt = this._phLastT ? Math.min(0.05, (now - this._phLastT) / 1000) : 0.016;
+    this._phLastT = now;
+    // 经验条平滑：先推进阻尼再画（掉级/升级时也是连续收放，不会瞬跳）
+    const need = p.xpNext > 0 ? p.xpNext : 0;
+    const xpTarget = need > 0 ? Math.max(0, Math.min(1, (p.xp || 0) / need)) : 1;
+    this._phXpDisp = (this._phXpDisp == null)
+      ? xpTarget
+      : damp(this._phXpDisp, xpTarget, 14, dt);
+    this._drawHudFace(p);
+    this._drawHudBars(p);
+    this.updateLowHpVignette(p, dt);
+    // 粒子用真实 dt 推进（粒子很少，代价可忽略）；最后一帧也要跑一次把画布清干净
+    if ((this._phParticles && this._phParticles.length) || this._phFxDirty) {
+      this._tickHudParticles(dt);
+    }
+    const dead = !!p.dead;
+    if (this._phCache.dead !== dead) { this._phCache.dead = dead; el.classList.toggle('dead', dead); }
+  },
+
   // ---------------- 准备页（Loading 之后、入服之前） ----------------
   // 花园瓦片背景 + 白底黑描边「Connecting」；连接建立后文字快速缩小、
   // Ready 按钮（Continue 同款样式）快速放大。只有点击 Ready 才真正入服，
@@ -643,8 +959,8 @@ const UI = {
     el.id = 'connect';
     el.innerHTML = `
       <div id="connectInner">
-        <div id="connectText">${I18N.t('UI/Connect/Connecting', 'Connecting')}</div>
-        <button id="connectBtn" class="death-continue hidden">${I18N.t('UI/Connect/Ready', 'Ready')}</button>
+        <div id="connectText">${I18N.t('UI/Connect/Connecting')}</div>
+        <button id="connectBtn" class="death-continue hidden">${I18N.t('UI/Connect/Ready')}</button>
       </div>`;
     document.body.appendChild(el);
     this._connectEl = el;
@@ -763,8 +1079,7 @@ const UI = {
     if (this._loadWarn) return;
     const el = document.createElement('div');
     el.id = 'loadWarn';
-    el.textContent = I18N.t('UI/Title/LoadingSlow',
-      'Loading is taking longer than expected. If you\'d like, refresh the page or check your network settings.');
+    el.textContent = I18N.t('UI/Title/LoadingSlow');
     document.body.appendChild(el);
     this._loadWarn = el;
   },
@@ -1406,16 +1721,17 @@ const UI = {
     const st = this._craft, go = this.refs.craftGo;
     const ready = st.state === 'loaded' && st.count >= 5;
     const showT = ready ? st.target : null;
-    go.textContent = I18N.t('UI/Craft/Button', 'Craft');
+    go.textContent = I18N.t('UI/Craft/Button');
     go.disabled = !ready;
     go.classList.toggle('ready', ready);
+    go.classList.toggle('crafting', st.state === 'anim');   // 合成中 = 全灰禁用
     // 可用时上目标稀有度色；不可用时清空 inline，交给 :disabled 的灰色+深描边样式
     go.style.background = (ready && showT) ? this._craftColor(showT) : '';
     const pct = showT ? (Math.round((CRAFT_CHANCE[showT] || 0) * 100000) / 1000) : '?';
-    this.refs.craftChance.textContent = I18N.tf('UI/Craft/Chance', { 0: pct }, 'Success rate: {0}%');
-    let note = I18N.t('UI/Craft/Consume', 'Consume 5 identical petals to craft once.');
-    if (st.state === 'loaded') note += '<br>' + I18N.t('UI/Craft/FailNote', 'On failure 1~4 petals are lost.');
-    note += '<br>' + I18N.t('UI/Craft/ShiftNote', 'Shift + click: craft all leftovers automatically.');
+    this.refs.craftChance.textContent = I18N.tf('UI/Craft/Chance', { 0: pct });
+    let note = I18N.t('UI/Craft/Consume');
+    if (st.state === 'loaded') note += '<br>' + I18N.t('UI/Craft/FailNote');
+    note += '<br>' + I18N.t('UI/Craft/ShiftNote');
     this.refs.craftNote.innerHTML = note;
   },
 
@@ -1521,14 +1837,52 @@ const UI = {
     return row;
   },
 
-  // 装载材料：点击即扣。refund = 当前已装载、即将被服务端返还的数量。
-  // 预判用镜像 + refund（服务端 load 会先返还旧装载再扣新的 n）。
-  _craftDec(kind, n, refund) {
-    // 调试模式也必须真的向服务端 load：合成只消费服务端的 pendingCraft，
-    // 跳过这一步会让 craft 永远返回 no pending craft（既不结算也不损耗）。
-    if (this._galleryCount(kind.key) + (refund || 0) < n) return false;
-    this._invRequest('load', kind.key, n);
+  // 装载材料：**以服务端回执为准**（成功才改 UI）。refund = 当前已装载、服务端会先返还的数量。
+  // 旧版是"乐观改 UI + 失败再 abort"：服务端一拒绝，界面上的卡就先装进去再弹回背包
+  // —— 看起来就是"点进去直接消失、又退回背包"。现在失败什么都不变，只提示 + 覆盖镜像。
+  async _craftDec(kind, n, refund) {
+    if (this._galleryCount(kind.key) + (refund || 0) < n) {
+      this._craftFail('not enough');
+      return false;
+    }
+    const r = await this._invRequest('load', kind.key, n);
+    if (!r || r.error) {
+      this._craftFail((r && r.error) || 'network');
+      return false;
+    }
     return true;
+  },
+
+  // 装载失败：不动已装载状态（服务端没扣料），只把权威库存覆盖回来 + 给可见提示。
+  _craftFail(err) {
+    this.syncInventoryFromServer();
+    if (this.refs.craftNote) {
+      this.refs.craftNote.textContent = I18N.t('UI/Craft/Error/' + err, 'Craft failed: ' + err);
+    }
+    this._craftSyncTop();
+    this._craftSyncList();
+  },
+
+  // 合成链路上的硬失败：撤销装载态（服务端没扣料，不需要 unload）并给出可见提示。
+  // 以前这里静默失败：玩家只看到"动画播了、卡散开、什么都没发生"，而且状态卡在
+  // count=5 再也退不出来 —— 之后每一炉都必然失败。
+  _craftAbort(err) {
+    const st = this._craft;
+    if (st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; }
+    st.state = 'idle';
+    st.kind = null; st.target = null; st.count = 0;
+    st.result = null; st.answer = null;
+    st.final = false; st.nextFinal = false; st.resultPending = false;
+    if (this.refs.craftStage) this.refs.craftStage.classList.remove('crafting');
+    if (this.refs.craftGo) this.refs.craftGo.classList.remove('crafting');
+    if (this._craftBigEl) this._craftBigEl.classList.add('hidden');
+    if (st.els) st.els.forEach((el) => { el.style.display = 'none'; });
+    this.syncInventoryFromServer();       // 用权威库存覆盖镜像
+    this._craftSyncTop();
+    this._craftSyncList();
+    if (this.refs.craftNote) {
+      this.refs.craftNote.textContent = I18N.t('UI/Craft/Error/' + err, 'Craft failed: ' + err);
+    }
   },
 
   // 点击槽/卡：卸下全部材料（服务端把已扣的装载返还背包；动画中不可卸）
@@ -1548,8 +1902,9 @@ const UI = {
     this._craftSyncList();
   },
 
-  // 点击某格卡片：异种替换 / 同种补齐 / 满5继续叠加 / Shift 全部批量
-  _craftLoad(k, opts) {
+  // 点击某格卡片：异种替换 / 同种补齐 / 满5继续叠加 / Shift 全部批量。
+  // 全程 async：等【服务端确认装载】之后才改界面状态 —— 失败就什么都不变。
+  async _craftLoad(k, opts) {
     opts = opts || {};
     const st = this._craft;
     if (st.state === 'anim') return;
@@ -1565,16 +1920,12 @@ const UI = {
       // 统一按 5.0k 张的有限批次装载 —— 均摊到 5 个槽正好每槽 1.0k。
       if (!Number.isFinite(avail)) avail = 5000;
       if (avail < 5) return;
-      if (same) {
-        if (!this._craftDec(k, avail, before)) return;
-        st.count = avail;
-      } else {
-        this._craftUnload();
-        if (!this._craftDec(k, avail, 0)) return;
-        st.count = avail;
-      }
+      if (!same) this._craftUnload();
+      if (!(await this._craftDec(k, avail, same ? before : 0))) return;
+      if (st.state === 'anim') return;                   // 等待期间状态被改：不再往下写
       st.kind = { key: k.key, type: k.type, rarity: k.rarity };
       st.target = this._craftTargetOf(k.rarity);
+      st.count = avail;
       st.state = 'loaded';
       // Shift 只负责批量装料（不额外闪渐大）；**绝不自动开始**，必须自己点 Craft。
       this._craftSyncCards(false, 'seat');
@@ -1586,7 +1937,8 @@ const UI = {
     if (!same) {
       this._craftUnload();
       if (avail < 5) return;
-      if (!this._craftDec(k, 5, 0)) return;
+      if (!(await this._craftDec(k, 5, 0))) return;
+      if (st.state === 'anim') return;
       st.kind = { key: k.key, type: k.type, rarity: k.rarity };
       st.target = this._craftTargetOf(k.rarity);
       st.count = 5;
@@ -1594,13 +1946,17 @@ const UI = {
       this._craftSyncCards(true, 'seat');
     } else if (before < 5) {
       // 不足 5 张补齐：均摊后只有【原来为空】的槽是新卡，只给它们播渐大。
-      if (avail < 5 || !this._craftDec(k, 5, before)) return;
+      if (avail < 5) return;
+      if (!(await this._craftDec(k, 5, before))) return;
+      if (st.state === 'anim') return;
       st.count = 5;
       const fresh = [];
       for (let i = before; i < 5; i++) fresh.push(i);
       this._craftSyncCards(true, 'seat', null, fresh);
     } else {
-      if (avail < before + 5 || !this._craftDec(k, before + 5, before)) return;
+      if (avail < before + 5) return;
+      if (!(await this._craftDec(k, before + 5, before))) return;
+      if (st.state === 'anim') return;
       st.count = before + 5;
       // 同种继续叠加：只更新 xN 角标，不重播渐大；也绝不自动开始，必须点 Craft。
       this._craftSyncCards(false, 'seat');
@@ -1622,6 +1978,8 @@ const UI = {
     st.nextFinal = false;
     st.holdT = 0;
     this.refs.craftGo.disabled = true;
+    this.refs.craftGo.classList.add('crafting');
+    this.refs.craftGo.style.background = '';   // 清除 inline 稀有度色，让 :disabled 全灰生效
     this.refs.craftStage.classList.add('crafting');
     // 聚拢阶段槽位不显示（缩到 0 + 透明），给回位时的"渐大渐显"留出空间
     this._craftSlots.forEach((s) => {
@@ -1657,6 +2015,7 @@ const UI = {
       if (reqSeq !== st.reqSeq || st.state !== 'anim') return;
       if (!r) return;   // 网络层无回执：继续聚拢/张开，绝不自行结算
       // 服务端明确拒绝（如库存被别处消耗）也算回执：按无损原样返回，避免动画卡死。
+      if (r.error) { this._craftAbort(r.error); return; }
       st.answer = (r.wins != null) ? r
         : { wins: 0, losses: 0, left: st.count, target: st.target, inventory: r.inventory };
     });

@@ -40,11 +40,9 @@ for fn in FILES:
 print('下载文件数:', len([f for f in FILES if os.path.exists(os.path.join(OUT_DIR, f))]))
 print('总词条数:', len(pack))
 
-# 写出 JS 包
-js = 'window.I18N_EN = ' + json.dumps(pack, ensure_ascii=False, indent=0) + ';\n'
-with open(os.path.join(OUT_DIR, 'en_US.js'), 'w', encoding='utf-8') as f:
-    f.write(js)
-print('已写出 assets/i18n/en_US/en_US.js')
+# 只落原始 .txt：运行时由 js/i18n-load.js 直接读这些文件（同步 XHR），
+# 不再生成任何中间 js/json —— 生成的包会和原始 txt 脱节（本项目踩过这个坑）。
+print('已写入原始 .txt（运行时直接读取，不生成中间语言包文件）')
 
 # 打印几个用于映射的样例
 for probe in ['rarities.txt', 'petals.txt', 'mobs.txt', 'ui.txt']:

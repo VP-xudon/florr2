@@ -288,20 +288,17 @@ Object.assign(UI, {
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        // 面板：半透明纯灰底（0.5）+ 斜向柔和高光；无描边
+        // 面板：半透明【纯正黑】底（0.5）+ 斜向柔和高光；无描边
         ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18 * S; ctx.shadowOffsetY = 6 * S;
         roundRectPath(ctx, x, y, W, H, pad);
-        ctx.fillStyle = 'rgba(90,90,90,0.5)';
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
         ctx.fill();
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
         ctx.save();
         roundRectPath(ctx, x, y, W, H, pad);
         ctx.clip();
-        const gl = ctx.createLinearGradient(x, y, x + W, y + H);
-        gl.addColorStop(0, 'rgba(255,255,255,0)');
-        gl.addColorStop(0.55, 'rgba(255,255,255,.025)');
-        gl.addColorStop(1, 'rgba(255,255,255,.065)');
-        ctx.fillStyle = gl;
+        // 轻微提亮：纯色（项目规则禁止渐变，用一层极淡白代替原来的斜向 sheen）
+        ctx.fillStyle = 'rgba(255,255,255,.04)';
         ctx.fillRect(x, y, W, H);
         ctx.restore();
 

@@ -22,7 +22,6 @@ const crypto = require('crypto');
 
 const ROOT = __dirname;
 const SNAP_DT = 0.04;          // 25Hz 快照（与 sim/constants.js 的 SNAP_HZ 同频）
-const STEP_DT = 1 / 60;        // 权威模拟步长
 const TICK_MS = 16;
 const MAX_PLAYERS = 32;
 
@@ -184,40 +183,45 @@ function buildSandbox() {
 
 // 服务端不画图，只需要这些浏览器模块的接口存在、且“素材不可用”（走 .crb 预制碰撞箱）。
 const STUB_SRC = `
+// 服务端没有像素素材，但有【离线矢量外形表】assets/mob-shapes.js（WORLD_SCRIPTS 已加载）。
+// 用它按与浏览器端同一条公式算出碰撞轮廓 —— 否则所有没有 .crb 的物种（蚂蚁全家 5/6/7）
+// 在服务端 shape 恒为 null：花瓣打不到它们、它们也打不到玩家（"和玩家没有伤害"）。
+function _stubMobShape(key) {
+  var D = (typeof window !== 'undefined') ? window.MOB_SHAPES : null;
+  if (!D) return null;
+  var bare = String(key).replace(/^mob/, '');
+  return D[key] || D[bare] || null;
+}
 var SpriteStore = {
   images: {}, sources: {},
-  ready: function () { return false; },
+  // ready 语义 = "这张贴图可用"。服务端只有矢量外形，所以只对 MOB_SHAPES 里有的键为真。
+  // 唯一消费方是 Mob._ensureShape 的 mob<id>_body 判定（蚂蚁的程序化身体）。
+  ready: function (key) { return !!_stubMobShape(key); },
   get: function () { return null; },
   getImage: function () { return null; },
   load: function () { return Promise.resolve(null); },
   loadAll: function () { return Promise.resolve(); },
-  contour: function () { return null; },
+  // 与 js/assets.js 的 vectorContour 同口径：viewBox 归一化 [0,1] -> [-0.5,0.5]。
+  // 服务端量不到像素裁剪比例（_cropRect），按"不裁剪"换算（cropR≈0.996，误差 <0.5%）。
+  contour: function (key, size) {
+    var sh = _stubMobShape(key);
+    if (!sh || !sh.pts || sh.pts.length < 3) return null;
+    var pts = [], rad = 0;
+    for (var i = 0; i < sh.pts.length; i++) {
+      var x = sh.pts[i][0] - 0.5, y = sh.pts[i][1] - 0.5;
+      pts.push([x, y]);
+      var d = Math.sqrt(x * x + y * y);
+      if (d > rad) rad = d;
+    }
+    return { pts: pts, r: rad || 0.5 };
+  },
   mobPivot: function () { return { x: 0, y: 0 }; },
   _cropRatio: function () { return null; },
   canvasFlip: function () { return null; },
   artCanvas: function () { return null; },
   prewarmMobs: function () { return Promise.resolve(); },
 };
-var CardRenderer = {
-  FONT: 'Ubuntu',
-  lightSubCount: function (type, rarity) {
-    if (!type) return 1;
-    var n = (type.entityCount && type.entityCount[rarity]) || type.subCount || 1;
-    return n || 1;
-  },
-  entityFormationLayout: function () { return null; },
-  multiLayout: function () { return null; },
-  lightDRatio: function () { return 1; },
-  entityArtSize: function () { return 24; },
-  entityWindow: function () { return null; },
-  artImage: function () { return null; },
-  artCanvas: function () { return null; },
-  redArtCanvas: function () { return null; },
-  contentBox: function () { return null; },
-  renderCardTo: function () {},
-  prewarm: function () { return Promise.resolve(); },
-  repaintAll: function () {},
-};
+// CardRenderer 不再是桩：js/cards.js 会被真实加载（见 WORLD_SCRIPTS）。
 var SpiderGait = {
   ensure: function () { return Promise.resolve(); },
   ready: function () { return false; },
@@ -259,16 +263,23 @@ function convexHull(points) {
 const WORLD_SCRIPTS = [
   'assets/registry.js',
   'js/util.js',
-  'assets/i18n/en_US/en_US.js',
+  // 语言包不在这里：官方 .txt 由 loadI18nPacks() 直接读盘注入（见 loadWorld），
+  // 不再有生成出来的 en_US.js。
   'js/lang.js',
   'assets/mob-shapes.js',
-  'js/data.js',
   'js/map.js',
   'js/sim/constants.js',
+  'js/sim/scheduler.js',
+  'js/data.js',
   'js/sim/exit.js',
   'js/sim/status.js',
   'js/sim/physics.js',
   'js/sim/crb.js',
+  // 卡面/实体几何的唯一来源：多体实体数量、阵型布局、直径换算全部在这里。
+  // 服务端不画图，但【阵型多体的站位】必须与客户端同一份表 —— 以前用桩替掉它，
+  // 结果 peas / orange / stinger 的所有子实体都堆在同一个点上（看起来只剩一个）。
+  'assets/petal-metrics.js',
+  'js/cards.js',
   'js/ai.js',
   'js/petal-effects.js',
   'js/mob-fx.js',
@@ -277,12 +288,49 @@ const WORLD_SCRIPTS = [
   'js/sim/mob.js',
   'js/net/protocol.js',
   'js/net/server.js',
+  'js/net/inventory.js',
+  'js/net/spawn.js',
+  'js/net/combat.js',
+  'js/net/ant.js',
+  'js/net/session.js',
+  'js/net/snapshot.js',
+  'js/net/world.js',
+  'js/net/sys.js',
+  'js/net/chat-server.js',
 ];
+
+// 语言包：直接读官方 assets/i18n/<code>/*.txt（与浏览器端 js/i18n-load.js 同一套规则）。
+// 服务端不生成任何中间 json/js —— 生成的包会和原始 txt 脱节。
+const I18N_FILES = ['achievements', 'attributes', 'chat', 'commands', 'drops', 'format',
+  'maps', 'mobs', 'petals', 'rarities', 'talents', 'tutorial', 'ui'];
+
+function loadI18nPack(code) {
+  const dict = {};
+  const dir = path.join(ROOT, 'assets', 'i18n', code);
+  for (const name of I18N_FILES) {
+    const file = path.join(dir, name + '.txt');
+    let txt = '';
+    try { txt = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { continue; }
+    for (const raw of txt.split('\n')) {
+      const line = raw.replace(/\r$/, '').trim();
+      if (!line || line[0] === '#') continue;
+      const eq = line.indexOf('=');
+      if (eq < 0) continue;
+      const k = line.slice(0, eq).trim();
+      if (!k) continue;
+      dict[k.indexOf('/') >= 0 ? k : (name + '/' + k)] = line.slice(eq + 1);
+    }
+  }
+  return dict;
+}
 
 function loadWorld() {
   const sandbox = buildSandbox();
   const ctx = vm.createContext(sandbox);
   vm.runInContext(STUB_SRC, ctx, { filename: 'browser-stubs.js' });
+  // 语言包必须在 data.js 之前就位（data.js 解析期就用 I18N.t 构建类型表）
+  sandbox.window.I18N_EN = loadI18nPack('en_US');
+  sandbox.window.I18N_ZH_CN = loadI18nPack('zh_CN');   // 与 js/lang.js 的变量名一致
   let src = '';
   for (const f of WORLD_SCRIPTS) {
     src += '\n// ===== ' + f + ' =====\n' + fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n';
@@ -468,8 +516,11 @@ async function main() {
     conn.onclose = () => {
       clients.delete(conn);
       if (state.id != null) {
-        srv.removeSession(state.id);
-        console.log('[server] 玩家离开 #' + state.id + '（在线 ' + clients.size + '）');
+        // 掉线先保留会话（DETACH_GRACE 秒）：客户端带着旧 id 重连可以原地接上，
+        // 玩家实体/背包/待合成全都不丢。超时才真正 removeSession（见 purgeDetached）。
+        srv.detachSession(state.id);
+        console.log('[server] 玩家掉线 #' + state.id + '（保留 '
+          + vm.runInContext('DETACH_GRACE_TICKS * TICK_DT', ctx) + 's 等待重连，在线 ' + clients.size + '）');
       }
     };
 
@@ -487,16 +538,26 @@ async function main() {
           maxHp: Number.isFinite(msg.maxHp) ? Math.min(msg.maxHp, 1e7) : undefined,
           hp: Number.isFinite(msg.hp) ? Math.min(msg.hp, 1e7) : undefined,
         };
-        const sess = srv.addSession(nextSessId++, tpl);
+        // 断线重连：带旧会话 id 回来且它还在保留期内 -> 原地接上（玩家实体还在，
+        // 名字/血量/背包/位置全不变）。接不上才新建会话。
+        let sess = null;
+        let resumed = false;
+        if (msg.resume != null) {
+          sess = srv.reattachSession(msg.resume);
+          if (sess) resumed = true;
+        }
+        if (!sess) sess = srv.addSession(nextSessId++, tpl);
         state.id = sess.id;
         state.session = sess;
         conn.send({
           t: 'joined',
           id: sess.id,
           name: sess.name,
+          resumed,
           players: srv.players.map((p) => ({ id: p.sess ? p.sess.id : null, name: p.name })),
         });
-        console.log('[server] 玩家加入 #' + sess.id + ' ' + sess.name + '（在线 ' + clients.size + '）');
+        console.log('[server] 玩家' + (resumed ? '重连接上' : '加入') + ' #' + sess.id + ' ' + sess.name
+          + '（在线 ' + clients.size + '）');
         return;
       }
 
@@ -529,25 +590,21 @@ async function main() {
   });
 
   // 权威模拟 60Hz + 快照 25Hz
+  // 步进规则与客户端【同一份实现】（js/sim/scheduler.js）：溢出丢弃、保留 <1 步余量。
   let last = performance.now();
-  let acc = 0;
   let snapAcc = 0;
   let simClock = 0;
+  const sched = vm.runInContext('createScheduler', ctx)({
+    hz: 60, maxSteps: 3, maxDt: 0.25,
+    onStep: (dt) => { srv.step(dt); simClock += dt; }
+  });
   setInterval(() => {
     const now = performance.now();
     let dt = (now - last) / 1000;
     last = now;
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.25);
-    acc += dt;
-    let steps = 0;
-    while (acc + 1e-9 >= STEP_DT && steps < 3) {
-      srv.step(STEP_DT);
-      acc -= STEP_DT;
-      simClock += STEP_DT;
-      steps++;
-    }
-    if (steps === 3) acc = 0;   // 补步上限：多余时间丢弃（与客户端同一条规则）
+    sched.advance(now / 1000);
 
     snapAcc += dt;
     if (snapAcc + 1e-9 >= SNAP_DT) {

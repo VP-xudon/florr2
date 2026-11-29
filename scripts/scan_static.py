@@ -21,16 +21,20 @@ for f, s in empty: print('  ', f, s)
 print('--- 非法XML ---')
 for f, e in broken: print('  ', f, e)
 
-# 校验 garden.js 引用的瓦片文件都存在
-gj = os.path.join(ROOT, 'assets', 'static', 'maps', 'garden.json')
+# 校验地图引用的 tileset 文件都存在（直接读 .tmj，不依赖任何预处理产物）
+gj = os.path.join(ROOT, 'assets', 'static', 'maps', 'garden.tmj')
 missing = []
 if os.path.exists(gj):
     with open(gj, encoding='utf-8') as fh:
         g = json.load(fh)
-    for key, src in g['assets']:
-        if not os.path.exists(os.path.join(ROOT, src)):
+    for ts in g.get('tilesets', []):
+        src = ts.get('source')
+        if not src:
+            continue
+        p2 = os.path.normpath(os.path.join(os.path.dirname(gj), src))
+        if not os.path.exists(p2):
             missing.append(src)
-print('garden 引用瓦片缺失:', missing if missing else '无')
+print('地图引用 tileset 缺失:', missing if missing else '无')
 
 # 全仓搜索疑似按钮/UI 资源
 print('--- 疑似 UI/按钮 文件 ---')

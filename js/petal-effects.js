@@ -88,7 +88,8 @@ const PetalFX = {
         // Soil：装备即生效的额外半径 / 花朵生命上限 / 移速倍率（1 = 不变）
         extraRadius: o.extraRadius || 0,
         flowerHp: o.flowerHp || 0,
-        speedMul: (o.speedMul != null) ? o.speedMul : 1
+        speedMul: (o.speedMul != null) ? o.speedMul : 1,
+        pullRange: o.pullRange || 0   // 花瓣吸引范围（px）：加法叠加
       };
     }
     const st = (typeof petalStatsFor === 'function') ? petalStatsFor(type, rarity) : null;
@@ -101,7 +102,8 @@ const PetalFX = {
       // Soil（泥土）：额外半径与移速倍率来自能力声明，生命上限来自该稀有度数值表
       extraRadius: (soil && soil.radius) || 0,
       flowerHp: (st && st.flowerHp) || 0,
-      speedMul: (soil && soil.speedMul != null) ? soil.speedMul : 1
+      speedMul: (soil && soil.speedMul != null) ? soil.speedMul : 1,
+      pullRange: (st && st.pullRange) || 0
     };
   },
 
@@ -687,26 +689,8 @@ PetalFX.register('third_eye', {
     ctx2d.restore();
     return true;
   },
-  // 高度自定义的绘制：本体固定在【额头】不随朝向绕圈（位置/尺寸见 sim/constants.js 的 ACC_*）；
-  // 随朝向移动的是里面那颗眼珠，交给 artOverlay 统一画。
-  // 【矢量】：直接用素材的 SVG <img>（浏览器按目标尺寸实时栅格化），
-  // 而不是 128px 的离屏位图 —— 后者在这个尺寸/缩放下会发虚。
-  drawAccessory(ctx2d, acc, player, R) {
-    const svg = acc.card.type.svg;
-    const img = CardRenderer.artImage(svg) || CardRenderer.artCanvas(svg, 256);
-    if (!img) return true;                // 素材未就绪：本次不画，也不回退默认尺寸
-    const size = R * ACC_ART_SIZE_K;
-    const cx = player.x;
-    const cy = player.y - R * ACC_ART_LIFT_K + size * ACC_ART_DROP_K;
-    drawPetalArt(ctx2d, img, size, cx, cy, 0, 1, 1);
-    const win = CardRenderer.entityWindow(svg);
-    if (win) {
-      PetalFX.artOverlay(ctx2d, svg, player.facing,
-        { x: cx - size / 2, y: cy - size / 2, w: size, h: size,
-          ux: win[0], uy: win[1], uw: win[2], uh: win[3] });
-    }
-    return true;
-  }
+  // 世界绘制走【默认实现】（Player._drawAccessories：素材画在额头 + 调 artOverlay 补眼珠），
+  // 与卡面共用同一套 box 换算，所以不需要在这里重复写一份。
 });
 
 // —— 内置特效 8：蛛网（Web）——
@@ -716,7 +700,7 @@ PetalFX.register('third_eye', {
 //   · 脱轨那一刻卡片就重新装填（holdReloadUntilDeath = false），与 Pollen 同款"放下就走"。
 // 结算侧（谁被减速）不在这里：那是服务端的一次半径扫描（见 LocalServer._fieldTick），
 // 效果本身注册在 sim/status.js 的 StatusFX 里 —— 渲染/模拟/数值三者互不知情。
-const WEB_FLIGHT_T = 0.5;      // 飞行时长：0.5s 后落地成网
+const WEB_FLIGHT_TICKS = 13;   // 飞行 13 ticks（≈0.5s）后落地成网
 PetalFX.register('web', {
   // 脱轨：顺着脱手瞬间的速度直接飞出去（不额外加速，也不阻尼）
   detach(ctx) {
@@ -726,7 +710,7 @@ PetalFX.register('web', {
   // 飞行参数：0.5s 到期；inertia = 像 Pollen 那样"阻尼滑行 -> 停住"（不是 Peas 的匀速直飞）
   flight(body) {
     if (body && body.isWeb) return null;
-    return { life: WEB_FLIGHT_T, inertia: true };
+    return { life: WEB_FLIGHT_TICKS * TICK_DT, inertia: true };   // tick -> 秒（唯一换算点）
   },
   // 飞行到期 / 飞行途中被打碎 -> 在当前位置张开一张大网。
   // 【注意】它不接管实体本身：调用方紧接着照常走通用移除（渐大渐隐的退场幽灵）。
@@ -850,7 +834,7 @@ PetalFX.register('rock', {});
 //   · 与玩家没有碰撞箱：不设 shape，玩家侧的推挤只认 shape（Wax），天然不碰；
 //   · 碰撞箱严格等于外形，就是半径 R 的圆（cr = R，由数据表的 radius 给出）；
 //   · 描边与斑点都是程序化绘制：描边绝对粗细恒定，斑点数量随稀有度递增。
-const MOON_SPIN_T = 15;          // 自转一圈 15s（绝对角速度）
+const MOON_SPIN_TICKS = 375;     // 自转一圈 375 ticks（= 15s）的绝对角速度
 const MOON_MOVE_K = 0.2;         // 随机游走速度 = 玩家默认最高速度 × 0.2
 const MOON_TURN_TICKS = 2000;    // 每 2000 tick 换一次方向
 const MOON_RIM = 4;              // 外圈描边的绝对粗细（px）：用户在 common 半径 25 时定下的口径
@@ -903,7 +887,7 @@ PetalFX.register('moon_rock', {
     b.artSize = R * 2;        // 绘制直径 = 2R（大小随稀有度递增）
     b.selfMove = true;        // 自走型：不绕玩家公转
     b.selfRot = rand(0, TAU);
-    b.selfRate = TAU / MOON_SPIN_T;   // 绝对自转角速度：客户端副本据此本地推自转（纯表现）
+    b.selfRate = TAU / (MOON_SPIN_TICKS * TICK_DT);   // 绝对自转角速度（纯表现）
     b.mv = { dir: rand(0, TAU), ticks: 0 };
     b.weight = (typeof rarityWeight === 'function') ? rarityWeight(ctx.rarity) : 1;
     b.facing = 0; b.artRot = 0;
@@ -918,7 +902,7 @@ PetalFX.register('moon_rock', {
     if (!b.mv) b.mv = { dir: rand(0, TAU), ticks: 0 };
     const mv = b.mv;
     // 自转：绝对 15s 一圈（不随移动/被绕改变）
-    b.selfRot = (b.selfRot || 0) + (TAU / MOON_SPIN_T) * dt;
+    b.selfRot = (b.selfRot || 0) + (TAU / (MOON_SPIN_TICKS * TICK_DT)) * dt;
     // 定期换向：每 2000 tick 一次（不取 180° 翻转，避免来回往复）
     mv.ticks = (mv.ticks | 0) + 1;
     if (mv.ticks >= MOON_TURN_TICKS) { mv.ticks = 0; mv.dir += rand(0.6, TAU - 0.6); }
@@ -969,7 +953,7 @@ PetalFX.register('moon_rock', {
     const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
     ctx2d.save();
     ctx2d.translate(box.x + box.w / 2, box.y + box.h / 2);
-    drawMoonArt(ctx2d, R, rarity, (t * TAU) / MOON_SPIN_T, Math.max(1, R * 0.055));
+    drawMoonArt(ctx2d, R, rarity, (t * TAU) / (MOON_SPIN_TICKS * TICK_DT), Math.max(1, R * 0.055));
     ctx2d.restore();
     return true;
   },

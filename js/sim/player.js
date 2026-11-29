@@ -32,7 +32,7 @@ class Player {
     this.soilRadius = 0;
     this.soilHp = 0;
     this.soilSpeedMul = 1;
-    this.xp = 0; this.level = 1; this.xpNext = 24;
+    this.xp = 0; this.level = 1; this.xpNext = (typeof xpForLevel === 'function') ? xpForLevel(1) : 15;
     this.slots = emptySlots();      // 花朵花瓣（主槽，已装备）
     this.subSlots = emptySlots();   // 副槽（临时存储，不参与装备）
     this.invBar = [];                              // 即时物品栏（底部常驻淡灰卡槽）
@@ -91,7 +91,7 @@ class Player {
     //   reach   ：Third Eye → reach 模式的花瓣外伸距离
     //   sight   ：Antennae  → 视野放大比例，相机缩放 = 1/(1+sight)
     // 花瓣的 type.spd 只描述花瓣自身飞行速度，不参与玩家移速。
-    let rotBonus = 0, reachBonus = 0, sightBonus = 0, healBonus = 0;
+    let rotBonus = 0, reachBonus = 0, sightBonus = 0, healBonus = 0, pullBonus = 0;
     // Soil（泥土）：额外半径 / 花朵生命上限（相加）、移速倍率（相乘）
     let extraRadius = 0, flowerHp = 0, speedMul = 1;
     const seenType = Object.create(null);
@@ -116,6 +116,7 @@ class Player {
         extraRadius += b.extraRadius || 0;  // Soil：额外半径（可叠加）
         flowerHp += b.flowerHp || 0;        // Soil：花朵生命上限（可叠加）
         speedMul *= (b.speedMul == null) ? 1 : b.speedMul;   // Soil：移速倍率（乘积）
+        pullBonus += b.pullRange || 0;      // 花瓣吸引范围（px，可叠加）
       }
       if (p.type.accessory) this.accessories.push({ card: p, slot: i });
     }
@@ -127,14 +128,19 @@ class Player {
     this.soilHp = flowerHp;
     this.soilSpeedMul = speedMul;
     this.bodyDmg = FLOWER_BODY_DMG;
-    // 最大转速 = 基础 + 所有 Faster 加成（叠加）。/rot-speed 只能在这个值上打 0.1~1.0 的倍率，
-    // 所以转速上限是【动态】的，绝不硬编码在别处。
-    this.rotMax = PETAL_SPIN + rotBonus;
+    // 最大转速 = 基础 + 所有 Faster 加成 − 所有 Heavy 的隐藏减速（两者一起求和）。
+    // Heavy 的 rotSpeed 是【负值】（每张 -0.4 rad/s），所以这里只做加法就完成了"共同结算"，
+    // 不需要按 slug 分支；它也不会出现在悬浮框里（tooltip 只显示 rotSpeed > 0 的行）。
+    // 下限 0.1 rad/s：再重也还能转（用户口径）。
+    this.rotMax = Math.max(ROT_MIN, PETAL_SPIN + rotBonus);
     this.reachBonus = reachBonus;
     // 视野放大（Antennae）：0 = 正常视野。相机缩放 = 1/(1+sight)（看得更远）。
     this.sightBonus = sightBonus;
     // 回血增幅：给 PetalFX.ctx.heal 用（最后结算，只乘一次）
     this.healBonus = healBonus;
+    // 花瓣吸引范围（px）：花瓣【到生物轮廓边缘】的距离 ≤ 这个值就被强吸引过去。
+    // 默认 15px，数据/能力可加成（PetalFX.bonus 的 pullRange）。
+    this.pullRange = Math.max(0, PETAL_PULL_BASE_RANGE + pullBonus);
   }
 
   // 受击结算：返回本次是否真正扣血（护甲已在调用方扣减），
@@ -199,7 +205,7 @@ class Player {
       this.hp = 0;
       if (!this.killedBy) {
         this.killedBy = (typeof I18N !== 'undefined')
-          ? I18N.t('Status/Poison/Name', 'Poison') : 'Poison';
+          ? I18N.t('Status/Poison/Name') : 'Poison';
       }
       this.die();
     }
@@ -253,7 +259,49 @@ class Player {
     return this;
   }
 
+  // 血条平滑管线（黑框内的填充部分，与黑框无关）：
+  //   hpBarA  = 显隐包络（非满血 0.3s 渐显 / 满血 0.3s 渐隐）；
+  //   dispHp  = 绿色主条，指数阻尼【快速】跟随真实血量；
+  //   ghostHp = 淡灰缓冲条，欠阻尼弹簧【慢速】跟随主条并轻微过冲再回稳。
+  // 平时两者与 hp 重合，缓冲条被主条完全盖住（不可见）；掉血瞬间才露出来。
+  // 本地玩家与远端玩家共用这一段（别人头顶的血条也要有同样的淡入淡出）。
+  _tickHpBar(dt) {
+    const barTarget = this.hp < this.maxHp ? 1 : 0;
+    const barStep = dt / 0.3;
+    this.hpBarA = barTarget > this.hpBarA
+      ? Math.min(barTarget, this.hpBarA + barStep)
+      : Math.max(barTarget, this.hpBarA - barStep);
+    if (this.dispHp == null) { this.dispHp = this.hp; this.ghostHp = this.hp; this.ghostV = 0; }
+    this.dispHp = damp(this.dispHp, this.hp, 18, dt);
+    const gk = 34, gd = 9;                      // 刚度低 + 阻尼欠 -> 追赶时过冲一小段
+    this.ghostV += (gk * (this.dispHp - this.ghostHp) - gd * this.ghostV) * dt;
+    this.ghostHp = clamp(this.ghostHp + this.ghostV * dt, 0, this.maxHp);
+  }
+
+  // 远端玩家不走 Player.update（位置 / 血量 / 花瓣全部来自快照），
+  // 但【纯表现的计时】必须照常推进，否则别人身上的死亡旋转、无敌光晕、中毒脸色、
+  // 出场 Q 弹、呼吸、模式过渡全都会停在第一帧（= "动画没有同步"）。
+  // 这里只放"不需要权威数据"的计时，公式与 update 里的同名段完全一致。
+  tickRemoteVisuals(dt) {
+    this.breath = (this.breath || 0) + dt;
+    // 尸体：0.35s 从当前姿态平滑旋到 deathRot（_drawDeadBody 按 corpseT 取进度）
+    if (this.dead) this.corpseT = (this.corpseT || 0) + dt;
+    // 无敌视觉强度（光晕亮度 + 血条金白）：只跟 invuln，受伤无敌帧不产生视觉
+    this.invulnA = damp(this.invulnA || 0, this.invuln > 0 ? 1 : 0, 8, dt);
+    // 中毒脸色 / 嘴型：快照给的是服务端已平滑过的强度，这里再 damp 一次抹掉 25Hz 台阶
+    this.poisonFx = damp(this.poisonFx || 0, this.poisoned ? 1 : 0, 6, dt);
+    // 模式过渡（reach / detect 的眼睛形状）：与 update 里同一套 0.15s 过渡
+    const targetT = (this.mode === 'normal') ? 0 : 1;
+    this.modeT = damp(this.modeT || 0, targetT, 1 / 0.15, dt);
+  }
+
   update(dt, dir, map, mobs) {
+    // 【花瓣插值的时间基准】必须用"模拟时钟"，不能用 performance.now()：
+    // 固定步长累加器会在同一个渲染帧里连跑 2~3 步（帧率 30fps / 144Hz 都会），
+    // 那几步的 performance.now() 完全相同 -> 插值不前进 -> 一半的步数是 0 位移，
+    // 然后下一帧补 2 步。表现就是"花瓣一抖一抖、像刷新率很低"。
+    // 模拟时钟每步稳定 +dt，插值步长因此严格均匀。
+    this.simT = (this.simT || 0) + dt;
     // 场级实体（网）镜像表的退场推进：与花瓣/生物同一套 EntityFX 通道
     if (this.netWebs) this.netWebs.sweep(dt);
     // 出场计时（脸部 Q 弹）与受伤红闪：统一由实体引擎推进，只有一份来源
@@ -273,20 +321,7 @@ class Player {
     //   · 所有花瓣强制回到"待加载"状态（装填进度清零、不生成实体），离开后重新装填
     this.slowTile = !!(map && map.slowAt && map.slowAt(this.x, this.y));
     // 血条透明度：非满血 -> 0.3s 线性渐显；回到满血 -> 0.3s 线性渐隐
-    const barTarget = this.hp < this.maxHp ? 1 : 0;
-    const barStep = dt / 0.3;
-    this.hpBarA = barTarget > this.hpBarA
-      ? Math.min(barTarget, this.hpBarA + barStep)
-      : Math.max(barTarget, this.hpBarA - barStep);
-    // 血条平滑管线（黑框内的填充部分，与黑框无关）：
-    //   dispHp  = 绿色主条，指数阻尼【快速】跟随真实血量；
-    //   ghostHp = 淡灰缓冲条，欠阻尼弹簧【慢速】跟随主条并轻微过冲再回稳。
-    // 平时两者与 hp 重合，缓冲条被主条完全盖住（不可见）；掉血瞬间才露出来。
-    if (this.dispHp == null) { this.dispHp = this.hp; this.ghostHp = this.hp; this.ghostV = 0; }
-    this.dispHp = damp(this.dispHp, this.hp, 18, dt);
-    const gk = 34, gd = 9;                      // 刚度低 + 阻尼欠 -> 追赶时过冲一小段
-    this.ghostV += (gk * (this.dispHp - this.ghostHp) - gd * this.ghostV) * dt;
-    this.ghostHp = clamp(this.ghostHp + this.ghostV * dt, 0, this.maxHp);
+    this._tickHpBar(dt);
     const len = Math.hypot(dir.x, dir.y);
     let ax = 0, ay = 0;
     if (len > 0) {
@@ -294,9 +329,10 @@ class Player {
       // 键盘 dir 恒 ≥1（单键=1、对角=√2），min(len,1)=1 对键盘零影响。
       const sc = Math.min(len, 1);
       // 减速瓦片：×0.4；遁地（Shovel）期间同样按这个系数减速（用户口径：幅度与树丛一致）。
-      // /speed 的倍率再整体乘上来（客户端/服务端共用同一个 MOVE_MULT）；
+      // 移速倍率【是玩家属性】（/speed 设置，服务端权威）：客户端预测与服务端权威读同一个
+      // 字段，两边算出来的目标速度必然一致 —— 只改本地会被服务端拽回来（一卡一卡）。
       // 状态效果（如踩到蛛网）：统一走 StatusFX.speedMul —— 与上面的倍率相乘。
-      const spd = this.speed * MOVE_MULT
+      const spd = this.speed * (this.speedMult || MOVE_MULT)
         * ((this.slowTile || this.burrowT > 0) ? SLOW_TILE_SPEED : 1)
         * ((typeof StatusFX !== 'undefined') ? StatusFX.speedMul(this) : 1);
       // 目标速度换成"推进加速度"：稳态 v = spd×sc，但转向时旧速度会保留一小段。
@@ -333,7 +369,7 @@ class Player {
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);   // 受伤无敌帧衰减
 
     // 转速 = 【动态最大转速】× 倍率。最大转速由装备（Faster）决定，倍率由 /rot-speed 决定。
-    this.spin += (this.rotMax || PETAL_SPIN) * ROT_SCALE * dt;
+    this.spin += (this.rotMax || PETAL_SPIN) * (this.rotScale || ROT_SCALE) * dt;
     // 装填计时必须在 _syncPetals 之前：新换上来的卡要先有 reload 状态（age=0 -> 未完成），
     // 这一步之后花瓣实体才会被放出来
     this._tickReload(dt);
@@ -397,11 +433,13 @@ class Player {
   //   · 装上变大、卸下变小都是渐变（指数阻尼），绝不瞬移/瞬变；
   //   · 生命上限变化时，当前血量与血条的两条平滑值按【同一比例】缩放，
   //     于是血条的剩余百分比在加减 Soil 的整个过程中保持不变。
-  _tickSoil(dt) {
+  _tickSoil(dt, radiusOnly) {
     // 过渡速率 3（= 原来的 6 的 0.5 倍）：装上/卸下都是更缓慢的渐变。
     const RATE = 3;
     const targetR = this.baseR + (this.soilRadius || 0);
     if (Math.abs(this.r - targetR) > 0.01) this.r = damp(this.r, targetR, RATE, dt);
+    // radiusOnly：远端玩家只做体型过渡（血量上限由快照权威下发，不能再被本地拉走）
+    if (radiusOnly) return;
     const targetMax = this.baseMaxHp + (this.soilHp || 0);
     if (Math.abs(this.maxHp - targetMax) > 0.05) {
       const prev = this.maxHp;
@@ -448,36 +486,99 @@ class Player {
     this.reload[b.slotIndex] = { card: c, age: 0, dur };
   }
 
-  // 把服务端下发的花瓣战斗状态（hp / 受伤红闪 / 是否已碎）应用到当前花瓣实体上。
-  // 由 _syncPetals 每帧调用；快照到达时也由 Game._applySnap 立即调一次，
-  // 保证同帧就能看到掉血/碎裂。
-  // 主键 = (槽位, 子序号, 世代号)：一张卡可能对应多个独立实体（Light 的每个光点），
-  // 滞留型花瓣（Pollen/Honey）还会同时存在多批（地上的 + 轨道上的）。
-  // 【兜底】世代号是客户端/服务端各自维护的计数器（脱轨那一刻 +1），滑动窗口里可能差一拍：
-  // 按 key 匹配不到时，退化成 (槽位, 子序号) 的唯一记录。
-  // 关键约束：兜底【不许改写实体自己的 gen】。同一张卡的两代实体同时在场（旧导弹还在飞、
-  // 新导弹刚出膛）时，把新实体"对齐"到旧记录的世代号会让两者共用一个键 ——
-  // 之后一条记录同时喂给两个实体（速度/位置/存活被同一份覆盖），表现就是
-  // "两发导弹叠成一发飞、只剩一个能看见、方向还乱"。
-  // 所以兜底只认【本帧还没被其它实体按精确键认领】的那一条记录（claimed 由调用方逐帧清空）。
-  _netPetalFor(b, claimed) {
+  // 同槽同子号的记录分组（每份快照重建一次）。一个 (slot, sub) 可能同时有多条记录：
+  // 同一张卡的两代实体都在场（旧导弹还在飞、新导弹已出膛）。
+  _netPetalGroups() {
+    const np = this.netPetals;
+    const g = this._netGroups || (this._netGroups = new Map());
+    g.clear();
+    if (!np) return g;
+    for (const [k, o] of np) {
+      if (!o) continue;
+      const gk = o.slot + '|' + (o.sub || 0);
+      let arr = g.get(gk);
+      if (!arr) { arr = []; g.set(gk, arr); }
+      arr.push(k);
+    }
+    return g;
+  }
+
+  // 给一个花瓣实体认领一条快照记录（每帧由 _applyNetPetalStates / 镜像维护调用）。
+  // 【身份不是世代号】：gen 是两端各自维护的计数器（脱轨那一刻 +1），客户端预测会和服务端
+  // 差一拍。用 gen 当唯一键就会出现"在轨的那片被喂成飞行体的坐标" —— 表现就是
+  // 导弹乱飞 / 飞到半路停住 / 凭空多一个。
+  // 真正的身份 = (槽位, 子序号) + 【是否已脱轨】 + 位置最近；gen 只做平手裁决。
+  // claimed 由调用方逐帧清空，保证一条记录只喂给一个实体。
+  _netPetalFor(b, claimed, groups) {
     const np = this.netPetals;
     if (!np) return null;
-    const sub = b.sub || 0, gen = b.gen || 0;
-    const key = petalNetKey(b.slotIndex, sub, gen);
-    const exact = np.get(key);
-    if (exact) { if (claimed) claimed.add(key); return exact; }
-    // 退化成"同槽同子号的唯一未认领记录"：多于一条就不猜（宁可不更新）。
-    let one = null, oneKey = null, n = 0;
-    for (const [k, x] of np) {
-      if (!x || x.slot !== b.slotIndex || (x.sub || 0) !== sub) continue;
-      if (claimed && claimed.has(k)) continue;
-      n++; one = x; oneKey = k;
-      if (n > 1) break;
+    const sub = b.sub || 0;
+    const g = groups && groups.get(b.slotIndex + '|' + sub);
+    // 没有分组索引（兼容旧调用点）：精确键 -> 同槽同子号的唯一未认领记录
+    if (!g) {
+      const key = petalNetKey(b.slotIndex, sub, b.gen || 0);
+      const exact = np.get(key);
+      if (exact && !(claimed && claimed.has(key))) { if (claimed) claimed.add(key); return exact; }
+      let one = null, oneKey = null, n = 0;
+      for (const [k, x] of np) {
+        if (!x || x.slot !== b.slotIndex || (x.sub || 0) !== sub) continue;
+        if (claimed && claimed.has(k)) continue;
+        n++; one = x; oneKey = k;
+        if (n > 1) break;
+      }
+      if (n !== 1) return null;
+      if (claimed) claimed.add(oneKey);
+      return one;
     }
-    if (n !== 1) return null;
-    if (claimed) claimed.add(oneKey);
-    return one;
+    // 候选：本组内还没被认领的记录
+    const live = [];
+    for (let i = 0; i < g.length; i++) {
+      const k = g[i];
+      if (claimed && claimed.has(k)) continue;
+      const o = np.get(k);
+      if (o) live.push([k, o]);
+    }
+    if (!live.length) return null;
+    // 【是否已脱轨是单向的】：实体一旦脱轨就永远不会回到轨道。于是：
+    //   · 在轨实体优先认领"在轨记录"；一条都没有时，才认领飞行记录
+    //     （= 服务端已经把这一个发射出去了，本地实体随后被单向提升为飞行体）；
+    //   · 飞行实体【只认飞行记录】。它绝不能认领服务端新造的那一个在轨实体，
+    //     否则新实体永远分不到记录（被当成孤儿回收），而旧飞行体被"复活"成在轨的那片
+    //     —— 这正是"一枚导弹变成两枚 / 停住不动"的来源。
+    const pool = [];
+    for (let i = 0; i < live.length; i++) {
+      const o = live[i][1];
+      if (b.stationary) { if (o.st) pool.push(live[i]); }
+      else if (!o.st) pool.push(live[i]);
+    }
+    if (!pool.length) {
+      if (b.stationary) return null;
+      for (let i = 0; i < live.length; i++) if (live[i][1].st) pool.push(live[i]);
+    }
+    if (!pool.length) return null;
+    // 位置最近者优先；距离相同再按世代号（位置是权威值，gen 可能差一拍）。
+    // 【死亡记录必须能选中】：服务端为"有卡但已无实体"的槽补的占位记录 x/y 是 0（不带位置），
+    // 若把它按 Infinity 距离参与比较就永远选不中 —— 实体随后被当成"孤儿"直接回收，
+    // `_killPetalBody` 不执行 -> 卡面装填不重置 -> 表现为"没有装填动画，阴影直接消失"。
+    // 所以死亡记录单独兜底：所有活记录都挑不到时才用它。
+    let best = null, bestKey = null, bestD = Infinity;
+    let dead = null, deadKey = null;
+    for (let i = 0; i < pool.length; i++) {
+      const k = pool[i][0], o = pool[i][1];
+      if (o.dead || o.x == null) {
+        // 多条死亡记录（多体卡）时优先同世代的那条
+        if (!dead || ((o.gen | 0) === (b.gen | 0) && (dead.gen | 0) !== (b.gen | 0))) { dead = o; deadKey = k; }
+        continue;
+      }
+      const d = (o.x - b.x) * (o.x - b.x) + (o.y - b.y) * (o.y - b.y);
+      if (d < bestD - 0.01 || (Math.abs(d - bestD) <= 0.01 && (o.gen | 0) === (b.gen | 0))) {
+        bestD = d; bestKey = k; best = o;
+      }
+    }
+    if (!best) { best = dead; bestKey = deadKey; }
+    if (!best) return null;
+    if (claimed) claimed.add(bestKey);
+    return best;
   }
 
   // 服务端此刻这一槽有没有活着的实体（按 slot 判断，不参与世代号匹配：gen 可能差一拍）。
@@ -501,21 +602,79 @@ class Player {
     // 一条快照记录只能喂给一个实体：记下本帧已被认领的键（见 _netPetalFor）。
     const claimed = this._netClaimed || (this._netClaimed = new Set());
     claimed.clear();
+    const groups = this._netPetalGroups();
     for (const b of this.petals) {
-      const ns = this._netPetalFor(b, claimed);
-      if (!ns) continue;
+      const ns = this._netPetalFor(b, claimed, groups);
+      if (!ns) {
+        // 服务端已经没有这个实体的记录了（飞出去的导弹到期 / 被打碎后连退场都播完了）：
+        // 走通用退场，绝不允许它冻在最后一帧继续挂在场上（那就是"停住卡住了 / 多一个"）。
+        // 用实体自己的 age 做宽限：刚建好、还没等到第一份快照的那 1~2 帧不能被误杀。
+        if (!b.exiting && (b.age || 0) > 0.25) {
+          b.dead = true;
+          b.exitRot = this._petalExitRot(b);
+          EntityFX.despawn(b);
+          this.petalExit.adopt(b);
+        }
+        continue;
+      }
       b.hp = ns.hp; b.maxHp = ns.maxHp;
+      // 实体形态也以服务端为准：是否已脱轨（飞行体/落位体）、碰撞圆、绘制直径、自转角速度。
+      // 少了这几个字段，远端玩家的月石只有半个大、导弹飞出去也不转向。
+      // 【只做单向提升】：脱轨是不可逆的，快照晚一拍时不能把刚落地的实体又按回轨道。
+      const wasStationary = !!b.stationary;
+      if (ns.st) b.stationary = true;
+      if (ns.sm) b.selfMove = true;
+      if (ns.an) {
+        b.anchor = true;
+        // 落位型（Wax）的碰撞多边形不进快照（每帧几百字节不划算）：
+        // 从【同一份】CRB 预制表里取，与 PetalFX.detach 服务端那份完全一致。
+        // 少了它，F3 的蜡块碰撞箱和红闪都会退回一个圆。
+        if (!b.shapePoly && typeof CRB !== 'undefined' && CRB.getPetal) {
+          const crb = CRB.getPetal(String(b.card && b.card.type ? b.card.type.svg : ''));
+          if (crb) { b.shapePoly = crb.pts; b.shape = crb; }
+        }
+      }
+      if (ns.cr) { b.cr = ns.cr; if (!b.r) b.r = ns.cr; }
+      if (ns.as) b.artSize = ns.as;
+      if (ns.sr) b.selfRate = ns.sr;
+      // 阵型整簇的绘制朝向（含簇自转）：服务端算好直接下发。
+      // 客户端【不再】用"整簇中心方位 + 固定偏移"自己还原 —— 那样拿不到簇自转，
+      // 各子体朝向会和位置布局错开（整簇看起来被慢慢拧散）。
+      if (ns.dr != null) b.netDrawRot = ns.dr;
+      // 世代号只增不减地跟随服务端：联机时客户端不再本地预测脱轨，
+      // 槽位换代（下一批实体用哪个 gen）只能由快照决定。
+      if (!this.isRemote && (ns.gen | 0) > (this._petalGen[b.slotIndex] | 0)) {
+        this._petalGen[b.slotIndex] = ns.gen | 0;
+      }
       // 花瓣位置与速度一律取服务端权威值，客户端只负责渲染与插值。
       // 插值而不是直接赋值：快照 25Hz，直接采信会按台阶跳变。
       // 【死亡记录不带位置】：服务端为"有卡无实体"的槽补的占位记录 x/y 是 0，
       // 采信它会把正在退场的实体朝世界原点拽；死亡位置一律保持在最后一帧。
       if (!ns.dead && ns.x != null) {
-        // 不把坐标硬赋值过去：那样它会跟着 25Hz 的快照台阶跳 —— 被连续推挤时
-        // 就是明显的"一卡一卡 / 很粘"。改为记录起终点，由每帧插值还原平滑位移。
-        if (b.nToX == null || Math.abs(ns.x - b.nToX) > 0.01 || Math.abs(ns.y - b.nToY) > 0.01) {
+        // 起点 = 【当前渲染位置】（不是上一条快照点）。
+        // 为什么必须这样：快照到达间隔本身是不均匀的（60Hz 步长下 25Hz 快照 = 2 或 3 帧交替，
+        // 实测 span 在 0.0333 / 0.05 之间跳）。用"上一条快照点"当起点，插值必然在新快照到达时
+        // 还没走完 -> 位置被硬拉到新起点，就是肉眼可见的"一顿一顿"。
+        // 从当前渲染位置重新起步 = 位置连续，剩下的距离在剩下的时间里走完，速度略有起伏但不跳。
+        if (b.nToX == null || Math.abs(ns.x - b.nToX) > 0.001 || Math.abs(ns.y - b.nToY) > 0.001) {
+          // 存【相对玩家的偏移】而不是绝对坐标：花瓣环永远跟着花心，
+          // 玩家预测位置和权威位置有偏差时也不会整圈"拖在后面"。
+          // 同一份快照里的玩家位置（netSelf）才是偏移的基准 —— 不能用 this.x，
+          // 那是客户端预测值，拿它当基准等于把预测误差灌进偏移里。
+          const sx = (this.netSelf && this.netSelf.x != null) ? this.netSelf.x : this.x;
+          const sy = (this.netSelf && this.netSelf.y != null) ? this.netSelf.y : this.y;
+          // rel = 是否"相对玩家"：绕轨的花瓣用相对偏移（跟着花心）；
+          // 滞留实体（Pollen / Honey / Web）用绝对坐标（放在地上不动）。
+          const rel = !b.stationary;
+          const ox = rel ? (ns.x - sx) : ns.x;
+          const oy = rel ? (ns.y - sy) : ns.y;
+          const now = this.simT || 0;      // 模拟时钟：与 _netLerp 同一基准
+          b.nA = b.nB || { t: now - SNAP_DT, ox, oy, rel };
+          b.nB = { t: now, ox, oy, rel };
           b.nFromX = b.x; b.nFromY = b.y;
           b.nToX = ns.x; b.nToY = ns.y;
-          b.nBlend = 0;
+          b.nT = 0;
+          b.nDur = SNAP_DT;
         }
         b.vx = ns.vx || 0; b.vy = ns.vy || 0;
         // 飞行朝向由速度唯一决定。快照刚把 vx/vy 换成服务端权威值，必须【当场】
@@ -523,14 +682,28 @@ class Player {
         if (b.flightRot != null && (b.vx || b.vy) && typeof PetalFX !== 'undefined') {
           const tip = PetalFX.artTip(b.card && b.card.type);
           if (tip != null) b.flightRot = Math.atan2(b.vy, b.vx) - tip;
+        } else if (b.flightRot == null && b.stationary && (b.vx || b.vy)
+          && typeof PetalFX !== 'undefined') {
+          // 远端玩家的发射型花瓣（Missile）：客户端没有跑脱轨那一刻，
+          // 只能从快照的"已脱轨 + 速度"还原出与 PetalFX.detach 完全相同的飞行朝向。
+          const type = b.card && b.card.type;
+          if (PetalFX.trait(type, 'launch')) {
+            const tip = PetalFX.artTip(type);
+            if (tip != null) b.flightRot = Math.atan2(b.vy, b.vx) - tip;
+          }
         }
       }
       // 受伤红闪取"更亮"的那个，避免本地已衰减到一半时被覆盖掉
       if (ns.hurtT > (b.hurtT || 0)) b.hurtT = ns.hurtT;
+      // 服务端刚把这片花瓣脱轨（发射 / 落地）：卡面按【与本地预测完全相同】的规则进入重装。
+      if (ns.st && !wasStationary) this._onNetDetach(b);
       if (ns.dead && !b.dead) {
         this._killPetalBody(b);
-      } else if (!ns.dead && b.dead) {
+      } else if (!ns.dead && b.dead && (ns.gen | 0) === (b.gen | 0)) {
         // 多实体卡的单个实体装填完成 -> 复活：取消上一次离场并重新入场（Q 弹）。
+        // 【只有同一世代才算"复活"】：世代号不同 = 服务端造了一个新实体，
+        // 旧的那片必须留在 petalExit 里播完退场。跨世代复活出来的"第二片"
+        // 既没有装填也没有判定，就是"一个玩家同时拥有两份围绕的花瓣"。
         // 必须走 petalExit.reclaim：只把 dead 置回 false 会留下 exiting=true 的退场标记，
         // 实体就永远停在"退场最后一帧"（alpha≈0）-> 看不见但仍参与判定。
         // 坐标同样拉回花朵中心：否则它会从"死亡处"（可能正贴着生物）原地冒出，
@@ -547,6 +720,202 @@ class Player {
         b.vx = 0; b.vy = 0;
       }
     }
+  }
+
+  // 服务端把一片花瓣脱轨（Missile 发射 / Pollen 甩出 / Wax 落位）时，
+  // 卡面按与本地预测完全相同的规则进入重装。联机时这是唯一时机来源。
+  _onNetDetach(b) {
+    if (this.isRemote || !b) return;
+    const card = this.slots[b.slotIndex];
+    if (!card) return;
+    const r = { card, age: 0, dur: petalReloadOf(card) };
+    // Honey / Wax / 月石：实体还活着的时候卡面不装填（由 _tickReload 的 r.hold 释放）
+    if (typeof PetalFX !== 'undefined' && PetalFX.trait(card.type, 'holdReloadUntilDeath')) r.hold = true;
+    this.reload[b.slotIndex] = r;
+  }
+
+  // ---------------- 快照驱动的花瓣实体（本地玩家与远端玩家共用） ----------------
+
+  // 花瓣实体的唯一工厂。本地玩家、远端玩家、权威副本全部从这里建实体 ——
+  // 字段表只有一份，不存在"别人的花瓣少几个字段"。
+  // 位置由调用方随后写入（本地 = 花心，快照 = 权威坐标），这里只定义"实体是什么"。
+  _spawnPetalBody(card, slotIndex, sub, gen, hp, maxHp) {
+    const st = petalStatsFor(card.type, card.rarity);
+    const body = {
+      slotIndex, sub, gen, card, x: this.x, y: this.y,
+      hp: (hp == null) ? maxHp : hp, maxHp,
+      // 重量与 Mob / Player 共用 rarityWeight 模型（common=1 … eternal≈249）
+      weight: rarityWeight(card.rarity),
+      // 护甲走同一张数据表（花瓣与生物同一套伤害口径：dmg - armor）
+      armor: st.armor || 0,
+      kbT: 0,                   // 传能冷却（伤害没有冷却：每 tick 都结算）
+    };
+    EntityFX.spawn(body, 'petal');   // 出场计时/退场/红闪统一由实体引擎维护
+    // ---- 阵型多体：子实体按登记布局锁定偏移 + 各自朝向 ----
+    // 每个子实体仍是完全独立的个体（各自结算碰撞、各自有血量），
+    // 只是位置/朝向常年被布局锁定成卡面那一坨的形状。
+    if (card.type.formation) {
+      const lay = (typeof CardRenderer !== 'undefined' && CardRenderer.entityFormationLayout)
+        ? CardRenderer.entityFormationLayout(card.type.svg, card.rarity)
+        : ((typeof CardRenderer !== 'undefined' && CardRenderer.multiLayout)
+          ? CardRenderer.multiLayout(card.type.svg, card.rarity) : null);
+      const s = (lay && lay[sub]) ? lay[sub] : null;
+      if (s) {
+        // 与其它花瓣（Stinger）【完全相同的公式】：k = 1，单位就是 D。
+        // 实体必须用【与卡面同一个比例基准】换算 D（见 _syncPetals 的历史注释）：
+        //   卡面 D = ball / 卡面窗口 × dw；实体 D = ball / 实体窗口 × PETAL_ENT_SIZE
+        // 两边共用 lightDRatio(svg, true) 这一个比例，只是各乘自己的基准尺寸。
+        const _dr = (typeof CardRenderer !== 'undefined' && CardRenderer.lightDRatio)
+          ? CardRenderer.lightDRatio(String(card.type.svg), true) : 1;
+        const entD = _dr * PETAL_ENT_SIZE;
+        body.formK = s.k || 1;
+        body.formD = entD;
+        body.formArcBase = !!card.type.formationArcBase;
+        body.formOff = body.formArcBase ? null : { x: s.x * entD, y: s.y * entD };
+        body.formRot = s.rot || 0;
+      }
+    }
+    // 标记"会吸引仇恨的花瓣"：AI 据此判断"被吸引"的生物连被动型也会主动过来啃
+    body.honey = !!PetalFX.trait(card.type, 'attractMobs');
+    return body;
+  }
+
+  // 快照驱动的花瓣实体：帧间插值 + 朝向 + 自转（本地玩家与远端玩家【同一段代码】）。
+  // 位置是服务端权威值，这里只把 25Hz 的台阶还原成每帧的连续位移，不做任何本地物理。
+  _tickNetPetalBodies(dt) {
+    if (!this.netPetals) return;
+    const dtc = Math.min(dt, 0.05);
+    // 旋转中心：有月石时花瓣绕月石转、尖端朝月石；否则绕花朵本体。
+    let rock = null;
+    for (const b of this.petals) {
+      if (!b.dead && b.selfMove && b.stationary) { rock = b; break; }
+    }
+    // 阵型多体（Stinger / Peas / Orange）：整簇必须共用【同一个朝向基准】。
+    // 位置来自服务端后，不能再拿"每个子体自己的位置角"当朝向 —— Orange 的弧线布局会把
+    // 三瓣各转不同角度，整簇看起来被掰开。这里按（槽位, 世代）取整簇中心还原共同基准角。
+    let formAng = null;
+    if (this.petals.length) {
+      formAng = this._formAng || (this._formAng = new Map());
+      formAng.clear();
+      for (const b of this.petals) {
+        if (b.dead) continue;
+        const pt = b.card && b.card.type;
+        if (!pt || !pt.formation || b.nToX == null) continue;
+        const key = b.slotIndex + '|' + (b.gen | 0);
+        let s = formAng.get(key);
+        if (!s) { s = { x: 0, y: 0, n: 0 }; formAng.set(key, s); }
+        s.x += b.nToX; s.y += b.nToY; s.n++;
+      }
+    }
+    for (const b of this.petals) {
+      if (b.dead) continue;         // 已碎实体：留在原位等重装填完成（不绘制、不运动）
+      const pt = b.card && b.card.type;
+      // 自转：独立于公转，从加载好起持续转动（喷射飞行的实体也照样转）。
+      // 阵型子体例外：它们的朝向由整簇基准角统一给出（含簇自转），各自再转就会散架。
+      if (pt && !pt.orientOutward && !b.anchor && !this._isFormBody(b)) {
+        b.selfRot = (b.selfRot || 0) + this._petalSelfRate(b) * dtc;
+      }
+      if (b.nToX == null) continue;
+      this._netLerp(b, dtc);
+      // 朝向仍由本地按"实体相对【旋转中心】的方位"还原（位置权威，朝向纯表现）：
+      // 尖端朝外（Missile / Dandelion）朝向相对旋转中心 —— 有月石时朝月石，否则朝玩家。
+      // 飞行体（flightRot 已定）不参与：它的朝向由速度唯一决定。
+      if (pt && pt.orientOutward && b.flightRot == null) {
+        const tip = (typeof PetalFX !== 'undefined') ? PetalFX.artTip(pt) : null;
+        const cx = rock ? rock.x : this.x;
+        const cy = rock ? rock.y : this.y;
+        b.selfRot = Math.atan2(b.y - cy, b.x - cx) - (tip || 0);
+      } else if (this._isFormBody(b)) {
+        // 阵型整簇：朝向【只】取服务端下发的整簇基准角（含簇自转），子体自身不再叠加自转。
+        // 服务端没有下发（旧记录 / 刚出生）时才退化成按整簇中心还原，且不含簇自转。
+        if (b.netDrawRot != null) {
+          // 整簇基准角是 25Hz 下发的：直接赋值会让整簇每 40ms 跳一下（看着像低刷新率）。
+          // 这里按最短弧平滑跟随，60Hz 输出 —— 位置本来就是插值的，朝向跟上才不"错位"。
+          if (b.drawRot == null) b.drawRot = b.netDrawRot;
+          else {
+            const k = 1 - Math.exp(-dtc / 0.015);
+            b.drawRot = lerpAngle(b.drawRot, b.netDrawRot, k);
+          }
+        } else {
+          const s = formAng && formAng.get(b.slotIndex + '|' + (b.gen | 0));
+          if (s && s.n) {
+            const ca = Math.atan2(s.y / s.n - this.y, s.x / s.n - this.x);
+            b.drawRot = ca + Math.PI / 2 + (b.formRot || 0);
+          }
+        }
+      }
+    }
+  }
+
+  // 远端玩家的花瓣集合：完全由快照记录决定（客户端不预测别人的装填 / 脱轨）。
+  // 实体本身与本地玩家同一套：同一个工厂、同一个插值、同一个退场引擎。
+  _mirrorNetPetalBodies() {
+    const np = this.netPetals;
+    if (!np) { this.petals = []; return; }
+    const claimed = this._netClaimed2 || (this._netClaimed2 = new Set());
+    claimed.clear();
+    const groups = this._netPetalGroups();
+    const keep = [];
+    for (const b of this.petals) {
+      // 换装：实体必须跟着槽位上的那张卡走。卡变了就下架（旧实体不认领任何记录），
+      // 否则别人换卡之后，客户端会一直画着"旧卡外形 + 新卡位置"的幽灵。
+      if (b.card !== this.slots[b.slotIndex]) {
+        if (!b.exiting) { b.exitRot = this._petalExitRot(b); EntityFX.despawn(b); }
+        this.petalExit.adopt(b);
+        continue;
+      }
+      const ns = this._netPetalFor(b, claimed, groups);
+      // 退场已经播完的旧壳不再保留：视觉早已交给 petalExit，留着只会被下一次认领
+      // "复活"成第二个实体（就是"同时拥有两份围绕的花瓣"）。
+      if (!ns || (b.dead && EntityFX.done(b))) {
+        if (!b.exiting) { b.exitRot = this._petalExitRot(b); EntityFX.despawn(b); }
+        this.petalExit.adopt(b);
+        continue;
+      }
+      keep.push(b);
+    }
+    this.petals = keep;
+    // 还没被认领的活记录 -> 新实体（服务端有什么就有什么，不多不少）
+    for (const [k, ns] of np) {
+      if (!ns || ns.dead || claimed.has(k)) continue;
+      const card = this.slots[ns.slot];
+      if (!card) continue;                 // 装备还没同步到：下一份快照再说
+      const sub = ns.sub || 0;
+      const body = this._spawnPetalBody(card, ns.slot, sub, ns.gen || 0, ns.hp, ns.maxHp);
+      body.ord = 0; body.n = 1; body.cnt = 1; body.spot = 0;
+      // 阵型子体的自转恒为 0：朝向完全由服务端下发的整簇基准角（dr）决定。
+      body.selfRot = this._isFormBody(body) ? 0 : (this.spin + sub * 0.9 + Math.PI / 2);
+      body.selfRate = this._petalSelfRate(body);
+      // 出生位置直接落在权威坐标上：新实体不该从花心飞过来（那是"凭空多一个"的观感）
+      const bx = (ns.x != null) ? ns.x : this.x;
+      const by = (ns.y != null) ? ns.y : this.y;
+      body.x = body.nFromX = body.nToX = bx;
+      body.y = body.nFromY = body.nToY = by;
+      body.nBlend = 1;
+      // 偏移样本也要初始化：否则第一份快照到来前 _netLerp 没有基准，会钉在 (0,0) 附近
+      {
+        const sx = (this.netSelf && this.netSelf.x != null) ? this.netSelf.x : this.x;
+        const sy = (this.netSelf && this.netSelf.y != null) ? this.netSelf.y : this.y;
+        const now = this.simT || 0;
+        body.nA = { t: now - SNAP_DT, ox: bx - sx, oy: by - sy, rel: true };
+        body.nB = { t: now, ox: bx - sx, oy: by - sy, rel: true };
+      }
+      this.petals.push(body);
+      claimed.add(k);
+    }
+  }
+
+  // 远端玩家每帧的花瓣推进：维护集合 -> 回填状态 -> 计时 -> 插值（与本地玩家同序）。
+  // 退场表也在这里推进（本地玩家的那一份在 update 里，同一套 sweep）。
+  _syncMirrorPetals(dt) {
+    // 远端玩家不走 update()，模拟时钟在这里推进（与本地玩家同一基准）
+    this.simT = (this.simT || 0) + dt;
+    this._mirrorNetPetalBodies();
+    for (const b of this.petals) { if (!b.dead) EntityFX.tickEntity(b, dt); }
+    this._applyNetPetalStates();
+    for (const b of this.petals) { if (!b.dead) PetalFX.tick(b, this, dt); }
+    this._tickNetPetalBodies(dt);
+    if (this.petalExit.length) this.petalExit.sweep(dt);
   }
 
   // ---------------- 主槽装填（reload） ----------------
@@ -648,18 +1017,91 @@ class Player {
   }
 
   // 某片花瓣的自转速率（rad/s）——【生成时算一次并记住】，之后不再随公转变化。
-  // 口径：公转 + 自转 = PETAL_SELF_TURN_T 秒一圈（= 2s，玩家看到的整圈速度）；
+  // 口径：公转 + 自转 = PETAL_SELF_TURN_TICKS 一圈（75 ticks = 3s，玩家看到的整圈速度）；
   // 花瓣自带 selfSpin 时优先用它。
   // 注：绘制角 = drawRot(公转角) + selfRot，所以这里必须减去公转，
   // 否则两段叠加会让花瓣转得比设定值快（1.07s 一圈）。
   _petalSelfRate(b) {
     if (b.selfRate != null) return b.selfRate;
     const type = b && b.card && b.card.type;
-    const own = type && (typeof type.selfSpin === 'number') ? type.selfSpin : null;
+    // 【0 = 没有声明】数据层统一写成 `selfSpin: tr.selfSpin || 0`，
+    // 所以"没写"和"写了 0"在运行时长得一模一样。旧代码把 0 当成显式速率直接返回，
+    // 于是【所有】没声明 selfSpin 的花瓣自转恒为 0 —— 看起来就是"有些花瓣根本不转"。
+    const own = (type && typeof type.selfSpin === 'number' && type.selfSpin !== 0)
+      ? type.selfSpin : null;
     if (own != null) return own;
-    const orbit = (this.rotMax || PETAL_SPIN) * ROT_SCALE;
-    const target = (PETAL_SELF_TURN_T > 0) ? (TAU / PETAL_SELF_TURN_T) : PETAL_SELF_SPIN;
+    const orbit = (this.rotMax || PETAL_SPIN) * (this.rotScale || ROT_SCALE);
+    const target = (PETAL_SELF_TURN_TICKS > 0)
+      ? (TAU / (PETAL_SELF_TURN_TICKS * TICK_DT))   // tick -> 秒，唯一换算点
+      : PETAL_SELF_SPIN;
     return (target - orbit) || PETAL_SELF_SPIN;
+  }
+
+  // 快照插值（位置）：在【最近两份快照之间】按真实时间插值，k 严格夹在 [0,1]。
+  //
+  // 为什么不是"从当前位置朝最新快照点追"（旧做法）：
+  //   花瓣在圆周上跑，线性外推会沿切线冲出去；下一份快照的目标点在弧上，
+  //   于是每份快照都要"冲过头再被拉回来" —— 半径方向来回抖，肉眼就是"一直在抖"。
+  // 现在的做法：渲染时刻固定滞后一份快照（NET_PETAL_LAG），
+  //   永远落在两个已知点之间，速度均匀、无外推、无回拉。
+  // 位置用【相对玩家的偏移】表达（nA/nB 存的是 offset），
+  //   所以玩家自己的预测位置怎么变，花瓣环都牢牢跟住花心，不会"拖着走"。
+  _netLerp(b, dtc) {
+    const A = b.nA, B = b.nB;
+    if (!B) return;
+    if (!A || !(B.t > A.t)) {          // 只有一份样本：直接钉在它上面
+      b.x = (B.rel ? this.x : 0) + B.ox;
+      b.y = (B.rel ? this.y : 0) + B.oy;
+      return;
+    }
+    const rt = (this.simT || 0) - NET_PETAL_LAG;
+    let k = (rt - A.t) / (B.t - A.t);
+    // k > 1 = 样本已走完、下一份还没到：允许少量【外推】继续往 B 的方向走。
+    // 夹在 1 会让花瓣在每两份快照之间"停住半帧"，移速越快越明显（就是"一卡一卡"）。
+    // 外推超出的部分由"下一份快照从当前渲染位置重新起步"吸收，不会累积。
+    if (k < 0) k = 0; else if (k > 1.5) k = 1.5;
+    b.nBlend = k;
+    // 【rel 决定坐标系】：挂载/绕轨的花瓣用"相对玩家"的偏移（环永远跟着花心）；
+    // 滞留实体（Pollen / Honey / Web）是【放在地上的】，必须用绝对坐标 ——
+    // 用相对偏移会把它们跟着玩家一起拖走（"放置花瓣不停在原地"的根因）。
+    // 两个端点各自按自己的坐标系还原成绝对坐标，再插值：跨越"挂载 -> 滞留"那一刻也不会跳。
+    const ax0 = (A.rel ? this.x : 0) + A.ox;
+    const ay0 = (A.rel ? this.y : 0) + A.oy;
+    const ax1 = (B.rel ? this.x : 0) + B.ox;
+    const ay1 = (B.rel ? this.y : 0) + B.oy;
+    b.x = ax0 + (ax1 - ax0) * k;
+    b.y = ay0 + (ay1 - ay0) * k;
+  }
+
+  // ---------------- 阵型整簇的【刚体自转】 ----------------
+  // 一卡多体的阵型花瓣（Stinger / Peas / Orange …）在卡面上是一坨固定形状。
+  // 每个子体各自自转 = 各转各的 -> 相对布局的角度每秒都在漂，整簇外观一直在变形。
+  // 正确口径：整簇共用一个自转角，位置偏移与各自朝向【一起】转 —— 刚体旋转，外观恒定。
+  // 该角度只在这里推进一次（每簇每帧一次），随后写进 b.formSpin 供布局与朝向共用。
+  _formSpinStep(dt) {
+    const map = this._formSpin || (this._formSpin = new Map());
+    const tick = (this._formTick = (this._formTick || 0) + 1);
+    const live = this._formLive || (this._formLive = new Set());
+    live.clear();
+    for (const b of this.petals) {
+      if (b.dead || !b.card || !b.card.type) continue;
+      if (!this._isFormBody(b)) continue;
+      const key = b.slotIndex + '|' + (b.gen | 0);
+      live.add(key);
+      let s = map.get(key);
+      if (!s) { s = { a: 0, t: 0 }; map.set(key, s); }
+      if (s.t !== tick) { s.t = tick; s.a += this._petalSelfRate(b) * dt; }
+      b.formSpin = s.a;
+    }
+    // 回收已消失的簇（换卡 / 碎裂 / 换代），避免 Map 无限增长
+    if (map.size > live.size) {
+      for (const k of map.keys()) if (!live.has(k)) map.delete(k);
+    }
+  }
+
+  // 是否是"阵型布局里的子体"：只有这些实体的朝向必须由整簇共用基准给出。
+  _isFormBody(b) {
+    return !!(b && (b.formOff || b.formArcBase) && b.card && b.card.type && b.card.type.formation);
   }
 
   // 花瓣运动：自由跟随主角（位移积分），实体碰撞由 _separatePetalFromMobs 负责。
@@ -712,6 +1154,9 @@ class Player {
   //   · 人物跑起来时目标点跟着跑，花瓣会被甩在后面一小段距离，再平滑吸附（故意保留的缓冲感）
   //   · 装备数量变化引起间距重排时，同样走这套吸附过程，绝不瞬移
   _syncPetals(dt, map, mobs) {
+    // 远端玩家：花瓣完全由快照驱动（客户端不预测别人的装填 / 脱轨），
+    // 但实体本身与本地玩家【同一套】—— 同一个工厂、同一个插值、同一个退场引擎。
+    if (this.isRemote) { this._syncMirrorPetals(dt); return; }
     // ---- 遁地（Shovel）状态机：唯一入口 ----
     if (this.burrowT > 0) {
       this.burrowT = Math.max(0, this.burrowT - dt);
@@ -846,18 +1291,20 @@ class Player {
           if (!b.stationary && (b.gen | 0) === gen
             && b.slotIndex === slotIndex && b.card === card && b.sub === sub) { body = b; break; }
         }
+        // 世代号差一拍（客户端预测的脱轨 vs 服务端记录）：退回"同槽同卡同子号的在轨实体"。
+        // 少了这一条，同一片花瓣会被再建一个实体 —— 表现就是"一个玩家有两份围绕的花瓣"。
+        if (!body) {
+          for (const b of this.petals) {
+            if (!b.stationary && !b.dead && b.slotIndex === slotIndex
+              && b.card === card && b.sub === sub) { body = b; break; }
+          }
+        }
         if (body && body.dead) { bodies.push(body); continue; }
         if (!body) {
           // 新实体只在服务端确实有它时才生成：本地 reload 可能早一两帧跑完，
           // 那几帧里服务端还没有这片花瓣，客户端生成出来也无法结算伤害。
           if (!this._netSlotHasLive(slotIndex)) continue;
-          // 花瓣实体重量与 Mob / Player 共用 rarityWeight 模型（common=1 … eternal≈249）。
-          body = { slotIndex, sub, gen, card, x: this.x, y: this.y, hp: maxHp, maxHp,
-            weight: rarityWeight(card.rarity),
-            // 护甲走同一张数据表（花瓣与生物同一套伤害口径：dmg - armor）
-            armor: st.armor || 0,
-            kbT: 0 };        // 传能冷却（伤害没有冷却：每 tick 都结算）
-          EntityFX.spawn(body, 'petal');   // 出场计时/退场/红闪统一由实体引擎维护
+          body = this._spawnPetalBody(card, slotIndex, sub, gen, maxHp, maxHp);
         }
         body.ord = k; body.n = n;
         body.cnt = cnt;
@@ -866,47 +1313,10 @@ class Player {
         // 出生朝向：【底边朝着花朵】= 公转角度 + 90°（素材默认"下方"指向花心），
         // 自转速率也在这里定死（见 _petalSelfRate），之后公转变化不再影响它。
         if (body.selfRot == null) {
-          body.selfRot = this.spin + body.spot * spotStep + Math.PI / 2;
+          // 阵型子体恒为 0（朝向由整簇基准角给出），其余花瓣按出生公转相位初始化。
+          body.selfRot = this._isFormBody(body) ? 0 : (this.spin + body.spot * spotStep + Math.PI / 2);
           body.selfRate = this._petalSelfRate(body);
         }
-        // ---- 阵型多体：子实体按登记布局锁定偏移 + 各自朝向 ----
-        // 每个子实体仍是完全独立的个体（各自结算碰撞、各自有血量），
-        // 只是位置/朝向常年被布局锁定成卡面那一坨的形状。
-        if (card.type.formation && cnt > 1) {
-          const lay = (typeof CardRenderer !== 'undefined' && CardRenderer.entityFormationLayout)
-            ? CardRenderer.entityFormationLayout(card.type.svg, card.rarity)
-            : ((typeof CardRenderer !== 'undefined' && CardRenderer.multiLayout)
-              ? CardRenderer.multiLayout(card.type.svg, card.rarity) : null);
-          const s = (lay && lay[sub]) ? lay[sub] : null;
-          if (s) {
-            // 与其它花瓣（Stinger）【完全相同的公式】：k = 1，单位就是 D。
-            // 卡面 D = lightDRatio(svg, false) × dw；实体 D = lightDRatio(svg, true) × PETAL_ENT_SIZE。
-            // 两边同一套公式 -> 卡面与实体天然同比例（不能再额外乘/除任何系数）。
-            // 关键：实体必须用【与卡面同一个比例基准】（false = 卡面窗口）。
-            // 之前实体用 true（实体窗口）、卡面用 false（卡面窗口），两个窗口对同一张素材
-            // 归一化出来的比例不相等 —— 于是不管布局参数怎么调，卡面和实体都不可能同比例。
-            // 现在两边共用 lightDRatio(svg, false)，只是各自乘自己的基准尺寸，
-            // 比例严格一致（这也是其它阵型花瓣应有的行为）。
-            // D = 【该上下文里单个子体的实际显示直径】。
-            // uniformWindow 会让同一张素材在"卡面窗口(68.26)"与"实体窗口(32.86)"下
-            // 得到不同的占比，所以两边必须各自代入自己的窗口比例：
-            //   卡面 D = ball / 卡面窗口 × dw
-            //   实体 D = ball / 实体窗口 × PETAL_ENT_SIZE   ← 这里用 true
-            // 之前实体错用了 false（卡面比例），D 只有真实球径的一半，
-            // 间距随之减半 -> 实体整簇比卡面紧凑一倍。这不是特判，同一个 D 定义而已。
-            const _dr = (typeof CardRenderer !== 'undefined' && CardRenderer.lightDRatio)
-              ? CardRenderer.lightDRatio(String(card.type.svg), true) : 1;
-            const entD = _dr * PETAL_ENT_SIZE;
-            body.formK = s.k || 1;
-            body.formD = entD;
-            body.formArcBase = !!card.type.formationArcBase;
-            body.formOff = body.formArcBase ? null : { x: s.x * entD, y: s.y * entD };
-            body.formRot = s.rot || 0;
-            // 与 Stinger 同一套布局换算，不做单球索引或二次缩放。
-          }
-        }
-        // 标记"会吸引仇恨的花瓣"：AI 据此判断"被吸引"的生物连被动型也会主动过来啃
-        body.honey = !!PetalFX.trait(card.type, 'attractMobs');
         // ---- 滞留型花瓣（Pollen / Honey / Peas）：reach / detect 模式加载完成后脱轨 ----
         // 只有这两种模式才会"甩出去留在原地"（normal 模式永远跟着轨道）。
         // 脱轨时机、初速、装填策略全部由 PetalFX 的注册定义决定（能力字段 + detach 钩子），
@@ -928,7 +1338,10 @@ class Player {
           // —— 表现就是"没按空格导弹自己飞出去了"（Missile 的老 bug）。
           detachReady = (this.mode === launchMode) && body.launchModeT >= launchDelay;
         }
-        if ((detachAt > 0 || launchMode || autoDetach) && !body.dead
+        // 【联机时脱轨只由服务端决定】：客户端本地也跑一次 detach 就会凭空多出一枚
+        // 服务端并不存在的导弹（两枚：一枚在飞、一枚停住），而位置/血量只有服务端那一份。
+        // 快照里 st=1 才是"脱轨了"，见 _applyNetPetalStates 的 _onNetDetach。
+        if (!this.netPetals && (detachAt > 0 || launchMode || autoDetach) && !body.dead
           && body.age >= detachAt && detachReady) {
           // 把【当前轨道角】一并交给引擎：Missile 要沿"它此刻指向的方向"飞出去，
           // 而它可能刚生成（位置还在本体中心），光看坐标算不出方向。
@@ -994,21 +1407,29 @@ class Player {
     // 已碎的实体（多体卡的单个光点）不参与特效与运动。
     for (const b of this.petals) { if (!b.dead) PetalFX.tick(b, this, dt); }
 
+    // ---- 服务端权威：花瓣位置 / 朝向只按快照渲染 ----
+    // 花瓣是【实体】，位置/速度/血量全部由服务端计算（轨道、吸附、分离、脱轨、地形）。
+    // 客户端不再自行积分第二套花瓣物理 —— 那会与服务端判定错位，表现就是
+    // "看着撞上了却掉血很晚""花瓣碎得比画面晚一拍"。
+    // 本地玩家与远端玩家走【同一段】插值代码（见 _tickNetPetalBodies）。
+    if (this.netPetals) { this._tickNetPetalBodies(dt); return; }
+
     // 计算应在位置，用欠阻尼弹簧吸附过去（帧率无关；目标突变时平滑追赶，绝不瞬移）
     // 目标角 = 该实体自己的轨道位（多体花瓣的每个实体各占一位，独立飞舞）。
     // 花瓣距离：reach模式×2，detect模式×0.5，normal×1
     let reachMult = 1;
     if (this.mode === 'reach') reachMult = 1 + this.modeT;              // 1 -> 2
     else if (this.mode === 'detect') reachMult = 1 - (1 - PETAL_DETECT) * this.modeT;  // 1 -> 0.5
-    // 轨道半径按【当前实际半径】算：花瓣到主角【边缘】的距离与变化幅度保持设计比例，
-    // 人物因 Soil 变大时花瓣跟着边缘一起外移（旧版用固定 PLAYER_R_STD 会让花瓣挤到身上）。
-    const baseReach = this.r * (1 + PETAL_REACH) * 1.105;
+    // 轨道半径只由【基础半径 + 延伸参数】决定，与 Soil 的体型加成无关：
+    // Soil 只让花朵变大（更耐打、更好看），不该顺手把花瓣轨道也推远 ——
+    // 花瓣到花朵【边缘】的距离必须始终等于设计值，否则装了 Soil 就变成"花瓣整体外扩"。
+    const baseReach = this.baseR * (1 + PETAL_REACH) * 1.105;
     const dtc = Math.min(dt, 0.05);   // 弹簧积分步长上限（防掉帧时数值爆炸）
     // ---- 月石：公转角速度按【半径比例】降速 ----
     // 目标：绕月石时的【绝对线速度】与绕玩家时相同（= ω × r 守恒），而不是保持圈速。
     // 基础角速度已包含 Faster 等加成（rotMax 由 recompute 把加成求和），这里只乘半径比。
     // 目标角与公转搬运必须用【同一个相位/同一个速度】，否则弹簧会把花瓣拉回全速。
-    const orbitRate = (this.rotMax || PETAL_SPIN) * ROT_SCALE;
+    const orbitRate = (this.rotMax || PETAL_SPIN) * (this.rotScale || ROT_SCALE);
     let orbitSpin = this.spin;
     let rockK = 1;
     if (orbitC !== this) {
@@ -1021,11 +1442,12 @@ class Player {
     } else {
       this._rockAng = null;   // 回到玩家：直接用 this.spin（相位立即对齐）
     }
-    // 吸附候选：先在玩家附近筛一遍（轨道半径 + 触发距离 + 余量），
+    // 吸附候选：先在玩家附近筛一遍（轨道半径 + 最大吸附跨度 + 余量），
     // 避免全图 1600+ 只生物时每片花瓣都扫全表。
-    // 吸附有效范围：轨道半径 + 触发距离 + 3 个花瓣直径的余量。
+    // 最大吸附跨度 = 4× 吸引范围（花瓣被拉离轨道目标的极限），再留 2 个花瓣直径余量。
     // （原来额外加 240px，导致"生物离玩家很远也算附近"，花瓣黏住后永远不松手。）
-    const pullR = baseReach + PETAL_D * (PETAL_PULL_RANGE + 3);
+    const _pr = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
+    const pullR = baseReach + Math.max(_pr * PETAL_PULL_BREAK_K, PETAL_D * 2) + PETAL_D * 2;
     let nearMobs = null;
     // 只有存在活花瓣时才需要预筛：装填期间 petals 为空，整段扫描是纯浪费。
     // 距离判定用平方距，避免每帧数千次 sqrt（全图 4500+ 只，客户端与服务端各跑一遍）。
@@ -1039,54 +1461,15 @@ class Player {
         nearMobs.push(m);
       }
     }
-    // 阵型多体（Stinger / Peas / Orange）：整簇必须共用【同一个朝向基准】。
-    // 位置来自服务端后，不能再拿"每个子体自己的位置角"当朝向 —— Orange 的弧线布局会把
-    // 三瓣各转不同角度，整簇看起来被掰开。这里按（槽位, 世代）取整簇中心，还原共同基准角。
-    let formAng = null;
-    if (this.netPetals && this.petals.length) {
-      formAng = this._formAng || (this._formAng = new Map());
-      formAng.clear();
-      for (const b of this.petals) {
-        if (b.dead) continue;
-        const pt = b.card && b.card.type;
-        if (!pt || !pt.formation || b.nToX == null) continue;
-        const key = b.slotIndex + '|' + (b.gen | 0);
-        let s = formAng.get(key);
-        if (!s) { s = { x: 0, y: 0, n: 0 }; formAng.set(key, s); }
-        s.x += b.nToX; s.y += b.nToY; s.n++;
-      }
-    }
+    // 阵型整簇的自转角：本帧先推进一次（每簇一个），下面布局与朝向共用同一个值。
+    this._formSpinStep(dtc);
     for (const b of this.petals) {
       if (b.dead) continue;         // 已碎实体：留在原位等重装填完成（不绘制、不运动）
-      // 自转：独立于公转，从加载好起持续转动（喷射飞行的实体也照样转）
-      if (!b.card.type.orientOutward && !b.anchor) {
+      // 自转：独立于公转，从加载好起持续转动（喷射飞行的实体也照样转）。
+      // 阵型子体【不】各自自转 —— 它们的外观完全由整簇基准角决定（见 _formSpinStep），
+      // 各自再叠一份自转就会让"卡面那一坨"随公转相位不断变形。
+      if (!b.card.type.orientOutward && !b.anchor && !this._isFormBody(b)) {
         b.selfRot = (b.selfRot || 0) + this._petalSelfRate(b) * dtc;
-      }
-
-      // ---- 服务端权威：花瓣位置只按快照渲染 ----
-      // 花瓣是【实体】，位置/速度/血量全部由服务端计算（轨道、吸附、分离、脱轨、地形）。
-      // 客户端不再自行积分第二套花瓣物理 —— 那会与服务端判定错位，表现就是
-      // "看着撞上了却掉血很晚/不掉血""花瓣碎得比画面晚一拍"。
-      // 这里只做帧间插值（25Hz 快照 -> 每帧），运动状态与判定仍以服务端为准。
-      // 单机（LocalNet）同样走这一条：服务端与客户端同进程，零延迟，不需要预测副本。
-      if (this.netPetals && b.nToX != null) {
-        b.nBlend = Math.min(1, (b.nBlend || 0) + dtc / SNAP_DT);
-        b.x = b.nFromX + (b.nToX - b.nFromX) * b.nBlend;
-        b.y = b.nFromY + (b.nToY - b.nFromY) * b.nBlend;
-        // 朝向仍由本地按"实体相对花心的方位"还原（位置是权威的，朝向纯表现）：
-        // 尖端朝外（Missile）用自身方位；阵型多体用整簇中心的方位。
-        const pt = b.card && b.card.type;
-        if (pt && pt.orientOutward) {
-          const tip = (typeof PetalFX !== 'undefined') ? PetalFX.artTip(pt) : null;
-          b.selfRot = Math.atan2(b.y - this.y, b.x - this.x) - (tip || 0);
-        } else if (pt && pt.formation) {
-          const s = formAng && formAng.get(b.slotIndex + '|' + (b.gen | 0));
-          if (s && s.n) {
-            const ca = Math.atan2(s.y / s.n - this.y, s.x / s.n - this.x);
-            b.drawRot = ca + Math.PI / 2 + (b.formRot || 0);
-          }
-        }
-        continue;
       }
 
       // 滞留实体（Pollen / Honey）：脱离轨道后只用惯性滑行 -> 阻尼停住，
@@ -1096,7 +1479,7 @@ class Player {
         if (flight) {
           // 注意：b.life 已在上面的"滞留实体"循环（_syncPetals 开头）每帧 +dt，
           // 这里再加一次会让存活时长减半 —— 绝不重复累加。
-          if (b.life >= (flight.life || PEAS_FLIGHT_T)) {
+          if (b.life >= (flight.life || (PEAS_FLIGHT_TICKS * TICK_DT))) {
             // 到期：先让引擎做"落地"该做的事（Web 在这里原地张开大网），
             // 再走【通用移除接口】—— 小 web 实体因此照样有"渐大渐隐"的退场表现。
             PetalFX.onExpire(b, this);
@@ -1125,7 +1508,8 @@ class Player {
         }
         // 落位型实体（Wax）：自己就"长"在原地，不采信服务端位置插值
         //（两端各自落点，插值反而会把它拽来拽去）。
-        if (b.shape) {
+        // 自走型（月石）不走这条：它与玩家没有碰撞箱，位置由服务端游走决定。
+        if (b.shape && !b.selfMove) {
           // 玩家阵营推蜡块：重量≈0（一碰就动），与服务端 4b 段同一口径、同一函数。
           // 位移必须过地形（physicsPushOnMap）：否则会被一路推进墙里。
           b.static = false; b.weight = 1e-4;
@@ -1137,9 +1521,7 @@ class Player {
         // 直接采信快照坐标就会按 25Hz 台阶跳。改为帧间线性插值，位移连续平滑。
         // 有权威位置时不再叠加本地惯性 —— 两者同时跑会互相打架，观感发"粘"。
         if (b.nToX != null) {
-          b.nBlend = Math.min(1, (b.nBlend || 0) + dtc / SNAP_DT);
-          b.x = b.nFromX + (b.nToX - b.nFromX) * b.nBlend;
-          b.y = b.nFromY + (b.nToY - b.nFromY) * b.nBlend;
+          this._netLerp(b, dtc);
           continue;
         }
         if (b.vx == null) { b.vx = 0; b.vy = 0; }
@@ -1205,20 +1587,23 @@ class Player {
       // 旋转基准取 R = ang + π/2，与单片花瓣自身的绘制朝向同一帧：
       // 这样世界里的排布 = 卡面排布整体旋转 R，与卡面严格同构。
       if (b.formArcBase) {
+        // 整簇刚体旋转：弧形的三个站位角一起加上簇自转角（= 绕整簇中心转）。
+        const R = ang + Math.PI / 2 + (b.formSpin || 0);
+        const A = ang + (b.formSpin || 0);
         const edge = 5 * (b.formD || PETAL_ENT_SIZE);
         const half = Math.asin(Math.min(1, edge / (2 * reach)));
-        b.drawRot = ang + Math.PI / 2 + (b.formRot || 0);
+        b.drawRot = R + (b.formRot || 0);
         if (b.sub === 0) {
           const apexR = reach * Math.cos(half) + edge * Math.sqrt(3) / 2;
-          tx = orbitC.x + Math.cos(ang) * apexR;
-          ty = orbitC.y + Math.sin(ang) * apexR;
+          tx = orbitC.x + Math.cos(A) * apexR;
+          ty = orbitC.y + Math.sin(A) * apexR;
         } else {
           const side = b.sub === 1 ? -1 : 1;
-          tx = orbitC.x + Math.cos(ang + side * half) * reach;
-          ty = orbitC.y + Math.sin(ang + side * half) * reach;
+          tx = orbitC.x + Math.cos(A + side * half) * reach;
+          ty = orbitC.y + Math.sin(A + side * half) * reach;
         }
       } else if (b.formOff) {
-        const R = ang + Math.PI / 2;
+        const R = ang + Math.PI / 2 + (b.formSpin || 0);
         // 绘制朝向也要【由阵型基准统一给出】：否则每个子体各自按自身位置算朝向，
         // Ultra Stinger 的"尖端朝向中心"会被各子体自己那点偏移带偏而失真。
         b.drawRot = R + (b.formRot || 0);
@@ -1227,36 +1612,49 @@ class Player {
         ty += b.formOff.x * sR + b.formOff.y * cR;
       }
 
-      // ---- 花瓣吸附（果冻感）----
-      // 【sticky 花瓣才会被吸到生物表面】（数据见 data.js PETAL_TRAITS）。
-      // 注意：吸附只管"往哪儿飞"，和碰撞无关 —— 所有花瓣都是实体、都会和生物分离并结算伤害，
-      // 吸附只是让 sticky 花瓣主动贴上去揉搓（蜜的用法）。
-      const sticky = !!(b.card && b.card.type && PetalFX.trait(b.card.type, 'sticky'));
+      // ---- 花瓣吸附（自动锁敌）----
+      // 【所有花瓣都参与】，不再只限 sticky（蜜的旧用法保留：它本来也走这条）。
+      // 触发口径：花瓣实体到生物【轮廓边缘】的距离 ≤ 玩家属性"花瓣吸引范围"（默认 15px）
+      //（用 mobShapeNearest 算真实外形，不是外接圆，也不是中心距）。
+      // 吸住后落点 = 轮廓最近点，弹簧刚度 ×PETAL_PULL_K（吸力远大于回轨力），
+      // 于是会一直贴着生物揉搓、持续传能击退。
+      // 脱钩条件（只这两条，用户口径）：
+      //   ① 与【正常轨道目标】的距离超过 4× 吸引范围 -> 被弹回轨道；
+      //   ② 生物已死 / 已离开玩家附近。
+      // 落位实体（Wax）与阵型子体的位置被布局锁死，不参与吸引（拉了会散架）。
+      const canPull = !b.anchor && !this._isFormBody(b);
+      const pullRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
       let gx = tx, gy = ty, K = PETAL_SPRING_K;
-      let mob = sticky ? b.pullMob : null;
-      if (!sticky && b.pullMob) b.pullMob = null;
+      let mob = canPull ? b.pullMob : null;
+      if (!canPull && b.pullMob) b.pullMob = null;
       if (mob && mob.dead) mob = null;
       const orbitGap = dist(tx, ty, b.x, b.y);
       if (b.pullCd > 0) b.pullCd = Math.max(0, b.pullCd - dtc);   // 再吸附冷却
       if (mob) {
         b.pullT = (b.pullT || 0) + dtc;
-        // 松手条件：① 被轨道拉开超过绝对容差（人跑远了）；② 生物已离开吸附有效范围；
-        //           ③ 本次吸附超时（否则玩家站着不动，花瓣会永久黏在生物表面）
-        const breakAt = PETAL_D * PETAL_PULL_BREAK;
+        // 脱钩：与正常轨道目标拉开超过 4 倍吸引范围（被拉太远就弹回去）；生物跑出有效范围
+        const breakAt = pullRange * PETAL_PULL_BREAK_K;
         const mobFar = Math.hypot(mob.x - this.x, mob.y - this.y) > pullR + (mob.r || 0);
-        if (orbitGap > breakAt || mobFar || b.pullT >= PETAL_PULL_HOLD_T) {
+        if (orbitGap > breakAt || mobFar) {
           mob = null;
           b.pullT = 0;
           b.pullCd = PETAL_PULL_CD;      // 冷却期内不再黏同一片区域
         }
       }
-      if (sticky && !mob && !(b.pullCd > 0) && nearMobs && nearMobs.length) {
-        // 找"到轮廓的距离"最近、且在触发范围内的生物（按真实外形，不按外接圆）
-        let best = null, bestEdge = PETAL_D * PETAL_PULL_RANGE;
+      if (canPull && !mob && !(b.pullCd > 0) && nearMobs && nearMobs.length) {
+        // 找"到轮廓边缘"最近、且在吸引范围内的生物（按真实外形，不按外接圆）。
+        // 距离口径 = 【花瓣表面到生物轮廓边缘】：q.dist 是花瓣中心到轮廓的距离，
+        // 再减掉花瓣自己的碰撞半径。不减的话大花瓣（高稀有度）中心永远离边缘很远，
+        // 只有完全重合才判得到 —— 表现就是"大花瓣不吸附、小花瓣吸附"。
+        const pr = b.cr || PETAL_R;
+        let best = null, bestEdge = pullRange;
         for (const m of nearMobs) {
           if (!m || m.dead) continue;
+          if (m.faction === 'player') continue;   // 自己的召唤物：不吸
           const q = mobShapeNearest(m, b.x, b.y);
-          if (q && q.dist <= bestEdge) { bestEdge = q.dist; best = m; }
+          if (!q) continue;
+          const edge = q.dist - pr;
+          if (edge <= bestEdge) { bestEdge = edge; best = m; }
         }
         if (best) { mob = best; b.pullD0 = orbitGap; b.pullT = 0; }
       }
@@ -1454,71 +1852,9 @@ class Player {
     // 主角：黄色笑脸（整体固定正放，不随朝向旋转；只有眼睛里的白色随移动方向偏移）。
     // 半径乘 EntityFX.pop：出生/重生时 Q 弹弹出（过冲回落），五官全按 R 缩放同步跟随。
     const R = this.r * 1.2 * EntityFX.pop(this.age);   // 脸部半径
-    // 中毒：整张脸平滑过渡到淡紫（描边同步），嘴平滑过渡到哭脸 —— 见下方 mood/bulge。
-    const pf = clamp(this.poisonFx || 0, 0, 1);
-    const FACE_FILL = lerpHex('#fae26a', '#d9bce8', pf);
-    const FACE_LINE = lerpHex('#dfbc4e', '#a882c6', pf);
-    ctx.save();
-    // 脸
-    ctx.fillStyle = FACE_FILL;            // 正常：介于改前(#f7db45)与改后(#fce98e)之间
-    ctx.beginPath(); ctx.arc(this.x, this.y, R, 0, TAU); ctx.fill();
-    ctx.lineWidth = R * 0.085;   // 等比缩放（去下限，保证描边随脸同步缩小）
-    ctx.strokeStyle = FACE_LINE;          // 描边：能看清，又不过分跳
-    ctx.stroke();
-    // 眼睛：黑色竖椭圆；reach/detect 时用「斜切顶边」重塑眼睛轮廓（不是叠加小三角）
-    const look = this.facing;
-    const erx = R * 0.138, ery = R * 0.2592;
-    // 斜率 k：顶边沿眼宽方向的落差；reach = 外高内低(生气)，detect = 内高外低(伤心)
-    const eyeK = 0.45 * this.modeT;                        // 0 -> 0.45，随过渡平滑增长
-    const base = (this.mode === 'detect' ? 1 : -1) * eyeK; // 未进入模式(modeT=0)时为 0，不改变形状
-    for (const s of [-1, 1]) {
-      // 外侧方向：s=+1 右眼外侧在 +x，s=-1 左眼外侧在 -x
-      const ex = this.x + s * R * 0.275, ey = this.y - R * 0.20;
-      ctx.save();
-      ctx.beginPath(); ctx.ellipse(ex, ey, erx, ery, 0, 0, TAU);
-      ctx.clip();                                   // 之后的绘制都被裁剪在眼睛椭圆内
-      ctx.fillStyle = '#25252a';
-      ctx.fillRect(ex - erx, ey - ery, erx * 2, ery * 2);
-      // 白色眼球：与黑眼椭圆同形状的缩小长圆形，按移动方向偏移
-      const wk = 0.46;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(
-        ex + Math.cos(look) * erx * 0.5,
-        ey + Math.sin(look) * ery * 0.42,
-        erx * wk, ery * wk, 0, 0, TAU
-      );
-      ctx.fill();
-      if (this.modeT > 0.001) {
-        // 用面部色盖掉「倾斜顶边」以上的部分 -> 只削掉上缘，保留下方，轮廓成为斜顶（生气眼 / 伤心眼）
-        // 注意方向：多边形必须在斜线「上方」，否则会把整只眼睛连同下方一起擦掉（眼睛消失且回不来）
-        const k = base * s;      // 每只眼各自朝自己的外侧抬起
-        const top = ey - ery, big = R * 2;
-        ctx.fillStyle = FACE_FILL;
-        ctx.beginPath();
-        ctx.moveTo(ex - big, top - k * big - big);    // 上边界（比斜线再高 big）
-        ctx.lineTo(ex + big, top + k * big - big);
-        ctx.lineTo(ex + big, top + k * big);           // 斜线右端
-        ctx.lineTo(ex - big, top - k * big);           // 斜线左端
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-    // 嘴：在同一位置做几何形变（微笑 -> 直线 -> 哭脸），不做旋转，避免嘴巴位置漂移
-    // 两端点固定在原圆弧端点 (±0.2408R, y+0.4032R)，只让「鼓起方向」翻转
-    ctx.strokeStyle = '#25252a';
-    ctx.lineWidth = R * 0.07;
-    ctx.lineCap = 'round';
-    const mHw = R * 0.2408, mY = this.y + R * 0.4032;
-    // 正=向下鼓(笑)，0=直线，负=向上鼓(哭)；中毒强度平滑推进哭脸（与模式取更"哭"的那个）
-    const mood = Math.min(1, Math.max(this.modeT, pf));
-    const bulge = R * 0.1133 * (1 - 2 * mood);
-    ctx.beginPath();
-    ctx.moveTo(this.x - mHw, mY);
-    ctx.quadraticCurveTo(this.x, mY + 2 * bulge, this.x + mHw, mY);
-    ctx.stroke();
-    ctx.restore();
+    // 【与左上角状态框头像共用同一份绘制代码】：drawFace 只看 this 的实时状态
+    //（mode/modeT/poisonFx/facing/dead），所以头像永远是"这张脸的放大版"，不会走样。
+    this.drawFace(ctx, this.x, this.y, R);
 
     // 装备型饰品（Third Eye 等）：贴在【朝向那侧的额头】上，随朝向绕本体移动并自转。
     this._drawAccessories(ctx, R);
@@ -1551,34 +1887,104 @@ class Player {
       const rad = Math.min(bh / 2, 6);
       ctx.save();
       ctx.globalAlpha = this.hpBarA;
-      roundRectPath(ctx, bx, barY, bw, bh, rad);
-      ctx.fillStyle = mixHex('#2b2b33', INVULN_BAR_BACK, this.invulnA || 0);
-      ctx.fill();
-      // 黑框内先画淡灰缓冲条（慢速跟随、轻微过冲），再画绿色主条（快速跟随）；
-      // 主条颜色随血量连续渐变。两者平时重合，缓冲条被完全盖住。
-      // 无敌期间整体平滑过渡为「金色填充 + 白底」（invulnA 做连续插值，不是硬切换）。
+      // 黑框 + 灰残影 + 主条：与生物/Boss/状态框共用同一份绘制（render/hp-bar.js）
       const gold = this.invulnA || 0;
       const dRatio = clamp((this.dispHp == null ? this.hp : this.dispHp) / this.maxHp, 0, 1);
       const gRatio = clamp((this.ghostHp == null ? this.hp : this.ghostHp) / this.maxHp, 0, 1);
-      if (gRatio > 0) {
-        roundRectPath(ctx, bx, barY, Math.max(bh, bw * gRatio), bh, rad);
-        ctx.fillStyle = mixHex('#b9bec8', INVULN_BAR_BACK, gold);
-        ctx.fill();
-      }
-      if (dRatio > 0) {
-        roundRectPath(ctx, bx, barY, Math.max(bh, bw * dRatio), bh, rad);
-        ctx.fillStyle = mixHex(hpBarColor(dRatio), INVULN_BAR_FILL, gold);
-        ctx.fill();
-      }
-      ctx.lineWidth = Math.max(1.2, bh * 0.22);
-      ctx.strokeStyle = '#000';
-      roundRectPath(ctx, bx, barY, bw, bh, rad);
-      ctx.stroke();
+      drawHpBar(ctx, {
+        x: bx, y: barY, w: bw, h: bh, radius: rad,
+        ratio: dRatio, ghost: gRatio, invulnA: gold
+      });
       ctx.restore();
     }
   }
 
   // 死亡本体：随机旋转一个角度后保持不动；叉叉眼 + 哭脸嘴（配色与存活时一致）
+  // 主角笑脸 —— 世界里画在 (this.x, this.y)，左上角状态框的头像画在画布中心。
+  // 【唯一一份绘制代码】：五官、中毒变色、reach/detect 眼型、哭/笑脸、死亡叉眼
+  // 全部跟随 this 的实时状态，所以头像永远等于"这张脸放大 0.6 倍"。
+  // opts.dead 可强制画死亡脸（头像在死亡界面也保持同步）。
+  drawFace(ctx, cx, cy, R, opts) {
+    opts = opts || {};
+    const pf = clamp(this.poisonFx || 0, 0, 1);
+    const FACE_FILL = lerpHex('#fae26a', '#d9bce8', pf);
+    const FACE_LINE = lerpHex('#dfbc4e', '#a882c6', pf);
+    ctx.save();
+    // 脸
+    ctx.fillStyle = FACE_FILL;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
+    ctx.lineWidth = R * 0.085;
+    ctx.strokeStyle = FACE_LINE;
+    ctx.stroke();
+    // 死亡：叉叉眼 + 哭脸（与 _drawDeadBody 同一套几何，这里不旋转）
+    if (opts.dead || this.dead) {
+      ctx.strokeStyle = '#25252a';
+      ctx.lineWidth = R * 0.07;
+      ctx.lineCap = 'round';
+      for (const s of [-1, 1]) {
+        const ex = cx + s * R * 0.275, ey = cy - R * 0.20, e = R * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(ex - e, ey - e); ctx.lineTo(ex + e, ey + e);
+        ctx.moveTo(ex - e, ey + e); ctx.lineTo(ex + e, ey - e);
+        ctx.stroke();
+      }
+      const mHwD = R * 0.2408, mYD = cy + R * 0.4032;
+      ctx.beginPath();
+      ctx.moveTo(cx - mHwD, mYD);
+      ctx.quadraticCurveTo(cx, mYD - 2 * R * 0.1133, cx + mHwD, mYD);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    // 眼睛：黑色竖椭圆；reach/detect 时用「斜切顶边」重塑眼睛轮廓（不是叠加小三角）
+    const look = this.facing;
+    const erx = R * 0.138, ery = R * 0.2592;
+    const eyeK = 0.45 * this.modeT;
+    const base = (this.mode === 'detect' ? 1 : -1) * eyeK;
+    for (const s of [-1, 1]) {
+      const ex = cx + s * R * 0.275, ey = cy - R * 0.20;
+      ctx.save();
+      ctx.beginPath(); ctx.ellipse(ex, ey, erx, ery, 0, 0, TAU);
+      ctx.clip();
+      ctx.fillStyle = '#25252a';
+      ctx.fillRect(ex - erx, ey - ery, erx * 2, ery * 2);
+      const wk = 0.46;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(
+        ex + Math.cos(look) * erx * 0.5,
+        ey + Math.sin(look) * ery * 0.42,
+        erx * wk, ery * wk, 0, 0, TAU
+      );
+      ctx.fill();
+      if (this.modeT > 0.001) {
+        const k = base * s;
+        const top = ey - ery, big = R * 2;
+        ctx.fillStyle = FACE_FILL;
+        ctx.beginPath();
+        ctx.moveTo(ex - big, top - k * big - big);
+        ctx.lineTo(ex + big, top + k * big - big);
+        ctx.lineTo(ex + big, top + k * big);
+        ctx.lineTo(ex - big, top - k * big);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    // 嘴：微笑 -> 直线 -> 哭脸（两端点固定，只翻转鼓起方向）
+    ctx.strokeStyle = '#25252a';
+    ctx.lineWidth = R * 0.07;
+    ctx.lineCap = 'round';
+    const mHw = R * 0.2408, mY = cy + R * 0.4032;
+    const mood = Math.min(1, Math.max(this.modeT, pf));
+    const bulge = R * 0.1133 * (1 - 2 * mood);
+    ctx.beginPath();
+    ctx.moveTo(cx - mHw, mY);
+    ctx.quadraticCurveTo(cx, mY + 2 * bulge, cx + mHw, mY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   _drawDeadBody(ctx) {
     const R = this.r * 1.2;
     ctx.save();

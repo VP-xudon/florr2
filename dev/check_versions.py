@@ -87,14 +87,32 @@ def check_globals(scripts: list[Path]) -> None:
                 lexical[name] = rel
 
 
-def check_i18n(scripts: list[Path]) -> None:
-    # 官方语言包 + 项目自建增量包（js/i18n-extra.js）都算"已定义"
-    packs = list((ROOT / "assets" / "i18n").glob("*/*.js"))
+def i18n_keys() -> set[str]:
+    """语言包【直接读官方 .txt 原文件】（运行时由 js/i18n-load.js 同步 XHR 读取），
+    加上项目自建增量包 js/i18n-extra.js 的键。解析规则与 i18n-load.js 保持一致：
+    key=value，跳过空行与 # 注释，key 里没有 '/' 的用文件名当命名空间。"""
+    keys: set[str] = set()
+    for f in sorted((ROOT / "assets" / "i18n" / "en_US").glob("*.txt")):
+        ns = f.stem
+        if ns == "changelog":
+            continue                       # 不是 key=value 格式，不属于语言包
+        for line in read(f).replace("\r", "").split("\n"):
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k = s.split("=", 1)[0].strip()
+            if k:
+                keys.add(k if "/" in k else f"{ns}/{k}")
     extra = ROOT / "js" / "i18n-extra.js"
     if extra.is_file():
-        packs = packs + [extra]
-    pack_text = "".join(read(p) for p in packs if p.is_file())
-    if not pack_text:
+        # i18n-extra.js 里既有 'Key': 也有 "Key":（迁移过来的块用双引号）
+        keys.update(re.findall(r'^\s*[\'"]([^\'"]+)[\'"]\s*:', read(extra), re.M))
+    return keys
+
+
+def check_i18n(scripts: list[Path]) -> None:
+    keys = i18n_keys()
+    if not keys:
         warn("未找到语言包，跳过 i18n key 检查")
         return
     used: dict[str, str] = {}
@@ -105,7 +123,7 @@ def check_i18n(scripts: list[Path]) -> None:
             if key.endswith("/"):
                 continue      # 运行时拼接的前缀（'Petals/' + slug），无法静态校验
             used.setdefault(key, rel)
-    missing = [k for k in used if f"'{k}'" not in pack_text and f'"{k}"' not in pack_text]
+    missing = [k for k in used if k not in keys]
     # UI 里存在少量"运行时拼接"的键，这里只提示不报错
     for k in missing[:20]:
         warn(f"i18n 键未在语言包中找到: {k}  ({used[k]})")
@@ -152,6 +170,116 @@ def check_contracts(scripts: list[Path]) -> None:
                 err(f"{rel}:{ln} 直接写死红闪时长，请用 EntityFX.hurt(...): {line.strip()}")
 
 
+def _strip_comments(text: str) -> str:
+    """把 // 与 /* */ 注释替换成等长空白（保留换行，行号不变）。"""
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_line = in_block = False
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line:
+            if c == "\n":
+                in_line = False
+                out.append(c)
+            else:
+                out.append(" ")
+            i += 1
+            continue
+        if in_block:
+            if c == "*" and nxt == "/":
+                in_block = False
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        if c == "/" and nxt == "*":
+            in_block = True
+            out.append("  ")
+            i += 2
+            continue
+        if c == "/" and nxt == "/":
+            in_line = True
+            out.append("  ")
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def check_engine_rules(scripts: list[Path]) -> None:
+    """引擎硬规则（docs/REFACTOR_PLAN_2026-11-29.md 里定下的、必须一直成立的约束）。"""
+    js_dir = ROOT / "js"
+
+    # 1) 禁止同步 RPC：单机/联机只允许 request()（Promise）
+    for path in list(scripts) + [ROOT / "server.js"]:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        for ln, line in enumerate(read(path).splitlines(), 1):
+            if re.search(r"\.requestSync\s*\(", line.split("//")[0]):
+                err(f"{rel}:{ln} 用了 requestSync（已废弃，单机/联机必须同一条路径）: {line.strip()}")
+
+    # 2) 固定步长只允许一处：1/60 只能在 sim/scheduler.js
+    for path in list(scripts) + [ROOT / "server.js"]:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        if rel == "js/sim/scheduler.js":
+            continue
+        for ln, line in enumerate(read(path).splitlines(), 1):
+            if re.search(r"1\s*/\s*60\b", line.split("//")[0]):
+                err(f"{rel}:{ln} 硬编码 60Hz，请用 createScheduler/this.sched.step: {line.strip()}")
+
+    # 3) 美术只用纯色：禁止任何渐变
+    targets = list((ROOT / "css").glob("*.css")) + list(js_dir.rglob("*.js"))
+    for path in targets:
+        rel = path.relative_to(ROOT).as_posix()
+        raw = read(path).splitlines()
+        for ln, code in enumerate(_strip_comments(read(path)).splitlines(), 1):
+            if re.search(r"(linear|radial)-gradient|create(Linear|Radial)Gradient", code):
+                err(f"{rel}:{ln} 使用了渐变（项目规则：一律纯色）: {raw[ln-1].strip()}")
+
+    # 4) 服务端脚本清单必须是浏览器清单的子集（漏一处就是运行时 ReferenceError）
+    srv = ROOT / "server.js"
+    idx = ROOT / "index.html"
+    if srv.is_file() and idx.is_file():
+        m = re.search(r"const WORLD_SCRIPTS = \[(.*?)\];", read(srv), re.S)
+        if m:
+            world = re.findall(r"'([^']+\.js)'", m.group(1))
+            html = read(idx)
+            for w in world:
+                if not (ROOT / w).is_file():
+                    err(f"WORLD_SCRIPTS 里的 {w} 不存在")
+                elif w not in html:
+                    err(f"WORLD_SCRIPTS 里的 {w} 没有在 index.html 里加载")
+            # 反向：sim/ 下被浏览器加载、却不在 WORLD_SCRIPTS 的（除显式客户端专用）
+            client_only = {"js/sim/drops.js"}
+            for w in world:
+                pass
+            for path in sorted((js_dir / "sim").glob("*.js")):
+                rel = path.relative_to(ROOT).as_posix()
+                if rel in client_only:
+                    continue
+                if rel not in world:
+                    warn(f"{rel} 是 sim 脚本但不在 WORLD_SCRIPTS（服务端不加载会 ReferenceError）")
+
+    # 5) 物种特判：只报告数量（目标 0，逐步清理）
+    hits = 0
+    for path in scripts:
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in ("js/data.js",):
+            continue
+        for line in read(path).splitlines():
+            if re.search(r"slug\s*===\s*['\"]", line.split("//")[0]):
+                hits += 1
+    if hits:
+        warn(f"物种特判仍有 {hits} 处（目标 0，见计划 C1）")
+
+
 def check_asset_ver() -> None:
     util = ROOT / "js" / "util.js"
     if not util.is_file():
@@ -189,6 +317,7 @@ def main() -> int:
     check_globals(scripts)
     check_i18n(scripts)
     check_contracts(scripts)
+    check_engine_rules(scripts)
     check_asset_ver()
     check_git()
 

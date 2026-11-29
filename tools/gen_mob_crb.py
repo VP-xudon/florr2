@@ -45,6 +45,21 @@ BODY_PARTS = {
     # 蚁后：3 个体节（深色填充 #454545 + 内圈 #555）。
     # 翅膀（#eee）与小牙（fill=none 的粗描边）不参与碰撞。
     '8': ['#454545', '#555'],
+    # 蒲公英：主体是中心那个 #cfcfcf 圆（#fff 是它的内圈高光，同色系但更小）。
+    # 周边的 10 个小绒球同样是 #cfcfcf/#fff —— 用 PART_MAX_R 把它们排除掉，
+    # 碰撞箱只取【中心本体】（用户口径：只有本体算碰撞体，小绒球是发射物）。
+    '36': ['#cfcfcf'],
+    # 蚁穴（Ant Hole）：土黄色本体 #b58500。洞口是同一路径的一部分（画面上是暗色内圈）。
+    '9': ['#b58500'],
+    # 蚁卵（Ant Egg）：米黄蛋壳 #cfc295。
+    '40': ['#cfc295'],
+}
+
+# 同色路径里混着"非本体"的东西时，按"离素材中心的最大距离"筛出本体。
+# 键 = 物种 id，值 = 允许的最大半径（viewBox 单位）。
+PART_MAX_R = {
+    # 蒲公英：本体圆 R=17.7；小绒球中心在 R=30、外沿到 R=37。
+    '36': 20.0,
 }
 TARGETS = list(BODY_PARTS.keys())
 
@@ -229,10 +244,17 @@ def build(mob_id, ratio):
 
     # 身体填充路径的 d：用来识别"身体自己的描边"（同一条 d 的 fill=none 描边）
     body_ds = set(d for (fill, stroke, sw, d, pts) in paths if fill in wanted)
+    max_r = PART_MAX_R.get(mob_id)
+    ccx = vb[0] + vb[2] / 2.0
+    ccy = vb[1] + vb[3] / 2.0
     body_pts = []
     for (fill, stroke, sw, d, pts) in paths:
-        if fill in wanted:
-            body_pts.extend(pts)
+        if fill not in wanted:
+            continue
+        # 只保留"整条路径都在 max_r 之内"的（= 中心本体），排除周边同色小件
+        if max_r is not None and max(math.hypot(x - ccx, y - ccy) for (x, y) in pts) > max_r:
+            continue
+        body_pts.extend(pts)
     if not body_pts:
         raise SystemExit('no body path for ' + mob_id)
 

@@ -26,6 +26,28 @@
 - 仓库：`https://github.com/VP-xudon/florr2`，默认分支 `main`。
 - 代码注释、提交说明、文档以中文为主；界面文本走 i18n（默认 `en_US`，内置 `zh_CN`）。
 - 素材来源与许可见 `SOURCES.md`。
+- 【硬规则：美术只用纯色】整个游戏**禁止任何渐变**（`linear-gradient` / `radial-gradient` /
+  `createLinearGradient` / `createRadialGradient`），一律纯色填充。
+  血条/进度条用「纯色填充 + 深底 `#2b2b33` + 圆角」；血量颜色走 `hpBarColor(ratio)`（连续纯色）。
+  需要"层次感"就用两层纯色叠加或描边，不要用渐变。
+- 【硬规则：时间单位只有 tick】`TICK_HZ = 25`（`js/sim/constants.js`），`TICK_DT = 1/25`。
+  **tick 与服务端 step 强绑定**：`LocalServer.step()` 跑一次 = 1 tick；战斗结算 / 快照 /
+  生物 AI / 状态时长 / 冷却全部按 tick 计数。
+  · 任何"多久一次 / 持续多久 / 冷却多长"的数值一律写【整数 tick】，常量名 `*_TICKS`
+    （例：3 秒一圈 = `PETAL_SELF_TURN_TICKS = 75`；0.5s = 13 ticks；5s = 125 ticks）。
+  · 只有参与物理积分（`dt` 是秒）的那一刻才 `* TICK_DT` 换算，且必须就地注明。
+  · 新增计时器请直接数 tick（每 step `+1`），不要再累加 `dt`。
+  · `SNAP_HZ` / `SNAP_DT` 是 `TICK_HZ` / `TICK_DT` 的**别名**（同一个 tick，不是第二种单位）。
+  · 唯一例外：`NET_LOST_MS` / `NET_FORCE_MS` / `NET_GIVEUP_MS` 是【墙钟】超时
+    （判断"多久没收到网络包"），必须用毫秒 —— 它们不在模拟时间轴上。
+- 【硬规则：不预处理素材】运行时**直接读原始格式**，禁止再生成任何中间 `.json` / `.js`：  · 地图 = `assets/static/maps/garden.tmj`（`loadGardenData` 在浏览器/服务端各自解析，
+    瓦片层 gzip/zlib 解压在运行时做）；**没有** `garden.json` / `garden.js`。
+  · 语言包 = `assets/i18n/<code>/*.txt` 原文件（`js/i18n-load.js` 同步 XHR 解析，
+    服务端 `loadI18nPack()` 读盘解析）；**没有** `en_US.js` / `zh_CN.js`。
+  · 碰撞箱 `.crb` 是**手写/工具生成的独立数据**（不是素材的替代品），仍由
+    `tools/gen_mob_crb.py` 从 SVG 矢量提取，属于"从原素材算出来的一次性数据"，允许保留。
+  · 一旦发现某个"预处理产物"和原文件不一致（地图坏掉、译文陈旧），正确做法是
+    **修读取路径**，不是重新生成那个产物。
 
 ## 2. 运行与调试
 
@@ -97,7 +119,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/game.js` | `Game`：主循环、输入、相机、渲染、快照镜像、事件、拾取、小地图 |
 | `dev/check_versions.py` | 静态检查：引用、重名、i18n、版本号、跨文件契约 |
 | `assets/registry.js` | 数据单一来源，由 `scripts/build_manifest.py` 生成，可手改 |
-| `assets/i18n/<code>/<code>.js` | 官方语言包；同目录 `.txt` 是抓取源 |
+| `assets/i18n/<code>/*.txt` | 官方语言包【原文件】；运行时由 `js/i18n-load.js` 同步 XHR 直接解析 |
 | `js/i18n-extra.js` | 项目新增文案的唯一落点（F3、触控按钮等） |
 | `assets/mob-shapes.js` | 离线预计算的生物轮廓与旋转轴心 |
 | `assets/petal-metrics.js` | 卡面布局参数（`vb/t/sw`） |
@@ -196,8 +218,32 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   `this.player` / `this.inventory` / `pending*` 是主会话的兼容代理（`attach(map, null)` 不再凭空建 0 号会话）。
   事件分发 `_event(sessId)` / `_broadcast` / `_fanoutEvents`：`hurt`、`respawned`、指令回执按会话定向，
   `dmg` / `kill` / `chat` / `sys` 广播；`_combatTickFor(p)` 让伤害归属到具体会话。
+- 【后台标签页】rAF 在非焦点标签页会被完全停掉，本地模拟（LocalNet）随之冻结。
+  `Game._startBgPump()` 用一个 100ms 计时器兜底：距上一帧 rAF > 250ms 就自己 `_pump(now, true)`
+  （只算不画，单次最多补 1.5s）。切回前台时立刻补一次并 `net.resync()`。
+  **rAF 与兜底计时器共用 `_pump`**，绝不双重推进。
+- 【断线自动重连 + 悬浮框】客户端只按一条判据：**多久没收到快照**（`Game._tickNetHealth`）。
+  · `> NET_LOST_MS`(1.2s) -> `UI.setNetLost(true)`：屏幕**上半部分中央**显示
+    `Connection Lost, Reconnecting...`（`#netLost`，`top:24%`，不贴顶边缘），同时每 1.5s 重试一次。
+  · `> NET_FORCE_MS`(6s) -> `net.resync(true)` 强制换一条连接（socket 看着活着也可能是僵尸）。
+  · `> NET_GIVEUP_MS`(25s) -> `Game.returnToStartScreen()` 回开始界面重新 Connecting -> Ready。
+  · 收到任何一份快照就 `_clearNetLost()`：悬浮框**立刻消失**，继续玩（不打断）。
+- 【掉线保留 + 原地接回】服务端 WS 断开不再立刻 `removeSession`，而是 `detachSession(id)`
+  （玩家实体/背包/待合成全留着，`DETACH_GRACE`=30s 后才 `purgeDetached` 真删；
+  掉线会话不进 `_fanoutEvents`，避免事件堆 30s）。客户端重连时 `join` 带 `resume: <旧会话 id>`，
+  服务端能接回就回 `resumed: true`（同一个玩家，位置/血量/背包不变）；
+  接不回才新建会话并回 `resumed: false` -> 客户端 `_afterReconnect({gone:true})` -> 回开始界面。
+- `WebSocketNet.onclose` 里非主动关闭会 `_scheduleReconnect()`（1s→10s 退避），
+  成功后回调 `Game._afterReconnect(info)`（作废位置权威点、清远端玩家视图、重拉背包）。
 - `server.js` 启动时 `addSession(0)` → `removeSession(0)` 预生成世界，避免首个玩家入服时超时。
+- 服务端用 `vm` 复用前端模拟模块（`WORLD_SCRIPTS`）。**`js/cards.js` 也是真加载的**：
+  多体实体数量（`lightSubCount`）、阵型布局（`entityFormationLayout`）、直径换算（`lightDRatio`）
+  只有一份实现。**不要再给 `CardRenderer` 写桩** —— 以前用桩替掉它，`entityFormationLayout`
+  返回 null，peas / orange / stinger 的所有子实体就堆在同一个点上（看起来只剩一个）。
 - `join` 的 loadout 只上行 `{key, rarity}`，形态与数值由服务端按类型表还原，不采信客户端自报。
+  **但卡对象身份必须按槽位复用**（`syncLoadout` 里 key/rarity 没变就沿用旧对象）：
+  `_tickReload` 用 `r.card !== c` 判"这一格换了卡"，每次上行都新建卡对象会让**所有**槽位
+  被判成刚换上 -> 全部重新装填（表现就是"卸下一张，所有花瓣一起消失重装"）。
 - 权威状态（生成、移动、碰撞、战斗、击退、聊天路由）在 `LocalServer`；
   本地玩家在客户端预测，服务端跑同一套物理校验。
 - 上行：`{t:'input'}`、`{t:'loadout'}`、`{t:'respawn'}`、`{t:'chat'}`。
@@ -217,6 +263,10 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 - 快照频率 `SNAP_HZ = 25`，`LocalNet.step` 按 `SNAP_DT` 累加并保留余量后下发。
 - 快照内容（按会话 `snapshot(dt, sessId)`）：`player`、`petals`（本会话，按 `petalNetKey` 定位）、
   `players`（其他玩家及其花瓣）、`ents`、`webs`、`projectiles`。
+  `players[]` 除位置/血量/装备/花瓣外还带表现字段：`facing`、`hurtT`、`deathRot`、`invuln`、
+  `mode`（眼睛形状）、`poison`（中毒脸色强度）、`burrow`（遁地开关）。
+  **凡是远端要播的动画，都必须有对应的快照字段** —— 远端不走 `Player.update`，
+  没有字段的计时会永远停在第一帧。
 - 远处生物瘦身：近处仍发完整对象 + `FX_FIELDS`，远处只发 `far: [id, typeId, rarity, level, x, y]`；
   客户端 `_applySnap` 两种都吃（实测单帧约 80KB、2000+ 只生物）。
 - 事件：`dmg`、`kill`、`hurt`、`chat`、`sys`、`respawned`、`teleported`。
@@ -281,14 +331,90 @@ EntityFX.hurt(ent, dur);
 
 - `Player.petals` 保存本世代实体；死亡的独立子体保留到复活，权威侧靠它推进
   `respawnT / holdRespawn`，客户端靠它等待快照复活。
-- 退场中的实体在 `player.petalExit`，只由它计时与绘制；`Player.update` 每帧 `sweep`。
-- 快照按 `(slot, sub, gen)` 匹配；`gen` 两端可能差一拍，`_netPetalFor` 退化为
-  "同槽同子号的唯一未认领记录"，且**不改写实体的 `gen`**（否则同槽两代会共用一个键）。
-- 客户端只生成服务端确实有的实体（`_netSlotHasLive`）。
+- 退场中的实体在 `player.petalExit`，只由它计时与绘制；`Player.update` 每帧 `sweep`
+  （远端玩家那一份在 `_syncMirrorPetals` 里，同一个 `sweep`）。
+- 快照按 `(slot, sub)` **分组**匹配（`_netPetalGroups` + `_netPetalFor`）：
+  `gen` 只做平手裁决，**不改写实体的 `gen`**。真正的身份 =（槽位, 子序号）+ 是否已脱轨 + 位置最近。
+  · 世代号是两端各自的计数器，会差一拍；用 `gen` 当唯一键就会出现"在轨的那片被喂成飞行体的坐标"
+    —— 表现就是导弹乱飞 / 飞到半路停住 / 凭空多一个。
+  · 脱轨是**单向**的：在轨实体可以认领飞行记录（随后被单向提升为飞行体），
+    飞行实体【只认飞行记录】（服务端新造的在轨实体必须留给新实体）。
+- 花瓣实体只有一个工厂 `Player._spawnPetalBody`；插值/朝向只有一段 `_tickNetPetalBodies`。
+  **本地玩家与远端玩家共用这两段**，远端只是"实体集合由快照记录决定"（`_mirrorNetPetalBodies`），
+  不许再写第二套远端花瓣表 / 第二套插值。
+- 【插值口径】`Player._netLerp`：**在两份已知快照之间插值**（不是"朝最新点追"）。
+  · 每片花瓣存两份样本 `nA/nB = {t, ox, oy}`，`ox/oy` 是**相对玩家权威位置**的偏移
+    （`netSelf`，同一份快照里的 `player.x/y`）。渲染 = `this.x + 偏移`，
+    所以客户端预测怎么跑，花瓣环都牢牢跟住花心，不会"拖着走"。
+  · 渲染时刻 `rt = simT - NET_PETAL_LAG`，`NET_PETAL_LAG = SNAP_DT`（**必须正好一份**：
+    小于一份会在两份之间提前停住；大于一份 rt 落到上一份之前、k 恒为 0 —— 实测 2 份时
+    25% 的步数是 0 位移）。`k = (rt - nA.t) / (nB.t - nA.t)`，**夹在 [0,1]，绝不外推**。
+    外推沿切线冲出去、下一份快照再拉回弧上 = 半径方向来回抖（"花瓣一直在抖"的根因）。
+  · 时间基准必须是 **`simT`（模拟时钟，每步 +dt）**，不能用 `performance.now()`：
+    固定步长累加器会在同一渲染帧里连跑 2~3 步，那几步的墙钟完全相同 -> 插值不前进，
+    一半步数 0 位移、下一帧补两步（实测 30% 的步数位移为 0、44 次反向）。
+    改用 simT 后：0 次 0 位移、0 次反向、角度步长变异系数 1.23 -> 0.35。
+  · 远端玩家（`Game._tickRemotePlayers` 的 `v.bt/bdur`）与投射物用**同一口径**。
+- 【/speed 与 /rot-speed 是玩家属性，服务端权威】`p.speedMult` / `p.rotScale`。
+  客户端只负责"立刻生效给反馈"，同时 `send('/speed n')` 上行；服务端在 `_handleCommand`
+  里改权威副本的同一个字段。**只改本地 = 客户端跑得快、服务端按旧速度算 -> 反复拽回（一卡一卡）**。
+  `_resetPlayer` 要把两者归位到 1（新会话的服务端玩家是默认值）。
+- 【阵型整簇是刚体】`_isFormBody(b)`（= 有 `formOff/formArcBase` 且 `type.formation`）的子体：
+  · `selfRot` 恒为 0，**各自不许再自转**（各转各的 = 相对布局每秒漂移 = 整簇外观一直在变形）；
+  · 整簇共用一个自转角 `b.formSpin`（`Player._formSpinStep`，每簇每帧推进一次），
+    布局偏移与绘制朝向【一起】加它 —— 刚体旋转，卡面那一坨的形状恒定；
+  · 绘制朝向由服务端算好后随快照下发（`o.dr` -> `b.netDrawRot`），客户端**不再**用
+    "整簇中心方位 + 固定偏移"自己还原（那样拿不到簇自转，子体朝向会和位置错开）。
+    该角度是 25Hz 下发的，客户端要**按最短弧平滑跟随**（`lerpAngle`，时间常数 0.015s），
+    直接赋值会让整簇每 40ms 跳一下（看着像低刷新率）。
+- 联机时**客户端不预测脱轨**（`_syncPetals` 里 `!this.netPetals` 才跑 `PetalFX.detach`）：
+  本地也脱轨一次就会凭空多出一枚服务端不存在的导弹（一枚在飞、一枚冻住）。
+  卡面重装由 `_onNetDetach` 在快照 `st=0 -> 1` 那一刻触发，规则与本地预测完全相同。
+- 快照 `_snapPetals` 除位置/速度外还下发实体形态：`st`（已脱轨）、`sm`（自走型/月石）、
+  `an`（落位型/Wax）、`cr`（碰撞圆）、`as`（绘制直径）、`sr`（自转角速度）、
+  `dr`（阵型整簇的绘制朝向，非阵型为 null）。
+  少了它们，远端玩家的月石只有默认花瓣大小、导弹飞出去也不转向。对象是复用的，每个键都要显式赋值。
+- 客户端只生成服务端确实有的实体（`_netSlotHasLive`）；连续认领不到记录的实体（age > 0.25s）
+  必须走通用退场下架 —— 否则会冻在最后一帧挂在场上（"停住卡住了 / 多一个"）。
+- 【死亡记录必须能被认领】：`_snapPetals` 补的 dead 占位记录不带位置（x/y = 0），
+  认领时不能按"距离 Infinity"参与比较（永远选不中）—— 那会让已碎的实体被当成孤儿直接回收，
+  `_killPetalBody` 不执行 → 卡面装填不重置 → 表现是"没有装填动画，阴影直接消失"。
+  活记录优先，全部挑不到时兜底取死亡记录。
 - `_snapPetals` 必须为"有卡但无实体"的槽补 dead 记录，否则客户端会留下不参与伤害的幽灵花瓣。
+  多体卡的实体数只认 `CardRenderer.lightSubCount(type, rarity)`（= `type.subCount[rarity] || 1`）；
+  `server.js` 里那份桩必须与 `js/cards.js` **同义**，否则 Node 服务端一个实体都不生成。
+- 【自转】`Player._petalSelfRate(b)`：`b.selfRate`（生成时算一次）优先；
+  否则 `type.selfSpin` **非 0** 时用它；再否则 `TAU / PETAL_SELF_TURN_T - 公转速度`。
+  `PETAL_SELF_TURN_T = 3`：**所有没声明 selfSpin 的花瓣默认 3 秒一圈**
+  （绘制角 = 公转角 + selfRot，所以 selfRate 是负数，绝对值小于公转，两者相加才是 3s）。
+  声明了 selfSpin 的（Wing = 每秒 2 圈）用它。`orientOutward` / 落位实体 / 阵型子体
+  的朝向由别的规则给出，不走这条。
+  数据层统一写 `selfSpin: tr.selfSpin || 0`，所以 **0 必须当成"没声明"** ——
+  把 0 当显式速率直接返回，会让所有没声明 selfSpin 的花瓣自转恒为 0（"有些花瓣根本不转"）。
+- 【服务端碰撞轮廓的来源】`Mob._ensureShape` 优先读 `.crb`；没有 `.crb` 的物种走
+  `SpriteStore.contour`。**Node 服务端的 SpriteStore 是桩，但必须能从
+  `assets/mob-shapes.js`（离线矢量外形，WORLD_SCRIPTS 已加载）算出轮廓** ——
+  桩里 `contour()` 直接 return null 的话，所有没有 `.crb` 的物种（蚂蚁全家 5/6/7）
+  在服务端 `shape` 恒为 null：花瓣打不到它们、它们也打不到玩家
+  （"Soldier Ant 和玩家没有伤害"）。桩的 `ready(key)` 也要对 MOB_SHAPES 里的键返回 true，
+  否则 `_ensureShape` 不会选 `mob<id>_body`（蚂蚁的程序化身体）那条素材键。
+- 【投射物命中必须扫掠】`_combatTickFor` 里花瓣/玩家 vs 投射物用 `_segNearDist`
+  （上一 tick 位置 -> 当前位置的线段到圆心最近距离）。绒球一个 tick 走 ~12px、
+  半径只有 ~4px，只判"当前位置是否重叠"会直接穿过去（"没有碰撞箱、不结算伤害"）。
+  尾针同理。
 - 【能不能挨打】只有一个判据：`PetalFX.canBeHit(body)`（= `!type.noHealth`）。
   生物体伤、Hornet 尾针（挂载态与飞行态两段）、Pollen 弹等**所有外部伤害入口都只问它**，
   不许各自拼 `noDamage / noPush / noHealth` 的组合 —— 漏一处就是"Basil 被尾针打碎"。
+- 【花瓣自动锁敌（吸附）】`Player._syncPetals` 的吸附段，**所有花瓣都参与**（不再只限 sticky）：
+  · 触发 = 花瓣【表面】到生物【碰撞轮廓边缘】的距离 ≤ `player.pullRange`（默认 15px）。
+    `mobShapeNearest(m, x, y).dist` 是【花瓣中心】到轮廓的距离，必须再减掉花瓣自己的
+    碰撞半径（`b.cr || PETAL_R`）—— 不减的话大花瓣中心永远离边缘很远，只有重合才判得到。
+  · 吸住后落点 = 轮廓最近点 + 外法线×轻微嵌入，弹簧刚度 ×`PETAL_PULL_K`（吸上就难回来），
+    持续贴脸揉搓 -> 每 tick 传能击退。
+  · 脱钩只有两条：① 与【正常轨道目标】的距离 > `4 × pullRange`（弹回轨道，并进 0.5s 冷却）；
+    ② 生物已死 / 已离开 `pullR` 范围。**没有"吸附超时"**（用户口径是持续吸引）。
+  · 落位实体（Wax）与阵型子体（`_isFormBody`）不参与：位置被布局锁死，拉了会散架。
+  · `mobShapeNearest` 会补一次 `_ensureShape()`：轮廓是懒建的，没建就拿不到距离 -> 永远吸不上。
 - Shovel（铲子）＝ 不参与任何实体碰撞/结算（同 Basil：noDamage/noHealth/noPush/noKnockback/overMobs），
   唯一效果是【遁地】：`PETAL_TRAITS.shovel.burrow = { mode: 'detect', dur: 2 }`，
   装填完成且处于 detect 模式时由 `Player._startBurrow(dur)` 触发（客户端/服务端同一份逻辑）：
@@ -302,6 +428,12 @@ EntityFX.hurt(ent, dur);
 
 ### 7.3 碰撞与伤害
 
+- 【谁和谁有碰撞箱】按实体类型定死，别在调用方加特判：
+  · 玩家 ↔ 玩家：**没有**（花朵可以互相穿过；互相顶开只会让两端的预测位置打架）。
+  · 玩家 ↔ 自走型实体（月石 `selfMove`）：**没有**（玩家走过去，也不能把它顶走）。
+    判据是数据字段 `selfMove`，不是"哪种花瓣"。
+  · 玩家 ↔ 落位型实体（Wax，`shape`/`shapePoly`）：有，走同一个 `physicsPushOnMap`。
+  · 其余（玩家↔生物、生物↔生物、生物↔Wax）全部走 `physicsPush` / `physicsPushMob`。
 - `Mob._ensureShape()` 是碰撞轮廓唯一建立入口，键为 `'mob' + (artSvg || svg)`。
 - 生物的硬编码碰撞箱在 `assets/crbs/mobs/*.crb`，由 `tools/gen_mob_crb.py` 从 SVG 矢量几何生成：
   参与碰撞的是 `BODY_PARTS[id]` 列出的【填充路径颜色】，
@@ -474,13 +606,81 @@ EntityFX.hurt(ent, dur);
 - 击退是离散事件（`kbT` + `PetalFX.onHit`），一次接触传一次动能。
 - 飘字按 0.12s 聚合，数值为窗口内累计。
 
+### 7.4 其它玩家（多人）
+
+- 其它玩家在客户端就是**普通 `Player` 实例**（`Game.remotePlayers`），不是"轻量视图"：
+  花瓣、退场、血条、绘制全部走同一套代码，唯一差别是
+  `isRemote = true` → `_syncPetals` 只做 `_syncMirrorPetals`（实体集合由快照记录决定，
+  客户端不预测别人的装填 / 脱轨）。
+- 位置与生物同一条管线：快照只写插值端点（`px/py → tx/ty + blend`），
+  由 `_tickRemotePlayers` 每帧还原。直接采信 25Hz 的快照坐标就是"别人一卡一卡地飘"。
+- 装备按 `key|rarity` 缓存成**同一个卡对象**（`_remoteCard`），换装时实体按"卡变了就下架"处理；
+  每次快照都新建卡对象会让实体的 `b.card` 一直变旧（画着旧卡外形 + 新卡位置）。
+- 远端不走 `Player.update`，所以**所有纯表现计时都集中在 `Player.tickRemoteVisuals(dt)`**
+  （呼吸、死亡旋转 `corpseT`、无敌光晕 `invulnA`、中毒脸色 `poisonFx`、模式过渡 `modeT`），
+  公式与 `update` 里同名段一致。`_tickRemotePlayers` 每帧还调 `_tickHpBar` / `_tickSoil(dt, true)`。
+  · 新增任何"玩家身上的动画"时，先问一句：远端靠什么字段驱动？没有就加进 `_snapOtherPlayers`。
+- 出场 Q 弹：`v.age` 从 0 开始，死亡→复活时归零重播（与本地 `resetForSpawn` 同一个观感）。
+- 花瓣光环粒子（super/eternal）对所有玩家生效：`Game._emitPetalAura(p)` 由 `_tickPetalAura` 逐个调用。
+  **粒子按拥有者存放**（`p.auraFx`），绘制时紧贴在该玩家 `draw()` 之前（`_tickAuraFx` 逐个推进）。
+  绝不能再统一塞进一个全局数组：全局数组只能整体画在"所有玩家之前"或"之后"，
+  画在之后就会盖住别人的花瓣（别人视角里"粒子高于花瓣"），与本地玩家的图层关系不一致。
+- 头顶说话气泡：`Game.bubbles`（`_pushBubble/_tickBubbles/_drawBubbles`）。
+  只在收到 `kind === 'chat'` 的一方生成（= 聊天框能收到这句话的人）；系统消息/指令没有 `from`，不产生气泡。
+  归属靠事件里的 `sid`（服务端 `sendChat` 下发）→ 自己 = `player`，别人 = `remotePlayers.get(sid)`。
+  位置每帧取拥有者当前坐标（跟随、零延迟），入场 0.2s easeOutBack 渐大、最后 0.7s 渐隐。
+- 遁地：`v.burrowT = sp.burrow ? 1 : 0`，本体不画、只画地面阴影（`drawBurrowShadow`，
+  与本地玩家同一段代码，在 `Game.render` 的"地面层"里遍历 remotePlayers 补画）。
+- 血条包络/主条/缓冲条走 `Player._tickHpBar`（本地与远端同一段）。
+- 玩家离开：花瓣全部转入 `petalExit` 播完退场，视图保留到退场结束再删。
+
 ## 8. 数据层
 
 - `RARITIES` 九档：`common → unusual → rare → epic → legendary → mythic → ultra → super → eternal`。
+- Dandelion（蒲公英，生物 id 36）：障碍型（`speed: 0` + `immovable`），数值整表在
+  `MOB_RARITY_OVERRIDES[36]`（本体 hp/dmg/armor/exp + 小绒球的 `missileHp/missileDmg/missileDur: 5`）。
+  · 碰撞箱 = `assets/crbs/mobs/36.crb`，由 `tools/gen_mob_crb.py 36` 从素材矢量提取
+    （`PART_MAX_R['36'] = 20` 把周边 10 个小绒球排除掉，只留中心本体那个圆，R=17.7/73.462）。
+  · 外形**程序化绘制**（`MobFX.register('dandelion').drawBody`）：本体两个圆 + 剩余绒球 + 辐条，
+    几何全部来自 `MOB_TRAITS.dandelion.puffSalvo`（素材实测：绒球 R=7、中心距 30、辐条内端 16.6、
+    宽 4.667，角度 225° 起每 36° 一颗）。**发射掉的绒球和它的辐条一起消失**，
+    已发射数量由快照 `o.puff` 下发（`mob.puffState.next`）。
+  · 绒球是**独立实体，从出生就在**（与 Hornet 尾针同一套）：`MobFX.ensurePuffs` 建 10 颗，
+    进 `hornetProjectiles`，`flight = false`（挂载态）——有血量、能被花瓣单独打掉、
+    发射前后是同一个对象。挂载态不消耗 `life`、位置每步由 `sysMobs -> MobFX.tickPuffs` 重算。
+  · 受伤齐射：**只有打本体**才触发（绒球被打走的是投射物结算，不会 arm）。
+    第一次受伤只是"上表"：立刻发一颗，之后每 `fireInterval`（0.5s）一颗，直到全部发完（不会停）。
+    已被打掉的绒球在轮到它时直接跳过（不占节拍）。速度 `1.3 × PLAYER_BASE_SPEED`、存活 5s。
+  · 状态位图：`mob.puffState.mask`，每颗 2 bit（0 挂着 / 1 已发射 / 2 被打掉），
+    随快照 `o.puff` 下发；客户端 `drawBody` 据此画"整根黑柄 / 根部残留的一小截 / 什么都没有"。
+    发射出去的绒球带走 `1 - stubK` 那截黑柄（`p.stem` / `p.stemW` 随实体下发，
+    客户端没有母体对象，不能现算几何）。
+  · 绒球带圆形碰撞外形（`MobFX` 的 `PUFF_SHAPE`，`collSize = drawSize`），
+    F3 画成圆（`s.kind === 'puff'` 分支），命中判定走 `_segNearDist` 扫掠。
+  · 减疗：本体接触与绒球命中都给一层 `heal_down`（与花瓣版 Dandelion 同一套 StatusFX，
+    20%/层、30s、上限 100%）。状态不进快照，靠 `hurt` / `healDown` 事件带给客户端。
+  · 掉落：只掉花瓣 Dandelion（`MOB_DROP_TABLE_MOB.dandelion`）。
+- Rock（石头）掉落：官方 Wiki 的 Rock / Heavy / Moon Rock 三个页签，整表在
+  `MOB_DROP_TABLE_MOB.rock`（三件各自独立掷骰）。Moon Rock 页签只有 Ultra 一列 =
+  "Ultra 及以上的石头都掉【Ultra】月石"（0.01% / 2% / 2%）。
+- 合成（`invRequest` 的 `load / unload / craft / takeResult`）：
+  · `craft` **先校验再清 `pendingCraft`**：旧版先清空再判 `target`，最高档（eternal 没有下一档）
+    会把整批材料凭空吃掉（既不结算也不返还）。
+  · 客户端 `_craftDec` 的 `load` 必须校验回执：镜像乐观时服务端会拒绝，
+    把拒绝当成功会让界面显示"装了 5 张"而服务端什么都没有 -> `craft` 永远回 `no pending craft`
+    -> 动画播完卡散开、永不成功，且状态卡在 count=5 再也退不出来。失败走 `UI._craftAbort`。
+  · 成功且目标为 `super / eternal` -> `_announceCraft` 全服广播（`kind:'sys'` + 稀有度色）：
+    `A/An <rarity> <petal> has been crafted by <player>!`（冠词按首字母元音选）。
 - `registry.js`：花瓣 1..94 为真实、95..116 为二创；生物 1..83 为真实，84+ 忽略。
 - 启用花瓣（`ENABLED_PETAL_SLUGS`）：`basic, light, rose, stinger, pollen, honey, peas, leaf,
   faster, third_eye, web, antennae, orange, missile, wax, rice, corn, wing, ant_egg, clover,
-  glass, basil, shovel, soil, rock, moon_rock, dandelion`。
+  glass, basil, shovel, soil, rock, moon_rock, dandelion, heavy`。
+- Heavy（重）：Rare 起才有卡（本作没有 Unique 档，那一档与 Eternal 同值），冷却固定 10s。
+  **隐藏属性** `rotSpeed: -0.4`（每张 −0.4 rad/s）写在 `PETAL_RARITY_OVERRIDES` 里 ——
+  它是【数值】而不是能力，所以 `Player.recompute` 的 `rotBonus` 求和入口天然把它和 Faster
+  一起结算，不需要按 slug 分支；`rotMax` 有硬下限 `ROT_MIN = 0.1`（`sim/constants.js`）。
+  悬浮框只渲染 `rotSpeed > 0` 的行，负值因此天然不显示。
+  Rock 生物（`MOB_DROP_ITEMS.rock = ['heavy']`）是它的掉落来源，分布走官方通用表。
 - 不可堆叠（`stackable: false`，只有最左那格生效）：`third_eye, antennae, clover`。
   这是"卡不可叠"，不是"效果不可叠"：多个玩家各带一张 Clover 时幸运值照常加算。
 - 生物词条键：`MOB_I18N_ALIASES` 把 slug 映射到官方键（蚂蚁家族是 `ant_*` 前缀：
@@ -690,6 +890,10 @@ EntityFX.hurt(ent, dur);
 花瓣轨道 = 解析公转 + 残差弹簧：先按 `rotMax × ROT_SCALE` 把花瓣整体搬运同一角度，
 弹簧只修残差。这样轨道半径严格等于 `reach`，与转速无关。
 
+`baseReach = baseR × (1 + PETAL_REACH) × 1.105` —— **基准是 `baseR`（不含 Soil）**，
+不是当前 `r`。Soil 只让花朵变大，不许顺手把花瓣轨道推远；花瓣到边缘的距离只由
+延伸参数（`PETAL_REACH` / `reachBonus` / 模式倍率）控制。
+
 ### 9.3 MobAI
 
 - 注册键为 `type.slug`，定义包含 `init / create / step / notifyMoved / facing / speedLimit / onHurt`。
@@ -744,7 +948,12 @@ EntityFX.hurt(ent, dur);
 
 - 经典脚本共享全局作用域：顶层函数/常量不得重名；新增脚本同步 `index.html` 与 `?v=`。
 - 中文注释；每个事实只写一处，最近使用处优先。
-- 注释只写当前功能与难以直观理解的约束，不写改动过程、旧实现对比或调试经历。
+- **注释只保留两类**（详见 `docs/REFACTOR_PLAN_2026-11-29.md` 第 6 节）：
+  1. **特殊写法的解释** —— 不这样写就会错的地方（例：`k 夹在 [0,1]，不外推`、
+     `必须用 simT 而不是 performance.now()`）；
+  2. **用法介绍** —— 接口怎么调、参数含义、调用顺序要求。
+  删除：改动历史、旧实现对比、"以前踩过什么坑"、主观评价。
+  超过 3 行仍说不清的，写进 `docs/PITFALLS.md`，代码里只留一行指针。
 - 数值来源优先放进数据表或常量表，不在业务代码里写字面量。
 - 修改后运行 `python dev/check_versions.py`，并在本地服务器手测核心流程。
 
@@ -759,3 +968,30 @@ EntityFX.hurt(ent, dur);
 - [ ] 新增数值：放数据表或常量表，并确认悬浮框显示口径。
 - [ ] 改过的脚本 bump `index.html` 的 `?v=`。
 - [ ] `python dev/check_versions.py` 通过，控制台无报错。
+
+## 经验 / 等级 / 左上角状态框
+
+- 等级表在 `js/data.js`：`LEVEL_XP`（官方 1~300 级，`LEVEL_XP[i]` = 从 i+1 级升下一级所需 XP，
+  紧凑字符串 split 而来）+ `xpForLevel(level)` + `XP_MAX_LEVEL`。累计值 = 前缀和，不单独存。
+- 加经验**只在服务端**：`LocalServer._grantXp(p, m)`，由 `_hitMob` 的击杀分支调用。
+  经验值取 `m.type.rarityStats[m.rarity].exp`；玩家阵营的召唤物（`faction === 'player'`）不给。
+  升级循环：`while (xp >= xpForLevel(level)) { xp -= need; level++ }`，满级后不再累积。
+- 客户端只读快照：`snap.player.xp / level / xpNext` -> `_applySnap` 写回 `player` 同名字段。
+  升级事件 `{kind:'levelUp'}` 只做飘字（等级本身以快照为准）。
+- 左上角状态框：`UI.mountPlayerHud()` 建**三层画布**（自下而上：粒子 `#phFx` < 血条/等级条 `#phBars` < 头像 `#phFace`），
+  `UI.updatePlayerHud(p)` 每帧由 `Game.render` 调用，**只在视觉签名变化时重画**。
+  · 血条 = 游戏内通用血条的同一套画法：黑框 `#2b2b33` + 灰色残影 `ghostHp` + 纯色主条 `hpBarColor(dispHp)`，
+    长度按阻尼平滑变化；横向轴线与头像同一条水平中心线，左端被头像压住一点（`pointer-events:none`）。
+  · 等级条在黑框里，位于血条正下方、更短（从头像右缘开始，不被覆盖）；悬浮时文字切成
+    「本级已有 / 本级需要」（如 `15.0 / 300`，不是累计值）。
+  · 头像 = 主角脸的放大版：`UI._drawHudFace` 直接调 `Player.drawFace`（与本体同一份绘制代码，
+    中毒变色 / reach-detect 斜切眼 / 哭笑脸 / 死亡叉眼 / 朝向全部跟随）。
+  · 升级时 `UI.burstXpParticles()` 在等级条位置迸发黄色**方块**粒子，粒子层在血条之下。
+
+## 合成装载（`UI._craftLoad` / `_craftDec`）
+
+- **服务端回执为准**：`_craftDec` 是 async，等 `inv/load` 成功返回后调用方才改 `st`。
+  失败只走 `_craftFail`（覆盖权威库存 + 提示），**绝不再"乐观改 UI 再回滚"** ——
+  那正是"卡片点进去直接消失、又退回背包"的成因。
+- `_craftLoad` 全程 async；每个 `await` 之后要复查 `st.state === 'anim'` 再继续写状态。
+- 服务端 `craft` 只消费 `sess.pendingCraft`，剩余 1~4 张留在装载槽（`pendingCraft.n = left`）。

@@ -63,7 +63,10 @@ function createMap(R) {
     return best;
   }
 
-  // 简易圆形地图：没有地形瓦片（永不减速）、也没有生成区（由服务端按玩家周围兜底生成）
+  // 简易圆形地图：没有地形瓦片（永不减速）、也没有生成区（由服务端按玩家周围兜底生成）。
+  // 【必须实现 MAP_IFACE 的全部成员】—— 调用方不会挨个 typeof 兜底，
+  // 少一个方法就是运行时 TypeError（月石自走就靠 move/solidAtPoint）。
+  const inCircle = (x, y, r) => Math.hypot(x, y) < R - (r || 0);
   return {
     R, radiusAt, poly, clampTo, isInside, randomPoint, spawnPointAwayFrom,
     slowAt: () => false,
@@ -71,7 +74,21 @@ function createMap(R) {
     checkpoints: [], checkpointAt: () => -1,
     checkpointSpawnPoint: () => ({ x: 0, y: 0 }),
     spawnCheckpointPoint: () => null,
-    canStandAt: (x, y, r) => Math.hypot(x, y) < R - (r || 0),
+    canStandAt: inCircle,
+    walkableAt: inCircle,
+    solidAtPoint: () => false,
+    // 圆形边界就是唯一的墙：走完把位置夹回圆内，法线指向圆心（供"撞墙转向"用）
+    move(x, y, dx, dy, r) {
+      const rr = r || 0;
+      let nx = x + dx, ny = y + dy;
+      const d = Math.hypot(nx, ny), lim = R - rr;
+      if (d > lim && d > 0) {
+        const k = lim / d;
+        nx *= k; ny *= k;
+        return { x: nx, y: ny, normals: [[-nx / (lim || 1), -ny / (lim || 1)]] };
+      }
+      return { x: nx, y: ny, normals: null };
+    },
     mobBlockedAt: () => false,
     lineBlocked: () => false
   };

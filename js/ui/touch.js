@@ -42,10 +42,10 @@ const TouchCtl = {
     btns.className = 't-btns';
     btns.innerHTML = `
       <button id="tBtnA" class="t-btn t-btn-a" type="button" tabindex="-1">
-        <b>A</b><i>${I18N.t('Touch/Reach', 'Reach')}</i>
+        <b>A</b><i>${I18N.t('Touch/Reach')}</i>
       </button>
       <button id="tBtnB" class="t-btn t-btn-b" type="button" tabindex="-1">
-        <b>B</b><i>${I18N.t('Touch/Detect', 'Detect')}</i>
+        <b>B</b><i>${I18N.t('Touch/Detect')}</i>
       </button>`;
     document.body.appendChild(btns);
 

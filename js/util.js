@@ -15,7 +15,7 @@ function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 window.Settings = (function () {
   const KEY = 'florr_settings';
   const DEFAULTS = {
-    lang: 'en_US',        // 语言包代码（assets/i18n/<code>/<code>.js 的 <code>）
+    lang: 'en_US',        // 语言包代码（= assets/i18n/<code>/ 目录名，直接读该目录下的 *.txt）
     keyboardMove: false,  // false = 鼠标移动（默认），true = 键盘移动
     debug: false,         // 开发者模式（原 ?mode=debug）
     showMobHpBar: true,   // 图像：显示生物血量条（含顶部 Boss 血条）

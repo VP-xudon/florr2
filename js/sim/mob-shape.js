@@ -119,6 +119,10 @@ function circleVsMobPoly(m, cx, cy, cr) {
 // 轮廓上离 (x,y) 最近的点（世界坐标）+ 外法线 + 距离（在内为负）。
 // 花瓣吸附的落点必须贴着【真实外形】——用外接圆会把花瓣拉到空气里（"飘"）。
 function mobShapeNearest(m, x, y) {
+  // 轮廓是【懒建】的（spawnOne / 首次绘制 / 首次被碰）。这里补一次：
+  // 花瓣吸附只看"到轮廓边缘的距离"，如果这只生物还没被任何东西碰过、
+  // 形状还没建，poly 为 null -> 直接返回 null -> 永远吸不上（"自动锁敌没了"）。
+  if (m && !m.shape && typeof m._ensureShape === 'function') m._ensureShape();
   const poly = m.shape;
   if (!poly || !poly.pts || poly.pts.length < 3) return null;   // 纯矢量：无多边形不吸附（首帧可能为空）
   const D = m.collSize;

@@ -14,14 +14,18 @@ function mixHex(a, b, t) {
   const c = pa.map((v, i) => Math.round(v + (pb[i] - v) * k));
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
-// 解析颜色为 [r,g,b]：支持 #rgb / #rrggbb / hsl(h, s%, l%)
+// 解析颜色为 [r,g,b]：支持 #rgb / #rrggbb / hsl(h, s%, l%) / rgba(r,g,b,a)
+// 解析不了返回白色 —— 注意 rgba 必须支持，否则"半透明黑底"会被当成白（血条框变白的元凶）。
 function parseColor(s) {
+  if (typeof s !== 'string') return [255, 255, 255];
   if (s[0] === '#') {
     const h = s.length === 4
       ? s[1] + s[1] + s[2] + s[2] + s[3] + s[3]
       : s.slice(1, 7);
     return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16));
   }
+  const rg = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(s);
+  if (rg) return [parseFloat(rg[1]), parseFloat(rg[2]), parseFloat(rg[3])].map((v) => Math.round(clamp(v, 0, 255)));
   const m = /hsl\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)/.exec(s);
   if (!m) return [255, 255, 255];
   const h = parseFloat(m[1]) / 360, sat = parseFloat(m[2]) / 100, l = parseFloat(m[3]) / 100;

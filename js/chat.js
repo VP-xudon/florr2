@@ -104,7 +104,7 @@ const Chat = {
 
     // 收起态显示在输入框里的提示文案（= 点击之前看到的那行字）
     this.refs.input.placeholder =
-      I18N.t('UI/Chat/PromptKeyboardOrClick', 'Press [ENTER] or click here to chat');
+      I18N.t('UI/Chat/PromptKeyboardOrClick');
 
     // 输入框：Enter 发送/执行指令 / 空格触发范围切换 / Esc 退出；聚焦即视为进入输入态
     this.refs.input.addEventListener('keydown', (e) => {
@@ -203,8 +203,8 @@ const Chat = {
 
   // 输入框内的发送范围前缀：[Local] / [Global] / [Map] / [→ 密语对象]
   _scopeName(ch) {
-    if (ch === 'global') return I18N.t('Chat/Channel/Global', 'Global');
-    if (ch === 'map') return I18N.t('Chat/Channel/Map', 'Map');
+    if (ch === 'global') return I18N.t('Chat/Channel/Global');
+    if (ch === 'map') return I18N.t('Chat/Channel/Map');
     const c = CHAT_CHANNELS.find((x) => x.id === ch);
     return c ? this.chanName(c) : (ch || 'Local');
   },
@@ -314,8 +314,7 @@ const Chat = {
     this.pending = { kind: 'tp', x, y };
     if (this.onTpTarget) this.onTpTarget(x, y);     // Game 负责在世界/小地图上画红点
     this._sys(I18N.tf('Chat/Command/tp/Pending',
-      { 0: Math.round(x), 1: Math.round(y) },
-      'Teleport to (' + Math.round(x) + ', ' + Math.round(y) + ')? Type /sure to confirm.'));
+      { 0: Math.round(x), 1: Math.round(y) }));
   },
 
   // /sure：确认【当前待确认的多步骤指令】—— 不专属于 /tp，任何多步指令都走这里。
@@ -331,8 +330,7 @@ const Chat = {
         return;
       }
       this._sys(I18N.tf('Chat/Command/tp/Done',
-        { 0: Math.round(pend.x), 1: Math.round(pend.y) },
-        'Teleported to (' + Math.round(pend.x) + ', ' + Math.round(pend.y) + ').'));
+        { 0: Math.round(pend.x), 1: Math.round(pend.y) }));
     }
   },
 
@@ -357,18 +355,26 @@ const Chat = {
     this.lastWhisperFrom = target;
     this.push({ kind: 'whisper', channel: 'whisper', target, text });
   },
+  // 本地已知的玩家名单：自己 + 快照里的远端玩家。
+  // 【不问服务端】—— 以前用 requestSync，联机下恒返回 undefined，导致 /give /w 全部失效。
+  _playerList() {
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    const out = [];
+    if (g && g.player && g.player.name) out.push({ name: g.player.name, self: true });
+    if (g && g.remotePlayers) {
+      for (const v of g.remotePlayers.values()) if (v && v.name) out.push({ name: v.name });
+    }
+    return out;
+  },
   // 自己的名字（密语 [@self -> @its] 用）
   _selfName() {
-    const p = (this._net && typeof this._net.requestSync === 'function')
-      ? this._net.requestSync('player') : null;
-    return (p && p.name) ? p.name : 'You';
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    return (g && g.player && g.player.name) ? g.player.name : 'You';
   },
   // 匹配玩家：全名 / 忽略大小写，以及 "#0333" -> "Guest #0333"（客人玩家）
   _matchPlayer(input) {
     if (!input) return null;
-    const list = (this._net && typeof this._net.requestSync === 'function')
-      ? this._net.requestSync('players') : null;
-    const cands = Array.isArray(list) ? list : [];
+    const cands = this._playerList();
     const q = String(input).trim(), ql = q.toLowerCase();
     for (const pl of cands) {
       const pn = pl && pl.name;
@@ -415,14 +421,23 @@ const Chat = {
     // 倍率只能在 0.1~1.0 之间：1.0 = 当前【最大转速】（会随 Faster 装备变化，不是固定值）
     if (!isFinite(n) || n < 0.1 || n > 1) { this._sys('Chat/Command/RotSpeed/Usage'); return; }
     ROT_SCALE = n;
-    this._sys(I18N.tf('Chat/Command/RotSpeed/Set', { 0: n }, 'Petal rotation speed set to ' + n + '.'));
+    // 转速是【玩家属性】：本地立刻生效给反馈，同时上行服务端改权威副本。
+    // 只改本地的话服务端仍按旧转速算花瓣位置，快照一到就被拉回去（一卡一卡）。
+    const p = window.__game && window.__game.player;
+    if (p) p.rotScale = n;
+    this.send('/rot-speed ' + n);
+    this._sys(I18N.tf('Chat/Command/RotSpeed/Set', { 0: n }));
   },
-  // /speed <num>：主人物最高移动速度 = 默认速度 × num（MOVE_MULT，客户端与服务端共用）
+  // /speed <num>：主人物最高移动速度 = 默认速度 × num（玩家属性 speedMult，服务端权威）
   _speed(v) {
     const n = parseFloat(v);
     if (!isFinite(n) || n <= 0 || n > 10) { this._sys('Chat/Command/speed/Usage'); return; }
     MOVE_MULT = n;
-    this._sys(I18N.tf('Chat/Command/speed/Set', { 0: n }, 'Movement speed set to ' + n + 'x default.'));
+    // 同上：移速必须两端一致，否则客户端预测跑得快、服务端按旧速度算 -> 反复拽回。
+    const p = window.__game && window.__game.player;
+    if (p) p.speedMult = n;
+    this.send('/speed ' + n);
+    this._sys(I18N.tf('Chat/Command/speed/Set', { 0: n }));
   },
   // /reload <done|redo|pause>：直接操作【自己】带装填属性花瓣的剩余装填时间。
   //   done  = 剩余时间归零（立刻加载好）
@@ -448,10 +463,9 @@ const Chat = {
   },
 
   _printPlayers() {
-    const p = (this._net && typeof this._net.requestSync === 'function')
-      ? this._net.requestSync('player') : null;
-    const name = (p && p.name) ? p.name : 'Guest';
-    this._sys(I18N.tf('Chat/Command/PrintPlayers', { 0: name + ' (you)' }, 'Players near you: ' + name + ' (you)'));
+    const list = this._playerList();
+    const names = list.map((p) => p.self ? (p.name + ' (you)') : p.name).join(', ');
+    this._sys(I18N.tf('Chat/Command/PrintPlayers', { 0: names || 'Guest (you)' }));
   },
   // /give <player> <petal_id> <rarity> [count] —— 把花瓣卡发进目标玩家的"背包"
   // （= 背包画廊数量，与拾取掉落同一落点：UI.addGalleryCount）。
@@ -461,8 +475,7 @@ const Chat = {
     const pl = this._matchPlayer(args[0]);
     const me = this._selfName();
     if (!pl || pl.name !== me) {
-      this._sys(I18N.tf('Chat/CommandError/GivePlayerNotFound', { 0: args[0] },
-        'Player "' + args[0] + '" not found.'));
+      this._sys(I18N.tf('Chat/CommandError/GivePlayerNotFound', { 0: args[0] }));
       return;
     }
     // petal：数字 id / slug / key 均可
@@ -471,16 +484,14 @@ const Chat = {
       ? PETAL_TYPES.find((t) => String(t.id) === q || t.slug === q || t.key === q)
       : null;
     if (!type) {
-      this._sys(I18N.tf('Chat/CommandError/GiveInvalidPetal', { 0: args[1] },
-        'Unknown petal id: ' + args[1]));
+      this._sys(I18N.tf('Chat/CommandError/GiveInvalidPetal', { 0: args[1] }));
       return;
     }
     const rarity = String(args[2]).trim().toLowerCase();
     const valid = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.join(', ')
       : Object.keys(RARITIES || {}).join(', ');
     if (typeof RARITIES === 'undefined' || !RARITIES[rarity]) {
-      this._sys(I18N.tf('Chat/CommandError/GiveInvalidRarity', { 0: args[2], 1: valid },
-        'Unknown rarity: ' + args[2] + '. Valid: ' + valid));
+      this._sys(I18N.tf('Chat/CommandError/GiveInvalidRarity', { 0: args[2], 1: valid }));
       return;
     }
     let count = 1;
@@ -493,14 +504,13 @@ const Chat = {
     if (g && UI.isBagVisible && UI.isBagVisible()) g.renderInventory();
     const rarName = (typeof I18N !== 'undefined') ? I18N.t('Rarities/' + rarity + '/Name', rarity) : rarity;
     this._sys(I18N.tf('Chat/Command/Give/Success',
-      { 0: count, 1: type.name, 2: rarName, 3: pl.name },
-      'Gave ' + count + '× ' + type.name + ' (' + rarName + ') to ' + pl.name + "'s backpack."));
+      { 0: count, 1: type.name, 2: rarName, 3: pl.name }));
   },
   _unblock(name) {
     if (!name) { this._sys('Chat/Command/Unknown'); return; }
     this.blocked = this.blocked || new Set();
-    if (this.blocked.delete(name)) this._sys(I18N.tf('Chat/Command/Unblocked', { 0: name }, 'Unblocked ' + name + '.'));
-    else this._sys(I18N.tf('Chat/Command/NotBlocked', { 0: name }, name + ' is not blocked.'));
+    if (this.blocked.delete(name)) this._sys(I18N.tf('Chat/Command/Unblocked', { 0: name }));
+    else this._sys(I18N.tf('Chat/Command/NotBlocked', { 0: name }));
   },
   _unblockAll() {
     this.blocked = this.blocked || new Set();

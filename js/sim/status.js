@@ -58,7 +58,9 @@ const StatusFX = {
     return ent.status;
   },
 
-  // 获得/刷新一个效果。opt = { dur, value, src }
+  // 获得/刷新一个效果。opt = { durTicks, value, src }
+  // durTicks 是【整数 tick】（TICK_HZ 口径），0 = 永久。内部按 tick 倒计时，
+  // 显示用的秒数由 list()/get() 派生（durTicks * TICK_DT），不参与计时。
   // 返回值 = 本次写入的那一层（调用方偶尔需要读 value）。
   // ent.immuneStatus = { web: true, ... } 时直接忽略（物种自带的免疫，见 data.js MOB_TRAITS）。
   add(ent, id, opt) {
@@ -66,7 +68,7 @@ const StatusFX = {
     const arr = this._arr(ent);
     if (!arr) return null;
     const o = opt || {};
-    const dur = (o.dur == null) ? 0 : Math.max(0, o.dur);
+    const durTicks = (o.durTicks == null) ? 0 : Math.max(0, Math.round(o.durTicks));
     const value = (o.value == null ? null : o.value);
     const src = (o.src == null ? null : o.src);
     const def = this.defs[id];
@@ -77,7 +79,7 @@ const StatusFX = {
       if (addMode) {
         // 可叠加：只有【同一个来源】才合并（刷新时长、数值替换），其它来源各占一层。
         if (src != null && e.src === src) {
-          e.dur = Math.max(e.dur, dur);
+          e.durTicks = Math.max(e.durTicks, durTicks);
           if (value != null) e.value = value;
           return e;
         }
@@ -86,12 +88,12 @@ const StatusFX = {
       // 不可叠加：数值相同的层合并成一层（并行计时取最大值 <=> 刷新到最长剩余时长）。
       // 数值不同则各留一层，聚合时取最大。
       if (e.value === value) {
-        e.dur = Math.max(e.dur, dur);
+        e.durTicks = Math.max(e.durTicks, durTicks);
         return e;
       }
     }
 
-    const rec = { id, dur, value, src, born: Date.now() };
+    const rec = { id, durTicks, acc: 0, value, src, born: Date.now() };
     arr.push(rec);
     return rec;
   },
@@ -120,17 +122,18 @@ const StatusFX = {
     if (!arr) return null;
     const def = this.defs[id];
     const addMode = !!(def && def.stack === 'add');
-    let value = null, dur = 0, n = 0;
+    let value = null, durTicks = 0, n = 0;
     for (const e of arr) {
       if (e.id !== id) continue;
       n++;
       if (addMode) value = (value || 0) + (e.value || 0);
       else if (e.value != null) value = (value == null) ? e.value : Math.max(value, e.value);
-      dur = Math.max(dur, e.dur || 0);
+      durTicks = Math.max(durTicks, e.durTicks || 0);
     }
     if (!n) return null;
     if (value != null && def && def.maxValue != null) value = Math.min(def.maxValue, value);
-    return { id, value, dur, count: n };
+    // dur 是【派生】的秒数，只给显示用；计时只认 durTicks
+    return { id, value, durTicks, dur: durTicks * TICK_DT, count: n };
   },
 
   // 按【首次获得顺序】聚合列出（UI 直接用）：每个 id 一条。
@@ -142,33 +145,36 @@ const StatusFX = {
     for (const e of arr) {
       let g = byId.get(e.id);
       if (!g) {
-        g = { id: e.id, value: null, dur: 0, count: 0 };
+        g = { id: e.id, value: null, durTicks: 0, count: 0 };
         byId.set(e.id, g);
         out.push(g);
       }
       const def = this.defs[e.id];
       if (def && def.stack === 'add') g.value = (g.value || 0) + (e.value || 0);
       else if (e.value != null) g.value = (g.value == null) ? e.value : Math.max(g.value, e.value);
-      g.dur = Math.max(g.dur, e.dur || 0);
+      g.durTicks = Math.max(g.durTicks, e.durTicks || 0);
       g.count++;
     }
     for (const g of out) {
       const def = this.defs[g.id];
       if (def && def.maxValue != null && g.value != null) g.value = Math.min(def.maxValue, g.value);
+      g.dur = g.durTicks * TICK_DT;              // 派生秒数（显示用）
     }
     return out;
   },
 
-  // 时长推进（实体 update 里每帧调一次）
+  // 时长推进（实体 update 里每帧调一次）。按【整数 tick】倒计时：
+  // 用 acc 把真实 dt 折算成 TICK_HZ 的整数份，这样调用频率变化也不会改变持续时长。
   tick(ent, dt) {
     const arr = ent && ent.status;
     if (!arr || !arr.length || !(dt > 0)) return false;
     let changed = false;
     for (let i = arr.length - 1; i >= 0; i--) {
       const e = arr[i];
-      if (!(e.dur > 0)) continue;                // 永久效果
-      e.dur -= dt;
-      if (e.dur <= 0) { arr.splice(i, 1); changed = true; }
+      if (!(e.durTicks > 0)) continue;           // 永久效果
+      e.acc = (e.acc || 0) + dt * TICK_HZ;
+      while (e.acc >= 1 && e.durTicks > 0) { e.acc -= 1; e.durTicks--; }
+      if (e.durTicks <= 0) { arr.splice(i, 1); changed = true; }
     }
     return changed;
   },

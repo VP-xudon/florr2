@@ -1,5 +1,5 @@
 // i18n-extra.js — 本项目自己新增文案的唯一落点。
-// 官方语言包（assets/i18n/<code>/<code>.js）由脚本抓取生成，不要往里加键；
+// 官方语言包直接读 assets/i18n/<code>/*.txt 原文件（js/i18n-load.js），不要往里加键；
 // 需要新文案时在这里 addPack 增量注册（en_US / zh_CN 必须成对）。
 'use strict';
 
@@ -133,7 +133,13 @@
     // ---- 设置窗口：图像 ----
     'UI/Settings/ShowMobHpBar': 'Show mob health bars',
     'UI/Settings/ShowFeedback': 'Show feedback numbers',
-    'UI/Settings/ApplyNow': 'Changes apply immediately.'
+    'UI/Settings/ApplyNow': 'Changes apply immediately.',
+    // ---- 左上角玩家状态框 ----
+    'UI/Level/Up': 'Level up! You are now level {0}.',
+    'UI/Level/Short': 'Lv. {0}',
+    'UI/Level/Level': 'Level {0}',
+    'UI/Hud/Hp': 'Health',
+    'UI/Hud/Xp': 'XP'
   };
 
   const ZH = {
@@ -254,9 +260,161 @@
     // ---- 设置窗口：图像 ----
     'UI/Settings/ShowMobHpBar': '显示生物血量条',
     'UI/Settings/ShowFeedback': '显示反馈数值',
-    'UI/Settings/ApplyNow': '改动立即生效。'
+    'UI/Settings/ApplyNow': '改动立即生效。',
+    // ---- 左上角玩家状态框 ----
+    'UI/Level/Up': '升级！现在是 {0} 级。',
+    'UI/Level/Short': '{0}级',
+    'UI/Level/Level': '等级 {0}',
+    'UI/Hud/Hp': '生命',
+    'UI/Hud/Xp': '经验'
   };
 
   I18N.addPack('en_US', EN);
   I18N.addPack('zh_CN', ZH);
+
+  // ---- 原先生成包 assets/i18n/<code>/<code>.js 里独有的【项目自建文案】 ----
+  // 语言包改为直接读官方 .txt 之后，这些官方 txt 里没有的键必须落在这里（唯一落点）。
+  // 由脚本从旧生成包一次性迁移而来；之后新增文案请直接写在上面的 EN / ZH 里。
+  const EN_MOVED = {
+    "Chat/Command/Give/Success": "Gave {0}× {1} ({2}) to {3}'s backpack.",
+    "Chat/Command/Give/Usage": "Usage: /give <player> <petal_id> <rarity> [count]",
+    "Chat/Command/HelpList": "Commands:",
+    "Chat/Command/NoReply": "No one to reply to.",
+    "Chat/Command/NotBlocked": "{0} is not blocked.",
+    "Chat/Command/PrintPlayers": "Players near you: {0}",
+    "Chat/Command/RotSpeed/Set": "Petal rotation speed set to {0}.",
+    "Chat/Command/RotSpeed/Usage": "Usage: /rot-speed <0.0 - 1.0>",
+    "Chat/Command/Unavailable": "This command is temporarily unavailable.",
+    "Chat/Command/Unblocked": "Unblocked {0}.",
+    "Chat/Command/UnblockedAll": "Unblocked everyone.",
+    "Chat/Command/Unknown": "Unknown command.",
+    "Chat/Command/WhisperUsage": "Usage: /whisper <player> [message]",
+    "Chat/Command/init/Args": "<map>",
+    "Chat/Command/init/BadMap": "Invalid map. Current map: {0}",
+    "Chat/Command/init/Description": "Initialize the map: pre-spawn mobs from the map's spawn table",
+    "Chat/Command/init/Done": "Initialized {0}: spawned {1} mob(s) (target {2}).",
+    "Chat/Command/init/NoMap": "No map is loaded.",
+    "Chat/Command/kill-mob/Args": "<mob_id> <rarity|all> <near|all> [count]",
+    "Chat/Command/kill-mob/BadCount": "Count is required (>0) when using 'near'.",
+    "Chat/Command/kill-mob/BadMobId": "Invalid mob id.",
+    "Chat/Command/kill-mob/BadRarity": "Invalid rarity (use a rarity or 'all').",
+    "Chat/Command/kill-mob/BadScope": "Scope must be 'near' or 'all'.",
+    "Chat/Command/kill-mob/Description": "Kill mobs by id and rarity (near/all)",
+    "Chat/Command/kill-mob/Done": "Killed {0} mob(s).",
+    "Chat/Command/kill/Args": "<player>",
+    "Chat/Command/kill/Description": "Kill the specified player",
+    "Chat/Command/kill/Done": "Killed {0}.",
+    "Chat/Command/resphere/Args": "",
+    "Chat/Command/resphere/Description": "Respawn in place (only when dead)",
+    "Chat/Command/resphere/Done": "Respawned in place.",
+    "Chat/Command/speed/Args": "<multiplier>",
+    "Chat/Command/speed/Description": "Set the flower's max movement speed (x default)",
+    "Chat/Command/speed/Set": "Movement speed set to {0}x default.",
+    "Chat/Command/speed/Usage": "Usage: /speed <multiplier> (0.1 - 10)",
+    "Chat/Command/summon/Args": "<mob_id> <rarity> <count>",
+    "Chat/Command/summon/BadCount": "Invalid count.",
+    "Chat/Command/summon/BadMobId": "Invalid mob id.",
+    "Chat/Command/summon/BadRarity": "Invalid rarity.",
+    "Chat/Command/summon/Description": "Summon a mob by id and rarity at your position",
+    "Chat/Command/summon/Done": "Mobs summoned.",
+    "Chat/Command/sure/Args": "",
+    "Chat/Command/sure/Description": "Confirm a multi-step command",
+    "Chat/Command/sure/Nothing": "Nothing to confirm.",
+    "Chat/Command/tp/Args": "<x> <y>",
+    "Chat/Command/tp/Blocked": "Walk there if you can.",
+    "Chat/Command/tp/Description": "Mark a point on the map to teleport to (confirm with /sure)",
+    "Chat/Command/tp/Done": "Teleported to ({0}, {1}).",
+    "Chat/Command/tp/Pending": "Teleport to ({0}, {1})? Type /sure to confirm.",
+    "Chat/Command/tp/Usage": "Usage: /tp <x> <y>",
+    "Chat/CommandError/GiveInvalidCount": "Count must be a positive integer (1-999).",
+    "Chat/CommandError/GiveInvalidPetal": "Unknown petal id: {0}",
+    "Chat/CommandError/GiveInvalidRarity": "Unknown rarity: {0}. Valid: {1}",
+    "Chat/CommandError/GivePlayerNotFound": "Player \"{0}\" not found.",
+    "UI/Close": "Close",
+    "UI/MobGallery/Count": "Mobs: {0}/{1}",
+    "UI/MobGallery/XPReward": "XP Reward",
+    "UI/Petal/MaxMobRarityLabel": "Max Mob Rarity:",
+    "UI/Settings/CreditsBy": "Powered by VP_xudon",
+    "UI/Settings/CreditsGithub": "Github",
+    "UI/Settings/Debug": "Debug mode",
+    "UI/Settings/GraphicsNote": "More options coming soon.",
+    "UI/Settings/KeyboardMove": "Keyboard movement",
+    "UI/Settings/MouseNote": "Unchecked: the flower follows the mouse cursor.",
+    "UI/Settings/Restart": "Restart the game to apply.",
+    "UI/Settings/Tab/Controls": "Controls",
+    "UI/Settings/Tab/Credits": "Credits",
+    "UI/Settings/Tab/Game": "Game",
+    "UI/Settings/Tab/Graphics": "Graphics"
+  };
+  const ZH_MOVED = {
+    "Chat/Command/Give/Success": "已给予 {3} {0}× {1}（{2}）。",
+    "Chat/Command/Give/Usage": "用法：/give <玩家> <花瓣ID> <稀有度> [数量]",
+    "Chat/Command/HelpList": "指令列表：",
+    "Chat/Command/NoReply": "没有可回复的对象。",
+    "Chat/Command/NotBlocked": "{0} 不在屏蔽列表中。",
+    "Chat/Command/PrintPlayers": "你附近的玩家：{0}",
+    "Chat/Command/RotSpeed/Set": "花瓣转速已设为 {0}。",
+    "Chat/Command/RotSpeed/Usage": "用法：/rot-speed <0.0 - 1.0>",
+    "Chat/Command/Unavailable": "该指令暂不可用。",
+    "Chat/Command/Unblocked": "已取消屏蔽 {0}。",
+    "Chat/Command/UnblockedAll": "已取消屏蔽所有人。",
+    "Chat/Command/Unknown": "未知指令。",
+    "Chat/Command/WhisperUsage": "用法：/whisper <玩家> [消息]",
+    "Chat/Command/init/Args": "<地图名>",
+    "Chat/Command/init/BadMap": "地图无效。当前地图：{0}",
+    "Chat/Command/init/Description": "初始化地图：按地图生成表预先生成生物",
+    "Chat/Command/init/Done": "已初始化 {0}：生成 {1} 只生物（目标 {2}）。",
+    "Chat/Command/init/NoMap": "尚未加载地图。",
+    "Chat/Command/kill-mob/Args": "<生物id> <稀有度|all> <near|all> [数量]",
+    "Chat/Command/kill-mob/BadCount": "使用 near 时数量必填且 >0。",
+    "Chat/Command/kill-mob/BadMobId": "无效生物ID。",
+    "Chat/Command/kill-mob/BadRarity": "无效稀有度（填稀有度或 all）。",
+    "Chat/Command/kill-mob/BadScope": "范围必须为 near 或 all。",
+    "Chat/Command/kill-mob/Description": "按id与稀有度击杀生物（near/all）",
+    "Chat/Command/kill-mob/Done": "已击杀 {0} 只生物。",
+    "Chat/Command/kill/Done": "已杀死 {0}。",
+    "Chat/Command/resphere/Args": "",
+    "Chat/Command/resphere/Description": "原地复活（仅死亡时有效）",
+    "Chat/Command/resphere/Done": "已原地复活。",
+    "Chat/Command/speed/Args": "<倍数>",
+    "Chat/Command/speed/Description": "设置主人物最高移动速度（默认速度的倍数）",
+    "Chat/Command/speed/Set": "移动速度已设为默认的 {0} 倍。",
+    "Chat/Command/speed/Usage": "用法：/speed <倍数>（0.1 - 10）",
+    "Chat/Command/summon/Args": "<生物id> <稀有度> <数量>",
+    "Chat/Command/summon/BadCount": "无效数量。",
+    "Chat/Command/summon/BadMobId": "无效生物ID。",
+    "Chat/Command/summon/BadRarity": "无效稀有度。",
+    "Chat/Command/summon/Description": "在当前位置召唤指定id与稀有度的生物",
+    "Chat/Command/summon/Done": "已召唤生物。",
+    "Chat/Command/sure/Args": "",
+    "Chat/Command/sure/Description": "确认一些多步骤指令",
+    "Chat/Command/sure/Nothing": "当前没有待确认的指令。",
+    "Chat/Command/tp/Args": "<x> <y>",
+    "Chat/Command/tp/Blocked": "你要是能去你自己走着去吧。",
+    "Chat/Command/tp/Description": "在地图上标记传送目标点（用 /sure 确认）",
+    "Chat/Command/tp/Done": "已传送到（{0}, {1}）。",
+    "Chat/Command/tp/Pending": "传送到（{0}, {1}）？输入 /sure 确认。",
+    "Chat/Command/tp/Usage": "用法：/tp <x> <y>",
+    "Chat/CommandError/GiveInvalidCount": "数量必须为正整数（1-999）。",
+    "Chat/CommandError/GiveInvalidPetal": "未知的花瓣ID：{0}",
+    "Chat/CommandError/GiveInvalidRarity": "未知的稀有度：{0}。可用值：{1}",
+    "Chat/CommandError/GivePlayerNotFound": "未找到玩家“{0}”。",
+    "UI/Close": "关闭",
+    "UI/MobGallery/Count": "生物：{0}/{1}",
+    "UI/MobGallery/XPReward": "经验奖励",
+    "UI/Petal/MaxMobRarityLabel": "最高生物稀有度：",
+    "UI/Settings/CreditsBy": "Powered by VP_xudon",
+    "UI/Settings/CreditsGithub": "Github",
+    "UI/Settings/Debug": "调试模式",
+    "UI/Settings/GraphicsNote": "更多选项即将推出。",
+    "UI/Settings/KeyboardMove": "键盘移动",
+    "UI/Settings/MouseNote": "不勾选：花朵跟随鼠标指针移动。",
+    "UI/Settings/Restart": "重启游戏后生效。",
+    "UI/Settings/Tab/Controls": "操作",
+    "UI/Settings/Tab/Credits": "鸣谢",
+    "UI/Settings/Tab/Game": "游戏",
+    "UI/Settings/Tab/Graphics": "画面"
+  };
+  I18N.addPack('en_US', EN_MOVED);
+  I18N.addPack('zh_CN', ZH_MOVED);
 })();

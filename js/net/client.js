@@ -33,9 +33,9 @@ class Net {
   // 客户端不得再通过 net.server 之类的引用直接读写权威对象。
   request(kind, payload) { return Promise.reject(new Error('Net.request 未实现')); }
 
-  // 同步直取：只有“与权威同进程”的实现能提供，用于重生这类必须同帧拿到结果的路径。
-  // 返回 undefined 表示本实现不支持，调用方必须回退到 request()。
-  requestSync(kind, payload) { return undefined; }
+  // 断线/切回前台后的"重新对齐"。本地实现与权威同进程，天然不需要；
+  // 远端实现会在连接已断时尝试重连（见 WebSocketNet.resync）。
+  resync() {}
 
   close() { this._connected = false; }
 }
@@ -60,6 +60,9 @@ class LocalNet extends Net {
 
   join(opts) {
     const o = opts || this._opts || {};
+    // 会话生命周期与联机【同一条路径】：先尝试接回旧会话（单机永远能接回），
+    // 接不回才由 attach() 新建。这样"掉线保留 -> 重连接上"的代码在单机也会被执行到。
+    const resumed = !!this._server.reattachSession(0);
     if (o.map) this._server.attach(o.map, o.playerTemplate);
     this._snapAcc = 0;
     this._simClock = 0;
@@ -67,7 +70,7 @@ class LocalNet extends Net {
     this._server.start();
     this.playerId = 0;
     this.playerName = (o.playerTemplate && o.playerTemplate.name) || null;
-    return Promise.resolve({ ok: true, local: true, id: 0, name: this.playerName });
+    return Promise.resolve({ ok: true, local: true, id: 0, name: this.playerName, resumed });
   }
 
   // 上行：输入意图（每帧调用，内容为纯数据，可 JSON 序列化）
@@ -88,11 +91,15 @@ class LocalNet extends Net {
     catch (e) { return Promise.reject(e); }
   }
 
-  // 与权威同进程，可以同步拿结果（重生点等）
-  requestSync(kind, payload) { return this._server.handleRequest(kind, payload); }
-
   // 调试专用：读取权威世界内部状态。业务代码请走 request / 快照。
   get debugServer() { return this._server; }
+
+  // 断开 = detach（会话保留在世界里等重连），与联机的 close 语义一致；
+  // 超时未归由 LocalServer.purgeDetached 真正销毁。
+  close() {
+    if (this._server) this._server.detachSession(0);
+    super.close();
+  }
 
   // 由客户端主循环驱动：本地实现零延迟，每步推进服务端。
   // 快照按 SNAP_HZ 下发而不是每个模拟步都发：一帧最多补 3 步，
@@ -160,12 +167,18 @@ class WebSocketNet extends Net {
         const wasOpen = !!this._ws;
         this._ws = null;
         this._connected = false;
+        // 记住旧会话 id：重连时用它请求"接回原来的玩家"
+        if (this.playerId != null) this._resumeId = this.playerId;
         if (!wasOpen) { this._fallbackToLocal(); done(true, true); }
         const waiters = this._joinWaiters || [];
         this._joinWaiters = null;
         for (const w of waiters) w({ ok: false });
         for (const [, p] of this._pending) p.reject(new Error('连接已关闭'));
         this._pending.clear();
+        // 【非预期断开】后台标签页被浏览器冻结 / 网络抖动都会走到这里。
+        // 旧版只把 _connected 置 false 就完事 —— 之后再也没人重连，
+        // 表现为"切回来人物动不了"（输入全部丢弃）。这里自动重连 + 重新入服。
+        if (wasOpen && !this._closedByUs) this._scheduleReconnect();
       };
       ws.onmessage = (e) => this._onWsMessage(e);
     });
@@ -178,6 +191,9 @@ class WebSocketNet extends Net {
     if (msg.t === 'joined') {
       this.playerId = msg.id;
       this.playerName = msg.name;
+      // 服务端是否把这次 join 当成"原会话接回来"（false = 新会话，旧玩家已经没了）
+      this._lastResumed = !!msg.resumed;
+      this._resumeId = msg.id;
       this._connected = true;
       const waiters = this._joinWaiters || [];
       this._joinWaiters = null;
@@ -209,6 +225,7 @@ class WebSocketNet extends Net {
 
   join(opts) {
     const o = opts || this._opts || {};
+    this._joinOpts = o;                    // 断线重连时要用同一份参数重新入服
     if (this._fallback) return this._fallback.join(o);
     if (!this._ws || this._ws.readyState !== 1) {
       this._fallbackToLocal();
@@ -236,6 +253,8 @@ class WebSocketNet extends Net {
         name: tpl.name || null,
         maxHp: Number.isFinite(tpl.maxHp) ? tpl.maxHp : undefined,
         hp: Number.isFinite(tpl.hp) ? tpl.hp : undefined,
+        // 断线重连：带上旧会话 id，服务端还在保留期内就原地接上（同一个玩家）
+        resume: (this._resumeId != null) ? this._resumeId : undefined,
       }));
     });
   }
@@ -257,6 +276,43 @@ class WebSocketNet extends Net {
 
   sendInput(input) { this.send({ t: 'input', input }); }
 
+  // 重连（指数退避，封顶 10s）：成功后用同一份 join 参数重新入服。
+  _scheduleReconnect() {
+    if (this._fallback || this._reconnecting) return;
+    this._reconnecting = true;
+    const wait = this._retryMs || 1000;
+    this._retryMs = Math.min(10000, wait * 2);
+    setTimeout(() => {
+      this._reconnecting = false;
+      if (this._ws && this._ws.readyState === 1) return;
+      if (this._fallback) return;
+      const opts = this._joinOpts || this._opts || {};
+      this.connect(opts).then(() => {
+        if (this._fallback || !this._ws) return;
+        this.join(opts).then(() => {
+          this._retryMs = 1000;
+          if (this._fallback) return;      // 退化成单机了：不当成"接回原玩家"
+          // gone = 服务端没能接回原会话（保留期已过 / 玩家已离开）-> 上层回开始界面
+          const gone = !this._lastResumed;
+          if (typeof this.onReconnect === 'function') {
+            try { this.onReconnect({ gone }); } catch (e) { /* ignore */ }
+          }
+        }).catch(() => {});
+      }).catch(() => { this._scheduleReconnect(); });
+    }, wait);
+  }
+
+  // 切回前台/发现连接已死时调用：活着就什么都不做，死了立刻重连。
+  // force = true：即使 socket 看起来还活着也换一条（脱节太久时用，可能服务端已经把它当僵尸）。
+  resync(force) {
+    if (this._fallback) return;
+    const alive = this._ws && this._ws.readyState === 1;
+    if (alive && !force) return;
+    if (alive && force) { try { this._ws.close(); } catch (e) { /* ignore */ } }
+    this._retryMs = 1000;
+    this._scheduleReconnect();
+  }
+
   request(kind, payload) {
     if (this._fallback) return this._fallback.request(kind, payload);
     const id = this._nextId++;
@@ -273,13 +329,10 @@ class WebSocketNet extends Net {
     });
   }
 
-  requestSync(kind, payload) {
-    return this._fallback ? this._fallback.requestSync(kind, payload) : undefined;
-  }
-
   step(dt) { if (this._fallback) this._fallback.step(dt); }
 
   close() {
+    this._closedByUs = true;                 // 主动关闭：不要再自动重连
     if (this._fallback) this._fallback.close();
     if (this._ws) { try { this._ws.close(); } catch (e) { /* ignore */ } }
     this._ws = null;

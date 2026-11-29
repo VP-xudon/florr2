@@ -49,6 +49,80 @@ function takeOne(arr, i) {
   return true;
 }
 
+// 服务端事件分派表：key = ev.kind，value = handler（以 this = Game 调用）。
+// 新增一种服务端事件 = 这里加一行 + 服务端发一条，不再动 _applyEvt 的 if 链。
+const EVT_HANDLERS = {
+  dmg(ev) {
+    this.spawnText(ev.x + rand(-ev.r * 0.2, ev.r * 0.2), ev.y, ev.text, ev.color);
+  },
+  kill(ev) {
+    this.recordDefeat(ev.mobId, ev.rarity);
+    // 掉落不在这里：每人的掉落由服务端【单独掷骰】后私发（见 'drops'）
+  },
+  drops(ev) {
+    // 自己那一份掉落（服务端按伤害门槛 + 排名分发，别人看不到也捡不走）
+    if (ev.drops && ev.drops.length) this.spawnServerDrops(ev.drops, ev.x, ev.y);
+  },
+  hurt(ev) {
+    // 玩家份额的反弹：以【速度冲量】施加到预测实体上（随后指数衰减 -> 平滑滑出去），
+    // 不再是直接改坐标（那样会看到人物瞬移一下）。无敌免伤时服务端不会发这个事件。
+    const p = this.player;
+    if (!p || p.dead) return;
+    applyKnockback(p, ev.ux, ev.uy, ev.total);
+    this.shake = Math.max(this.shake, HURT_SHAKE);   // 很轻微地抖一下
+    // 中毒：状态效果不进快照，靠这条事件在本地副本上挂同一份毒（dur/dps 与服端一致）。
+    // 本地预测会照常每帧扣血 —— 下一份权威快照会把血量拉回服务端的真实值。
+    if (ev.poison && typeof StatusFX !== 'undefined') {
+      StatusFX.add(p, 'poison', { durTicks: ev.poison.durTicks, value: ev.poison.rate, src: ev.poison.src });
+    }
+    // 减疗（Dandelion 本体接触）：与 poison 同一条通道 —— 状态不进快照，只能靠事件挂。
+    if (ev.healDown && typeof StatusFX !== 'undefined') {
+      StatusFX.add(p, 'heal_down', { durTicks: ev.healDown.durTicks || 750, value: ev.healDown.amount || 0.2 });
+    }
+  },
+  levelUp(ev) {
+    // 升级：飘一条系统提示（等级本身以快照里的 level 为准，这里只做表现）
+    if (typeof Chat !== 'undefined' && Chat.push) {
+      Chat.push({ kind: 'sys', text: I18N.tf('UI/Level/Up', { 0: ev.level }) });
+    }
+    // 左上角状态框：从等级条位置迸发黄色方块粒子（粒子层在血条/等级条之下）
+    if (typeof UI !== 'undefined' && UI.burstXpParticles) UI.burstXpParticles(46);
+  },
+  healDown(ev) {
+    // 减疗（Dandelion 本体/绒球）：状态不进快照，靠这条事件在本地副本上挂同一份。
+    const p = this.player;
+    if (p && !p.dead && typeof StatusFX !== 'undefined') {
+      StatusFX.add(p, 'heal_down', { durTicks: ev.durTicks || 750, value: ev.amount || 0.2 });
+    }
+  },
+  chat(ev) {
+    if (typeof Chat !== 'undefined') Chat.push(ev);
+    // 头顶气泡：只对"普通聊天"生效（系统消息、指令回执一律没有气泡）
+    if (ev.from) this._pushBubble(ev);
+  },
+  sys(ev) {
+    if (typeof Chat !== 'undefined') Chat.push(ev);
+  },
+  respawned(ev) {
+    // 服务端复活（含 /resphere 原地复活）：客户端走同一个 resetForSpawn，
+    // 保证花瓣实体、世代号、装填状态与服务端一致。
+    const p = this.player;
+    if (!p) return;
+    p.resetForSpawn(ev);
+    this._netPos = null;
+    this.camera.x = p.x; this.camera.y = p.y;
+  },
+  teleported(ev) {
+    // 传送：位置直接搬过去，相机直接到位（避免长距离滑行）
+    const p = this.player;
+    if (!p) return;
+    p.x = ev.x; p.y = ev.y; p.vx = 0; p.vy = 0;
+    this._netPos = null;
+    this.camera.x = ev.x; this.camera.y = ev.y;
+    this.tpTarget = null;
+  }
+};
+
 class Game {
   constructor(canvas) {
     this.canvas = canvas;
@@ -63,6 +137,9 @@ class Game {
     this.showHitbox = false;
     this.touchDir = null;    // 移动端摇杆输出（{x,y}，null = 未推杆）
     this.last = 0;
+    // 固定步长调度器（唯一实现见 sim/scheduler.js）；_pump 只负责喂时间
+    this.sched = createScheduler({ hz: 60, maxSteps: 3, maxDt: 0.25,
+      onStep: (dt) => this.update(dt) });
     this.selectedSlot = 0;
     this._netPos = null;     // 服务端下发的权威位置（预测软校正的目标）
     this._snapDt = SNAP_DT;  // 最近一次快照覆盖的模拟时长（插值步长基准）
@@ -89,8 +166,10 @@ class Game {
     this.particles = [];
     // 高稀有度花瓣光环粒子：独立一份，因为它的【图层在花瓣之下】，
     // 不能和普通粒子一起压在玩家/花瓣上面（见 render 里 player.draw 之前那一行）。
-    this.auraFx = [];
     this.dmgTexts = [];
+    // 头顶说话气泡：{ sid, text, t }。只在【收到 chat 事件】的一方生成（=
+    // 聊天框能收到这句话的人），系统消息/指令没有 from 所以不会产生气泡。
+    this.bubbles = [];
     this.dex = {};   // 图鉴：mobId -> Set(已击败的稀有度)
 
     this.gardenData = window.GARDEN_DATA || null;
@@ -225,6 +304,12 @@ class Game {
     this.net = null;
     this.joined = false;
     this.netLocal = false;
+    // ---- 断线与重连 ----
+    // 一段时间收不到快照 = 与服务端脱节（界面照常渲染，但世界是死的）。
+    this._lastSnapAt = 0;      // 最近一次收到快照的时刻
+    this._netLost = false;     // 当前是否处于"脱节"状态（悬浮框显示中）
+    this._netLostT = 0;        // 已脱节时长（秒）
+    this._netRetryT = 0;       // 距离上次重试的计时
     this.remotePlayers = new Map();
     this._onNetMessage = (msg) => {
       if (msg.t === 'snap') this._applySnap(msg.snap);
@@ -238,22 +323,17 @@ class Game {
       Chat.onTpCancel = () => { this.tpTarget = null; };
       Chat.onTpConfirm = (x, y) => {
         if (!this.net) return 'Chat/CommandError/InternalError';
-        // 本地实现：与权威同进程，同步拿到“错误键 / null”
-        const sync = this.net.requestSync ? this.net.requestSync('teleport', { x, y }) : undefined;
-        if (sync !== undefined) {
-          if (sync) return sync;              // 墙体/不可行走 -> 返回错误键，人不动
-          this.tpTarget = null;
-          this.camera.x = x; this.camera.y = y;   // 相机直接到位，避免长距离滑行
-          return null;
-        }
-        // 远端实现：异步请求（错误由服务端回执带回，再走聊天系统提示）
+        // 先本地判可行走（地图在本地，与服务端同一份数据）：不可走就直接拒绝，人不动
+        const m = this.map;
+        const inside = !m || typeof m.isInside !== 'function' || m.isInside(x, y);
+        const solid = m && typeof m.solidAtPoint === 'function' && m.solidAtPoint(x, y);
+        const stand = !m || typeof m.canStandAt !== 'function' || m.canStandAt(x, y, this.player.r || 22);
+        if (!inside || solid || !stand) return 'Chat/Command/tp/Blocked';
+        // 服务端仍是权威：乐观把相机挪过去（避免长距离滑行），回执若否决再提示
+        this.tpTarget = null;
+        this.camera.x = x; this.camera.y = y;
         this.net.request('teleport', { x, y }).then((err) => {
-          if (err) {
-            if (typeof Chat !== 'undefined' && Chat.push) Chat.push({ kind: 'sys', text: err });
-            return;
-          }
-          this.tpTarget = null;
-          this.camera.x = x; this.camera.y = y;
+          if (err && typeof Chat !== 'undefined' && Chat.push) Chat.push({ kind: 'sys', text: err });
         }).catch(() => {});
         return null;
       };
@@ -308,6 +388,9 @@ class Game {
     }
     this.net = net;
     this.net.onMessage(this._onNetMessage);
+    // 断线重连成功：服务端要么把原会话接回来（gone=false，继续玩），
+    // 要么只能给新会话（gone=true，回开始界面重新 Ready）。
+    net.onReconnect = (info) => this._afterReconnect(info);
     this.player.net = net;        // 供花瓣系统（如 Peas 炸开）上行 RPC
     // 聊天走同一条网络通道
     if (typeof Chat !== 'undefined') Chat.bindNet(net);
@@ -339,105 +422,24 @@ class Game {
     }).then(() => { this.syncInventory(); });
   }
 
-  // 其它玩家（多人）：服务端下发的玩家列表 -> 轻量 Player 视图（只负责画）。
-  _applyRemotePlayers(list) {
-    if (!this.remotePlayers) this.remotePlayers = new Map();
-    const seen = this._seenPlayers || (this._seenPlayers = new Set());
-    seen.clear();
-    for (const sp of list || []) {
-      if (!sp) continue;
-      seen.add(sp.id);
-      let v = this.remotePlayers.get(sp.id);
-      if (!v) {
-        v = new Player();
-        v.isRemote = true;
-        v.id = sp.id;
-        v.petals = [];
-        v.reload = [];
-        v.reloadHold = [];
-        v.slots = [];
-        v.remotePetalMap = new Map();
-        v.age = 1;
-        v.modeT = 0;
-        v.mode = 'normal';
-        this.remotePlayers.set(sp.id, v);
-      }
-      v.name = sp.name;
-      v.gone = false;
-      v.x = sp.x; v.y = sp.y;
-      v.facing = sp.facing || 0;
-      v.hp = sp.hp; v.maxHp = sp.maxHp;
-      v.dead = !!sp.dead;
-      v.hurtT = sp.hurtT || 0;
-      v.deathRot = sp.deathRot || 0;
-      v.invuln = sp.invuln || 0;
-      // 装备：远端玩家的卡只带 key/rarity，按 PETAL_TYPES 还原（只用来画）
-      v.slots = (sp.slots || []).map((c) => {
-        if (!c || !c.key) return null;
-        const type = PETAL_TYPES.find((t) => t.key === c.key);
-        return type ? { type, rarity: c.rarity } : null;
-      });
-      v.recompute();
-      // 花瓣：按 (slot, sub, gen) 复用，位置/血量直接采用服务端权威值
-      const pmap = v.remotePetalMap;
-      const alive = this._remoteAlive || (this._remoteAlive = new Set());
-      alive.clear();
-      for (const q of sp.petals || []) {
-        if (!q || q.dead) continue;
-        const card = v.slots[q.slot];
-        if (!card) continue;
-        const key = q.slot + '|' + q.sub + '|' + q.gen;
-        alive.add(key);
-        let b = pmap.get(key);
-        if (!b) {
-          // 位置全部来自服务端快照；px/tx 只用于帧间插值（25Hz -> 每帧），不做本地物理。
-          b = { card, slotIndex: q.slot, sub: q.sub, gen: q.gen,
-            x: q.x, y: q.y, px: q.x, py: q.y, tx: q.x, ty: q.y, blend: 1,
-            vx: q.vx || 0, vy: q.vy || 0 };
-          EntityFX.spawn(b, 'petal');
-          b.age = 1;
-          pmap.set(key, b);
-          v.petals.push(b);
-        }
-        b.svg = card.type.svg;
-        if (b.tx !== q.x || b.ty !== q.y) {
-          // 记录本段插值起终点：每帧由 _tickRemotePlayers 线性还原平滑位移
-          b.px = b.x; b.py = b.y; b.tx = q.x; b.ty = q.y; b.blend = 0;
-        }
-        b.vx = q.vx || 0; b.vy = q.vy || 0;
-        b.hp = q.hp; b.maxHp = q.maxHp;
-        if (q.hurtT > (b.hurtT || 0)) b.hurtT = q.hurtT;
-      }
-      // 快照里已经消失的花瓣：离开 v.petals，交给共享的 petalExit 播完退场再回收
-      //（与本地玩家同一条通道，绝不允许原地冻成一帧）。
-      for (const [key, b] of pmap) {
-        if (alive.has(key)) continue;
-        pmap.delete(key);
-        const i = v.petals.indexOf(b);
-        if (i >= 0) v.petals.splice(i, 1);
-        if (!b.exiting) {
-          b.exitRot = v._petalExitRot(b);
-          EntityFX.despawn(b);
-        }
-        v.petalExit.adopt(b);
-      }
+  // 重连后的对齐：位置权威点作废（服务端把玩家放回出生点）、别人的视图全部重来、
+  // 背包重新拉一次。少了这一步，重连后客户端还挂着旧会话的远端玩家与旧位置。
+  // info.gone = 服务端没能接回原会话（保留期已过 / 玩家已离开）-> 回开始界面。
+  _afterReconnect(info) {
+    if (info && info.gone) { this.returnToStartScreen(); return; }
+    this._clearNetLost();
+    this._netPos = null;
+    if (this.remotePlayers) {
+      for (const v of this.remotePlayers.values()) v.gone = true;
+      this.remotePlayers.clear();
     }
-    for (const [id, v] of this.remotePlayers) {
-      if (seen.has(id)) continue;
-      // 玩家离开：花瓣不是凭空消失 —— 全部转入共享的 petalExit 播完退场，
-      // 视图保留到退场播完再删（见 _tickRemotePlayers）。
-      for (const b of v.petals) {
-        if (!b.exiting) {
-          b.exitRot = v._petalExitRot(b);
-          EntityFX.despawn(b);
-        }
-        v.petalExit.adopt(b);
-      }
-      v.petals = [];
-      v.remotePetalMap.clear();
-      v.gone = true;
+    if (this.player) { this.player.pullMob = null; }
+    if (typeof UI !== 'undefined' && UI.syncInventoryFromServer) {
+      UI.syncInventoryFromServer().catch(() => null);
     }
   }
+
+
 
   _resetPlayer(full) {
     const p = this.player;
@@ -447,7 +449,11 @@ class Game {
       ? this.map.spawnCheckpointPoint(p.r || 22) : { x: 0, y: 0 };
     p.maxHp = FLOWER_BASE_HP;
     p.baseMaxHp = FLOWER_BASE_HP;   // Soil 加成以它为基准（重置时清掉旧加成）
-    p.xp = 0; p.level = 1; p.xpNext = 24;
+    // 移速 / 转速倍率是【服务端权威的玩家属性】：新会话的服务端玩家是默认值 1，
+    // 客户端必须一起归位，否则刚进服就会被拽回（两端速度不一致）。
+    p.speedMult = 1;
+    p.rotScale = 1;
+    p.xp = 0; p.level = 1; p.xpNext = (typeof xpForLevel === 'function') ? xpForLevel(1) : 15;
     p.slots = emptySlots();
     p.subSlots = emptySlots();
     p.invBar = full ? [] : p.invBar;
@@ -469,25 +475,16 @@ class Game {
   // 只重置生命状态并让所有花瓣重新装填（reload 从头结算，出场自带渐显+Q 弹）。
   respawn() {
     const p = this.player;
-    // 复活位置由【服务端】按地图复活区域结算（见 net/server.js 的 _respawnPos）：
-    // 本地模拟服务端可以直接拿返回值，避免先跳到原点再被拽回来那一帧抖动。
-    let pos = null;
-    // 本地实现同步返回复活点；远端实现返回 undefined（必须走 request 回执）。
-    if (this.net && typeof this.net.requestSync === 'function') pos = this.net.requestSync('respawn') || null;
-    // 统一重置：客户端与服务端都走 Player.resetForSpawn，字段清单只有一份。
-    p.resetForSpawn(pos);
-    if (!pos && this.net) {
-      // 远端实现没有本地世界：先本地重置（位置稍后对齐），回执到了再搬到服务端指定的复活点
-      this.net.request('respawn').then((r) => {
-        p.resetForSpawn(r);
-        this.camera.x = p.x; this.camera.y = p.y;
-      }).catch(() => {});
-    }
+    // 复活位置只有服务端算得出来（要用会话里的检查点进度 cpMax/cpIdx/cpStays），
+    // 客户端不预测坐标：先在原地把"这条命"重置掉（血量/花瓣/状态），
+    // 位置由服务端的 {kind:'respawned'} 事件搬过去（见 _onEvent）。
+    // 单机与联机走同一条路径，不再有"同步取复活点"的特例。
+    p.resetForSpawn(null);
+    if (this.net) this.net.request('respawn').catch(() => {});
     this._netPos = null;                           // 作废权威坐标缓存，避免复活当帧被拉回死亡点
     this._deathShown = false;
     this._aggroCleared = false;      // 复位一次性标志：下次死亡要再清一次仇恨
     this.camera.x = p.x; this.camera.y = p.y;
-    // 远端实现已经用 request('respawn') 结算过（见上），这里不再重复发送。
     // 仇恨豁免：复活后再清一次，避免生物继续追击已死亡的玩家
     this._clearAggro();
 
@@ -522,6 +519,9 @@ class Game {
     if (!snap) return;
     // 记录本快照覆盖的模拟时长：插值步长按它算，而不是硬编码 1/25
     if (snap.dt > 0) this._snapDt = snap.dt;
+    // 收到快照 = 与服务端连通：刷新健康度，脱节悬浮框立刻消失
+    this._lastSnapAt = performance.now();
+    this._clearNetLost();
     if (snap.projectiles) this._applyProjectiles(snap.projectiles, snap.dt || SNAP_DT);
     // F3 指标：快照间隔归零 + 计数（不参与任何逻辑）
     this.perf.snapAge = 0;
@@ -536,6 +536,10 @@ class Game {
       const sHp = Number.isFinite(sp.hp) ? sp.hp : p.hp;
       const sMax = Number.isFinite(sp.maxHp) && sp.maxHp > 0 ? sp.maxHp : p.maxHp;
       p.hp = Math.min(sHp, sMax); p.maxHp = sMax; p.dead = sp.dead; p.killedBy = sp.killedBy;
+      // 经验 / 等级：服务端权威，左上角状态框的等级条读这三个字段
+      if (Number.isFinite(sp.level)) p.level = sp.level;
+      if (Number.isFinite(sp.xp)) p.xp = sp.xp;
+      if (Number.isFinite(sp.xpNext)) p.xpNext = sp.xpNext;
       // 客户端不跑 hurt()/die()，死亡这一刻要在这里补一次：花瓣转退场幽灵 + 尸体旋转。
       // 少了它花瓣会"啪一下消失"，且 _petalGen 只有在 die() 里才会与实体一起清空。
       if (p.dead && !wasDead) p.die();
@@ -551,6 +555,9 @@ class Game {
       if (sp.dead) p.deathRot = sp.deathRot;
       // 只记录权威位置，由 _reconcile 每帧按速率收敛（不再在这里硬拉，避免攒到阈值瞬移）
       this._netPos = { x: sp.x, y: sp.y };
+      // 花瓣插值的基准：同一份快照里玩家的权威位置。花瓣位置存成"相对它的偏移"，
+      // 客户端预测怎么跑，花瓣环都跟着花心（见 Player._netLerp）。
+      p.netSelf = { x: sp.x, y: sp.y };
     }
 
     // ---- 花瓣战斗状态：转成 slot -> 状态 的表，交给 _syncPetals 回填 ----
@@ -562,6 +569,8 @@ class Game {
       map.clear();
       for (const q of snap.petals) map.set(petalNetKey(q.slot, q.sub, q.gen), q);
       p.netPetals = map;
+      // 插值步长 = 本快照覆盖的真实间隔（见 Player._netLerp）：不夹停才能消除微顿。
+      p._netSpan = this._snapDt;
       p._applyNetPetalStates();
     }
 
@@ -646,6 +655,8 @@ class Game {
       v.blend = 0;
       v.hp = e.hp; v.maxHp = e.maxHp; v.dead = e.dead;
       v.vx = e.vx || 0; v.vy = e.vy || 0;   // 只用于推挤的动能项（视图实体不积分位置）
+      // 受伤齐射（Dandelion）：每颗绒球 2 bit 的状态位图（0 挂着 / 1 已发射 / 2 被打掉）
+      v.puffMask = e.puff | 0;
       if (e.artSvg && v.artSvg !== e.artSvg) {
         v.artSvg = e.artSvg;
         v.artRot = mobArtRot(e.artSvg);
@@ -664,6 +675,7 @@ class Game {
           ms.px = src.x; ms.py = src.y;
           ms.tx = src.x; ms.ty = src.y;
           ms.blend = 1;
+          ms.bt = null;          // null = 已在目标点，不需要插值（见 _tickMobViews）
           // 新实体入场：走通用实体引擎（Q 弹 + 渐显），再沿用服务端已经走过的生命周期
           EntityFX.spawn(ms, 'projectile');
           ms.age = src.age || 0;
@@ -679,9 +691,12 @@ class Game {
           const dispY = (ms.y != null) ? ms.y : src.y;
           Object.assign(ms, src);              // 权威字段（facing/hp/exiting/exitT…）
           ms._kind = 'projectile';
-          ms.px = dispX; ms.py = dispY;        // 插值起点 = 上一帧显示位置
+          // 插值起点 = 上一条快照的权威位置（首次出现才退回当前显示位置）
+          ms.px = (ms.tx == null) ? dispX : ms.tx;
+          ms.py = (ms.ty == null) ? dispY : ms.ty;
           ms.tx = src.x; ms.ty = src.y;        // 插值目标 = 服务端权威位置
           ms.blend = 0;
+          ms.bt = 0;                           // 插值计时归零（按时间推进，不夹停）
           // 退场由快照的 exiting/exitT 驱动：本地也走同一条曲线（否则会永远挂在尾巴上）
           if (src.exiting && !wasExiting) {
             ms.exiting = false;
@@ -751,253 +766,9 @@ class Game {
     }
   }
 
-  _applyProjectiles(items, dt) {
-    const seen = new Set();
-    for (const item of items || []) {
-      seen.add(item.id);
-      let current = this.hornetProjectiles.get(item.id);
-      // 【同一个实体】发射瞬间：服务端只是把同一枚尾针从"挂载"挪进"飞行"，
-      // 客户端也必须沿用 Mounted 的那个对象（age / 红闪 / 入场进度全部连续），
-      // 而不是另造一个 —— 否则就是"两个实体"，还会丢掉已经掉的血。
-      if (!current && item.parentId != null) {
-        const owner = this.mobViews.get(item.parentId);
-        if (owner && owner.hornetMissile && owner.hornetMissile.id === item.id) {
-          current = owner.hornetMissile;
-          owner.hornetMissile = null;
-          current.flight = true;
-          this.hornetProjectiles.set(item.id, current);
-        }
-      }
-      const isNew = !current;
-      const view = current || Object.assign({}, item);
-      if (isNew) {
-        // 新实体：入场由实体引擎统一负责（与挂载态同一条曲线）
-        EntityFX.spawn(view, 'projectile');
-        view._kind = 'projectile';
-        view.age = item.age || 0;
-        view.hurtT = item.hurtT || 0;
-      }
-      const wasExiting = !!view.exiting;
-      const px = current ? current.x : item.x;
-      const py = current ? current.y : item.y;
-      Object.assign(view, item);
-      view._kind = 'projectile';
-      view.px = px; view.py = py;
-      view.tx = item.x; view.ty = item.y;
-      view.blend = current ? 0 : 1;
-      // 快照的 exiting 只是"服务端已判退场"；本地必须走 EntityFX.despawn 才能拿到曲线参数
-      if (item.exiting && !wasExiting) {
-        view.exiting = false;
-        EntityFX.despawn(view);
-        view.exitT = item.exitT || 0;
-      }
-      this.hornetProjectiles.set(item.id, view);
-    }
-    for (const [id, projectile] of this.hornetProjectiles) {
-      if (seen.has(id)) continue;
-      EntityFX.despawn(projectile);
-    }
-  }
 
-  // 服务端事件 -> 客户端表现（飘字 / 图鉴 / 反弹 / 抖动 / 聊天）
-  _applyEvt(ev) {
-    if (!ev) return;
-    if (ev.kind === 'dmg') {
-      this.spawnText(ev.x + rand(-ev.r * 0.2, ev.r * 0.2), ev.y, ev.text, ev.color);
-    } else if (ev.kind === 'kill') {
-      this.recordDefeat(ev.mobId, ev.rarity);
-      // 掉落：在生物死亡位置按【该生物稀有度】的掉落表逐种掷骰（可能与不掉落）
-      // ev.chain = 该节属于超长蜈蚣 -> 额外掷一套【隐藏掉落】（不进掉落表、不显示在信息栏）
-      // ev.noDrop = 玩家阵营的生物（召唤物）：不产生任何掉落物
-      if (!ev.noDrop) {
-        this.spawnMobDrops(ev.mobId, ev.rarity, ev.x, ev.y,
-          !!(this.player && this.player.magician), !!ev.chain);
-      }
-  
-    } else if (ev.kind === 'hurt') {
-      // 玩家份额的反弹：以【速度冲量】施加到预测实体上（随后指数衰减 -> 平滑滑出去），
-      // 不再是直接改坐标（那样会看到人物瞬移一下）。无敌免伤时服务端不会发这个事件。
-      const p = this.player;
-      if (!p.dead) applyKnockback(p, ev.ux, ev.uy, ev.total);
-      this.shake = Math.max(this.shake, HURT_SHAKE);   // 很轻微地抖一下
-      // 中毒：状态效果不进快照，靠这条事件在本地副本上挂同一份毒（dur/dps 与服端一致）。
-      // 本地预测会照常每帧扣血 —— 下一份权威快照会把血量拉回服务端的真实值。
-      if (p && !p.dead && ev.poison && typeof StatusFX !== 'undefined') {
-        StatusFX.add(p, 'poison', { dur: ev.poison.dur, value: ev.poison.rate, src: ev.poison.src });
-      }
-    } else if (ev.kind === 'chat' || ev.kind === 'sys') {
-      if (typeof Chat !== 'undefined') Chat.push(ev);
-    } else if (ev.kind === 'respawned') {
-      // 服务端复活（含 /resphere 原地复活）：客户端走同一个 resetForSpawn，
-      // 保证花瓣实体、世代号、装填状态与服务端一致。
-      const p = this.player;
-      if (!p) return;
-      p.resetForSpawn(ev);
-      this._netPos = null;
-      this.camera.x = p.x; this.camera.y = p.y;
-    } else if (ev.kind === 'teleported') {
-      // 传送：位置直接搬过去，相机直接到位（避免长距离滑行）
-      const p = this.player;
-      if (!p) return;
-      p.x = ev.x; p.y = ev.y; p.vx = 0; p.vy = 0;
-      this._netPos = null;
-      this.camera.x = ev.x; this.camera.y = ev.y;
-      this.tpTarget = null;
-    }
-  }
 
-  // 视图生物每帧推进：插值坐标 + 自身动画计时（AI/移动/战斗都在服务端）
-  _tickMobViews(dt) {
-    for (const [id, projectile] of this.hornetProjectiles) {
-      // 所有动画计时走统一实体引擎；退场播完才由引擎判定回收
-      EntityFX.tickEntity(projectile, dt);
-      if (!projectile.exiting && projectile.blend < 1) {
-        projectile.blend = Math.min(1, projectile.blend + dt / (this._snapDt || SNAP_DT));
-        projectile.x = projectile.px + (projectile.tx - projectile.px) * projectile.blend;
-        projectile.y = projectile.py + (projectile.ty - projectile.py) * projectile.blend;
-      }
-      if (projectile.exiting && EntityFX.done(projectile)) this.hornetProjectiles.delete(id);
-    }
-    // 用【实际】快照间隔而不是常量 1/25：本地实现每帧都发快照，
-    // 固定 1/25 会让插值每帧只走 41.7%，60Hz 下永远落后 4.7 帧、144Hz 落后 10 帧。
-    const k = dt / (this._snapDt || SNAP_DT);
-    // 远处生物（不在屏幕附近）只贴位置、不做插值与动画计时：
-    // 全图 4600+ 只，每帧给它们算插值/血条/轮廓纯属白做（本帧根本不会画）。
-    const cx = this.camera.x, cy = this.camera.y;
-    // 判定用屏幕矩形 + 200 余量（与渲染裁剪一致）。屏幕外个体只贴位置、不跑插值与动画计时；
-    // 进屏后 blend 从 1 开始，不会跳变。
-    // 可见范围随相机缩放变化（Antennae 拉远镜头）：屏幕尺寸 / z 才是世界里的可见宽度，
-    // 剔除矩形必须跟着放大，否则"看得更远"却只给近处的生物做动画（远处的会闪一下才出现）。
-    const _vz = this.camZoom || 1;
-    const hw = this.W / (2 * _vz) + 200, hh = this.H / (2 * _vz) + 200;
-    for (const m of this.mobs) {
-      // 【退场必须推进】屏外的生物也要走退场计时 ——
-      // 否则退场永远播不完，那只生物就永远回收不掉（实体泄漏 + 屏幕外突然消失）。
-      if (m.exiting) EntityFX.tickEntity(m, dt);
-      const dxc = m.tx - cx, dyc = m.ty - cy;
-      if (dxc > hw || dxc < -hw || dyc > hh || dyc < -hh) {
-        m.blend = 1;
-        m.x = m.tx; m.y = m.ty;
-        continue;
-      }
-      if (m.blend < 1) m.blend = Math.min(1, m.blend + k);
-      const b = m.blend;
-      // 统一插值：服务端已把整条链【刚体解算】好，各节位移量一致，
-      // 25Hz -> 60fps 插值后整条平滑移动（不做逐帧硬贴，避免 25Hz 台阶抖动）。
-      m.x = m.px + (m.tx - m.px) * b;
-      m.y = m.py + (m.ty - m.py) * b;
-      const hm = m.hornetMissile;
-      if (hm) {
-        // 【统一实体引擎】挂载态尾针与飞行态是同一个实体：入场/红闪/退场只有一份计时。
-        // 旧代码只在 exiting 时 tick，于是重装出来的新针 age 永远是 0 —— 没有入场动画。
-        EntityFX.tickEntity(hm, dt);
-        // 位置/朝向每帧由【挂点函数】重算（绘制 / F3 / 服务端判定读同一个函数）：
-        // 本体正在插值移动，尾针不能停在上一份快照的位置上。
-        if (!hm.flight && !hm.exiting && typeof MobFX !== 'undefined') {
-          const hs = hm.drawSize || (m.drawSize * ((MobFX.hornetTail && MobFX.hornetTail.size) || 0.3));
-          const pt = MobFX.hornetTailPoint(m, hs);
-          hm.x = pt.x; hm.y = pt.y; hm.facing = pt.a;
-          hm.px = pt.x; hm.py = pt.y;
-        } else if (!hm.exiting && hm.blend < 1) {
-          hm.blend = Math.min(1, hm.blend + k);
-          hm.x = hm.px + (hm.tx - hm.px) * hm.blend;
-          hm.y = hm.py + (hm.ty - hm.py) * hm.blend;
-        }
-      }
-      // 主角血条模式（多节生物的非头节）：血条满血渐隐 / 掉血渐显 —— 视图不走 Mob.update，
-      // 所以这个淡入淡出必须在这里推进，否则 hpBarA 永远是 0，血条根本不出现。
-      if (m.plateStyle === 'player') m._tickHpBarA(dt);
-      // 动画计时：出生渐显 / 受伤红闪 / 退场放大渐隐 —— 全部由实体引擎推进
-      //（age / hurtT / exitT 只有一份来源，别再手写衰减）。
-      if (!m.exiting) EntityFX.tickEntity(m, dt);
-      m._tickHpSmooth(dt);          // 血条双层平滑（主条 + 缓冲条），与花朵血条同款
-      // 大招进行中（蜘蛛原地自转）：它不走位，步态不会自然推进 ——
-      // 腿要摆动就得补步态。补多少由 MobFX 引擎按物种声明给（与服务端口径一致）。
-      MobFX.clientTick(m, dt);
-      // 碰撞外形就绪后提取一次（与绘制同源）。
-      // 必须走 Mob._ensureShape：它按本节实际贴图 artSvg 取轮廓。
-      if (!m.shape && !m.gone) m._ensureShape();
-    }
-    // 退场播完的个体才真正移除（保持与其它实体一致的渐隐观感）。
-    // 【不要每步都 filter】：它会分配一个 4000+ 元素的新数组，每步一次就是纯 GC 压力。
-    // 只在确实标记过 gone 时、且最多 0.25s 清一次。
-    // 【回收口径】EntityFX.done = 退场动画已播完；没播完的还在场（不许凭空消失）。
-    if (this._goneDirty) {
-      this._cleanAcc = (this._cleanAcc || 0) + dt;
-      if (this._cleanAcc >= 0.25) {
-        this._cleanAcc = 0;
-        const keep = [];
-        for (const m of this.mobs) {
-          if (m.gone && EntityFX.done(m)) {
-            // 回收时把视图映射一起清掉（否则 mobViews 一直涨，netId 复用会串）
-            this.mobViews.delete(m.netId);
-            continue;
-          }
-          keep.push(m);
-        }
-        this.mobs = keep;
-        this._goneDirty = this.mobs.some((m) => m.gone);
-      }
-    }
-  }
 
-  // 其它玩家的花瓣实体：与本地玩家共用一个渲染口径 —— 位置/血量/存活全部来自快照，
-  // 客户端只做帧间插值与动画计时（入场 / 红闪 / 退场），不跑任何本地物理。
-  _tickRemotePlayers(dt) {
-    if (!this.remotePlayers || !this.remotePlayers.size) return;
-    const k = dt / (this._snapDt || SNAP_DT);
-    const gone = this._remoteGone || (this._remoteGone = []);
-    gone.length = 0;
-    for (const v of this.remotePlayers.values()) {
-      v.clock = (v.clock || 0) + dt;           // 无敌光晕等纯表现计时的唯一来源
-      if (v.gone) {
-        // 玩家已离开：只推进/回收退场花瓣，播完再删掉整个视图
-        if (v.petalExit.length) v.petalExit.sweep(dt);
-        if (!v.petalExit.length) gone.push(v.id);
-        continue;
-      }
-      if (v.petals && v.petals.length) {
-        for (const b of v.petals) {
-          EntityFX.tickEntity(b, dt);          // 入场 / 红闪计时（退场实体已移入 petalExit）
-          if (b.blend < 1) {                   // 只在快照点之间线性插值，绝不本地积分位置
-            b.blend = Math.min(1, b.blend + k);
-            b.x = b.px + (b.tx - b.px) * b.blend;
-            b.y = b.py + (b.ty - b.py) * b.blend;
-          }
-        }
-        // 阵型多体：整簇中心方位（与本地玩家同一口径，不能各子体各转一个角度）
-        const fa = this._remoteFormAng || (this._remoteFormAng = new Map());
-        fa.clear();
-        for (const b of v.petals) {
-          const pt = b.card && b.card.type;
-          if (!pt || !pt.formation) continue;
-          const key = b.slotIndex + '|' + (b.gen | 0);
-          let s = fa.get(key);
-          if (!s) { s = { x: 0, y: 0, n: 0 }; fa.set(key, s); }
-          s.x += b.x; s.y += b.y; s.n++;
-        }
-        // 朝向是纯表现：位置权威，角度由"实体相对花心的方位"与自转给出（与本地玩家同一口径）。
-        for (const b of v.petals) {
-          const pt = b.card && b.card.type;
-          if (!pt) continue;
-          if (pt.orientOutward) {
-            const tip = (typeof PetalFX !== 'undefined') ? PetalFX.artTip(pt) : null;
-            b.selfRot = Math.atan2(b.y - v.y, b.x - v.x) - (tip || 0);
-          } else if (pt.formation) {
-            const s = fa.get(b.slotIndex + '|' + (b.gen | 0));
-            if (s && s.n) {
-              b.drawRot = Math.atan2(s.y / s.n - v.y, s.x / s.n - v.x) + Math.PI / 2;
-            }
-          } else {
-            b.selfRot = (b.selfRot || 0) + v._petalSelfRate(b) * dt;
-          }
-        }
-      }
-      // 离场花瓣统一由受控表推进 + 回收（唯一回收点）
-      if (v.petalExit && v.petalExit.length) v.petalExit.sweep(dt);
-    }
-    for (const id of gone) this.remotePlayers.delete(id);
-  }
 
   // 客户端【实际可见范围】的世界半径（px）：视口半对角线 + 相机相对玩家的偏移。
   // 这是服务端醒/睡半径的唯一来源（随 input.viewR 上行）：
@@ -1042,35 +813,57 @@ class Game {
   }
 
   // ---------- 主循环 ----------
+  // 后台兜底：标签页不是焦点时 requestAnimationFrame 会被完全停掉，
+  // 本地模拟（LocalNet）随之冻结 —— 切回来就是"人物动不了 / 和世界脱节"。
+  // 这里用一个独立计时器在 rAF 停摆时接管推进（只算不画）：
+  //   · rAF 正常（距上一帧 < 250ms）时什么都不做，绝不双重推进；
+  //   · 后台时一次把"欠下的时间"补齐（上限 1.5s/次），保持大致实时；
+  //   · 浏览器对后台定时器的节流（约 1 次/秒）因此只表现为"每次补一大步"。
+  _startBgPump() {
+    if (this._bgTimer) return;
+    this._bgTimer = setInterval(() => {
+      if (!this._running) return;
+      const now = performance.now();
+      if (now - (this._lastRaf || 0) < 250) return;      // rAF 还在跑，不插手
+      this._pump(now, true);
+    }, 100);
+    // 切回前台：立刻补一次，并把 rAF 的时间基准对齐（避免回来第一帧被 0.25s 封顶）
+    if (typeof document !== 'undefined' && !this._visBound) {
+      this._visBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        this._pump(performance.now(), true);
+        if (this.net && this.net.resync) { try { this.net.resync(); } catch (e) { /* ignore */ } }
+      });
+    }
+  }
+
+  // 单次推进：rAF 与后台兜底共用同一条路径（固定步长累加器，实现见 sim/scheduler.js）。
+  // bg=true 时放宽单次补步上限（后台一次只被叫醒一次，必须把欠的时间补回来）。
+  _pump(nowMs, bg) {
+    return this.sched.advance(nowMs / 1000, bg ? { maxSteps: 90, maxDt: 1.5 } : null);
+  }
+
   start() {
-    // 固定步长累加器：真实经过多少时间就模拟多少。
-    // 单帧最多补 MAX_STEPS 步并丢弃剩余，避免卡顿后补偿量越积越多。
-    // 上限取 3：每帧最多 3 份模拟，跟不上时表现为轻微慢放而不是整帧卡死。
-    const STEP = 1 / 60, MAX_STEPS = 3;
+    // 固定步长累加器：真实经过多少时间就模拟多少（规则见 sim/scheduler.js）。
     this._running = true;
     const loop = (ts) => {
       if (!this._running) return;               // stop() 之后不再自调度（回放/外部驱动会接管推进）
-      const now = ts / 1000;
-      let dt = now - (this.last || now);
-      this.last = now;
-      if (dt > 0.25) dt = 0.25;                 // 极端掉帧/切后台封顶，防止一次性补几千步
-      this.acc = (this.acc || 0) + dt;
-      let n = 0;
+      this._lastRaf = performance.now();        // 后台兜底据此判断"rAF 还活着"
       const t0 = performance.now();
-      while (this.acc >= STEP && n < MAX_STEPS) { this.update(STEP); this.acc -= STEP; n++; }
-      // 只保留不超过一步的余量：既避免卡顿后"螺旋补偿"，也不再把这帧剩下的时间整段丢掉
-      if (n >= MAX_STEPS) this.acc = Math.min(this.acc, STEP);
+      const n = this._pump(ts, false);
       const t1 = performance.now();
       this.render();
       const t2 = performance.now();
       const pf = this.perf;
       pf.updateMs = (t1 - t0) / Math.max(1, n);
       pf.renderMs = t2 - t1;
-      pf.frameMs = dt * 1000;
+      pf.frameMs = this.sched.lastDt * 1000;
       pf.steps = n;
       // 真实帧率按 rAF 间隔统计；另记实际模拟步/秒（sps），
       // 它低于 60 说明补步被 MAX_STEPS 截断、游戏在慢放。
-      this._fpsT = (this._fpsT || 0) + dt;
+      const frameDt = this.sched.lastDt || this.sched.step;
+      this._fpsT = (this._fpsT || 0) + frameDt;
       this._fpsF = (this._fpsF || 0) + 1;
       this._stepN = (this._stepN || 0) + n;
       if (this._fpsT >= 0.5) {
@@ -1081,21 +874,97 @@ class Game {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+    this._startBgPump();
   }
 
   // 停止 rAF 主循环。世界状态不变，可随时用 stepFrames 继续推进（回放/性能采样用）。
-  stop() { this._running = false; }
+  stop() {
+    this._running = false;
+    if (this._bgTimer) { clearInterval(this._bgTimer); this._bgTimer = 0; }
+  }
+
+  // 固定步长（唯一来源是 sim/scheduler.js 的 1/60）
+  _stepDt() { return this.sched.step; }
 
   // 以固定步长推进 n 帧，不自调度。render=true 时最后渲染一次。
-  stepFrames(n, dt = 1 / 60, render = false) {
+  stepFrames(n, dt, render = false) {
+    if (dt == null) dt = this._stepDt();
     for (let i = 0; i < n; i++) this.update(dt);
     if (render) this.render();
+  }
+
+  // ---------------- 断线检测 / 悬浮框 / 重连 ----------------
+  // 判据只有一条：多久没收到快照。25Hz 下 1.2s 没快照 = 脱节 30 份，绝不误报。
+  _tickNetHealth(dt) {
+    const now = performance.now();
+    if (!this._lastSnapAt) { this._lastSnapAt = now; return; }
+    if (!this._netLost) {
+      if (now - this._lastSnapAt > NET_LOST_MS) {
+        this._netLost = true;
+        this._netLostT = 0;
+        this._netRetryT = 0;
+        if (typeof UI !== 'undefined' && UI.setNetLost) UI.setNetLost(true);
+      }
+      return;
+    }
+    this._netLostT += dt;
+    this._netRetryT += dt;
+    // 每 1.5s 试一次：先普通 resync（socket 已死才重连）；脱节超过 FORCE 就强制换一条连接。
+    if (this._netRetryT >= 1.5) {
+      this._netRetryT = 0;
+      if (this.net && this.net.resync) {
+        try { this.net.resync(this._netLostT >= NET_FORCE_MS); } catch (e) { /* ignore */ }
+      }
+    }
+    // 太久联系不上：回开始界面重新 Connecting -> Ready
+    if (this._netLostT >= NET_GIVEUP_MS) this.returnToStartScreen();
+  }
+
+  // 收起悬浮框（收到快照 / 重连成功 / 回开始界面都走这里）
+  _clearNetLost() {
+    if (!this._netLost) return;
+    this._netLost = false;
+    this._netLostT = 0;
+    this._netRetryT = 0;
+    if (typeof UI !== 'undefined' && UI.setNetLost) UI.setNetLost(false);
+  }
+
+  // 回退到开始界面：丢掉旧连接与旧世界的视图，重新走 Connecting -> Ready。
+  // 用于"太长时间联系不上"或"服务端说这个玩家已经没了"。
+  returnToStartScreen() {
+    if (this._returning) return;
+    this._returning = true;
+    try {
+      this._clearNetLost();
+      this.joined = false;
+      this._netPos = null;
+      this._lastSnapAt = 0;
+      try { if (this.net && this.net.close) this.net.close(); } catch (e) { /* ignore */ }
+      this.net = null;
+      this.netLocal = false;
+      // 清掉上一个世界的视图：新会话的快照会重建（不清会残留别人的花/弹体）
+      if (this.remotePlayers) this.remotePlayers.clear();
+      if (this.hornetProjectiles) this.hornetProjectiles.clear();
+      if (this.mobViews) this.mobViews.clear();
+      this.mobs.length = 0;
+      this.drops.length = 0;
+      this.particles.length = 0;
+      this.dmgTexts.length = 0;
+      this.bubbles.length = 0;
+      this._resetPlayer(true);
+    } finally {
+      this._returning = false;
+    }
+    if (typeof UI !== 'undefined' && UI.showConnect) {
+      UI.showConnect(() => this.connectServer(), () => this.joinServer());
+    }
   }
 
   update(dt) {
     const p = this.player;
     // 准备页（Connecting / Ready）阶段不跑任何模拟：点击 Ready 才算真正入服。
     if (!this.joined || !this.net) return;
+    this._tickNetHealth(dt);
     const dir = this._readDir();
     // 模式控制：空格 = mode1 -> reach（花瓣距离×2 + 生气眼），Shift = mode2 -> detect（距离×0.3 + 伤心眼）
     p.mode = (this.keys['mode1'] || this.keys['mouse1']) ? 'reach'
@@ -1135,7 +1004,7 @@ class Game {
         if (w.exiting) continue;
         const dx = p.x - w.x, dy = p.y - w.y;
         if (dx * dx + dy * dy <= w.r * w.r) {
-          StatusFX.add(p, 'web', { dur: STATUS_FIELD_REFRESH });
+          StatusFX.add(p, 'web', { durTicks: STATUS_FIELD_REFRESH_TICKS });
           break;
         }
       }
@@ -1225,11 +1094,14 @@ class Game {
       d.update(dt, p);
       if (!d.fly && !d.exiting && d.popT >= 1 && !p.dead && dist2(d.x, d.y, p.x, p.y) < pickR * pickR) d.pick();
       if (EntityFX.done(d)) {
-        // 只有"被捡走"的才进背包；到期渐隐消失的不给（d.picked 由 DropCard.pick 置位）
-        if (d.picked) {
-          const type = (typeof getPetal === 'function') ? getPetal(d.svg) : null;
-          if (type) for (let i = 0; i < d.count; i++) this.pickupCard(type, d.rarity);
-          this.syncInventory();
+        // 只有"被捡走"的才入包；到期渐隐消失的不给（d.picked 由 DropCard.pick 置位）。
+        // 入包【由服务端结算】：认领这批 id，回执带整份新背包 —— 同一个 id 只能被认领一次。
+        if (d.picked && d.ids && d.ids.length && this.net) {
+          this.net.request('pickup', { ids: d.ids }).then((r) => {
+            if (r && r.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
+              UI._applyInventory(r.inventory);
+            }
+          }).catch(() => {});
         }
         continue;
       }
@@ -1244,12 +1116,12 @@ class Game {
 
     // 高稀有度装备花瓣：持续迸发同稀有度颜色的圆形粒子
     this._tickPetalAura(dt);
+    this._tickBubbles(dt);
 
     // 掉落物粒子 / 光环粒子 / 普通粒子 / 伤害数字
     for (const s of this.dropFx) s.update(dt);
     this.dropFx = this.dropFx.filter((s) => s.life > 0);
-    for (const pt of this.auraFx) pt.update(dt);
-    this.auraFx = this.auraFx.filter(pt => pt.life > 0);
+    this._tickAuraFx(dt);
     for (const pt of this.particles) pt.update(dt);
     this.particles = this.particles.filter(pt => pt.life > 0);
     for (const d of this.dmgTexts) d.update(dt);
@@ -1368,36 +1240,20 @@ class Game {
   }
 
   // ---------- 地面掉落物 ----------
-  // 生物死亡：按 (生物 id, 稀有度) 的掉落表逐种掷骰 -> 在死亡位置生成掉落卡。
-  //   · 1 件：正中央；2 件：水平并排；3~6 件：环形（比 Light 排布更松散）
-  //   · 与附近已有的【完全相同卡牌】堆叠到同一张卡上（数量角标 +1）
-  //   · 每张新卡落地时炸一次正方形粒子；持续冒粒子的时长按【掉落概率】分级（见 DropCard.fxDur）
-  spawnMobDrops(mobId, rarity, x, y, magician, hidden) {
-    if (typeof rollMobDrops !== 'function') return;
-    if (x == null || y == null) return;
-    const got = rollMobDrops(mobId, rarity) || [];
-    // 超长蜈蚣（每节）的隐藏掉落：与普通掉落并存，独立掷骰。
-    // 这张表只在代码里，不写进 registry/掉落表 -> 生物信息栏看不到任何痕迹。
-    if (hidden && typeof CHAIN_LONG_DROPS !== 'undefined') {
-      const art = petalArtOf('basic');
-      for (const hd of CHAIN_LONG_DROPS) {
-        if (Math.random() < hd.chance) {
-          got.push({
-            slug: 'basic', svg: art ? art.svg : null, name: art ? art.name : 'Basic',
-            rarity: hd.rarity, chance: hd.chance
-          });
-        }
-      }
-    }
-    if (!got.length) return;
+  // 生物死亡：掉落【已由服务端掷好】（ev.drops，每件带 id），这里只建视图。
+  //   · 1 件：正中央；2 件：水平并排；3~6 件：环形
+  //   · 与附近已有的【完全相同卡牌】堆叠到同一张卡上（数量角标 +1，id 全部记下）
+  //   · 每张新卡落地时炸一次正方形粒子；持续冒粒子的时长按【掉落概率】分级
+  spawnServerDrops(items, x, y) {
+    if (!items || !items.length || x == null || y == null) return;
     const fresh = [];
-    for (const it of got) {
+    for (const it of items) {
       let merged = false;
       for (const d of this.drops) {
-        if (d.fly || d.exiting) continue;
+        if (d.fly || d.exiting || !d.ids) continue;
         if (d.slug === it.slug && d.rarity === it.rarity && dist(d.x, d.y, x, y) < 120) {
           d.count++;
-          // 堆叠后按「更稀有的那一件」决定粒子时长（chance 越小喷得越久）
+          d.ids.push(it.id);
           const fx = dropFxDuration(it.rarity, it.chance);
           if (fx > d.fxDur) d.fxDur = fx;
           merged = true;
@@ -1409,10 +1265,13 @@ class Game {
     const n = fresh.length;
     const gap = DROP_SIZE * 2.0;              // 卡与卡之间的间距（多张时进一步拉开，避免视觉粘连）
     for (let i = 0; i < n; i++) {
+      const it = fresh[i];
+      const type = (typeof getPetal === 'function') ? getPetal(it.svg) : null;
       const off = dropLayoutOffset(i, n, gap);
       // 出生在死亡点，由 DropCard 自己"弹"到目标位置（见 DROP_POP_T）
-      const d = new DropCard(fresh[i].slug, fresh[i].svg, fresh[i].rarity, fresh[i].name,
-        x, y, off, fresh[i].chance);
+      const d = new DropCard(it.slug, it.svg, it.rarity, type ? type.name : (it.slug || ''),
+        x, y, off, it.chance);
+      d.ids = [it.id];                        // 拾取时按这些 id 向服务端认领
       this.drops.push(d);
       this.dropSpark(x, y, d.rarity, 'burst', d.size * 0.5);   // 落地烟花在死亡点炸开
     }
@@ -1423,29 +1282,150 @@ class Game {
   //   节流到 AURA_INTERVAL（基准 0.09s，密度倍率 1.6 => 0.05625s）一颗，
   //   避免 8 个 eternal 花瓣一起把粒子数量拉满。
   //   粒子进的是 auraFx（画在花瓣【之下】），不是普通 particles。
+  // 光环粒子对所有玩家生效（本地 + 其它玩家）：别人的 eternal 花瓣也要冒粒子。
   _tickPetalAura(dt) {
-    const p = this.player;
+    this._auraAcc = (this._auraAcc || 0) + dt;
+    if (this._auraAcc < AURA_INTERVAL) return;
+    this._auraAcc = 0;
+    if (this.player && !this.player.dead) this._emitPetalAura(this.player);
+    if (this.remotePlayers) {
+      for (const v of this.remotePlayers.values()) if (!v.gone && !v.dead) this._emitPetalAura(v);
+    }
+  }
+  // 光环粒子按【拥有者】存放（p.auraFx）：绘制时紧贴在该玩家花瓣之前，
+  // 于是"别人的粒子"不会盖到"别人的花瓣"上面 —— 与本地玩家完全是同一个图层关系。
+  _tickAuraFx(dt) {
+    const one = (p) => {
+      if (!p || !p.auraFx || !p.auraFx.length) return;
+      for (const pt of p.auraFx) pt.update(dt);
+      p.auraFx = p.auraFx.filter((pt) => pt.life > 0);
+    };
+    one(this.player);
+    if (this.remotePlayers) for (const v of this.remotePlayers.values()) one(v);
+  }
+  // ---------------- 头顶说话气泡 ----------------
+  // 与卡牌悬浮框同源：半透明灰底 + 圆角、无描边（不描边 = 不抢画面）。
+  // 位置每帧从拥有者的【当前】坐标取，因此跟随且零延迟；只有"聊天框能收到这条消息的人"
+  // 才会生成气泡（服务端只把 chat 事件发给能听到的人）。
+  _pushBubble(ev) {
+    const text = String(ev.text == null ? '' : ev.text).trim();
+    if (!text) return;
+    const sid = (ev.sid == null) ? null : ev.sid;
+    const from = ev.from || null;
+    // 同一个人连说两句：新气泡顶掉旧的（头顶只留最新一句，不叠一摞）
+    const i = this.bubbles.findIndex((b) => (sid != null) ? b.sid === sid : b.from === from);
+    if (i >= 0) this.bubbles.splice(i, 1);
+    this.bubbles.push({ sid, from, text, t: 0 });
+    while (this.bubbles.length > 6) this.bubbles.shift();
+  }
+
+  _tickBubbles(dt) {
+    if (!this.bubbles.length) return;
+    for (const b of this.bubbles) b.t += dt;
+    this.bubbles = this.bubbles.filter((b) => b.t < BUBBLE_LIFE);
+  }
+
+  // 气泡的归属：自己 = this.player；别人 = remotePlayers.get(sid)。
+  // sid 缺失（本地单人）时退化成按名字匹配。
+  _bubbleOwner(b) {
+    const myId = this.net ? this.net.playerId : null;
+    if (b.sid != null) {
+      if (myId != null && b.sid === myId) return this.player;
+      if (this.remotePlayers) {
+        const v = this.remotePlayers.get(b.sid);
+        if (v) return v;
+      }
+      return null;
+    }
+    const me = this.player;
+    if (me && b.from && me.name === b.from) return me;
+    if (this.remotePlayers) {
+      for (const v of this.remotePlayers.values()) if (v.name === b.from) return v;
+    }
+    return null;
+  }
+
+  _drawBubbles(ctx) {
+    if (!this.bubbles.length) return;
+    ctx.save();
+    ctx.font = '700 14px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const padX = 9, padY = 6, lh = 18;
+    for (const bb of this.bubbles) {
+      const o = this._bubbleOwner(bb);
+      if (!o || o.dead || o.gone || o.x + o.y === 0) continue;
+      // 折行：中文没有空格，按字符累加量宽
+      const lines = [];
+      let cur = '';
+      for (const ch of bb.text) {
+        if (ch === '\n') { lines.push(cur); cur = ''; continue; }
+        const test = cur + ch;
+        if (cur && ctx.measureText(test).width > BUBBLE_MAX_W) { lines.push(cur); cur = ch; }
+        else cur = test;
+      }
+      if (cur) lines.push(cur);
+      if (lines.length > BUBBLE_MAX_LINES) {
+        lines.length = BUBBLE_MAX_LINES;
+        lines[BUBBLE_MAX_LINES - 1] = lines[BUBBLE_MAX_LINES - 1].slice(0, -1) + '…';
+      }
+      let w = 0;
+      for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+      const bw = w + padX * 2, bh = lines.length * lh + padY * 2;
+      // 入场：easeOutBack（快速渐大 + 一点回弹）；退场：最后 BUBBLE_OUT 秒渐隐并微缩
+      const pin = Math.min(1, bb.t / BUBBLE_IN);
+      const q = pin - 1, e = 1.70158;
+      const back = 1 + (e + 1) * q * q * q + e * q * q;
+      const pout = Math.max(0, (bb.t - (BUBBLE_LIFE - BUBBLE_OUT)) / BUBBLE_OUT);
+      const alpha = 1 - Math.min(1, pout);
+      const scl = (0.4 + 0.6 * back) * (1 - 0.08 * pout);
+      // 底部中心锚在头顶（名字上方），缩放从底部中心冒出来
+      const bx = o.x;
+      const by = o.y - o.r * 1.75 - 10;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(bx, by);
+      ctx.scale(scl, scl);
+      // 圆角矩形（无描边，与悬浮框同色同透明度）
+      const r = 9, x0 = -bw / 2, y0 = -bh;
+      ctx.beginPath();
+      ctx.moveTo(x0 + r, y0);
+      ctx.arcTo(x0 + bw, y0, x0 + bw, y0 + bh, r);
+      ctx.arcTo(x0 + bw, y0 + bh, x0, y0 + bh, r);
+      ctx.arcTo(x0, y0 + bh, x0, y0, r);
+      ctx.arcTo(x0, y0, x0 + bw, y0, r);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';   // 与卡牌悬浮框同一口径：半透明纯正黑
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], 0, y0 + padY + lh * (i + 0.5));
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  _emitPetalAura(p) {
     if (!p) return;
     const petals = p.petals || [];
     const accessories = p.accessories || [];
     if (!petals.length && !accessories.length) return;
-    this._auraAcc = (this._auraAcc || 0) + dt;
-    if (this._auraAcc < AURA_INTERVAL) return;
-    this._auraAcc = 0;
     for (const b of petals) {
       if (b.dead || !b.card) continue;
       const t = b.card.type, r = b.card.rarity;
       if (!t) continue;
-      const hot = (r === 'super' || r === 'eternal') || (r === 'ultra' && t.slug === 'basic');
+      // 高稀有度光环：判定在 data.js（petalHasAura），不在这里按 slug 分支
+      const hot = petalHasAura(t, r);
       if (!hot) continue;
       const col = (typeof RARITIES !== 'undefined' && RARITIES[r]) ? RARITIES[r].color : '#fff';
-      this.auraFx.push(new Particle(b.x, b.y, col));
+      (p.auraFx || (p.auraFx = [])).push(new Particle(b.x, b.y, col));
     }
     for (const a of accessories) {
       const r = a.card && a.card.rarity;
       if (r !== 'super' && r !== 'eternal') continue;
       const col = (typeof RARITIES !== 'undefined' && RARITIES[r]) ? RARITIES[r].color : '#fff';
-      this.auraFx.push(new Particle(p.x, p.y, col));
+      (p.auraFx || (p.auraFx = [])).push(new Particle(p.x, p.y, col));
     }
   }
 
@@ -1487,6 +1467,8 @@ class Game {
   render() {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // 左上角玩家状态框（头像/血条/等级条）：每帧刷新，只在数值变化时写 DOM
+    if (typeof UI !== 'undefined' && UI.updatePlayerHud) UI.updatePlayerHud(this.player);
     // 准备页（Connecting / Ready）阶段不渲染任何世界内容：
     // Loading 蒙版是渐隐撤掉的，画布在那 450ms 里已经可见；若照常渲染，
     // 会先闪一下玩家/瓦片才进入准备页。这里只铺一层与 #connect 相同的底色。
@@ -1533,6 +1515,13 @@ class Game {
         this.spawnParticles(bp.x, bp.y, col, 16);
       }
     }
+    // 其它玩家遁地：同样只留一片地面阴影（否则别人看起来只是"站着不动、花瓣没了"）
+    if (this.remotePlayers && this.remotePlayers.size) {
+      for (const rp of this.remotePlayers.values()) {
+        if (rp.gone || rp.dead || !(rp.burrowT > 0)) continue;
+        try { rp.drawBurrowShadow(ctx); } catch (e) { console.error('[draw burrow]', e); }
+      }
+    }
 
     // 场地型实体（网）：铺在最底层 —— 掉落物、生物、玩家全在它上面。
     // 【唯一数据源】player.netWebs（玩家网 + 蜘蛛网合并），不再有第二份客户端镜像。
@@ -1544,7 +1533,12 @@ class Game {
     for (const s of this.dropFx) s.draw(ctx);
     for (const d of this.drops) { try { d.draw(ctx); } catch (e) { console.error('[draw drop]', e); } }
     for (const projectile of this.hornetProjectiles.values()) {
-      MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
+      // 挂载态的绒球（还长在蒲公英上）由本体自己画（见 MobFX 的 dandelion.drawBody），
+      // 这里只画飞出去的，避免同一颗画两遍。
+      if (projectile.flight === false) continue;
+      // 种类分派：Dandelion 绒球是圆形（程序化），Hornet 尾针走贴图
+      if (projectile.kind === 'puff') MobFX.drawPuff(ctx, projectile, projectile.drawSize || 12, 1);
+      else MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
     }
 
     // /tp 的目标标记（地面红点 + 脉冲圈，在实体之下，不影响读图）
@@ -1584,6 +1578,9 @@ class Game {
           for (const b of rp.petalExit) rp._drawPetalEntity(ctx, b, true);
           continue;
         }
+        // 该玩家的光环粒子先画（花瓣在 Player.draw 里画）：粒子恒在花瓣之下，
+        // 本地玩家与别人完全同一个图层关系（不再统一塞进全局 auraFx 盖住别人的花瓣）。
+        if (rp.auraFx && rp.auraFx.length) for (const pt of rp.auraFx) pt.draw(ctx);
         try { rp.draw(ctx); } catch (e) { console.error('[draw player]', e); }
         // 图层高于生物的花瓣（Glass）：与本地玩家同一套补画入口
         if (!rp.dead) { try { rp.drawOverMobs(ctx); } catch (e) { console.error('[draw player over-mob petals]', e); } }
@@ -1602,10 +1599,12 @@ class Game {
     }
     // 花瓣光环粒子：必须在玩家（花瓣就在它里面画）【之前】绘制，
     // 这样高等级卡的粒子永远在花瓣图层之下，不会盖住花瓣本体。
-    for (const pt of this.auraFx) pt.draw(ctx);
+    if (me && me.auraFx && me.auraFx.length) for (const pt of me.auraFx) pt.draw(ctx);
     if (me && !me.dead) { try { me.draw(ctx); } catch (e) { console.error('[draw entity]', e); } }
     // 图层高于生物的花瓣（Glass）：等生物与主角都画完再补一遍
     if (me && !me.dead) { try { me.drawOverMobs(ctx); } catch (e) { console.error('[draw over-mob petals]', e); } }
+    // 头顶说话气泡：画在所有实体之上（它是 UI 性质的信息层）
+    try { this._drawBubbles(ctx); } catch (e) { console.error('[draw bubbles]', e); }
 
     for (const pt of this.particles) pt.draw(ctx);
     // 反馈数值关掉时连已生成的飘字也不画，切换开关立即清屏。
@@ -1682,14 +1681,16 @@ class Game {
 
       // 花瓣：颜色直接对应 data.js 里的 sticky —— 黄 = 普通花瓣（只走轨道 + 实体碰撞），
       // 橙 = 会被生物吸住揉搓（蜜）。碰撞对所有花瓣一视同仁，这里只区分吸附行为。
+      // 每个花瓣按其实际碰撞半径（b.cr/b.r）画圆；Wax 多边形另画。
       for (let pass = 0; pass < 2; pass++) {
         ctx.strokeStyle = pass ? '#ff9a1a' : '#ffe14d';
         ctx.beginPath();
         for (const b of p.petals || []) {
           if (b.dead) continue;
+          if (b.shapePoly || b.anchor) continue;   // 多边形碰撞体另画
           const isSticky = !!(b.card && b.card.type && PetalFX.trait(b.card.type, 'sticky'));
           if (isSticky !== !!pass) continue;
-          const r = PETAL_R;
+          const r = b.cr || b.r || PETAL_R;
           ctx.moveTo(b.x + r, b.y);
           ctx.arc(b.x, b.y, r, 0, TAU);
         }
@@ -1727,8 +1728,10 @@ class Game {
         ctx.restore();
       }
 
-      // 落位实体（Wax）：画它真实的【多边形】碰撞箱，不是外接圆
+      // 落位实体（Wax）：画它真实的【多边形】碰撞箱，不是外接圆。
+      // Moon Rock 等圆形碰撞体已由上方通用圆按 b.cr/b.r 正确画出，不在此重复。
       for (const w of p.petals || []) {
+        if (w.dead) continue;
         if (!w.shapePoly || !w.anchor) continue;
         ctx.save();
         ctx.strokeStyle = '#ffd24a';
@@ -1781,6 +1784,13 @@ class Game {
       if (shots && shots.size) {
         for (const s of shots.values()) {
           if (!s || s.exiting || s.dead) continue;
+          // Dandelion 绒球是圆：用圆形碰撞箱（与 Hornet 尾针的多边形分开画）
+          if (s.kind === 'puff') {
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.radius || 4, 0, TAU);
+            ctx.stroke();
+            continue;
+          }
           drawStinger(s, s.facing);
         }
       }

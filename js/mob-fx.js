@@ -211,7 +211,7 @@ const MobFX = {
     // 所以要把 Pollen 花瓣的素材也注册进 SpriteStore 的 mob 键空间，否则它既画不出来、
     // 也提取不到轮廓（mobHitTest 直接返回 null -> 打不到玩家、花瓣也打不到它）。
     const pollen = (typeof PETAL_TYPES !== 'undefined')
-      ? PETAL_TYPES.find((t) => t && t.slug === 'pollen') : null;
+      ? petalTypeOf('pollen') : null;
     if (pollen && pollen.svg != null) {
       await SpriteStore.load('mobpollen', 'assets/petals/' + pollen.svg + '.svg?v=' + ASSET_VER);
     }
@@ -288,7 +288,7 @@ const MobFX = {
     // 不再需要 9.svg 的"尖端超出量"—— 那层补偿已被证明会把尾针推进身体。
 
     const wax = (typeof PETAL_TYPES !== 'undefined')
-      ? PETAL_TYPES.find((t) => t && t.slug === 'wax') : null;
+      ? petalTypeOf('wax') : null;
     if (wax && wax.svg != null && typeof CardRenderer !== 'undefined') {
       CardRenderer.artCanvas(wax.svg, 128);
     }
@@ -887,6 +887,289 @@ MobFX.register('rock', {
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#606060';     // 同素材外圈色
     ctx.stroke();
+    ctx.restore();
+    return true;
+  },
+});
+
+// ============================================================================
+// 物种声明：Dandelion 蒲公英（生物）
+//   本体 = 素材中心那个 #cfcfcf 圆（碰撞箱 36.crb 就是它，半径 24.1% drawSize）；
+//   周围 10 个小绒球沿 36° 等分排开，靠 10 根 #333 辐条连到本体。
+//   · 本体挨打 -> 【按顺序依次】发射一颗绒球（一击致死则一次性全发）；
+//   · 绒球直直朝外飞，速度与同级 Hornet 导弹相同，5s 后消失；
+//   · 本体与绒球碰到敌对阵营都给一层减疗（与花瓣版 Dandelion 同一套状态）。
+//   几何全部来自 assets/mobs/36.svg 的矢量实测，数值写在 MOB_TRAITS.dandelion.puffSalvo。
+// ============================================================================
+// 素材实测（viewBox 73.462 为分母）：本体 R=17.7 / 内圈 R=15.7 / 绒球 R=7 / 内圈 R=5
+const DANDELION_INNER = 15.7 / 17.7;     // 本体内圈（#fff）比例
+const DANDELION_PUFF_INNER = 5 / 7;      // 绒球内圈（#fff）比例
+
+// 绒球的圆形碰撞外形（归一化到 drawSize，半径 0.5 = 正好撑满 drawSize）
+const PUFF_SHAPE = (() => {
+  const pts = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU;
+    pts.push([Math.cos(a) * 0.5, Math.sin(a) * 0.5]);
+  }
+  return { pts, r: 0.5 };
+})();
+
+// ---- 绒球状态机 ----
+// 每颗绒球【从出生就是独立实体】（有血量、能被单独打掉、发射前发射后是同一个对象，
+// 与 Hornet 尾针完全同一套）：0 = 还挂在母体上，1 = 已发射（飞行/已消失），2 = 被打掉。
+// 用 2 bit/颗 的位图随快照下发（10 颗 = 20 bit），客户端据此画"挂着 / 残留黑柄 / 没有"。
+const PUFF_ATTACHED = 0, PUFF_LAUNCHED = 1, PUFF_DESTROYED = 2;
+const PUFF_BITS = 2;
+const PUFF_MASK3 = 3;
+
+function puffStateOf(mask, i) { return ((mask >>> (i * PUFF_BITS)) & PUFF_MASK3); }
+
+function dandelionState(mob) {
+  return mob.puffState || (mob.puffState = {
+    armed: false, t: 0, next: 0, mask: 0, ents: null
+  });
+}
+
+function setPuffState(mob, i, v) {
+  const st = dandelionState(mob);
+  const shift = i * PUFF_BITS;
+  st.mask = (st.mask & ~(PUFF_MASK3 << shift)) | ((v & PUFF_MASK3) << shift);
+}
+
+// 把 puffSalvo 里的几何换算成世界像素（只依赖 drawSize，客户端/服务端同一份）
+function dandelionGeom(mob) {
+  const S = (mob && mob.type && mob.type.puffSalvo) || null;
+  if (!S) return null;
+  const D = mob.drawSize || 40;
+  return {
+    S, D,
+    bodyR: S.bodyR * D,
+    puffR: S.puffR * D,
+    dist: S.puffDist * D,
+    r0: S.spokeR0 * D,
+    lw: Math.max(1, S.spokeW * D),
+    stem: (S.stemLen || 0) * D,
+    ang(i) { return ((S.phaseDeg || 0) + i * (S.stepDeg || 36)) * Math.PI / 180; },
+    // 第 i 根残留柄占整根的比例：在 [stubKMin, stubK] 之间按序号哈希取值。
+    // 两端算同一份哈希 -> 不需要随快照下发；上限就是 stubK，绝不会比原来长。
+    stubKOf(i) {
+      const lo = (S.stubKMin != null) ? S.stubKMin : 0.1;
+      const hi = (S.stubK || 0.35);
+      const h = Math.sin((i + 1) * 12.9898) * 43758.5453;
+      const f = h - Math.floor(h);                  // 0..1 的确定性伪随机
+      return lo + (hi - lo) * f;
+    },
+  };
+}
+
+// 建立 10 颗绒球实体（服务端；每只蒲公英一次）。
+// 它们与 Hornet 尾针一样进 hornetProjectiles（同一套快照/命中/绘制），
+// 区别只是 flight = false（挂在母体上，位置每步由母体重算、不消耗 life）。
+MobFX.ensurePuffs = function (mob) {
+  const g = dandelionGeom(mob);
+  if (!g) return null;
+  const st = dandelionState(mob);
+  if (st.ents) return st.ents;
+  const S = g.S;
+  const rs = (mob.type.rarityStats && mob.type.rarityStats[mob.rarity]) || {};
+  const size = g.puffR * 2;
+  const ents = [];
+  const out = mob.pendingProjectiles || (mob.pendingProjectiles = []);
+  for (let i = 0; i < (S.count | 0); i++) {
+    const a = g.ang(i);
+    const p = {
+      // id = 母体 id + 绒球序号：两端可各自复现，不需要全局唯一（同 Hornet 尾针）
+      id: mob.netId + ':puff:' + i,
+      parentId: mob.netId,
+      kind: 'puff',
+      index: i,
+      ownerMob: mob,
+      flight: false,                 // 挂载态
+      x: mob.x + Math.cos(a) * g.dist,
+      y: mob.y + Math.sin(a) * g.dist,
+      facing: a, artRot: 0,
+      vx: 0, vy: 0,
+      hp: rs.missileHp || 1, maxHp: rs.missileHp || 1,
+      dmg: rs.missileDmg || 0, armor: mob.armor || 0,
+      life: (S.life || 5),
+      radius: size * 0.5,
+      drawSize: size,
+      // 飞行时拖在身后的那截黑柄（发射时母体只留 stubK 那一小截，其余跟着绒球走）
+      stem: g.stem * (1 - g.stubKOf(i)),
+      stemW: g.lw,
+      healDown: S.healDown || null,
+      // 圆形碰撞外形：F3 / 红闪轮廓要用同一份（判定走 radius，与 Hornet 尾针同一口径）
+      shape: PUFF_SHAPE,
+      collSize: size,
+      dead: false,
+    };
+    EntityFX.spawn(p, 'projectile');
+    out.push(p);
+    ents.push(p);
+  }
+  st.ents = ents;
+  st.mask = 0;                       // 全部"挂载"
+  return ents;
+};
+
+// 挂载态：位置跟着母体走（母体不动，但地图上被推挤/召唤时仍要贴住）
+MobFX.syncAttachedPuffs = function (mob) {
+  const st = mob.puffState;
+  if (!st || !st.ents) return;
+  const g = dandelionGeom(mob);
+  if (!g) return;
+  for (let i = 0; i < st.ents.length; i++) {
+    const p = st.ents[i];
+    if (!p || p.flight || p.dead || p.exiting) continue;
+    const a = g.ang(i);
+    p.x = mob.x + Math.cos(a) * g.dist;
+    p.y = mob.y + Math.sin(a) * g.dist;
+    p.facing = a;
+  }
+};
+
+// 本体第一次受伤 -> 进入"每 fireInterval 秒依次发射一颗"的状态（不会停）。
+MobFX.armPuffs = function (mob) {
+  const st = dandelionState(mob);
+  if (st.armed) return false;
+  st.armed = true;
+  st.t = 0;
+  // 第一颗立刻发射（"只要第一次受伤就会依次发射"），之后每 0.5s 一颗
+  MobFX.launchNextPuff(mob);
+  return true;
+};
+
+// 发射【下一颗还挂着的】绒球；已经被打掉的直接跳过（不占 0.5s 的节拍）。
+MobFX.launchNextPuff = function (mob) {
+  const st = mob.puffState;
+  if (!st || !st.ents) return false;
+  const g = dandelionGeom(mob);
+  if (!g) return false;
+  const S = g.S;
+  const speed = (S.speedK || 1.3) * ((typeof PLAYER_BASE_SPEED !== 'undefined') ? PLAYER_BASE_SPEED : 150);
+  while (st.next < st.ents.length) {
+    const i = st.next++;
+    const p = st.ents[i];
+    if (!p || p.dead || p.exiting) continue;      // 已被打掉：跳过
+    if (p.flight) continue;                        // 理论上不会（next 单调递增）
+    const a = g.ang(i);
+    p.flight = true;
+    p.facing = a;
+    p.vx = Math.cos(a) * speed;
+    p.vy = Math.sin(a) * speed;
+    p.life = (S.life || 5);
+    setPuffState(mob, i, PUFF_LAUNCHED);
+    return true;
+  }
+  st.armed = false;                                // 全发完了：停表
+  return false;
+};
+
+// 每步推进：挂载态位置同步 + 受伤后的发射节拍（由 sysMobs 调）
+MobFX.tickPuffs = function (mob, dt) {
+  const st = mob.puffState;
+  if (!st) return;
+  MobFX.syncAttachedPuffs(mob);
+  if (!st.armed) return;
+  const S = (mob.type && mob.type.puffSalvo) || {};
+  // 发射间隔以 tick 声明，这里换成秒（唯一换算点）
+  const iv = ((S.fireIntervalTicks > 0) ? S.fireIntervalTicks : 13) * TICK_DT;
+  st.t += dt;
+  let guard = 0;
+  while (st.armed && st.t >= iv && guard++ < 16) {
+    st.t -= iv;
+    MobFX.launchNextPuff(mob);
+  }
+};
+
+// 绒球被打掉（挂载态或飞行态）：更新位图，母体发射时会跳过它。
+MobFX.onPuffDestroyed = function (puff) {
+  if (!puff || puff.kind !== 'puff') return;
+  const mob = puff.ownerMob;
+  if (!mob || !mob.puffState) return;
+  setPuffState(mob, puff.index | 0, PUFF_DESTROYED);
+};
+
+// 绒球绘制（世界坐标）。圆形 + 内圈高光；飞行态背后拖着那截【黑色柄】。
+MobFX.drawPuff = function (ctx, p, size, alpha) {
+  if (!p || (p.dead && !p.exiting)) return;
+  const fx = EntityFX.visual(p);
+  const a = (alpha == null ? 1 : alpha) * fx.alpha;
+  const D = p.drawSize || 12;
+  const r = (size || D) * 0.5 * fx.scale;
+  if (r <= 0) return;
+  // 飞行态：柄长/线宽随实体下发（客户端没有母体对象，不能现算几何）
+  const stem = p.flight ? (p.stem || 0) * fx.scale : 0;
+  ctx.save();
+  ctx.globalAlpha = a;
+  if (stem > 0) {
+    const back = (p.facing || 0) + Math.PI;
+    ctx.strokeStyle = '#333';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, (p.stemW || 2) * fx.scale);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + Math.cos(back) * stem, p.y + Math.sin(back) * stem);
+    ctx.stroke();
+  }
+  // 呼吸动画：整团按 age 轻微胀缩，内芯绕中心小幅度摆动（飞行/挂载都在动）。
+  // 相位用实体自己的 index 错开，10 颗不会整齐划一地一起跳。
+  const age = p.age || 0;
+  const ph = (p.index || 0) * 0.7;
+  const pulse = 1 + 0.07 * Math.sin(age * 4.2 + ph);
+  const rr = r * pulse;
+  const wob = r * 0.16;
+  const wx = Math.cos(age * 2.4 + ph) * wob;
+  const wy = Math.sin(age * 3.1 + ph) * wob;
+  ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fillStyle = '#cfcfcf'; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x + wx, p.y + wy, rr * DANDELION_PUFF_INNER, 0, TAU);
+  ctx.fillStyle = '#fff'; ctx.fill();
+  // 红闪：与其它实体同一套（整团变红），用碰撞圆当形状。
+  // 被打碎时 hp 归零 -> 立刻 despawn，红闪只存在退场动画那几帧，
+  // 所以退场期间强制给一层红，保证"打中 -> 变红 -> 碎掉"看得见。
+  const hurtA = EntityFX.hurtAlpha(p);
+  const redA = Math.max(hurtA, p.exiting ? 0.75 : 0);
+  if (redA > 0) {
+    ctx.globalAlpha = a * redA;
+    ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fillStyle = '#ff4040'; ctx.fill();
+  }
+  ctx.restore();
+};
+
+MobFX.register('dandelion', {
+  drawBody(ctx, mob) {
+    const g = dandelionGeom(mob);
+    if (!g) return false;                       // 数据缺失：退回贴图
+    const S = g.S;
+    const mask = (mob.puffMask | 0);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = g.lw;
+    // ① 柄：挂载态画整根（内端 -> 绒球），已发射的画【根部残留的一小截】，被打掉的什么都没有
+    for (let i = 0; i < (S.count | 0); i++) {
+      const st = puffStateOf(mask, i);
+      const a = g.ang(i);
+      // 挂着：画整根（内端 -> 绒球）；已发射 / 已被打掉：只留根部那一小截黑柄。
+      // 被打掉也必须留柄 —— 柄是本体的一部分，绒球没了不等于柄没了。
+      const r1 = (st === PUFF_ATTACHED) ? g.dist : (g.r0 + g.stem * g.stubKOf(i));
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * g.r0, Math.sin(a) * g.r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
+    }
+    // ② 本体（外圈 #cfcfcf + 内圈 #fff）
+    ctx.beginPath(); ctx.arc(0, 0, g.bodyR, 0, TAU); ctx.fillStyle = '#cfcfcf'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, g.bodyR * DANDELION_INNER, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill();
+    // ③ 还挂着的绒球（画在本体之上：与素材路径顺序一致）
+    for (let i = 0; i < (S.count | 0); i++) {
+      if (puffStateOf(mask, i) !== PUFF_ATTACHED) continue;
+      const a = g.ang(i);
+      const px = Math.cos(a) * g.dist, py = Math.sin(a) * g.dist;
+      ctx.beginPath(); ctx.arc(px, py, g.puffR, 0, TAU); ctx.fillStyle = '#cfcfcf'; ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, g.puffR * DANDELION_PUFF_INNER, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill();
+    }
     ctx.restore();
     return true;
   },
