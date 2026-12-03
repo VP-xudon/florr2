@@ -604,7 +604,7 @@ const UI = {
 
   // ---------------- 死亡界面 ----------------
   // 半透明灰色蒙版渐显 + 面板从屏幕下方滑入渐显（退出反向），符合全 UI 平滑过渡要求。
-  // 结构：死亡标题（i18N UI/Death/Title）换行 死因（生物名称，i18N 已本地化）
+  // 结构：死亡标题（i18N UI/Death/Title）换行 死因（文案键，本地化由本层做）
   //       + 绿色 Continue 按钮（UI/Death/Continue）→ onRespawn 回调重生。
   showDeathScreen(cause) {
     if (this._deathEl) return;
@@ -623,7 +623,9 @@ const UI = {
     title.textContent = t('UI/Death/Title', 'You were destroyed by:');
     const reason = document.createElement('div');
     reason.className = 'death-cause';
-    reason.textContent = cause || t('UI/Death/NoSource', 'A mysterious entity');
+    // cause 是【文案键】（服务端下发，见 sim/player.js 的 deathCauseOf）。
+    // I18N.t 的第二个参数是兜底：不是已知键的普通字符串（旧存档 / 自定义死因）原样显示。
+    reason.textContent = cause ? t(cause, cause) : t('UI/Death/NoSource', 'A mysterious entity');
     const btn = document.createElement('button');
     btn.className = 'death-continue';
     btn.textContent = t('UI/Death/Continue', 'Continue');

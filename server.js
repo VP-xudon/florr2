@@ -346,6 +346,12 @@ const WORLD_SCRIPTS = [
   // 语言包不在这里：官方 .txt 由 loadI18nPacks() 直接读盘注入（见 loadWorld），
   // 不再有生成出来的 en_US.js。
   'js/lang.js',
+  // 项目自建文案（js/i18n-extra.js）必须也在服务端注册：
+  // 服务端代码大量使用只有它才有的键 —— Status/Poison/Name（中毒死因）、
+  // Mobs/pollen_shot/Name（花粉实体名）、Chat/Sys/* 与 Chat/Command/*（系统消息）。
+  // 少了这一行，服务端 I18N.t 全部返回 <键名>，玩家会直接看到 "<Status/Poison/Name>"。
+  // 位置固定在 lang.js 之后：addPack 依赖 I18N 已经建好。
+  'js/i18n-extra.js',
   'assets/mob-shapes.js',
   'js/map.js',
   'js/sim/constants.js',

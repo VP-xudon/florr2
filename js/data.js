@@ -1132,6 +1132,14 @@ const MOB_TRAITS = {
     sPath: true, sizeScale: 1.395 * 0.9, wanderSpeedK: 1.5,
     pollenEvery: 0.6
   },
+  // Pollen（Bumble Bee 尾部产出的那个生物实体，见下面的 POLLEN_SHOT_TYPE）。
+  // 它没有自己的 SVG 生物素材（贴图借花瓣的 pollen），所以既没有 .crb 也进不了
+  // assets/mob-shapes.js —— 靠素材提取轮廓的路径对它恒为 null，而 mobHitTest 的
+  // 口径是"没有外形多边形 = 不碰撞"（纯矢量判定，不回退外接圆）。
+  // 于是花粉既不挡花瓣也不咬玩家。它是球，直接声明圆形碰撞箱：
+  // k = 圆半径 / 绘制框直径；绘制框按 MOB_ART_FILL 放大过（让内容正好是花瓣尺寸），
+  // 所以内容半径 / 绘制框直径 = MOB_ART_FILL / 2。
+  pollen_shot: { collider: { type: 'circle', k: MOB_ART_FILL / 2 } },
   // Hornet：体型同蜜蜂；血量条正常显示（hideHpBar = false）。
   //   shootCd  = 每次射击后的冷却（秒）：common 3 → super 1（等比例平滑）→ eternal 0.8
   hornet: {
@@ -1334,6 +1342,9 @@ function buildMobTypes() {
       id, slug,
       // 词条键走别名表（蚂蚁家族的官方键是 ant_*），否则中文名/简介全会缺失
       name: I18N.t('Mobs/' + mobI18nKey(slug) + '/Name', m.name), zh: m.zh || '', svg: id,
+      // 名字的【文案键】：死因（Player.killedBy）下发的是键，由客户端按自己的语言翻译。
+      // 只下发翻译好的 name 不行 —— 服务端只有一种语言。
+      nameKey: 'Mobs/' + mobI18nKey(slug) + '/Name',
       // 速度：优先用 traits 显式声明，否则用 registry。
       // traits 里 speed === 'player' 是【标记】，表示"与玩家基础移速相同"；
       // 在 Mob 构造时才解析成 PLAYER_BASE_SPEED —— data.js 的执行早于 constants.js，
@@ -1423,6 +1434,7 @@ const POLLEN_SHOT_TYPE = {
   // 名字同样走 i18n（Mobs/pollen_shot/*，见 js/i18n-extra.js）：
   // 它是「生物实体」而不是花瓣，不能借 Petals/pollen 的词条。
   name: I18N.t('Mobs/pollen_shot/Name'),
+  nameKey: 'Mobs/pollen_shot/Name',
   svg: 'pollen', artSvg: 'pollen', type: 'Hostile',
   tier: 1, hp: 1, dmg: 0, armor: 0, exp: 0, speed: 0,
   sizeScale: 0.5, hideHpBar: true,

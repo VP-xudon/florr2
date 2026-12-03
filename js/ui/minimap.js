@@ -108,6 +108,36 @@ Object.assign(UI, {
     }
   },
 
+  // 是否该画小地图：世界是当前可见层时才画。
+  // 判据与 Game.render 的"要不要画世界"一致（joined 且不在回退转场里），
+  // 因为小地图现在画在 #uiOverlay（z-index 500）上 —— 比准备页（#connect，48）
+  // 还高，不加这道闸就会在标题/准备页上浮出一个小地图。
+  _mmVisible() {
+    const g = window.__game;
+    if (!g || !g.joined || g._holdWorld) return false;
+    if (!g.player || !g.map) return false;
+    const m = this._mm;
+    return !!(m && m.size > 0);
+  },
+
+  // 小地图绘制入口（UI 层）：由 overlay 的 rAF 循环每帧调用，画在 #uiOverlay 上。
+  // 画在 UI 层而不是游戏主画布，是为了不被死亡/濒死晕影（.death-vignette，z-index 10）
+  // 压暗 —— 小地图是 UI，不该跟着世界一起变暗。
+  // 调用方负责清屏与 dpr 变换（见 js/ui/tooltip.js 的 _initOverlay）。
+  _mmDraw(ctx) {
+    if (!this._mmVisible()) return false;
+    const g = window.__game;
+    // 生物点（粉色）只在 F3 调试屏幕打开时显示：常规游玩只看地形与玩家，信息更干净。
+    const dbg = (typeof DebugScreen !== 'undefined' && DebugScreen.on);
+    const dots = dbg ? g.mobs : null;
+    // 远端个体不在 g.mobs 里（只留了坐标），单独交给小地图补画。
+    const far = dbg && g._farN ? { x: g._farX, y: g._farY, n: g._farN } : null;
+    // 位置/尺寸全部来自 _mmTick 的动画状态，坐标口径 = CSS 像素（与 window.innerWidth 一致）
+    this.drawMinimap(ctx, window.innerWidth, window.innerHeight,
+      g.map, g.player, dots, g.tpTarget, far);
+    return true;
+  },
+
   // 位图请求尺寸：按"显示尺寸 × dpr"取整到 48 的倍数。
   // 取整后动画期间只会出现寥寥几个值（每个只构建一次并永久缓存），
   // 既保证接近 1:1 的清晰度，又不会每帧重建整张地图位图（那正是按 M 卡顿的主因）。
@@ -149,7 +179,8 @@ Object.assign(UI, {
     return n;
   },
 
-  // 画在游戏主画布上（位置/尺寸/缩放均由 _mmTick 动画驱动）
+  // 画在 UI 覆盖层上（位置/尺寸/缩放均由 _mmTick 动画驱动）。
+  // ctx 的坐标口径必须是 CSS 像素（调用方已做 dpr 变换），与 _mmTick 的 window.innerWidth 一致。
   drawMinimap(ctx, viewW, viewH, map, player, mobs, tp, far) {
     const half = map.R || (map.width * (map.tile || 1)) / 2;
     const m = this._mm;

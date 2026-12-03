@@ -371,6 +371,8 @@ class Mob {
         pts.push([Math.cos(a) * k, Math.sin(a) * k]);
       }
       ct = { pts, r: k };
+      // 顶点是纯常量（不随种子/朝向变），建一次即可 —— 与 MobFX.colliderPts 同口径。
+      this._shapeLocked = true;
     }
     if (!ct) {
       // 换帧步态的生物（蜘蛛）：碰撞轮廓用【去掉腿的身体】——

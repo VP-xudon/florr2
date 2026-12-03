@@ -625,6 +625,76 @@ MobFX.register('spider', {
   },
 });
 
+// ============================================================================
+// Hornet 预判：把目标按【圆弧】外推到"尾针飞抵目标所需的时间"之后。
+//
+// 尾针发射后直线飞行、不再转向（见 step 的发射段），所以命中与否完全取决于
+// 发射那一刻的瞄准角。要打中，就必须让瞄准点等于目标【未来】的位置：
+//
+//   ① 飞行时间 T 用真正的拦截方程求，不是 d / 尾针速度：
+//      直线追击的近似解在远距离会系统性偏短（旧版还额外钳了 0.7s），
+//      于是"一直朝一个方向跑"反而必然躲开 —— 这正是旧版预判很菜的主因。
+//      这里改成不动点迭代：先取 T0 = d/speed，再用外推点重算距离，迭代 3 次。
+//
+//   ② 外推形状按目标当前的【转向角速度】走圆弧，不是直线：
+//      保持方向跑 = ω≈0 -> 退化成直线外推（必中）；
+//      规律绕圈 / 匀速转向 = ω 稳定 -> 圆弧外推正好贴合它（必中）；
+//      只有【来回迂回】（方向反复突变）才让外推点落在它的实际路径之外。
+//      ω 由相邻两帧速度方向的夹角平滑得到（st.track / st.omega），
+//      不需要为每只 Hornet 存速度历史。
+//
+// 返回预判点（世界坐标）。
+// ============================================================================
+const HORNET_OMEGA_MAX = 3.5;      // 目标转向角速度上限（rad/s）：挡住抖动放大
+const HORNET_LEAD_T_MAX = 2.0;     // 拦截时间上限（秒）：目标比尾针还快时防发散
+
+// 目标当前角速度的平滑估计（每次调用推进一步，dt = 本次 AI 步长）
+function hornetTrackOmega(st, tgt, dt) {
+  const vx = tgt.vx || 0, vy = tgt.vy || 0;
+  const tr = st.track;
+  st.track = { x: vx, y: vy };
+  const a2 = tr ? (tr.x * tr.x + tr.y * tr.y) : 0;
+  const b2 = vx * vx + vy * vy;
+  // 速度太小时方向没有意义（几乎静止的目标按 ω=0 处理）
+  if (a2 < 400 || b2 < 400) { st.omega = 0; return; }
+  const cross = tr.x * vy - tr.y * vx;
+  const dot = tr.x * vx + tr.y * vy;
+  const w = Math.atan2(cross, dot) / Math.max(dt, 1e-3);
+  // 先钳制再平滑：目标突然掉头时相邻两帧的速度夹角是 180°，原始值几十 rad/s，
+  // 直接进平滑会把估计污染十来帧（预判点乱跳）。钳在物理上说得通的上限内。
+  const wc = w < -HORNET_OMEGA_MAX ? -HORNET_OMEGA_MAX : (w > HORNET_OMEGA_MAX ? HORNET_OMEGA_MAX : w);
+  st.omega = (st.omega == null) ? wc : st.omega + (wc - st.omega) * Math.min(1, dt * 8);
+}
+
+// 目标在 T 秒后的位置：速度按当前角速度 ω 匀速旋转（ω≈0 时就是 p + v·T）
+function hornetArcPoint(tgt, T, w) {
+  const vx = tgt.vx || 0, vy = tgt.vy || 0;
+  if (Math.abs(w) < 0.15 || T <= 0) return { x: tgt.x + vx * T, y: tgt.y + vy * T };
+  const s = Math.sin(w * T), c = 1 - Math.cos(w * T);
+  return {
+    x: tgt.x + (vx * s - vy * c) / w,
+    y: tgt.y + (vy * s + vx * c) / w,
+  };
+}
+
+function hornetAimPoint(mob, st, tgt, dt) {
+  const speed = HORNET_MISSILE_SPEED_K * PLAYER_BASE_SPEED;
+  hornetTrackOmega(st, tgt, dt);
+  const w = clamp(st.omega || 0, -HORNET_OMEGA_MAX, HORNET_OMEGA_MAX);
+  let T = Math.hypot(tgt.x - mob.x, tgt.y - mob.y) / Math.max(1, speed);
+  let p = hornetArcPoint(tgt, T, w);
+  // 不动点迭代求拦截时间。收敛因子 ≈ (v/尾针速度)²（玩家 232 / 尾针 301.6 ≈ 0.59），
+  // 迭代 10 次残差 < 1ms；只做 3 次会差 6%（远处侧向跑的目标会固定偏 2°）。
+  for (let i = 0; i < 10; i++) {
+    const d = Math.hypot(p.x - mob.x, p.y - mob.y);
+    const nT = clamp(d / Math.max(1, speed), 0, HORNET_LEAD_T_MAX);
+    if (Math.abs(nT - T) < 1e-4) break;
+    T = nT;
+    p = hornetArcPoint(tgt, T, w);
+  }
+  return p;
+}
+
 MobFX.register('hornet', {
   // 本体永远用【去掉尾针】的贴图：尾针不是画死在图里的，而是一个跟随的子实体
   //（见 draw）。这样发射前后是同一个实体、同一张素材、同一尺寸，不会"一发射就变样"。
@@ -711,23 +781,29 @@ MobFX.register('hornet', {
       if (Math.abs(back) <= spinRate * dt) st.spinPhase = null;
       return { x: 0, y: 0 };
     }
-    if (st.spinPhase === 'aim' || st.spinPhase === 'hold') {
-      // ① 完全转向：把本体转到"尾巴正对玩家"的角度（不是转一半就开火）
-      if (st.spinPhase === 'aim') {
-        const turn = MobAI._util.angNorm(st.aimFacing - mob.facing);
-        const step = Math.sign(turn) * Math.min(Math.abs(turn), spinRate * dt);
-        mob.facing = wrapAngle(mob.facing + step);
-        if (Math.abs(turn) > spinRate * dt) return { x: 0, y: 0 };
-        st.spinPhase = 'hold';
-        st.holdT = 0;
+    if (st.spinPhase === 'aim') {
+      // ① 整个瞄准阶段【每一帧都重算预判点】并把本体转向"尾巴正对预判点"的角度。
+      // 旧版只在进入瞄准的瞬间算一次，然后把 0.167s 转向 + 0.3s 蓄力都用在
+      // 一个已经过时的瞄准角上（最多偏 0.47s 的位移），玩家只要在这期间
+      // 稍微换个方向就能走掉 —— 那才是"预判太菜"的真正来源。
+      const tgtA = mob.topThreat();
+      if (tgtA && mob.canSee(tgtA)) {
+        const p = hornetAimPoint(mob, st, tgtA, dt);
+        st.launchAngle = Math.atan2(p.y - mob.y, p.x - mob.x);
+        st.aimFacing = wrapAngle(st.launchAngle - Math.PI);
       }
-      // ② 停住 0.3s：让尾部那枚实体尾针稳稳指向玩家（0.2~0.4s 口径）
+      const turn = MobAI._util.angNorm(st.aimFacing - mob.facing);
+      const step = Math.sign(turn) * Math.min(Math.abs(turn), spinRate * dt);
+      mob.facing = wrapAngle(mob.facing + step);
+      // ② 蓄力 0.3s（0.2~0.4s 口径）：期间持续跟踪，时间到就发射。
+      // 转向速率 3 圈/秒，最坏情况（正后方起手）0.167s 内一定对准，
+      // 所以发射那一刻尾巴朝向与 launchAngle 是同一份值。
       st.holdT = (st.holdT || 0) + dt;
       if (st.holdT < HORNET_AIM_HOLD) return { x: 0, y: 0 };
       // ③ 发射：用的就是原来挂在尾部的【同一个实体】，只切 flight 标记
       const missile = st.missile;
       if (missile && !missile.dead && !missile.exiting) {
-        const speed = 1.3 * PLAYER_BASE_SPEED;
+        const speed = HORNET_MISSILE_SPEED_K * PLAYER_BASE_SPEED;
         missile.flight = true;
         missile.facing = st.launchAngle;
         missile.vx = Math.cos(st.launchAngle) * speed;
@@ -776,13 +852,20 @@ MobFX.register('hornet', {
     }
     if (!st.spinPhase) {
       const ri = RARITY_ORDER.indexOf(mob.rarity);
-      const lead = ri >= RARITY_ORDER.indexOf('epic') ? clamp(d / Math.max(1, PLAYER_BASE_SPEED * 1.3), 0, 0.7) : 0;
-      const px = tgt.x + (tgt.vx || 0) * lead;
-      const py = tgt.y + (tgt.vy || 0) * lead;
-      st.launchAngle = Math.atan2(py - mob.y, px - mob.x);
+      // 转向角速度的采样从这一刻重新开始：装填/游荡期间没有跟踪目标，
+      // 上一次射击留下的 ω 早就过期了，拿来外推会得到离谱的瞄准点。
+      st.track = null; st.omega = 0;
+      // Epic 及以上才预判；更低稀有度按"目标当前位置"直射（保持原有手感，不打提前量）。
+      if (ri >= RARITY_ORDER.indexOf('epic')) {
+        const p = hornetAimPoint(mob, st, tgt, dt);
+        st.launchAngle = Math.atan2(p.y - mob.y, p.x - mob.x);
+      } else {
+        st.launchAngle = Math.atan2(dy, dx);
+      }
       st.baseFacing = mob.facing;
       st.aimFacing = wrapAngle(st.launchAngle - Math.PI);
       st.spinPhase = 'aim';
+      st.holdT = 0;
       mob.ai.hornetMode = 'aim';
     }
     return { x: 0, y: 0 };

@@ -1504,9 +1504,9 @@ class Game {
 
     // /tp 目标在屏幕外时，在屏幕边缘画一个红点指向它（保证"一定看得见"）
     this._drawTpEdge(ctx, camX, camY);
-    // Boss 血条：屏幕顶部固定（不随相机滚动），画在小地图之前
+    // Boss 血条：屏幕顶部固定（不随相机滚动）
     if (typeof BossBar !== 'undefined') BossBar.draw(ctx, this);
-    this._drawMinimap();
+    // 小地图不在这里画：它属于 UI 层（#uiOverlay），见 js/ui/minimap.js 的 _mmDraw。
   }
 
   // /pending crash <0|1>：碰撞箱叠加层。
@@ -1707,15 +1707,9 @@ class Game {
     ctx.restore();
   }
 
-  _drawMinimap() {
-    // 生物点（粉色）只在 F3 调试屏幕打开时显示：常规游玩只看地形与玩家，信息更干净。
-    // 把 /tp 标记一起传进去（小地图是独立绘制的，不能靠全局变量取）
-    const dbg = (typeof DebugScreen !== 'undefined' && DebugScreen.on);
-    const dots = dbg ? this.mobs : null;
-    // 远端个体不在 this.mobs 里（只留了坐标），单独交给小地图补画。
-    const far = dbg && this._farN ? { x: this._farX, y: this._farY, n: this._farN } : null;
-    UI.drawMinimap(this.ctx, this.W, this.H, this.map, this.player, dots, this.tpTarget, far);
-  }
+  // 小地图不再由游戏主画布绘制：它属于 UI，画在 #uiOverlay 上（z-index 500），
+  // 否则会被死亡/濒死的晕影（.death-vignette，z-index 10）压暗。
+  // 绘制入口见 js/ui/minimap.js 的 _mmDraw（由 overlay 的 rAF 循环每帧调用）。
 
   // ---------- 图鉴 ----------
   // 记录"打过的生物"：dex[生物 id] = 已击败的【稀有度】集合。

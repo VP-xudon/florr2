@@ -2,7 +2,7 @@
 // 取代原来的两个聊天指令：
 //   /pending crash <0|1>  -> 屏幕打开时自动显示碰撞箱（C 键可单独开关）
 //   /show-coord           -> 坐标常驻在 Player 栏
-// 另外：小地图上的生物点（粉色）只在调试屏幕打开时绘制（见 game._drawMinimap 调用处）。
+// 另外：小地图上的生物点（粉色）只在调试屏幕打开时绘制（见 ui/minimap.js 的 _mmDraw）。
 // 性能：只在可见时更新，且限频 5Hz；所有数值写入已缓存的 span，不重建 DOM。
 'use strict';
 

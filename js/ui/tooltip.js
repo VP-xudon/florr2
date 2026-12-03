@@ -575,11 +575,17 @@ Object.assign(UI, {
           this._tipAlpha = (target > cur) ? Math.min(target, cur + step) : Math.max(target, cur + step);
         }
         const ctx = cv.getContext('2d');
-        if (this._tipAlpha > 0.01 && this._tip) {
+        // 本帧要画的东西：悬浮框 和/或 小地图。两者共用一张画布，所以必须
+        // 同一次清屏 + 同一次 dpr 变换里画完 —— 谁先清谁就把对方擦掉。
+        const drawTip = this._tipAlpha > 0.01 && !!this._tip;
+        // 小地图画在 UI 层（不被死亡/濒死晕影压暗），见 ui/minimap.js 的 _mmDraw。
+        const drawMM = this._mmVisible();
+        if (drawTip || drawMM) {
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.clearRect(0, 0, cv.width, cv.height);
           ctx.scale(cv._dpr || 1, cv._dpr || 1);
-          this._drawTip(ctx, this._tip, this._tipAlpha);
+          if (drawMM) this._mmDraw(ctx);
+          if (drawTip) this._drawTip(ctx, this._tip, this._tipAlpha);
           this._overlayDirty = true;
         } else if (this._overlayDirty) {
           // 完全透明后只清一次，之后空帧不做任何绘制

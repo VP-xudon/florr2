@@ -201,6 +201,40 @@ async function main() {
   const clipOff = await waitFor("(() => { const c = document.getElementById('connect'); return !!c && !c.style.clipPath; })()", 12000);
   check('收束结束后准备页完整显示', clipOff, null);
 
+  // ---- 死亡界面：死因下发的是【文案键】，必须由客户端按当前语言翻译 ----
+  // 服务端只有一种语言（en_US），所以 killedBy 里存的永远是键而不是译文；
+  // 少了这层翻译，中文玩家会看到 "<Status/Poison/Name>" 或英文。
+  const deathCause = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = {};
+    const prev = I18N.lang();
+    // hideDeathScreen 只是让面板淡出，DOM 要 400ms 后才摘；
+    // 而 showDeathScreen 见到 _deathEl 就会直接 return。所以每次读完都等它彻底消失，
+    // 再用【最后一个】.death-cause 取值（旧的那几个可能还在淡出）。
+    const read = async (cause) => {
+      await sleep(450);
+      UI.showDeathScreen(cause);
+      const list = document.querySelectorAll('.death-cause');
+      const txt = list.length ? list[list.length - 1].textContent : null;
+      UI.hideDeathScreen();
+      return txt;
+    };
+    I18N.setLang('zh_CN');
+    out.poisonZh = await read('Status/Poison/Name');
+    out.pollenZh = await read('Mobs/pollen_shot/Name');
+    I18N.setLang('en_US');
+    out.poisonEn = await read('Status/Poison/Name');
+    // 不是键的普通字符串要原样显示（旧存档 / 自定义死因不能变成空）
+    out.raw = await read('Some Custom Name');
+    await sleep(450);
+    I18N.setLang(prev);
+    return out;
+  })()`);
+  check('中毒死因显示中文「中毒」', deathCause && deathCause.poisonZh === '中毒', deathCause);
+  check('花粉死因显示中文「花粉」', deathCause && deathCause.pollenZh === '花粉', deathCause);
+  check('英文下中毒死因是 Poison', deathCause && deathCause.poisonEn === 'Poison', deathCause);
+  check('非键的死因原样显示', deathCause && deathCause.raw === 'Some Custom Name', deathCause);
+
   console.log(failed ? ('\n失败 ' + failed + ' 项') : '\n全部通过');
 
   try { ws.close(); } catch (e) { /* ignore */ }

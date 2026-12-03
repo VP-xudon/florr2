@@ -13,6 +13,18 @@ function lerpHex(a, b, t) {
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
+// 死因字符串：优先下发【文案键】（生物类型的 nameKey），让客户端按自己的语言翻译。
+// 直接下发翻译好的名字是不行的 —— 快照由服务端产生，服务端只有一种语言，
+// 中文玩家就会看到英文死因（或键名占位符）。客户端用 I18N.t(cause, cause) 兜底：
+// 不是已知键的普通字符串原样显示。
+// 服务端/客户端同源：src 是 Mob 时读 type.nameKey，没有就退回 type.name。
+function deathCauseOf(src) {
+  if (!src) return null;
+  const ty = src.type || src;
+  if (ty && ty.nameKey) return ty.nameKey;
+  return (src.name || ty.name) ? (src.name || ty.name) : null;
+}
+
 class Player {
   constructor() {
     this.x = 0; this.y = 0; this.vx = 0; this.vy = 0;
@@ -145,7 +157,7 @@ class Player {
 
   // 受击结算：返回本次是否真正扣血（护甲已在调用方扣减），
   // 与是否致死无关（致死看 this.dead / this.hp）。
-  // src = 伤害来源（Mob），致死时记录名称用于死亡界面。
+  // src = 伤害来源（Mob），致死时记录死因用于死亡界面。
   // invuln > 0 或 hurtInvuln > 0 时完全免伤，也不触发红闪。
   hurt(dmg, src) {
     if (this.dead || dmg <= 0) return false;
@@ -155,7 +167,7 @@ class Player {
     this.hurtInvuln = FLOWER_HURT_INVULN;   // 受伤无敌帧：独立计时，只挡连续扣血，不产生任何无敌特效
     if (this.hp <= 0) {
       this.hp = 0;
-      this.killedBy = (src && src.name) ? src.name : null;
+      this.killedBy = deathCauseOf(src);
       this.die();
     }
     return true;
@@ -203,10 +215,8 @@ class Player {
     EntityFX.hurt(this, PLAYER_POISON_HURT_T);
     if (this.hp <= 0) {
       this.hp = 0;
-      if (!this.killedBy) {
-        this.killedBy = (typeof I18N !== 'undefined')
-          ? I18N.t('Status/Poison/Name') : 'Poison';
-      }
+      // 死因存【文案键】而不是译文：快照由服务端产生，服务端只有一种语言。
+      if (!this.killedBy) this.killedBy = 'Status/Poison/Name';
       this.die();
     }
   }

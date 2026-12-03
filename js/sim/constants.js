@@ -20,6 +20,10 @@ const BUMBLE_POLLEN_EVERY = 0.6;      // 每 0.6s 在尾部生一颗 Pollen
 const HORNET_AIM_HOLD = 0.3;
 // Hornet 射击距离系数
 const HORNET_RANGE_K = 1.5;
+// Hornet 尾针飞行速度 = 该倍率 × 玩家基础移速。
+// 发射（js/mob-fx.js 的 hornet step）与预判（hornetAimPoint）必须用同一个值：
+// 两处一旦不一致，预判的飞行时间就与实际飞行时间不同，瞄准点必然偏。
+const HORNET_MISSILE_SPEED_K = 1.3;
 // Hornet 尾针的位置与画幅由 11.svg 的 getBBox() 推导：
 //   整体内容框  (9.47, 9.47) 90.13 × 90.13   -> 裁剪窗口边长 W = 90.13，其中心 (54.535,54.535)
 //   身体 #ffd363 (33.27,33.27) 55.24 × 55.24   -> 身体中心 (60.89, 60.89)，半径 27.62
