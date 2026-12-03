@@ -12,3 +12,8 @@ node_modules/
 .DS_Store
 Thumbs.db
 *.log
+# 账户数据库与备份（服务端本地数据，绝不入库）
+data/
+
+# 开发期测试产物（临时数据库、无头 Chrome 的 profile）
+dev/_test/

@@ -31,6 +31,7 @@ _applyRemotePlayers(list) {
       this.remotePlayers.set(sp.id, v);
     }
     v.name = sp.name;
+    v.level = sp.level || 1;
     v.gone = false;
     // 位置：与生物同一条管线 —— 只记插值起终点，由 _tickRemotePlayers 每帧还原。
     // 直接采信 25Hz 的快照坐标就是"别人一卡一卡地飘"（刷新率低的真正来源）。
@@ -276,6 +277,7 @@ _tickRemotePlayers(dt) {
     // 唯一实现见 net/interp.js；k 上限 1.6 = 允许少量外推补帧，快照迟到时不停住。
     if (!v.gone) interpSnap(v, dt, this._snapDt || SNAP_DT, 1.6);
     v._tickHpBar(dt);                        // 别人头顶的血条也要有同样的淡入淡出
+    v._tickPlateColor(dt);                   // 名牌等级字颜色：快速平滑追上"最高稀有度"
     v._syncPetals(dt, null, null);           // 花瓣实体：与本地玩家同一个函数（退场表也在里面推进）
   }
   for (const id of gone) this.remotePlayers.delete(id);

@@ -29,6 +29,9 @@ addSession(id, playerTemplate) {
     input: { dx: 0, dy: 0, mode: 'normal' },
     viewR: MOB_ACTIVE_R,
     inventory: Object.create(null),
+    // "刚取走、还没落进装备槽"的卡：take 时 +1，装备上行消耗它，return 时 -1。
+    // 装备归属校验读这张表 —— 没有它，改过的客户端可以直接上行 {key:'basic',rarity:'eternal'}。
+    taken: Object.create(null),
     pendingCraft: null,
     pendingResult: null,
     slotSig: '',
@@ -146,8 +149,10 @@ attach(map, playerTemplate) {
   this._autoInit();
 },
 
-// 客户端装备发生变化时把最新 slots 同步给权威副本（按签名去重，避免每帧 recompute）
-syncLoadout(slots, hold, sessId) {
+// 客户端装备发生变化时把最新 slots / subSlots 同步给权威副本（按签名去重，避免每帧 recompute）。
+// subSlots 是"临时存储，不参与装备"，但它同样是持久状态（重进游戏要原样在），
+// 而且主槽 <-> 副槽互换时只有把两者【合起来】算差额，才不会把同一张卡既退进背包又留在副槽。
+syncLoadout(slots, hold, sessId, subSlots) {
   const sess = this.session(sessId);
   const p = sess && sess.player;
   if (!p || !slots) return;
@@ -162,6 +167,7 @@ syncLoadout(slots, hold, sessId) {
   //（表现就是"卸下一张花瓣，所有花瓣一起消失重装填"）。
   // 只有 key/rarity 真的变了才换成新对象，其余槽原样复用。
   const prevSlots = p.slots || [];
+  const prevSub = p.subSlots || [];
   const cards = slots.map((c, i) => {
     const card = this._cardFromWire(c);
     if (!card) return null;
@@ -172,11 +178,60 @@ syncLoadout(slots, hold, sessId) {
     }
     return card;
   });
-  const sig = cards.map((c) => (c ? c.type.key + c.rarity : '-')).join(',');
+  // 副槽不做对象复用（它没有装填状态），上行缺省时保持原样（老客户端兼容）
+  const subCards = Array.isArray(subSlots)
+    ? subSlots.map((c) => this._cardFromWire(c) || null)
+    : prevSub;
+  const sigOf = (arr) => arr.map((c) => (c ? c.type.key + c.rarity : '-')).join(',');
+  const sig = sigOf(cards) + '|' + sigOf(subCards);
   if (sig === sess.slotSig) return;
+  // 主槽 + 副槽合成一个多重集再算差额：换排、换列、主副互换都不产生新增/减少。
+  const diff = this._slotDiff(prevSlots.concat(prevSub), cards.concat(subCards));
+  // 归属校验：新出现的卡必须来自"刚取走"的库存（take 台账），否则就是改过的客户端
+  // 直接上行了一张自己没有的卡（例如把 common 的 Basic 说成 eternal）。
+  // 管理员 / 单机（没有账户库）豁免：那里的库存是 ∞，取卡根本不经过真实库存。
+  if (!this.isAdminSess(sessId)) {
+    for (const [k, d] of diff.add) {
+      if (((sess.taken && sess.taken[k]) || 0) < d) {
+        // 不采信这份上行：会话保持原装备，并让客户端拉回权威状态（作弊端的画面会被纠正）
+        this._event(sess, { kind: 'profileChanged' });
+        return;
+      }
+    }
+    for (const [k, d] of diff.add) sess.taken[k] -= d;
+  }
+  // 卸下的卡由【服务端】退回背包：客户端不能自己发 add —— 那等于凭空造卡。
+  let refunded = 0;
+  for (const [k, d] of diff.sub) {
+    sess.inventory[k] = (sess.inventory[k] || 0) + d;
+    refunded += d;
+  }
   sess.slotSig = sig;
   p.slots = cards;
+  p.subSlots = subCards;
   p.recompute();
+  this.markDirty(sessId);      // 装备属于持久状态（重进游戏要原样恢复）
+  if (refunded) this._event(sess, { kind: 'invSync', inventory: this._invSnapshot(sess) });
+},
+
+// 把 before/after 当多重集做差：add = 新增的（必须能从 take 台账扣），
+// sub = 被卸下的（服务端退回背包）。槽内交换、整排互换、换列都不产生差额。
+_slotDiff(before, after) {
+  const count = (arr) => {
+    const m = new Map();
+    for (const c of arr) {
+      if (!c || !c.type) continue;
+      const k = c.type.key + '|' + c.rarity;
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    return m;
+  };
+  const b = count(before || []);
+  const a = count(after || []);
+  const add = [], sub = [];
+  for (const [k, n] of a) { const d = n - (b.get(k) || 0); if (d > 0) add.push([k, d]); }
+  for (const [k, n] of b) { const d = n - (a.get(k) || 0); if (d > 0) sub.push([k, d]); }
+  return { add, sub };
 },
 
 applyInput(input, sessId) {

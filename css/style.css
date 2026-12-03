@@ -49,8 +49,6 @@ body {
 #phFx   { left: 0; top: -30px; width: 184px; height: 120px; z-index: 1; pointer-events: none; }
 #phBars { left: -2px; top: -2px; width: 188px; height: 59px; z-index: 2; pointer-events: none; }
 #phFace { left: 0; top: 0; width: 46px; height: 46px; z-index: 3; pointer-events: none; }
-/* 死亡：整块灰掉（与死亡界面同口径，不闪烁） */
-#playerHud.dead { filter: grayscale(1) brightness(.65); }
 
 /* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
@@ -73,7 +71,8 @@ body {
 #topBtns {
   position: absolute; left: 16px; top: 12px;
   display: flex; align-items: center; gap: 3px;   /* 两个图标靠得更近 */
-  pointer-events: auto; z-index: 45;
+  /* 49：高于准备页(48)，开始界面也能点；低于 Loading 蒙版(50)，加载时仍被盖住 */
+  pointer-events: auto; z-index: 49;
 }
 /* 生物图鉴按钮：原 32.4px × 1.4 = 45.36px */
 #dexBtn { width: 45.36px; height: 45.36px; }
@@ -211,13 +210,14 @@ body {
 
 /* 濒死晕影：血量 ≤30% 时屏幕四周渐渐压暗，随血量平滑变化。
    与死亡晕影同一套做法（inset box-shadow 做边缘过渡，不是渐变）；
-   强度只由 JS 改 opacity —— 不要把 box-shadow 写成 inline 字符串，
-   Chromium 下这种 inline inset 阴影有时不重绘（实测不显示）。 */
+   强度只由 JS 改 opacity（0 -> LOW_HP_VIG_MAX_OPACITY），这里写的是"满强度"的浓度，
+   所以别把阴影 alpha 拉满 —— 叠到 opacity 1 会糊住整个视野。
+   JS 侧没有最低底座，暗角永远从全透明开始浮现。 */
 .lowhp-vignette {
   position: fixed; inset: 0; z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
   pointer-events: none;
-  background: rgba(8, 8, 8, .14);
-  box-shadow: inset 0 0 200px 150px rgba(8, 0, 0, .95);
+  background: rgba(8, 8, 8, .10);
+  box-shadow: inset 0 0 200px 150px rgba(8, 0, 0, .80);
   opacity: 0;
 }
 .death-overlay {
@@ -609,38 +609,92 @@ body {
   font-family: 'Ubuntu', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 /* ================= 准备页（Connecting -> Ready） =================
-   Loading 蒙版撤掉后才出现：花园瓦片平铺背景（压暗）+ 白底黑描边 Ubuntu 大字。
+   Loading 蒙版撤掉后才出现：花园瓦片平铺背景（与游戏里默认视野同尺寸，由 JS 平移）+ 花瓣飘过。
+   标题 Flocn.cn 在上，下面一行是「Connecting」/「玩家名 + Ready」。
    连接建立后文字快速渐小，Ready 按钮（Continue 同款绿钮）快速渐大；点 Ready 才入服。 */
 /* z-index 必须低于 #loading(50)：准备页会在 Loading 淡出前预挂载，
-   由蒙版盖住；蒙版撤走时下面已经是准备页，不会先闪一下游戏画面。 */
+   由蒙版盖住；蒙版撤走时下面已经是准备页，不会先闪一下游戏画面。
+   也必须低于 #topBtns(49)：开始界面要能看到左上角的设置/图鉴按钮。 */
 #connect {
-  position: fixed; inset: 0; z-index: 49;
+  position: fixed; inset: 0; z-index: 48;
   display: flex; align-items: center; justify-content: center;
-  background: #24301f url('../assets/static/tiles/grass_c_0.svg') repeat;
-  background-size: 96px 96px;
+  background: #1ea761 url('../assets/static/tiles/grass_c_0.svg') repeat;
+  background-size: 288px 288px;   /* = GARDEN_TILE：与游戏里默认视野的瓦片一样大 */
   opacity: 1; transition: opacity .45s ease;
+  overflow: hidden;
 }
-#connect::before { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, .35); }
+/* 背景就是素材原色，不要再压一层半透明黑 —— 压暗会让人以为游戏里也这么暗。
+   标题/按钮的白色文字靠自身黑色描边保证可读性。 */
+/* 花瓣层：画在背景之上（canvas 是 #connect 的子节点） */
+#connectPetals {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
+}
 #connect.gone { opacity: 0; pointer-events: none; }
-#connectInner { position: relative; display: flex; align-items: center; justify-content: center; }
+/* margin-top 负值 = 整块上移：标题变大后如果只靠居中，按钮会被一起推下去，
+   这里把整块提起来，让"变大的标题往上、按钮大致留在原位"。 */
+#connectInner {
+  position: relative; display: flex; flex-direction: column;
+  align-items: center; gap: 62px; margin-top: -34px;
+}
+/* 标题：Ubuntu 800 纯白 + 纯黑描边（与卡牌/名牌同款漫画字） */
+#connectTitle {
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 66px; line-height: 1;
+  color: #fff; -webkit-text-stroke: 3px #000; paint-order: stroke fill;
+  letter-spacing: .5px;
+}
+/* 舞台：Connecting 与「名字 + Ready」叠在同一块固定尺寸区域里，
+   互相替换时整体不会跳位（两个子元素都绝对定位居中）。 */
+#connectStage {
+  position: relative; width: min(560px, 92vw); height: 88px;
+  display: flex; align-items: center; justify-content: center;
+}
 #connectText {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 52px;
   color: #fff; -webkit-text-stroke: 2px #000; paint-order: stroke fill;
-  transform-origin: center;
   transition: transform .28s cubic-bezier(.5, 0, .9, .4), opacity .28s ease;
 }
-#connectText.shrink { transform: scale(.15); opacity: 0; }
-#connectText.hidden, #connectBtn.hidden { display: none; }
+#connectText.shrink { transform: translate(-50%, -50%) scale(.15); opacity: 0; }
+#connectText.hidden, #connectBtn.hidden, #connectReady.hidden { display: none; }
+#connectReady {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center; gap: 20px;
+}
+/* 玩家名：白色 + 黑描边，和 Ready 按钮并排（Guest #0038  Ready）
+   margin:0 + 同一行 flex 居中 = 两者文字中心线严格对齐（按钮带 margin-top 会整体下沉）。 */
+#connectName {
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 24px; line-height: 1;
+  color: #fff; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+  white-space: nowrap; margin: 0;
+}
+/* Ready：小号绿钮，文字在左、右侧一个深绿右向箭头（带硬阴影）。
+   margin:0 必须写 —— .death-continue 自带 margin-top:20px，会把按钮压到玩家名下面去。 */
 #connectBtn {
-  padding: 10px 44px; font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800;
-  font-size: 20px; line-height: 1;
-  color: #fff; -webkit-text-stroke: 1px #000; paint-order: stroke fill;
-  background: #2fc47a; border: 4px solid #1ea761; border-radius: 8px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0; padding: 6px 12px 6px 16px;
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800;
+  font-size: 17px; line-height: 1;
+  color: #fff; -webkit-text-stroke: 1px #06341d; paint-order: stroke fill;
+  background: #2fc47a; border: 3px solid #1a8a52; border-radius: 6px; cursor: pointer;
+  box-shadow: 0 3px 0 #14663c;
   animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both;
   transition: transform .15s ease, background .15s ease;
 }
+/* 右侧箭头：用纯色边框拼的三角形，深绿 + 投影，不用渐变 */
+#connectBtn i {
+  display: block; width: 0; height: 0;
+  border-left: 13px solid #16794a;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  filter: drop-shadow(2px 1px 0 rgba(0, 0, 0, .22));
+}
 #connectBtn:hover { background: #45d68d; transform: scale(1.06); }
 #connectBtn:active { transform: scale(.96); }
+/* 按钮由代码自动 focus（为了回车能直接点），浏览器默认的焦点环是白+黑双色描边，
+   会把参考图那种干净的绿钮糊掉一圈，这里去掉；它是页面上唯一的操作，不靠焦点环辨识。 */
+#connectBtn:focus { outline: none; }
 @keyframes connect-btn-in {
   0% { transform: scale(.15); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
@@ -746,7 +800,7 @@ body {
 /* ---- 强制换行：任何长度都不许撑破左右边界 ---- */
 .chat-line { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .chat-tag  { color: #ffffff; font-weight: 700; margin-right: 2px; }   /* 频道前缀：白字（notice2.PNG） */
-.chat-name { color: #FFE763; font-weight: 700; margin-right: 3px; }   /* 玩家名：黄字 */
+.chat-name { color: #ffffff; font-weight: 700; margin-right: 3px; }  /* 玩家名：默认白字，只有自己黄字（见 chat.js _line） */
 .chat-text { color: #ffffff; }
 /* 文字统一黑色描边（与画面内 canvas 的 strokeText 同款：黑边、圆角连接、填充在上） */
 .chat-tag, .chat-name, .chat-text, .chat-sys {
@@ -902,3 +956,223 @@ body.touch-ui .chat-float { max-width: 46vw; }
   #f3 { font-size: 11px; gap: 12px; flex-wrap: wrap; }
   #f3 .f3-col { min-width: 44vw; }
 }
+/* ============================================================================
+   账户窗口（左上角红色齿轮按钮）
+   主色取按钮图标 btn-cog-red.svg 的红 #B24949，描边按既有规则 darken 0.18 = #8F3A3A。
+   全部纯色，无渐变（项目硬规则）。
+   ============================================================================ */
+#accBtn { width: 45.36px; height: 45.36px; }
+#account {
+  left: 16px; top: 64px; bottom: auto;
+  width: 430px; min-height: 0; max-height: 520px;
+  background: #B24949; border-color: #8F3A3A;
+}
+#account .set-tab.on { background: #fefefe; color: #8F3A3A; }
+#account .win-body { display: flex; flex-direction: column; gap: 8px; }
+
+/* 已登录身份卡 */
+.acc-card {
+  display: flex; align-items: center; gap: 12px;
+  background: rgba(0, 0, 0, .18); border: 2px solid rgba(0, 0, 0, .25);
+  border-radius: 6px; padding: 12px 14px;
+}
+.acc-check {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%;
+  background: #3ecf5b; border: 2px solid #2a9e43; color: #fff;
+  font: 700 20px/30px 'Ubuntu', sans-serif; text-align: center;
+}
+.acc-main { min-width: 0; }
+.acc-name {
+  font: 700 24px/1.15 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.4px #000; paint-order: stroke fill; word-break: break-all;
+}
+.acc-meta { font: 600 12px/1.4 'Ubuntu', sans-serif; color: #fff; opacity: .92; margin-top: 2px; }
+.acc-badge {
+  display: inline-block; margin-top: 6px; padding: 1px 8px; border-radius: 4px;
+  background: #ffd43b; color: #3b2b00; font: 700 11px/1.6 'Ubuntu', sans-serif;
+  -webkit-text-stroke: 0;
+}
+
+/* 游客提示 */
+.acc-guest {
+  background: rgba(0, 0, 0, .16); border-radius: 6px; padding: 10px 12px;
+  font: 500 12px/1.5 'Ubuntu', sans-serif; color: #fff;
+}
+.acc-guest b { font-size: 14px; font-weight: 800; }
+
+/* 表单 */
+.acc-field { display: flex; flex-direction: column; gap: 4px; font: 700 12px/1.2 'Ubuntu', sans-serif; color: #fff; }
+.acc-field input {
+  font: 600 14px/1.2 'Ubuntu', sans-serif; padding: 7px 9px; border-radius: 4px;
+  border: 2px solid #6f2b2b; background: #fdfdfd; color: #2b2b2b;
+  -webkit-text-stroke: 0; outline: none;
+}
+.acc-field input.big { font-size: 20px; padding: 10px 12px; letter-spacing: .4px; }
+.acc-field input:focus { border-color: #ffd43b; }
+.acc-warn { font: 700 12px/1.45 'Ubuntu', sans-serif; color: #ffe066; }
+
+/* 按钮 */
+.acc-btn {
+  font: 700 14px/1 'Ubuntu', sans-serif; padding: 9px 14px; border-radius: 4px;
+  border: 2px solid #6f2b2b; background: #e8e8e8; color: #2b2b2b;
+  -webkit-text-stroke: 0; cursor: pointer; transition: filter .12s ease, transform .12s ease;
+}
+.acc-btn:hover { filter: brightness(1.06); }
+.acc-btn:active { transform: scale(.98); }
+.acc-btn:disabled { opacity: .55; cursor: default; }
+.acc-btn.sm { font-size: 12px; padding: 6px 10px; }
+.acc-btn.danger { background: #d9483f; color: #fff; border-color: #8f2a24; }
+
+.acc-msg { min-height: 16px; font: 600 12px/1.3 'Ubuntu', sans-serif; color: #fff; }
+.acc-msg.err { color: #ffd7d3; font-weight: 800; }
+.acc-msg.ok { color: #d8ffd8; font-weight: 800; }
+
+/* 管理面板 */
+.acc-toolbar { display: flex; gap: 6px; }
+.acc-toolbar input {
+  flex: 1 1 auto; font: 600 12px/1.2 'Ubuntu', sans-serif; padding: 6px 8px;
+  border-radius: 4px; border: 2px solid #6f2b2b; background: #fdfdfd; color: #2b2b2b;
+  -webkit-text-stroke: 0; outline: none;
+}
+.acc-total { font: 600 11px/1.3 'Ubuntu', sans-serif; color: #fff; opacity: .9; }
+.acc-list {
+  max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+  scrollbar-width: thin;
+}
+.acc-item {
+  display: grid; grid-template-columns: 52px 1fr 42px 10px; align-items: center; gap: 6px;
+  text-align: left; padding: 5px 8px; border: none; border-radius: 4px;
+  background: rgba(0, 0, 0, .14); color: #fff; font: 600 12px/1.2 'Ubuntu', sans-serif;
+  cursor: pointer;
+}
+.acc-item.on { background: rgba(255, 255, 255, .28); }
+.acc-item-id { font-weight: 800; opacity: .85; }
+.acc-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-item-tag { font-size: 10px; opacity: .8; }
+.acc-item-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b6b6b; }
+.acc-item-dot.on { background: #3ecf5b; }
+
+.acc-detail {
+  border-top: 2px solid rgba(0, 0, 0, .25); padding-top: 8px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.acc-dhead { display: flex; align-items: center; gap: 6px; font: 600 13px/1.2 'Ubuntu', sans-serif; color: #fff; }
+.acc-on { font: 800 11px/1.5 'Ubuntu', sans-serif; color: #0b3; background: #d8ffd8; border-radius: 3px; padding: 0 5px; }
+.acc-grid { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.acc-grid label { display: flex; gap: 4px; align-items: center; font: 700 12px/1 'Ubuntu', sans-serif; color: #fff; }
+.acc-grid input, .acc-grid select {
+  font: 600 12px/1.2 'Ubuntu', sans-serif; padding: 5px 6px; border-radius: 4px;
+  border: 2px solid #6f2b2b; background: #fdfdfd; color: #2b2b2b; -webkit-text-stroke: 0;
+}
+.acc-grid input[type="number"] { width: 68px; }
+.acc-sub { font: 800 12px/1 'Ubuntu', sans-serif; color: #fff; opacity: .9; margin-top: 2px; }
+.acc-inv { display: flex; flex-wrap: wrap; gap: 4px; max-height: 66px; overflow-y: auto; }
+.acc-chip {
+  font: 600 11px/1.5 'Ubuntu', sans-serif; background: rgba(0, 0, 0, .2);
+  border-radius: 3px; padding: 1px 6px; color: #fff;
+}
+
+/* ============================================================================
+   管理端「玩家详情」大弹窗（js/ui/admin-modal.js）
+   · 独立于 .window 的互斥体系：自己挂在 body 上，打开它不关别的窗口，关别的窗口也不影响它。
+   · 淡灰色蒙版铺满其余区域并吃掉所有点击，只有右上角 ✕ 能关。
+   · 允许叠加：每层 .amodal-wrap 的 z-index 由 JS 递增（700, 701, …）。
+   · 主色沿用账户窗口的红 #B24949 / #8F3A3A，面板底色用中性深灰让卡面跳出来。
+   · 全部纯色，无渐变（项目硬规则）。
+   ============================================================================ */
+.amodal-wrap {
+  position: fixed; inset: 0; z-index: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.amodal-mask {
+  position: absolute; inset: 0;
+  background: rgba(150, 154, 160, .45);   /* 淡灰色蒙版：还能看见底下的画面，但明显被压了一层 */
+}
+.amodal {
+  position: relative;
+  width: min(1080px, 94vw); height: min(680px, 88vh);
+  display: flex; flex-direction: column;
+  background: #2f333a; border: 4px solid #1e2126; border-radius: 6px;
+  box-shadow: 0 14px 42px rgba(0, 0, 0, .5);
+}
+.amodal-head {
+  position: relative; flex: 0 0 auto;
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 44px 9px 14px;
+  background: #B24949; border-bottom: 3px solid #8F3A3A; border-radius: 2px 2px 0 0;
+}
+.amodal-name {
+  font: 700 19px/1.1 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.4px #000; paint-order: stroke fill;
+  max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.amodal-head .acc-item-id { color: #fff; opacity: .9; font: 700 12px/1.2 'Ubuntu', sans-serif; }
+.amodal-head .acc-item-tag { color: #fff; opacity: .85; }
+.amodal-online {
+  display: none; font: 800 11px/1.6 'Ubuntu', sans-serif;
+  color: #0b3; background: #d8ffd8; border-radius: 3px; padding: 0 6px;
+}
+.amodal-online.on { display: inline-block; }
+.amodal-x {
+  position: absolute; top: 50%; right: 10px; margin-top: -10px;
+  width: 20px; height: 20px;
+}
+.amodal-body {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: 268px .9fr 1.25fr; gap: 10px;
+  padding: 12px;
+}
+.amodal-col {
+  min-height: 0; display: flex; flex-direction: column;
+  background: rgba(255, 255, 255, .055);
+  border: 2px solid rgba(0, 0, 0, .38); border-radius: 5px;
+  padding: 8px;
+}
+.amodal-colhead {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  margin-bottom: 7px; font: 800 13px/1.2 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.3px #000; paint-order: stroke fill;
+}
+.amodal-bagcount { font: 600 11px/1.2 'Ubuntu', sans-serif; opacity: .8; -webkit-text-stroke: 0; }
+.amodal-grid {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px;
+  padding: 2px; scrollbar-width: thin;
+}
+.amodal-cell { position: relative; width: 58px; height: 58px; border-radius: 8px; cursor: pointer; }
+.amodal-cell .card { border-radius: 5.88%; }
+.amodal-cell:hover { outline: 2px solid rgba(255, 255, 255, .55); outline-offset: 1px; }
+/* 拖动经过的目标栏：整栏描边高亮，比逐格高亮更容易判断落点 */
+.amodal-col.amodal-drop { border-color: #ffd43b; background: rgba(255, 212, 59, .12); }
+/* 拖动幽灵：跟手、不参与命中测试（否则 elementFromPoint 永远只取到它自己） */
+.amodal-ghost {
+  position: fixed; left: 0; top: 0; z-index: 900;
+  width: 58px; height: 58px; transform: translate(-50%, -50%);
+  pointer-events: none; opacity: .92;
+}
+.amodal-wrap.amodal-dragging, .amodal-wrap.amodal-dragging * { cursor: grabbing; }
+.amodal-rars { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px; }
+.amodal-rar {
+  font: 800 11px/1 'Ubuntu', sans-serif; padding: 3px 6px; border-radius: 3px;
+  border: 2px solid rgba(0, 0, 0, .4); background: rgba(255, 255, 255, .08); cursor: pointer;
+}
+.amodal-rar:hover { background: rgba(255, 255, 255, .2); }
+.amodal-rar.on { background: #fefefe; }
+.amodal-search {
+  margin-left: auto; width: 132px;
+  font: 600 11px/1.2 'Ubuntu', sans-serif; padding: 3px 6px;
+  border-radius: 3px; border: 2px solid #6f2b2b; background: #fdfdfd; color: #2b2b2b;
+  -webkit-text-stroke: 0; outline: none;
+}
+.amodal-search:focus { border-color: #ffd43b; }
+.amodal-info .acc-grid { gap: 6px; }
+.amodal-info .amodal-form { flex-wrap: nowrap; }
+.amodal-info .amodal-form input { width: 62px; }
+.amodal-info .amodal-pass { flex: 1 1 auto; min-width: 0; width: auto; }
+.amodal-msg { min-height: 16px; }
+/* 窄屏（平板/小窗）：三栏塞不下就把账户信息提到最上面占满一行 */
+@media (max-width: 900px) {
+  .amodal-body { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; }
+  .amodal-info { grid-column: 1 / -1; }
+}
+.amodal-clearbag { margin-left: auto; padding: 3px 8px; font-size: 11px; }

@@ -310,6 +310,9 @@ class Player {
       this.corpseT += dt;
       // 死亡瞬间放出的花瓣退场实体继续播完渐隐（0.1s）
       this.petalExit.sweep(dt);
+      // 血条平滑也要继续推进：否则 dispHp/ghostHp 停在死前那一刻，
+      // 左上角状态框会一直挂着一条灰条（血量其实是 0，条应该是空的）。
+      this._tickHpBar(dt);
       return;
     }
     // 花瓣退场表始终推进（换装/碎裂的实体在播完前仍需计时）
@@ -1880,7 +1883,8 @@ class Player {
     }
     // 花朵血条：仅在非满血时显示（0.3s 渐显 / 0.3s 渐隐）。
     // 粗细/长度与昆虫完全同一份数据（HPBAR_W/HPBAR_H）；不显示名称与稀有度。
-    if (this.hpBarA > 0.001) {
+    // 【只对自己生效】：别人头顶走恒显示名牌（drawRemotePlate），不在这里画。
+    if (!this.isRemote && this.hpBarA > 0.001) {
       const bw = HPBAR_W;
       const bh = HPBAR_H;
       const bx = this.x - bw / 2, barY = this.y + R + 7;
@@ -1897,6 +1901,102 @@ class Player {
       });
       ctx.restore();
     }
+  }
+
+  // ---------------- 别人头顶名牌（自己视角） ----------------
+  // 与生物 classic 名牌【同款恒显示】：名称(上) + 血条(中) + 等级(下)。
+  // 尺寸 / 字号 / 描边全部沿用 Mob.draw 的同一套公式（HPBAR_W/HPBAR_H + fs），
+  // 只有两处不同：① 名称是玩家名 ② 血条下方那行不再是稀有度，而是 "Lv. n"，
+  // 颜色取对方【当前装备的最高稀有度】并快速平滑过渡（见 _tickPlateColor）。
+  // 自己头顶不画这个：本地玩家仍走 draw() 里的惰性血条（hpBarA 渐显/渐隐）。
+  drawRemotePlate(ctx) {
+    const show = (typeof Settings === 'undefined') || Settings.get('showMobHpBar') !== false;
+    if (!show || this.dead || this.burrowT > 0) return;   // 遁地 = 隐身，名牌一起收
+    const fs = 12.6 * 0.6 * 1.2;                          // 与 Mob.draw 完全同一字号
+    const bh = HPBAR_H;
+    const bodyBottom = this.y + this.r * 1.2;             // 脸的实际底边（draw 里 R = r × 1.2）
+    const nameY = bodyBottom + fs * 1.05;
+    const barY = nameY + fs * 0.34;
+    const lvY = barY + bh + fs * 1.0;
+    const lvTxt = (typeof I18N !== 'undefined')
+      ? I18N.tf('UI/Level/Short', { 0: this.level || 1 })
+      : ('Lv' + (this.level || 1));
+
+    ctx.save();
+    ctx.font = `800 ${fs.toFixed(1)}px ${CardRenderer.FONT}`;
+    // 血条宽度按两端文字自动放宽（规则见 render/hp-bar.js 的 plateBarWidth）：
+    // 上边一行只有玩家名、下边一行只有等级 —— 两行分开判定，上下之间没有间距要求。
+    // 名字与等级都不常变，按字符串签名缓存，避免每帧 measureText。
+    const sig = (this.name || '') + '|' + lvTxt;
+    if (this._plateSig !== sig) {
+      this._plateSig = sig;
+      this._plateW = plateBarWidth(ctx, {
+        base: HPBAR_W,
+        rows: [
+          { left: this.name || '', right: '' },
+          { left: '', right: lvTxt }
+        ],
+        stroke: fs * 0.16
+      });
+    }
+    const bw = this._plateW || HPBAR_W;
+    const bx = this.x - bw / 2, br = this.x + bw / 2;
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    ctx.lineWidth = fs * 0.16;
+    ctx.strokeStyle = '#000';
+
+    // 名称（白色，左对齐到血条左端）
+    if (this.name) {
+      ctx.textAlign = 'left';
+      ctx.strokeText(this.name, bx, nameY);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(this.name, bx, nameY);
+    }
+
+    // 血条：与生物/状态框共用 render/hp-bar.js；灰残影由 _tickHpBar 平滑推进
+    const dRatio = clamp((this.dispHp == null ? this.hp : this.dispHp) / this.maxHp, 0, 1);
+    const gRatio = clamp((this.ghostHp == null ? this.hp : this.ghostHp) / this.maxHp, 0, 1);
+    drawHpBar(ctx, {
+      x: bx, y: barY, w: bw, h: bh, radius: Math.min(bh / 2, 6),
+      ratio: dRatio, ghost: gRatio, invulnA: this.invulnA || 0,
+      back: 'rgba(0,0,0,0.55)'
+    });
+
+    // 等级（右对齐到血条右端），颜色 = 对方装备的最高稀有度色
+    ctx.textAlign = 'right';
+    ctx.lineWidth = fs * 0.16;
+    ctx.strokeText(lvTxt, br, lvY);
+    ctx.fillStyle = this._plateHex || '#7EEF6D';
+    ctx.fillText(lvTxt, br, lvY);
+    ctx.restore();
+  }
+
+  // 名牌文字颜色的目标值 = 当前装备里最高的那档稀有度的本色（纯色表 RARITIES）。
+  // 每帧重算：对方换装 -> 快照换 slots -> 目标色立刻变，不需要额外的通知通道。
+  _plateTargetHex() {
+    const order = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER : null;
+    let best = -1;
+    for (const c of this.slots || []) {
+      if (!c || !c.rarity || !order) continue;
+      const i = order.indexOf(c.rarity);
+      if (i > best) best = i;
+    }
+    const key = (order && best >= 0) ? order[best] : 'common';
+    return (typeof RARITIES !== 'undefined' && RARITIES[key]) ? RARITIES[key].color : '#7EEF6D';
+  }
+
+  // 颜色过渡：显示色按指数阻尼快速追上目标色（rate 16 ≈ 0.15s 到位）。
+  // 与中毒脸色同一个做法（lerpHex 逐通道插值），不引入第二种颜色工具。
+  _tickPlateColor(dt) {
+    const target = this._plateTargetHex();
+    if (!this._plateHex) { this._plateHex = target; return; }
+    if (this._plateHex === target) return;
+    const k = 1 - Math.exp(-16 * Math.max(0, dt || 0.016));
+    if (!(k > 0)) return;
+    const next = lerpHex(this._plateHex, target, k);
+    // 逐通道取整会让最后几级永远追不上：这一帧完全没有位移就说明已经收敛，直接吸附。
+    this._plateHex = (next === this._plateHex) ? target : next;
   }
 
   // 死亡本体：随机旋转一个角度后保持不动；叉叉眼 + 哭脸嘴（配色与存活时一致）

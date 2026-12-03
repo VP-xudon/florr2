@@ -3,6 +3,11 @@
 // 聊天上行广播、收件人过滤、玩家名匹配、斜杠指令（/tp /give /summon /speed …）、原地复活、合成播报。
 // 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
 
+// 只有管理员能用的指令。客户端也会拦（提示里根本不列出来），但真正的闸门在这里：
+// 改过的客户端照样能发这条上行消息，服务端必须自己判权限。
+const ADMIN_COMMANDS = new Set(['/init', '/speed', '/rot-speed', '/summon', '/kill', '/kill-mob',
+  '/reload', '/resphere', '/tp', '/give']);
+
 const ChatServerSystem = {
 // 全服公告：合成出 Super / Eternal 成品。
 // 文案与配色都由服务端给（客户端只负责显示）：A/An <rarity> <petal> has been crafted by <player>!
@@ -27,12 +32,19 @@ _announceCraft(typeKey, rarity, sess) {
 
 // ---- 聊天：服务器全局设定。按频道路由；Local 只投给半径内的接收者。 ----
 // 半径内没有其他接收者 -> 以系统名义私信发送者一条红字（Chat/Alone）。
-sendChat(channel, text, sessId) {
+// whisper：target 非空时只投给该玩家 + 回显发送者（别人一条都收不到）。
+sendChat(channel, text, sessId, target) {
   const sess = this.session(sessId);
   const p = sess && sess.player;
   const name = p ? p.name : 'Guest';
   // 指令：以 / 开头视为指令，不进入普通聊天（类型不匹配等一律走 i18n 系统提示）
   if (text && typeof text === 'string' && text[0] === '/') { this._handleCommand(text, channel, sess); return; }
+  // global / map 是管理员频道：普通玩家不能往全服/整图喊话
+  if ((channel === 'global' || channel === 'map') && !this.isAdminSess(sessId)) {
+    this._event(sess, { kind: 'sys', channel, text: 'Chat/CommandError/NoPermission' });
+    return;
+  }
+  if (channel === 'whisper') { this._sendWhisper(sess, name, target, text); return; }
   // 全局频道：所有人都能收到；Local 频道只按“周围有没有人”判定是否提示无人应答。
   const heard = this._recipients(channel, p).length;
   // sid = 说话者的会话 id：客户端据此把"头顶气泡"挂到对应玩家身上（别人的气泡也要跟人走）。
@@ -41,6 +53,34 @@ sendChat(channel, text, sessId) {
   if (heard === 0) {
     this._event(sess, { kind: 'sys', channel, text: 'Chat/Alone' });
   }
+},
+
+// 密语：目标必须在线（玩家名匹配走全量会话，不受视野限制）。
+//   收到方向 = { kind:'whisper', from }；发出方向回显 = { kind:'whisper', target }。
+_sendWhisper(sess, name, target, text) {
+  const to = this._matchPlayer(target);
+  if (!to) {
+    this._event(sess, { kind: 'sys', channel: 'whisper', text: 'Chat/CommandError/WhisperTargetNotFound' });
+    return;
+  }
+  if (sess && to === sess.player) {
+    this._event(sess, { kind: 'sys', channel: 'whisper', text: 'Chat/CommandError/WhisperSelf' });
+    return;
+  }
+  const tsess = this._sessionOfPlayer(to);
+  if (!tsess) {
+    this._event(sess, { kind: 'sys', channel: 'whisper', text: 'Chat/CommandError/WhisperTargetNotConnected' });
+    return;
+  }
+  this._event(tsess, { kind: 'whisper', channel: 'whisper', from: name, text });
+  this._event(sess, { kind: 'whisper', channel: 'whisper', target: to.name, text });
+},
+
+// 某个玩家权威副本所属的会话（密语投递用）
+_sessionOfPlayer(p) {
+  if (!p) return null;
+  for (const s of this.sessions.values()) if (s.player === p) return s;
+  return null;
 },
 
 // 该频道里除发送者以外的接收者（多人会话 = 其它玩家）。
@@ -76,6 +116,10 @@ _handleCommand(raw, channel, sess) {
   if (!p) return;
   const parts = String(raw).trim().split(/\s+/).filter(Boolean);
   const cmd = (parts[0] || '').toLowerCase();
+  if (ADMIN_COMMANDS.has(cmd) && !this.isAdminSess(sess.id)) {
+    this._event(sess, { kind: 'sys', channel, text: 'Chat/CommandError/NoPermission' });
+    return;
+  }
   if (cmd === '/init') {
     // /init <map>：按地图生成表把全图一次性铺满，之后由 tick 维持
     const res = this.initMap(parts[1]);

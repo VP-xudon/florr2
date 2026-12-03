@@ -19,6 +19,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
+const { AccountStore, chooseDbPath } = require('./server/db');
+const { AccountApi } = require('./server/api');
 
 const ROOT = __dirname;
 const SNAP_DT = 0.04;          // 25Hz 快照（与 sim/constants.js 的 SNAP_HZ 同频）
@@ -29,13 +31,38 @@ const MAX_PLAYERS = 32;
 function parseArgs(argv) {
   let port = 8080;
   let host = '0.0.0.0';
+  const out = {
+    port, host,
+    db: null,             // --db <path>：跳过首次询问直接指定数据库
+    adminPass: null,      // --admin-pass <pass>：设置/重置内置管理员密码
+    noRestart: false,     // --no-restart：备份后不自重启（交给进程管理器）
+    backupAt: '02:30',    // 每日备份 + 重启的时刻（北京时间）
+    backupKeep: 14,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--port' || a === '-p') port = parseInt(argv[++i], 10);
-    else if (a === '--host') host = argv[++i];
-    else if (/^\d+$/.test(a)) port = parseInt(a, 10);
+    if (a === '--port' || a === '-p') out.port = parseInt(argv[++i], 10);
+    else if (a === '--host') out.host = argv[++i];
+    else if (a === '--db') out.db = argv[++i];
+    // 密码参数的值不能以 '-' 开头：否则 `--admin-pass --port 9000` 会把下一个开关当成密码吞掉。
+    // --reset-admin-pass 允许不带值（随机生成一串）。
+    else if (a === '--admin-pass') {
+      const next = argv[i + 1];
+      if (next && next[0] !== '-') { out.adminPass = next; i++; }
+    }
+    else if (a === '--reset-admin-pass') {
+      const next = argv[i + 1];
+      if (next && next[0] !== '-') { out.adminPass = next; i++; }
+      out.resetAdmin = true;
+    }
+    else if (a === '--no-restart') out.noRestart = true;
+    else if (a === '--backup-at') out.backupAt = argv[++i] || out.backupAt;
+    else if (a === '--backup-keep') out.backupKeep = parseInt(argv[++i], 10) || out.backupKeep;
+    else if (/^\d+$/.test(a)) out.port = parseInt(a, 10);
   }
-  return { port: Number.isFinite(port) ? port : 8080, host: host || '0.0.0.0' };
+  if (!Number.isFinite(out.port)) out.port = 8080;
+  if (!out.host) out.host = '0.0.0.0';
+  return out;
 }
 
 // ---------------- 静态文件 ----------------
@@ -62,6 +89,53 @@ const MIME = {
   '.md': 'text/plain; charset=utf-8',
 };
 
+// 静态托管的黑名单：这些路径**永远不对外**。
+// 少了这道闸，`GET /data/online.db` 就能把整个账户库（密码哈希 + 全部 key 哈希 +
+// 每个人的背包存档）原样下载走 —— 这是最严重的一类事故，必须挡在路径解析这一层。
+const DENY_DIRS = new Set(['data', 'dev', 'docs', 'server', 'scripts', 'tools', 'node_modules']);
+const DENY_EXT = new Set(['.db', '.sqlite', '.sqlite3', '.log', '.pem', '.key', '.env', '.bak']);
+
+function denyRelPath(rel) {
+  for (const seg of rel.split('/')) {
+    if (!seg) continue;
+    if (seg[0] === '.') return true;                 // .git / .workbuddy-ai / .codebuddy / .env
+    if (DENY_DIRS.has(seg.toLowerCase())) return true;
+  }
+  if (DENY_EXT.has(path.extname(rel).toLowerCase())) return true;
+  // SQLite 旁路文件：online.db-wal / online.db-shm（extname 只看最后一个点，挡不住）
+  if (/\.(db|sqlite3?)(-(wal|shm|journal))?$/i.test(rel)) return true;
+  return false;
+}
+
+// 统一安全响应头。CSP 里 Google Fonts 是唯一的外部来源（index.html 的字体）。
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com",
+  "worker-src 'self' blob:",
+  "child-src 'self' blob:",
+  "media-src 'self' data: blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function securityHeaders() {
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Security-Policy': CSP,
+  };
+}
+
 function serveStatic(req, res) {
   let p;
   try {
@@ -70,7 +144,13 @@ function serveStatic(req, res) {
     res.writeHead(400); res.end('Bad Request'); return;
   }
   if (p.endsWith('/')) p += 'index.html';
-  const file = path.join(ROOT, path.normalize(p).replace(/^([/\\])+/, ''));
+  const rel = path.normalize(p).replace(/^([/\\])+/, '').split(path.sep).join('/');
+  if (denyRelPath(rel)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden');
+    return;
+  }
+  const file = path.join(ROOT, rel);
   // 目录穿越防护：解析后的路径必须仍在项目根目录里
   if (!file.startsWith(ROOT + path.sep) && file !== ROOT) {
     res.writeHead(403); res.end('Forbidden'); return;
@@ -82,11 +162,11 @@ function serveStatic(req, res) {
       return;
     }
     const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    res.writeHead(200, {
+    res.writeHead(200, Object.assign({
       'Content-Type': type,
       'Content-Length': st.size,
       'Cache-Control': 'no-cache',
-    });
+    }, securityHeaders()));
     if (req.method === 'HEAD') { res.end(); return; }
     fs.createReadStream(file).pipe(res);
   });
@@ -293,6 +373,7 @@ const WORLD_SCRIPTS = [
   'js/net/combat.js',
   'js/net/ant.js',
   'js/net/session.js',
+  'js/net/account.js',
   'js/net/snapshot.js',
   'js/net/world.js',
   'js/net/sys.js',
@@ -460,7 +541,23 @@ class WSConn {
 
 // ---------------- 启动 ----------------
 async function main() {
-  const { port, host } = parseArgs(process.argv.slice(2));
+  const args = parseArgs(process.argv.slice(2));
+  const { port, host } = args;
+
+  // ---- 账户数据库：必须在加载世界之前打开（路径不对要立刻失败，而不是跑起来才炸）----
+  const dbFile = await chooseDbPath({ file: args.db, defaultPath: path.join(ROOT, 'data', 'online.db') });
+  // 数据库目录可能被 --db / FLORR_DATA_DIR 指到项目里的任意子目录：
+  // 静态托管必须跟着把它挡掉（默认的 data/ 本来就在黑名单里）。
+  {
+    const rel = path.relative(ROOT, path.dirname(dbFile));
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      const seg = rel.split(path.sep)[0];
+      if (seg) DENY_DIRS.add(seg.toLowerCase());
+    }
+  }
+  const store = new AccountStore(dbFile).open({ adminPass: args.adminPass, resetAdmin: args.resetAdmin });
+  console.log('[db] 数据库：' + dbFile + '（' + store.stats().guests + ' 游客 / ' + store.stats().users + ' 正式账户）');
+
   console.log('[server] 加载世界模块…');
   const { ctx, sandbox } = loadWorld();
   const garden = await vm.runInContext('loadGardenData()', ctx);
@@ -469,6 +566,10 @@ async function main() {
   await vm.runInContext('CRB.loadAll()', ctx);
   vm.runInContext('window.__srv = new LocalServer()', ctx);
   const srv = vm.runInContext('window.__srv', ctx);
+  srv.accountsEnabled = true;      // 接上账户库：权限只看账户上的 is_admin（单机模式没有这一行）
+  // 库 -> 世界：profile 请求要能读到库里的权威状态；markDirty 要能立刻写穿。
+  srv.loadAccountState = (id) => store.loadState(id);
+  srv.flushDirty = flushDirty;
   srv.attach(map, null);
   // 预生成世界：首次入服会同步铺满全图（1~2s+），放在启动阶段做，
   // 否则第一个玩家会卡在“Connecting”上，甚至被客户端 4s 握手超时误判成连不上。
@@ -476,11 +577,109 @@ async function main() {
   srv.removeSession(0);
   console.log('[server] 世界就绪：' + (map.name || 'map') + '，' + (map.spawnZones || []).length + ' 个生成区');
 
-  const server = http.createServer(serveStatic);
-
   // 每个 WebSocket 连接 = 一个会话（一个玩家）
-  const clients = new Map();      // conn -> { id, session }
+  const clients = new Map();      // conn -> { id, session, accountId }
   let nextSessId = 1;
+
+  // 会话 -> 连接（踢人/推刷新用）
+  const connOfAccount = (accountId) => {
+    for (const [conn, st] of clients) if (st.accountId === accountId && st.id != null) return conn;
+    return null;
+  };
+
+  // ---- 账户 HTTP 接口 ----
+  const api = new AccountApi({
+    store,
+    isOnline: (id) => !!connOfAccount(id),
+    // 踢下线：先发一条明确的 kick（客户端据此重新加载），再关连接。
+    kick: (id) => {
+      const conn = connOfAccount(id);
+      if (!conn) return;
+      try { conn.send({ t: 'kick', reason: 'account' }); } catch (e) { /* ignore */ }
+      setTimeout(() => { try { conn.close(4001, 'account'); } catch (e) { /* ignore */ } }, 50);
+    },
+    // 管理端要改这个账户的持久数据：先把在线会话的实时进度写回库，
+    // 否则管理员改完之后，下一次 flush 会用会话里的旧值把这次修改冲掉。
+    flush: (id) => { flushAccountSessions(id); },
+    // 库改完了：把权威状态灌回在线会话，再让客户端重拉一次。
+    // 只发 profileChanged 不灌会话的话，客户端拉到的还是旧数据（会话才是权威源）。
+    sync: (id) => { reloadAccountState(id, '管理端改库'); },
+    log: (m) => console.log(m),
+  });
+
+  // 把一个会话的当前状态写回它的账户（没有账户的匿名会话直接跳过）。
+  // 带 rev 乐观锁：库里的 rev 与会话记的不一致 = 库被外部改过（管理端 / 手工 SQL /
+  // 另一个进程），此时库是唯一权威 —— 丢弃会话里的旧值、用库重灌，绝不覆盖别人的修改。
+  function flushSession(sessId, accountId) {
+    if (!accountId || sessId == null) return false;
+    const s = srv.session(sessId);
+    const snap = srv.serializeSession(sessId);
+    if (!snap) return false;
+    const res = store.saveState(accountId, snap.state, snap.level, snap.xp, s ? s.stateRev : undefined);
+    if (res.ok) {
+      if (s) { s.stateRev = res.rev; s.dirty = false; }
+      return true;
+    }
+    if (res.conflict) reloadAccountState(accountId, 'rev 冲突');
+    return false;
+  }
+
+  // 库 -> 在线会话：库被外部改过时用它纠正内存副本，并让客户端重拉权威状态。
+  function reloadAccountState(accountId, why) {
+    const row = store.get(accountId);
+    if (!row) return;
+    const st = store.loadState(accountId);
+    for (const sess of srv.sessions.values()) {
+      if (sess.accountId !== accountId) continue;
+      srv.applyAccount(sess.id, Object.assign({}, row, {
+        state: st ? st.state : null,
+        level: st ? st.level : row.level,
+        xp: st ? st.xp : row.xp,
+        rev: st ? st.rev : 0,
+      }));
+      const conn = connOfAccount(accountId);
+      if (conn) { try { conn.send({ t: 'evt', ev: { kind: 'profileChanged' } }); } catch (e) { /* ignore */ } }
+    }
+    console.log('[db] 账户 #' + accountId + ' 的库已被外部修改（' + why + '），已按库覆盖在线会话');
+  }
+
+  // 写穿：markDirty 在同一个 tick 末尾调到这里。库里那份因此永远是最新的，
+  // 客户端拿到（以及 profile 读回来）的就是库里的那份，不存在"内存比库新"的窗口。
+  // 单条失败不能拖垮整个循环（脏标记留着，下一次再试）。
+  function flushDirty() {
+    for (const sess of srv.sessions.values()) {
+      if (!sess.dirty || !sess.accountId) continue;
+      try { flushSession(sess.id, sess.accountId); }
+      catch (e) { console.error('[db] 写穿失败 #' + sess.id + '：', e && e.stack || e); }
+    }
+  }
+
+  function flushAll() {
+    let n = 0;
+    for (const [conn, st] of clients) {
+      if (st.id == null || !st.accountId) continue;
+      try { if (flushSession(st.id, st.accountId)) n++; }
+      catch (e) { console.error('[db] 落库失败 #' + st.id + '：', e && e.stack || e); }
+    }
+    return n;
+  }
+
+  // 把这个账户所有在线会话的实时进度先落库（管理员改数据之前调用）。
+  function flushAccountSessions(accountId) {
+    for (const [conn, st] of clients) {
+      if (st.accountId !== accountId || st.id == null) continue;
+      flushSession(st.id, st.accountId);
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    api.handle(req, res, req.url).then((handled) => {
+      if (!handled) serveStatic(req, res);
+    }).catch((e) => {
+      console.error('[api] 未捕获异常：', e && e.stack || e);
+      if (!res.headersSent) { res.writeHead(500); res.end('Internal Error'); }
+    });
+  });
 
   // 上行装备只带 key/rarity：既接受完整卡（带 type 的本地对象），
   // 也接受客户端 WebSocketNet.send 已经瘦身过的 { key, rarity } ——
@@ -494,9 +693,24 @@ async function main() {
     });
   }
 
+  // 浏览器跨站防护：只接受同源握手。没有 Origin 的是脚本/机器人（没有浏览器凭据，
+  // 不存在"借用受害者身份"的问题），照常放行。
+  function originAllowed(req) {
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try {
+      return new URL(origin).host === String(req.headers.host || '');
+    } catch (e) { return false; }
+  }
+
   server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
+    if (!originAllowed(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     if (clients.size >= MAX_PLAYERS) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
@@ -510,12 +724,38 @@ async function main() {
       '\r\n'
     );
     const conn = new WSConn(socket);
-    const state = { id: null, session: null };
+    const state = { id: null, session: null, accountId: null };
     clients.set(conn, state);
+
+    // 每连接令牌桶：120 条/秒，突发 240。正常客户端上限是输入 60/s + 少量请求，
+    // 余量足够；超限的消息直接丢弃（不关连接，避免网络抖动误伤），
+    // 连续超限 600 次才判定为洪水并断开。
+    let tokens = 240, tokenAt = Date.now(), spam = 0;
+    const allow = (cost) => {
+      const now = Date.now();
+      tokens = Math.min(240, tokens + (now - tokenAt) / 1000 * 120);
+      tokenAt = now;
+      if (tokens < cost) { spam++; return false; }
+      tokens -= cost;
+      spam = 0;
+      return true;
+    };
+    // 聊天单独限速：8 条 / 10 秒（全局频道是广播，刷屏的代价由所有人承担）
+    let chatHits = [];
+    const chatAllowed = () => {
+      const now = Date.now();
+      chatHits = chatHits.filter((x) => now - x < 10000);
+      if (chatHits.length >= 8) return false;
+      chatHits.push(now);
+      return true;
+    };
+    const COST = { join: 5, input: 1, loadout: 1, chat: 3, respawn: 2, req: 3 };
 
     conn.onclose = () => {
       clients.delete(conn);
       if (state.id != null) {
+        // 掉线先落库：会话还会保留 30s 等重连，但这段时间进程崩了也不该丢进度
+        flushSession(state.id, state.accountId);
         // 掉线先保留会话（DETACH_GRACE 秒）：客户端带着旧 id 重连可以原地接上，
         // 玩家实体/背包/待合成全都不丢。超时才真正 removeSession（见 purgeDetached）。
         srv.detachSession(state.id);
@@ -529,34 +769,70 @@ async function main() {
       try { msg = JSON.parse(text); } catch (e) { return; }
       if (!msg || typeof msg !== 'object') return;
       const t = msg.t;
+      if (!allow(COST[t] || 1)) {
+        if (spam > 600) conn.close(4008, 'flood');
+        return;
+      }
 
       if (t === 'join') {
         if (state.id != null) return;      // 一个连接只加入一次
+        // 身份：浏览器本地生成的长 key（只存哈希）。没有 key 的连接照样能玩，
+        // 但拿不到任何账户数据、也没有管理员权限 —— 那是给脚本/机器人用的匿名会话。
+        const key = (typeof msg.key === 'string' && msg.key.length >= 16 && msg.key.length <= 200) ? msg.key : null;
+        const acc = key ? store.accountByKey(key) : null;
         const name = (msg.name && String(msg.name).slice(0, 24)) || null;
         const tpl = {
-          name: name || ('Guest #' + (1000 + Math.floor(Math.random() * 9000))),
-          maxHp: Number.isFinite(msg.maxHp) ? Math.min(msg.maxHp, 1e7) : undefined,
-          hp: Number.isFinite(msg.hp) ? Math.min(msg.hp, 1e7) : undefined,
+          name: (acc && acc.name) || name || ('Guest #' + (1000 + Math.floor(Math.random() * 9000))),
+          // 血量上限不接受客户端随便报：正常值 = 基础 100 + Soil 加成（很小）。
+          // 上限 1000 留足余量，同时挡掉"报到 1e7 就无敌"这种改包。
+          maxHp: Number.isFinite(msg.maxHp) ? Math.max(1, Math.min(msg.maxHp, 1000)) : undefined,
+          hp: Number.isFinite(msg.hp) ? Math.max(0, Math.min(msg.hp, 1000)) : undefined,
         };
         // 断线重连：带旧会话 id 回来且它还在保留期内 -> 原地接上（玩家实体还在，
-        // 名字/血量/背包/位置全不变）。接不上才新建会话。
+        // 名字/血量/背包/位置全不变）。校验两项：
+        //   ① 账户一致 —— 否则猜一个 id 就能顶掉别人的身体；
+        //   ② 会话凭证 —— id 是自增小整数，光靠它可枚举；凭证是每次入服新发的随机串。
         let sess = null;
         let resumed = false;
         if (msg.resume != null) {
-          sess = srv.reattachSession(msg.resume);
-          if (sess) resumed = true;
+          const cand = srv.session(msg.resume);
+          const sameOwner = cand && ((acc && cand.accountId === acc.id) || (!acc && !cand.accountId));
+          const tokenOk = !!(cand && cand.resumeToken && typeof msg.rt === 'string'
+            && msg.rt.length === cand.resumeToken.length
+            && crypto.timingSafeEqual(Buffer.from(msg.rt), Buffer.from(cand.resumeToken)));
+          if (sameOwner && tokenOk) {
+            sess = srv.reattachSession(msg.resume);
+            if (sess) resumed = true;
+          }
         }
         if (!sess) sess = srv.addSession(nextSessId++, tpl);
+        // 账户存档覆盖初始装备/背包/等级：客户端上报的初始状态一律不采信
+        if (acc && !resumed) {
+          const st = store.loadState(acc.id);
+          srv.applyAccount(sess.id, Object.assign({}, acc, {
+            state: st ? st.state : null,
+            level: st ? st.level : acc.level,
+            xp: st ? st.xp : acc.xp,
+            rev: st ? st.rev : 0,
+          }));
+          store.touch(acc.id);
+        }
         state.id = sess.id;
         state.session = sess;
+        state.accountId = acc ? acc.id : null;
+        // 每次入服重发一枚会话凭证（旧的自然作废）
+        sess.resumeToken = crypto.randomBytes(18).toString('base64url');
         conn.send({
           t: 'joined',
           id: sess.id,
           name: sess.name,
           resumed,
+          rt: sess.resumeToken,
+          account: acc ? { id: acc.id, name: acc.name, kind: acc.kind, isAdmin: !!acc.isAdmin } : null,
           players: srv.players.map((p) => ({ id: p.sess ? p.sess.id : null, name: p.name })),
         });
         console.log('[server] 玩家' + (resumed ? '重连接上' : '加入') + ' #' + sess.id + ' ' + sess.name
+          + (acc ? '（账户 #' + acc.id + (acc.isAdmin ? ' 管理员' : '') + '）' : '（匿名）')
           + '（在线 ' + clients.size + '）');
         return;
       }
@@ -568,11 +844,20 @@ async function main() {
           srv.applyInput(msg.input, sid);
           break;
         case 'loadout':
-          srv.syncLoadout(slimSlots(msg.slots), msg.hold, sid);
+          srv.syncLoadout(slimSlots(msg.slots), msg.hold, sid, slimSlots(msg.subSlots));
           break;
-        case 'chat':
-          srv.sendChat(msg.channel, msg.text, sid);
+        case 'chat': {
+          // 长度上限 200（与输入框 maxlength 一致）：全局频道是广播，
+          // 一条 2MB 的"聊天"就能把所有人的带宽和内存打爆。
+          if (typeof msg.text !== 'string' || !msg.text) break;
+          if (msg.text.length > 200) break;
+          if (msg.channel !== 'local' && msg.channel !== 'map'
+            && msg.channel !== 'global' && msg.channel !== 'whisper') break;
+          if (!chatAllowed()) break;
+          const target = (typeof msg.target === 'string') ? msg.target.slice(0, 32) : null;
+          srv.sendChat(msg.channel, msg.text, sid, target);
           break;
+        }
         case 'respawn':
           srv.requestRespawn(sid);
           break;
@@ -625,10 +910,96 @@ async function main() {
     }
   }, TICK_MS);
 
+  // ---- 落库：脏标记每秒写一次；另外每 15s 无条件写一次兜底（经验/等级只在战斗里变，
+  //      那里不一定记得标脏）。32 个在线玩家 = 每秒几十条 UPDATE，WAL 下开销可忽略。----
+  setInterval(() => {
+    for (const [conn, st] of clients) {
+      if (st.id == null || !st.accountId || conn.closed) continue;
+      const sess = srv.session(st.id);
+      if (sess && sess.dirty) flushSession(st.id, st.accountId);
+    }
+  }, 1000);
+  setInterval(() => { flushAll(); }, 15000);
+
+  // ---- 每日备份 + 自重启（默认北京时间 02:30）----
+  const backupDir = path.join(path.dirname(dbFile), 'backups');
+  const [bh, bm] = String(args.backupAt || '02:30').split(':').map((x) => parseInt(x, 10));
+  const backupH = Number.isFinite(bh) ? bh : 2;
+  const backupM = Number.isFinite(bm) ? bm : 30;
+  let lastBackupDay = '';
+  const beijing = () => {
+    const d = new Date(Date.now() + 8 * 3600 * 1000);   // 北京 = UTC+8（无夏令时）
+    return {
+      day: d.getUTCFullYear() + '-' + (d.getUTCMonth() + 1) + '-' + d.getUTCDate(),
+      h: d.getUTCHours(), m: d.getUTCMinutes(),
+    };
+  };
+  const canSelfRestart = !args.noRestart && !process.env.FLORR_NO_RESTART
+    && !process.env.pm_id && !process.env.PM2_HOME;
+  function restartSelf() {
+    if (!canSelfRestart) {
+      console.log('[server] 已关闭自重启（--no-restart / 进程管理器托管）：请由外部拉起进程。');
+      return;
+    }
+    try {
+      const { spawn } = require('child_process');
+      const child = spawn(process.execPath, process.argv.slice(1), {
+        cwd: process.cwd(), detached: true, stdio: 'inherit', env: process.env,
+      });
+      child.unref();
+      console.log('[server] 已拉起新进程（pid ' + child.pid + '），本进程退出。');
+    } catch (e) {
+      console.error('[server] 自重启失败：', e && e.message || e);
+    }
+  }
+  function doBackup(reason) {
+    try {
+      flushAll();
+      const r = store.backup(backupDir, args.backupKeep);
+      console.log('[db] 备份完成（' + reason + '）：' + r.file + '（' + Math.round(r.size / 1024) + ' KB）');
+      return true;
+    } catch (e) {
+      console.error('[db] 备份失败：', e && e.stack || e);
+      return false;
+    }
+  }
+  setInterval(() => {
+    const b = beijing();
+    if (b.day === lastBackupDay) return;
+    if (b.h !== backupH || b.m !== backupM) return;
+    lastBackupDay = b.day;
+    console.log('[db] 到达每日备份时刻（北京时间 ' + args.backupAt + '）');
+    doBackup('每日定时');
+    // 备份完成后重启：让内存状态（掉线会话、缓存）跟着归零，避免长期运行的缓慢漂移
+    setTimeout(() => {
+      flushAll();
+      api.close();
+      store.close();
+      restartSelf();
+      process.exit(0);
+    }, 1500);
+  }, 30 * 1000);
+
+  // ---- 关服：把在线玩家的状态全部落库再退出（Ctrl+C / kill / 容器停止）----
+  let closing = false;
+  function shutdown(sig) {
+    if (closing) return;
+    closing = true;
+    console.log('[server] 收到 ' + sig + '，正在保存玩家数据…');
+    try { const n = flushAll(); console.log('[db] 已保存 ' + n + ' 个在线账户'); } catch (e) { /* ignore */ }
+    try { api.close(); } catch (e) { /* ignore */ }
+    try { store.close(); } catch (e) { /* ignore */ }
+    process.exit(0);
+  }
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+
   server.listen(port, host, () => {
     console.log('[server] 服务已启动： http://localhost:' + port + '/');
     console.log('[server] 联机 WebSocket： ws://localhost:' + port + '/ws');
-    console.log('[server] 纯静态模式仍然可用： python -m http.server 8080');
+    console.log('[server] 每日备份时刻：北京时间 ' + args.backupAt + '（备份后自动重启'
+      + (canSelfRestart ? '' : '已关闭') + '）');
+    console.log('[server] 纯静态模式仍然可用： python -m http.server 8080（无账户/无数据库）');
   });
 }
 

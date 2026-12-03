@@ -510,14 +510,14 @@ Object.assign(UI, {
     // Enter 聊天热键：非输入态下按 Enter 进入聊天输入态。
     // 注意三点：
     //   ① 输入框自己处理 Enter/Esc（chat.js 内已 stopPropagation），这里只在非输入态生效；
-    //   ② 背包/图鉴开着时不抢 Enter，避免与界面冲突；
+    //   ② 任意窗口（背包/合成/图鉴/设置/账户）开着时不抢 Enter，避免把焦点从窗口里拽走；
     //   ③ 同时认 e.code 与 e.key，主键盘/小键盘 Enter 都覆盖。
     _initChatKeys() {
       window.addEventListener('keydown', (e) => {
         if (e.code !== 'Enter' && e.key !== 'Enter') return;
         if (typeof Chat === 'undefined' || Chat.inputMode) return;
-        if ((this.isBagVisible && this.isBagVisible()) ||
-            (this.isDexVisible && this.isDexVisible())) return;
+        if (isTypingTarget(e.target)) return;
+        if (this.isAnyWindowOpen && this.isAnyWindowOpen()) return;
         e.preventDefault();
         Chat.enter();
       });

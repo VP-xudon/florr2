@@ -446,6 +446,8 @@ const UI = {
       const k = e.key;
       if (k !== ' ' && k !== 'Spacebar' && k !== 'Enter') return;
       const a = document.activeElement;
+      // 输入框（账户 / 管理面板 / 聊天）里的空格与回车是正常打字与提交，不能吞
+      if (isTypingTarget(a)) return;
       if (!a || a === document.body || !a.closest || !a.closest(UI_ROOT_SEL)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -473,10 +475,24 @@ const UI = {
     };
     return this._windows;
   },
+  // 打开任意窗口时先关掉其它窗口：全游戏同一时刻只允许一个窗口。
+  // 各窗口的 toggle 只需 setWindow(name, !isWindowOpen(name))，不用自己写互斥，
+  // 新窗口（如账户）登记进 _windowTable 就自动获得这个行为。
   setWindow(name, v) {
-    const w = this._windowTable()[name];
+    const t = this._windowTable();
+    const w = t[name];
     const el = w && w.el();
     if (!el) return;
+    if (v) {
+      let hid = false;
+      for (const k in t) {
+        if (k === name) continue;
+        const o = t[k];
+        const oe = o && o.el();
+        if (oe && !oe.classList.contains('hidden')) { oe.classList.add('hidden'); hid = true; }
+      }
+      if (hid) this._hideTip();       // 被关掉的窗口里的悬浮框不能留在屏幕上
+    }
     el.classList.toggle('hidden', !v);
     if (!v) { this._hideTip(); return; }
     if (w.onOpen) w.onOpen();
@@ -502,6 +518,10 @@ const UI = {
   setSettingsVisible(v) { this.setWindow('settings', v); },
   isSettingsVisible() { return this.isWindowOpen('settings'); },
   toggleSettings() { if (this.onSettingsToggle) this.onSettingsToggle(); },
+
+  // 账户窗口由 AccountUI 在 init() 时登记进 _windowTable；静态托管（无账户体系）时不存在。
+  setAccountVisible(v) { this.setWindow('account', v); },
+  isAccountVisible() { return this.isWindowOpen('account'); },
 
   // 是否有【任意窗口】打开。所有"窗口打开时应当暂停"的逻辑都走这一个入口，
   // 新增窗口只要进 _windowTable 就自动生效。
@@ -543,6 +563,15 @@ const UI = {
   _setSetting(key, value) {
     if (typeof Settings !== 'undefined') Settings.set(key, value);
     if (this.onSettingChange) this.onSettingChange(key, value);
+  },
+
+  // 账户鉴权完成后调用：调试模式只对管理员可见（普通玩家连这一行都看不到），
+  // 并把当前生效值同步到勾选框（管理员默认开启，但玩家自己关掉过就保持关）。
+  applyAccountPermissions(isAdmin) {
+    const el = this.refs && this.refs.setDebug;
+    const row = el && el.closest ? el.closest('.set-row') : null;
+    if (row) row.classList.toggle('hidden', !isAdmin);
+    if (el) el.classList.toggle('on', isAdmin && !!window.__debug);
   },
 
   // 通用勾选框：点击切换 + 复用聊天面板的 cbx-check / cbx-uncheck 动画
@@ -674,14 +703,14 @@ const UI = {
   // · 血条的横向轴线 = 头像的轴线（同一条水平中心线），左端被头像压住一点。
   // · 等级条在黑框里，位于血条正下方、更短（从头像右缘开始，不被覆盖）。
   // · 头像用主人物同一份 drawFace（状态实时跟随）。
-  // 尺寸（CSS px，整体 0.6×）：面板 184×55 / 头像 46 / 血条 156×23 / 等级条 134×8。
+  // 尺寸（CSS px，整体 0.6×）：面板 184×55 / 头像 46 / 血条 156×23 / 等级条 116×9.5。
   // 血条黑框从 hpX 起（被头像压住一段），但【填充】只从 hpFillX（头像右缘）开始 —— 滑动部分不被遮挡。
-  // 等级条左缘比血条可见段再收回 4px，右缘与血条右缘对齐（W）。
+  // 等级条左缘比血条填充起点再收回 4px（lvX 56），右缘与血条右缘对齐（W）。
   // fx 画布比面板高（上下各留出空间），粒子才不会一出条就飞出裁剪区。
   // cvPad：条画布四周多留的像素 —— 条的右缘正好落在 W 上，外描边有一半在画布外会被裁掉，
   //        表现就是"右端圆角被切平"。多留 2px 就够（描边最粗 1.5）。
   _PH: { W: 184, H: 55, face: 46, hpX: 28, hpH: 23, hpFillX: 52,
-         lvX: 50, lvW: 122, lvH: 8, gap: 3, cvPad: 2,
+         lvX: 56, lvW: 116, lvH: 9.5, gap: 3, cvPad: 2,
          fxTop: -30, fxH: 120 },
 
   mountPlayerHud() {
@@ -715,7 +744,6 @@ const UI = {
     }
     this._phBarsCtx = this._phBars.getContext('2d');
     this._phFxCtx = this._phFx.getContext('2d');
-    this._phCache = {};
     this._phParticles = [];
     this._phHoverLevel = false;
     // 悬停等级条 -> 文字切换成"本级已有/本级需要"。
@@ -740,15 +768,27 @@ const UI = {
   _drawHudFace(p) {
     const cv = this._phFace;
     if (!cv || !p || typeof p.drawFace !== 'function') return;
+    // 死亡时头像要跟着尸体一起转：同一个 corpseT/deathRot，同一条 0.35s easeOutCubic 曲线
+    // （见 Player._drawDeadBody），所以这两处签名必须包含它们，否则画面停在第一帧。
     const sig = [p.mode, (p.modeT || 0).toFixed(2), (p.poisonFx || 0).toFixed(2),
-      (p.facing || 0).toFixed(2), p.dead ? 1 : 0].join('|');
+      (p.facing || 0).toFixed(2), p.dead ? 1 : 0,
+      p.dead ? (p.corpseT || 0).toFixed(2) : 0, p.dead ? (p.deathRot || 0).toFixed(3) : 0].join('|');
     if (this._phFaceSig === sig) return;
     this._phFaceSig = sig;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
     const P = this._PH;
     ctx.clearRect(0, 0, P.face, P.face);
-    p.drawFace(ctx, P.face / 2, P.face / 2, P.face * 0.46);
+    const cx = P.face / 2, cy = P.face / 2;
+    ctx.save();
+    if (p.dead) {
+      const rk = Math.min(1, (p.corpseT || 0) / 0.35);
+      ctx.translate(cx, cy);
+      ctx.rotate((p.deathRot || 0) * (1 - Math.pow(1 - rk, 3)));
+      ctx.translate(-cx, -cy);
+    }
+    p.drawFace(ctx, cx, cy, P.face * 0.46);
+    ctx.restore();
   },
 
   // 血条 + 等级条（一条水平中心线与头像同轴）
@@ -891,8 +931,9 @@ const UI = {
 
   // ---------------- 濒死晕影 ----------------
   // 血量 ≤ LOW_HP_RATIO(30%) 时，屏幕四周的暗角【逐渐出现】并随血量平滑加深；
-  // 高于 30% 完全消失；死亡时到达最大（与死亡晕影接力）。
+  // 高于 30% 完全消失；死亡时到达 LOW_HP_VIG_MAX_OPACITY（与死亡晕影接力）。
   // 实现：只用 inset box-shadow 的模糊做边缘过渡（不是渐变），符合"美术只用纯色"。
+  // 强度与 k 成正比、没有最低底座 —— 暗角永远从全透明开始长出来，不会突然出现。
   _lowHpEl: null,
   _lowHpK: 0,
   mountLowHpVignette() {
@@ -912,12 +953,14 @@ const UI = {
     const target = p.dead ? 1
       : (ratio >= LOW_HP_RATIO ? 0 : (1 - ratio / LOW_HP_RATIO));
     // 阻尼：出现【快】（血量一掉立刻压上来），超过 30% 时【慢慢】消退 —— 两个方向不对称
-    const rate = (target > (this._lowHpK || 0)) ? 7.0 : 3.2;
+    const rate = (target > (this._lowHpK || 0)) ? 5.5 : 3.2;
     const k = damp(this._lowHpK || 0, target, rate, Math.min(0.05, dt || 0.016));
     this._lowHpK = k;
     // 只改 opacity：阴影的模糊/扩散写死在 CSS 里。
     // （实测：把 box-shadow 写成 inline 字符串时 Chromium 不重绘，整层不显示。）
-    const op = (k < 0.004) ? 0 : Math.min(1, 0.30 + 0.70 * k);
+    // 强度必须【严格正比于 k】，不能加最低底座：一旦有底座，刚跌破 LOW_HP_RATIO 的
+    // 那一帧就会从 0 跳到"底座"，看上去就是暗角突然出现而不是渐渐浮现。
+    const op = (k < 0.004) ? 0 : Math.min(1, LOW_HP_VIG_MAX_OPACITY * k);
     el.style.opacity = op.toFixed(3);
   },
 
@@ -941,14 +984,14 @@ const UI = {
     if ((this._phParticles && this._phParticles.length) || this._phFxDirty) {
       this._tickHudParticles(dt);
     }
-    const dead = !!p.dead;
-    if (this._phCache.dead !== dead) { this._phCache.dead = dead; el.classList.toggle('dead', dead); }
+    // 死亡不改变这块 UI 的观感：血条该空就空（由 Player._tickHpBar 把 dispHp/ghostHp 抽干），
+    // 不再整块灰掉 —— 灰掉会让人以为血条里还留着一条灰血。
   },
 
   // ---------------- 准备页（Loading 之后、入服之前） ----------------
-  // 花园瓦片背景 + 白底黑描边「Connecting」；连接建立后文字快速缩小、
-  // Ready 按钮（Continue 同款样式）快速放大。只有点击 Ready 才真正入服，
-  // 服务端也到那一刻才创建玩家实体（Loading 阶段不跑任何模拟）。
+  // 背景 = 与真实游戏默认视野同尺寸(288px)的瓦片，边飘花瓣边缓慢平移（长周期 S 型）；
+  // 标题 Flocn.cn 在上，下面一行是「Connecting」/「玩家名 + Ready」。
+  // 只有点击 Ready 才真正入服，服务端也到那一刻才创建玩家实体。
   // 预挂载准备页（只建 DOM，不连接）：在 Loading 蒙版开始淡出【之前】调用。
   // 蒙版渐隐的 450ms 里画布已经可见，准备页必须已经在下面，
   // 否则会先露出游戏画面再出现 Connecting。z-index 低于 #loading（见 css/style.css），
@@ -958,36 +1001,179 @@ const UI = {
     const el = document.createElement('div');
     el.id = 'connect';
     el.innerHTML = `
+      <canvas id="connectPetals"></canvas>
       <div id="connectInner">
-        <div id="connectText">${I18N.t('UI/Connect/Connecting')}</div>
-        <button id="connectBtn" class="death-continue hidden">${I18N.t('UI/Connect/Ready')}</button>
+        <div id="connectTitle">Flocn.cn</div>
+        <div id="connectStage">
+          <div id="connectText">${I18N.t('UI/Connect/Connecting')}</div>
+          <div id="connectReady" class="hidden">
+            <span id="connectName"></span>
+            <button id="connectBtn" class="death-continue hidden"><span>${I18N.t('UI/Connect/Ready')}</span><i></i></button>
+          </div>
+        </div>
       </div>`;
     document.body.appendChild(el);
     this._connectEl = el;
+    this._refreshConnectName();
+    this._connectBgInit(el);
     return el;
   },
 
+  // 准备页上的玩家名（Ready 按钮左侧）：有账户用账户名，否则用本地游客名。
+  // 换身份不刷新页面，而准备页可能已经挂着 —— showConnect 会再调一次这里。
+  _refreshConnectName() {
+    const el = this._connectEl;
+    if (!el) return;
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    const nm = (typeof Account !== 'undefined' && Account.displayName)
+      ? Account.displayName()
+      : ((g && g.player && g.player.name) ? g.player.name : '');
+    const nameEl = el.querySelector('#connectName');
+    if (nameEl) nameEl.textContent = nm;
+  },
+
+  // 准备页背景：瓦片滚动 + 前景花瓣。
+  // 瓦片按【真实游戏默认视野】的边长 GARDEN_TILE(288px) 平铺，横向匀速左移
+  // （= 摄像机向右），纵向叠一条周期 13.5s 的正弦 —— 合起来就是一条很长的 S 型。
+  // 花瓣从屏幕左端飘到右端：直径 9.6~48px（最小 = 最大 × 0.2，48 ≈ Ready 按钮高度，写死），
+  // 各自的自转速度/飞行速度/上下起伏都不同，大的画在小的之上。
+  _connectBgInit(el) {
+    const cv = el.querySelector('#connectPetals');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let vw = 0, vh = 0;
+    const resize = () => {
+      vw = window.innerWidth; vh = window.innerHeight;
+      cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const TILE = 288;          // = GARDEN_TILE：与游戏里默认视野看到的瓦片同尺寸
+    const SPEED_X = 26;        // px/s，瓦片左移（摄像机向右）
+    const SWAY_AMP = 46;       // px，纵向正弦振幅
+    const SWAY_PERIOD = 13.5;  // s，纵向周期（原 54s 的 4 倍速）
+    const PETAL_MAX_D = 48;    // 花瓣最大直径（≈ Ready 按钮高度）
+    const PETAL_MIN_D = PETAL_MAX_D * 0.2;
+    const PETAL_GAP = 0.42;    // s，平均多久飘出一片
+    const PETAL_CAP = 16;      // 同屏上限
+    const types = this._connectPetalTypes();
+    const petals = [];
+    let t = 0, last = 0, spawnAcc = 0;
+
+    const tick = (now) => {
+      if (!el.parentNode) { window.removeEventListener('resize', resize); return; }
+      if (!last) last = now;
+      const dt = Math.min(0.05, (now - last) / 1000) || 0.016;
+      last = now;
+      t += dt;
+      // 瓦片：横向匀速 + 纵向慢正弦
+      const bx = -((t * SPEED_X) % TILE);
+      const by = Math.sin((t / SWAY_PERIOD) * TAU) * SWAY_AMP;
+      el.style.backgroundPosition = bx.toFixed(1) + 'px ' + by.toFixed(1) + 'px';
+
+      // 生成：素材还没解码好就跳过这一拍，下一拍再试（不占用配额）
+      spawnAcc += dt;
+      if (spawnAcc >= PETAL_GAP && petals.length < PETAL_CAP && types.length) {
+        const type = types[(Math.random() * types.length) | 0];
+        const img = (typeof CardRenderer !== 'undefined' && CardRenderer.artImage)
+          ? CardRenderer.artImage(type.svg) : null;
+        if (img) {
+          spawnAcc = 0;
+          const d = PETAL_MIN_D + Math.random() * (PETAL_MAX_D - PETAL_MIN_D);
+          // 上下起伏：振幅/周期/初相各自随机（周期 2.5~6s，慢到不会晃眼），
+          // 与横向匀速叠加成一条随波逐流的曲线，而不是一条直线。
+          const amp = 6 + Math.random() * 20;
+          const period = 2.5 + Math.random() * 3.5;
+          petals.push({
+            img, d,
+            x: -d,                                  // 从屏幕左端外飘进来
+            y: 0,
+            y0: amp + Math.random() * Math.max(1, vh - amp * 2),
+            amp,
+            w: TAU / period,
+            ph: Math.random() * TAU,
+            vx: 40 + Math.random() * 90,            // 快慢不同
+            rot: Math.random() * TAU,
+            vr: (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 1.6)
+          });
+        }
+      }
+
+      ctx.clearRect(0, 0, vw, vh);
+      // 大的画在小的之上：按直径升序（同一帧内排序，绘制顺序即图层）
+      petals.sort((a, b) => a.d - b.d);
+      for (const p of petals) {
+        p.x += p.vx * dt;
+        p.rot += p.vr * dt;
+        p.y = p.y0 + Math.sin(p.ph + t * p.w) * p.amp;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.drawImage(p.img, -p.d / 2, -p.d / 2, p.d, p.d);
+        ctx.restore();
+      }
+      for (let i = petals.length - 1; i >= 0; i--) {
+        if (petals[i].x - petals[i].d > vw) petals.splice(i, 1);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  },
+
+  // 准备页能飘的花瓣 = 这个账号背包里有的那几种。
+  // 入服之前客户端还没有会话玩家，而服务端 join 时给的初始库存是固定的
+  // （主槽 4×Basic + 1×Rose、背包 1×Basic，见 data.js 的 STARTER_*），
+  // 所以直接用这两张起始卡的素材。
+  _connectPetalTypes() {
+    const out = [];
+    const keys = [];
+    if (typeof STARTER_BASIC_KEY !== 'undefined') keys.push(STARTER_BASIC_KEY);
+    if (typeof STARTER_ROSE_KEY !== 'undefined') keys.push(STARTER_ROSE_KEY);
+    for (const k of keys) {
+      if (!k || typeof PETAL_TYPES === 'undefined') continue;
+      const t = PETAL_TYPES.find((p) => p.key === k);
+      if (t && t.svg != null && !out.includes(t)) out.push(t);
+    }
+    return out;
+  },
+
   async showConnect(connectFn, joinFn) {
-    if (this._connectShown) return;
+    // 已经在准备页（还没点 Ready）：换身份后只需刷新玩家名，不能重挂 DOM，
+    // 否则会丢掉正在等待点击的那个 Ready 按钮的 Promise。
+    if (this._connectShown) { this._refreshConnectName(); return; }
     this._connectShown = true;
     const el = this.mountConnect();
     const text = el.querySelector('#connectText');
     const btn = el.querySelector('#connectBtn');
+    const row = el.querySelector('#connectReady');
     try {
       if (connectFn) await connectFn();
     } catch (e) {
       console.warn('[connect] 连接失败，使用本地模拟：', e);
     }
-    // 连接完成：文字快速渐小 -> 按钮快速渐大
+    // 连接完成：文字快速渐小 -> 玩家名 + 按钮快速渐大
     text.classList.add('shrink');
     await new Promise((r) => setTimeout(r, 280));
     text.classList.add('hidden');
+    if (row) row.classList.remove('hidden');
     btn.classList.remove('hidden');
     try { btn.focus(); } catch (e) { /* ignore */ }
     await new Promise((resolve) => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try { if (joinFn) await joinFn(); } catch (e) { console.error('[join]', e); }
+        // 黑幕 + 中心圆孔放大：孔里是已经跑起来的游戏画面，放大到盖住整屏后再撤掉准备页
+        if (typeof Transition !== 'undefined' && Transition.irisOpen) {
+          await Transition.irisOpen({ hide: el });
+          if (el.parentNode) el.parentNode.removeChild(el);
+          if (this._connectEl === el) this._connectEl = null;
+          resolve();
+          return;
+        }
         el.classList.add('gone');
         setTimeout(() => {
           if (el.parentNode) el.parentNode.removeChild(el);

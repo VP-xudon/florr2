@@ -8,6 +8,16 @@ const ASSET_VER = 20;  // 20: mob-shapes 增加 '5_body' / '6_body'（幼蚁/工
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
+// 焦点是否落在"能打字"的控件上。
+// 所有全局快捷键（WASD 移动、C/Z/R/M、1~0、空格、Enter）都必须先问这一句：
+// 否则在输入框里按 w 会被 e.preventDefault() 吃掉，表现为"某些字母打不出来"。
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = (el.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return !!el.isContentEditable;
+}
+
 // ---------------- 用户设置（Cookie 持久化） ----------------
 // 语言重启后生效；其余选项（移动方式 / 调试 / 图像开关）当场生效。
 // 之所以用 Cookie 而不是 URL 参数：这些是用户偏好，不该每次开游戏都拼一遍查询串。
@@ -29,9 +39,12 @@ window.Settings = (function () {
     } catch (e) { raw = ''; }
     let obj = {};
     if (raw) { try { obj = JSON.parse(raw) || {}; } catch (e) { obj = {}; } }
-    return Object.assign({}, DEFAULTS, obj);
+    return obj;
   }
-  let data = load();
+  // explicit = 用户真正设置过的键（不含默认值）。用来区分"没设置过"与"设置成 false"，
+  // 例如管理员默认开调试模式，但玩家自己关掉之后不能被重新打开。
+  let explicit = load();
+  let data = Object.assign({}, DEFAULTS, explicit);
   function persist() {
     try {
       document.cookie = KEY + '=' + encodeURIComponent(JSON.stringify(data)) +
@@ -41,7 +54,8 @@ window.Settings = (function () {
   return {
     DEFAULTS,
     get(k) { return data[k]; },
-    set(k, v) { data[k] = v; persist(); },
+    has(k) { return Object.prototype.hasOwnProperty.call(explicit, k); },
+    set(k, v) { data[k] = v; explicit[k] = v; persist(); },
     all() { return Object.assign({}, data); }
   };
 })();

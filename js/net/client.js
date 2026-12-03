@@ -78,8 +78,8 @@ class LocalNet extends Net {
   send(msg) {
     if (!this._server || !this._server.map) return;
     if (msg && msg.t === 'input') this._server.applyInput(msg.input);
-    else if (msg && msg.t === 'loadout') this._server.syncLoadout(msg.slots, msg.hold);
-    else if (msg && msg.t === 'chat') this._server.sendChat(msg.channel, msg.text);
+    else if (msg && msg.t === 'loadout') this._server.syncLoadout(msg.slots, msg.hold, undefined, msg.subSlots);
+    else if (msg && msg.t === 'chat') this._server.sendChat(msg.channel, msg.text, null, msg.target);
     else if (msg && msg.t === 'respawn') this._server.requestRespawn();
   }
 
@@ -194,6 +194,8 @@ class WebSocketNet extends Net {
       // 服务端是否把这次 join 当成"原会话接回来"（false = 新会话，旧玩家已经没了）
       this._lastResumed = !!msg.resumed;
       this._resumeId = msg.id;
+      // 会话凭证：重连时必须带上，否则服务端会当成新会话（光靠自增 id 可枚举）
+      this._resumeToken = msg.rt || null;
       this._connected = true;
       const waiters = this._joinWaiters || [];
       this._joinWaiters = null;
@@ -209,6 +211,14 @@ class WebSocketNet extends Net {
     }
     if (msg.t === 'evt' && Array.isArray(msg.evs)) {
       for (const ev of msg.evs) this._deliver({ t: 'evt', ev });
+      return;
+    }
+    // 服务端要求换身份（退登 / 账户被删 / 游客号被覆盖）：不能自动重连，
+    // 否则会拿旧身份反复接回同一个会话。
+    if (msg.t === 'kick') {
+      this._closedByUs = true;
+      this._deliver({ t: 'kick', reason: msg.reason });
+      try { this._ws.close(); } catch (e) { /* ignore */ }
       return;
     }
     this._deliver(msg);
@@ -253,8 +263,11 @@ class WebSocketNet extends Net {
         name: tpl.name || null,
         maxHp: Number.isFinite(tpl.maxHp) ? tpl.maxHp : undefined,
         hp: Number.isFinite(tpl.hp) ? tpl.hp : undefined,
+        // 身份：浏览器本地生成的长 key（服务端只存哈希）。没有它就只能拿匿名会话。
+        key: (typeof Account !== 'undefined' && Account.key) ? Account.key() : undefined,
         // 断线重连：带上旧会话 id，服务端还在保留期内就原地接上（同一个玩家）
         resume: (this._resumeId != null) ? this._resumeId : undefined,
+        rt: this._resumeToken || undefined,
       }));
     });
   }
@@ -265,10 +278,12 @@ class WebSocketNet extends Net {
     // 装备上行只带 key/rarity：完整卡对象里有整份 type（几百字节 × 槽位），
     // 每帧发一次会让上行带宽直接失控。服务端按 PETAL_TYPES 还原。
     if (msg && msg.t === 'loadout' && Array.isArray(msg.slots)) {
+      const slim = (c) => ((c && c.type) ? { key: c.type.key, rarity: c.rarity } : null);
       msg = {
         t: 'loadout',
         hold: msg.hold,
-        slots: msg.slots.map((c) => (c && c.type) ? { key: c.type.key, rarity: c.rarity } : null),
+        slots: msg.slots.map(slim),
+        subSlots: Array.isArray(msg.subSlots) ? msg.subSlots.map(slim) : undefined,
       };
     }
     this._ws.send(JSON.stringify(msg));

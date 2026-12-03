@@ -19,6 +19,18 @@ const InventorySystem = {
   _invDebug() { return !!(typeof window !== 'undefined' && window.__debug); },
   _invCount(sess, key) { return this._invDebug() ? Infinity : ((sess && sess.inventory[key]) || 0); },
   _invSet(sess, key, n) { if (!this._invDebug() && sess) sess.inventory[key] = Math.max(0, n); },
+  // take 台账：记录"已经从背包取走、还没落进装备槽"的卡。装备上行靠它证明卡是自己的
+  // （见 session.js 的 _consumeTaken）。上限 64 只是防止长期累积成一张无限信用卡。
+  _takenAdd(sess, key, n) {
+    if (!sess || this._invDebug()) return;
+    if (!sess.taken) sess.taken = Object.create(null);
+    sess.taken[key] = Math.min(64, (sess.taken[key] || 0) + n);
+  },
+  _takenSub(sess, key, n) {
+    if (!sess || this._invDebug() || !sess.taken) return;
+    const v = (sess.taken[key] || 0) - n;
+    if (v > 0) sess.taken[key] = v; else delete sess.taken[key];
+  },
 
   // 背包权威入口：所有 op 都作用在【指定会话】的库存与待合成状态上。
   invRequest(a, sessId) {
@@ -26,6 +38,8 @@ const InventorySystem = {
     const op = a.op;
     const snap = () => ({ inventory: this._invSnapshot(sess) });
     if (!sess) return Object.assign({ error: 'no session' }, snap());
+    // 除只读的 get 外都会改变持久状态：标脏，由服务端定时落库
+    if (op !== 'get') this.markDirty(sessId);
     const cnt = (key) => this._invCount(sess, key);
     const set = (key, n) => this._invSet(sess, key, n);
     if (op === 'get') return snap();
@@ -58,7 +72,17 @@ const InventorySystem = {
     if (op === 'take') {
       if (cnt(key) < n) return fail('not enough');
       set(key, cnt(key) - n);
+      this._takenAdd(sess, key, n);
     } else if (op === 'return' || op === 'add') {
+      // 放回背包 = 把"手里那张"还回去。手里没有就不许加 ——
+      // 否则改个 op 就能凭空造出 eternal（这是最容易被利用的一个口子）。
+      const hand = (sess.taken && sess.taken[key]) || 0;
+      if (!this.isAdminSess(sessId) && hand < n) return fail('not owned');
+      set(key, cnt(key) + n);
+      this._takenSub(sess, key, n);
+    } else if (op === 'grant') {
+      // 管理员发卡（/give）：唯一允许凭空加数的入口，权限闸门在这里，不在客户端
+      if (!this.isAdminSess(sessId)) return fail('no permission');
       set(key, cnt(key) + n);
     } else if (op === 'load') {
       // 装载合成材料：点击时就扣（库存立刻减少）；换卡/叠加先返还上一批。

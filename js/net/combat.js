@@ -200,6 +200,7 @@ _grantXp(p, m) {
   }
   p.xpNext = xpForLevel(p.level);
   if (!Number.isFinite(p.xpNext)) { p.xpNext = 0; p.xp = 0; }   // 满级：不再累积
+  if (p.sess) this.markDirty(p.sess.id);                        // 经验/等级要落库
   if (up > 0) this._event(p.sess, { kind: 'levelUp', level: p.level, up });
 },
 

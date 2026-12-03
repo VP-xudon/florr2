@@ -1,0 +1,128 @@
+// net/account.js — 账户状态 <-> 会话状态（LocalServer 的 mixin）
+//
+// 服务端只认【账户】里的数据：入服时把账户存档灌进会话（applyAccount），
+// 出服/定时落库时再把会话抽成一份纯数据（serializeSession）。
+// 客户端上报的任何初始状态都不参与 —— 它只负责把存档渲染出来。
+//
+// 这里不碰数据库：Node 端把 serializeSession 的结果写进 SQLite，
+// 单机（LocalNet）没有数据库，这些方法就是纯内存操作。
+
+const AccountSystem = {
+  // 账户摘要（id/name/kind/isAdmin/level/xp/state）灌进一个已存在的会话。
+  // 必须在 addSession 之后调用：addSession 已经建好玩家实体与初始装备，
+  // 这里只做"用存档覆盖初始值"。
+  applyAccount(sessId, acc) {
+    const sess = this.session(sessId);
+    if (!sess || !acc) return null;
+    const p = sess.player;
+    sess.accountId = acc.id || 0;
+    sess.accountKind = acc.kind || 'guest';
+    sess.isAdmin = !!acc.isAdmin;
+    sess.name = acc.name || sess.name;
+    if (p) p.name = sess.name;
+    // 权限位挂在玩家上：指令判定（chat-server.js）与快照都读它
+    if (p) p.isAdmin = sess.isAdmin;
+
+    const st = (acc.state && typeof acc.state === 'object') ? acc.state : null;
+    // 库版本号：写库时作为乐观锁的期望值（见 server.js 的 flushSession）。
+    sess.stateRev = Number(acc.rev) || 0;
+    // 存档覆盖装备后，take 台账与槽位签名都失效了，必须重置
+    sess.taken = Object.create(null);
+    sess.slotSig = '';
+    if (st) {
+      // 存档里"空槽位"是有效状态：玩家把花瓣全卸了就该还原成空，不能退回初始装备，
+      // 否则每次重新入服都会白送一套初始花瓣（旧存档没有 state 才会走到 st === null 分支）。
+      const cards = (arr, len) => {
+        if (!Array.isArray(arr) || !arr.length) return null;
+        const out = arr.map((c) => (c ? this._cardFromWire(c) : null));
+        // 槽位数量随调试模式变化：以当前槽位数为准，缺的补 null、多的截掉
+        if (!len) return out;
+        while (out.length < len) out.push(null);
+        return out.slice(0, len);
+      };
+      const slots = cards(st.slots, p ? p.slots.length : 0);
+      if (slots && p) { p.slots = slots; p.recompute(); }
+      const sub = cards(st.subSlots, p ? p.subSlots.length : 0);
+      if (sub && p) p.subSlots = sub;
+      if (p && Array.isArray(st.invBar)) p.invBar = st.invBar.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
+      if (p && Array.isArray(st.backpack)) p.backpack = st.backpack.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
+      if (st.inventory && typeof st.inventory === 'object') {
+        sess.inventory = Object.create(null);
+        for (const k of Object.keys(st.inventory)) {
+          const n = Math.floor(Number(st.inventory[k]));
+          if (Number.isFinite(n) && n > 0) sess.inventory[k] = n;
+        }
+      }
+      // 合成槽：键是 "petalKey|rarity"，与 invRequest 里的格式一致
+      sess.pendingCraft = (st.pendingCraft && st.pendingCraft.key)
+        ? { key: String(st.pendingCraft.key), n: Math.max(1, Math.floor(Number(st.pendingCraft.n) || 1)) } : null;
+      sess.pendingResult = (st.pendingResult && st.pendingResult.key)
+        ? { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) } : null;
+    }
+    if (p) {
+      p.level = Math.max(1, Math.floor(Number(acc.level) || 1));
+      p.xp = Math.max(0, Math.floor(Number(acc.xp) || 0));
+      p.xpNext = (typeof xpForLevel === 'function') ? xpForLevel(p.level) : 0;
+      if (!Number.isFinite(p.xpNext)) { p.xpNext = 0; p.xp = 0; }
+    }
+    sess.dirty = false;
+    return sess;
+  },
+
+  // 会话 -> 纯数据（可 JSON 序列化）。服务端拿它写库，客户端拿它重建界面。
+  serializeSession(sessId) {
+    const sess = this.session(sessId);
+    if (!sess) return null;
+    const p = sess.player;
+    const card = (c) => (c && c.type && c.type.key) ? { key: c.type.key, rarity: c.rarity } : null;
+    const inv = {};
+    for (const k in sess.inventory) {
+      const n = Math.floor(Number(sess.inventory[k]));
+      if (Number.isFinite(n) && n > 0) inv[k] = n;
+    }
+    return {
+      name: sess.name,
+      isAdmin: !!sess.isAdmin,
+      level: p ? (p.level || 1) : 1,
+      xp: p ? (p.xp || 0) : 0,
+      state: {
+        inventory: inv,
+        slots: p && Array.isArray(p.slots) ? p.slots.map(card) : [],
+        subSlots: p && Array.isArray(p.subSlots) ? p.subSlots.map(card) : [],
+        invBar: p && Array.isArray(p.invBar) ? p.invBar.map(card).filter(Boolean) : [],
+        backpack: p && Array.isArray(p.backpack) ? p.backpack.map(card).filter(Boolean) : [],
+        pendingCraft: sess.pendingCraft || null,
+        pendingResult: sess.pendingResult || null,
+      },
+    };
+  },
+
+  // 标脏：由会改变持久状态的入口调用（背包 op / 装备变化 / 升级）。
+  // 服务端接上库时【立刻写穿】（同一 tick 内的多次修改合并成一次写），
+  // 这样"客户端拿到的背包"永远等于"库里存的那份"，内存里不会留着比库更新的副本。
+  markDirty(sessId) {
+    const sess = this.session(sessId);
+    if (!sess) return;
+    sess.dirty = true;
+    if (typeof this.flushDirty !== 'function' || this._flushQueued) return;
+    this._flushQueued = true;
+    const run = () => { this._flushQueued = false; this.flushDirty(); };
+    if (typeof queueMicrotask === 'function') queueMicrotask(run);
+    else setTimeout(run, 0);
+  },
+
+  markAllDirty() {
+    for (const s of this.sessions.values()) s.dirty = true;
+  },
+
+  // 权限判定：账户体系关闭（单机 LocalNet / python -m http.server）时默认管理员，
+  // 那是开发用沙盒；一旦接上账户库（server.js 设 accountsEnabled = true），
+  // 就只有账户上的 is_admin 说话。
+  isAdminSess(sessId) {
+    const p = this._playerOf(sessId);
+    if (!p) return false;
+    return this.accountsEnabled ? !!p.isAdmin : true;
+  },
+};
+
+if (typeof LocalServer !== 'undefined') Object.assign(LocalServer.prototype, AccountSystem);

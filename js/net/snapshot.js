@@ -114,6 +114,7 @@ _snapOtherPlayers(sess) {
     const o = out[n] || (out[n] = {});
     o.id = s.id;
     o.name = p.name;
+    o.level = p.level || 1;      // 别人名牌下方显示 "Lv. n"（等级只由服务端权威给）
     o.x = p.x; o.y = p.y;
     o.hp = p.hp; o.maxHp = p.maxHp;
     o.dead = !!p.dead;

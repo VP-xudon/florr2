@@ -762,13 +762,11 @@ class Mob {
       // 这样大怪小怪的名牌大小一致，远看也读得清。只有"比 common 还小"的生物才按比例收一点，
       // 免得血条比身体还宽。（当前所有生物都 ≥ common，所以实际上就是固定大小。）
       const fs = 12.6 * 0.6 * 1.2;        // 字号（名称/稀有度，当前 1.2 倍）
-      const bw = HPBAR_W;                 // 血条宽度（全实体共用，见 HPBAR_W）
       const bh = HPBAR_H;
       const bodyBottom = this.y + this.r;                  // 图案实际底边（半径即 r）
       const nameY = bodyBottom + fs * 1.05;                // 名称基线（血条上方）
       const barY = nameY + fs * 0.34;                      // 血条顶
       const rarY = barY + bh + fs * 1.0;                   // 稀有度基线（血条下方）
-      const bx = this.x - bw / 2, br = this.x + bw / 2;    // 血条左右边界
 
       const rarCol = (typeof RARITIES !== 'undefined' && RARITIES[this.rarity])
         ? RARITIES[this.rarity].color : '#fff';
@@ -777,6 +775,22 @@ class Mob {
 
       ctx.save();
       ctx.font = `800 ${fs.toFixed(1)}px ${CardRenderer.FONT}`;
+      // 血条宽度按两端文字自动放宽（规则见 render/hp-bar.js 的 plateBarWidth）：
+      // 上边一行只有名称，下边一行是 Summon 标签(左) + 稀有度(右) —— 两行分开判定，
+      // 上下之间没有间距要求，只有同一行左右都有字时才需要 4 个半角间隔。
+      // 这几段文字在个体的生命周期内不会变，所以只量一次（同屏几百只，别每帧 measureText）。
+      if (!(this._plateW > 0)) {
+        this._plateW = plateBarWidth(ctx, {
+          base: HPBAR_W,
+          rows: [
+            { left: this.name, right: '' },
+            { left: this.hpBarTag || '', right: rarName }
+          ],
+          stroke: fs * 0.16
+        });
+      }
+      const bw = this._plateW;
+      const bx = this.x - bw / 2, br = this.x + bw / 2;
       ctx.textBaseline = 'alphabetic';
       ctx.lineJoin = 'round'; ctx.miterLimit = 2;
       ctx.lineWidth = fs * 0.16;

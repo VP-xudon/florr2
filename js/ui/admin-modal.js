@@ -1,0 +1,459 @@
+// ui/admin-modal.js — 管理端「玩家详情」大弹窗
+//
+// 为什么单独一个弹窗（而不是账户窗口里的详情区）：
+//   · 编辑要同时看"账户信息"和"整背包卡片"，窗口只有 430px 宽，塞不下；
+//   · 弹窗必须独立于 UI 的窗口互斥体系（打开它不关背包/设置，关窗口也不影响它），
+//     所以它不登记进 UI._windowTable()，而是自己挂在 body 上的一层 fixed 容器。
+//
+// 交互约定：
+//   · 屏幕正中、淡灰色蒙版铺满其余区域；蒙版吃掉所有点击，只有右上角 ✕ 能关。
+//   · 允许叠加：每次 open 压入栈顶（z-index 递增），✕ 只关最上面那层。
+//   · 背包 = 可视化卡片编辑：左栏是该玩家已有的卡，右栏是全部卡。
+//       点右栏 +1，Shift+点右栏 +10；点左栏 -1，Shift+点左栏 清空该卡；
+//       两栏之间可拖动（拖动是本弹窗自己的指针实现，不走 ui/drag.js 的全局拖拽）。
+//   · 每次增删都走 /api/admin/inventory（op=add，负数是减），回执带整份背包，
+//     界面只按回执渲染 —— 不在本地自己加减数字。
+//
+// 弹窗开着时游戏热键全部失效（js/game.js 的 keydown 里有一道 AdminModal.isOpen() 闸）。
+
+const AdminModal = {
+  CARD: 58,               // 弹窗内卡面边长（px）
+  _stack: [],
+  _seq: 0,
+  _petals: null,          // key -> PETAL_TYPES 条目（懒建）
+
+  get count() { return this._stack.length; },
+  isOpen() { return this._stack.length > 0; },
+
+  _petalMap() {
+    if (this._petals) return this._petals;
+    const m = new Map();
+    if (typeof PETAL_TYPES !== 'undefined') for (const p of PETAL_TYPES) m.set(p.key, p);
+    this._petals = m;
+    return m;
+  },
+  _rarities() {
+    return (typeof RARITY_ORDER !== 'undefined' && RARITY_ORDER.length)
+      ? RARITY_ORDER : ['common'];
+  },
+
+  // ---------------- 打开 / 关闭 ----------------
+  async open(id, onClose) {
+    if (typeof Account === 'undefined' || !Account.isAdmin()) return null;
+    const inst = {
+      id, acc: null, inv: {}, online: false,
+      rarity: this._rarities()[0],
+      filter: '',
+      _queue: Promise.resolve(),
+      _closed: false,
+      _suppressClick: false,
+      _onClose: onClose || null,
+    };
+    this._build(inst);
+    this._stack.push(inst);
+    this._layout();
+
+    const res = await Account.adminGet(id);
+    if (inst._closed) return inst;
+    if (!res.ok) { this._msg(inst, Account.errorText(res.error), 'err'); return inst; }
+    inst.acc = res.account;
+    inst.online = !!res.online;
+    inst.inv = (res.state && res.state.inventory) || {};
+    this._fill(inst);
+    return inst;
+  },
+
+  // ✕ 只关最上面一层
+  closeTop() {
+    const inst = this._stack[this._stack.length - 1];
+    if (inst) this._close(inst);
+  },
+
+  closeAll() {
+    for (const inst of this._stack.slice().reverse()) this._close(inst);
+  },
+
+  _close(inst) {
+    if (inst._closed) return;
+    inst._closed = true;
+    const i = this._stack.indexOf(inst);
+    if (i >= 0) this._stack.splice(i, 1);
+    if (inst.wrap) inst.wrap.remove();
+    this._layout();
+    if (inst._onClose) { try { inst._onClose(); } catch (e) { /* ignore */ } }
+  },
+
+  // 栈内每层的 z-index 递增（叠加时上层压住下层）
+  _layout() {
+    for (let i = 0; i < this._stack.length; i++) {
+      const w = this._stack[i].wrap;
+      if (w) w.style.zIndex = String(700 + i);
+    }
+  },
+
+  // ---------------- DOM ----------------
+  _build(inst) {
+    const wrap = document.createElement('div');
+    wrap.className = 'amodal-wrap';
+    wrap.innerHTML = `
+      <div class="amodal-mask"></div>
+      <div class="amodal" role="dialog" aria-modal="true">
+        <div class="amodal-head">
+          <b class="amodal-name"></b>
+          <span class="acc-item-id amodal-id"></span>
+          <span class="acc-item-tag amodal-kind"></span>
+          <span class="amodal-online"></span>
+          <button class="win-close amodal-x" type="button">
+            <img src="assets/ui/btn-close.svg?v=2" alt="">
+          </button>
+        </div>
+        <div class="amodal-body">
+          <div class="amodal-col amodal-info">
+            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/InfoTitle')}</div>
+            <div class="acc-grid amodal-form">
+              <label>${I18N.t('UI/Account/Admin/Level')}<input class="amodal-lv" type="number" min="1" max="300" value="1"></label>
+              <label>${I18N.t('UI/Account/Admin/Xp')}<input class="amodal-xp" type="number" min="0" value="0"></label>
+              <button class="acc-btn sm amodal-save" type="button">${I18N.t('UI/Account/Admin/Save')}</button>
+            </div>
+            <div class="acc-grid">
+              <button class="acc-btn sm amodal-toggleadmin" type="button"></button>
+              <button class="acc-btn sm danger amodal-del" type="button">${I18N.t('UI/Account/Admin/Delete')}</button>
+            </div>
+            <div class="acc-grid">
+              <input class="amodal-pass" type="password" maxlength="128"
+                     placeholder="${I18N.t('UI/Account/Admin/ResetPass')}">
+              <button class="acc-btn sm amodal-resetpass" type="button">${I18N.t('UI/Account/Admin/Reset')}</button>
+            </div>
+            <div class="amodal-msg"></div>
+            <div class="set-note">${I18N.t('UI/Account/Admin/BagHint')}</div>
+          </div>
+
+          <div class="amodal-col amodal-bagpane" data-pane="bag">
+            <div class="amodal-colhead">
+              <b>${I18N.t('UI/Account/Admin/BagTitle')}</b>
+              <span class="amodal-bagcount"></span>
+              <button class="acc-btn sm danger amodal-clearbag" type="button">${I18N.t('UI/Account/Admin/ClearBag')}</button>
+            </div>
+            <div class="amodal-grid amodal-bag"></div>
+          </div>
+
+          <div class="amodal-col amodal-allpane" data-pane="all">
+            <div class="amodal-colhead">
+              <b>${I18N.t('UI/Account/Admin/AllTitle')}</b>
+              <input class="amodal-search" placeholder="${I18N.t('UI/Account/Admin/SearchPetal')}">
+            </div>
+            <div class="amodal-rars"></div>
+            <div class="amodal-grid amodal-all"></div>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    inst.wrap = wrap;
+
+    const q = (sel) => wrap.querySelector(sel);
+    inst.el = {
+      name: q('.amodal-name'), id: q('.amodal-id'), kind: q('.amodal-kind'), online: q('.amodal-online'),
+      lv: q('.amodal-lv'), xp: q('.amodal-xp'),
+      save: q('.amodal-save'), toggleAdmin: q('.amodal-toggleadmin'),
+      pass: q('.amodal-pass'), resetPass: q('.amodal-resetpass'), del: q('.amodal-del'),
+      msg: q('.amodal-msg'),
+      bag: q('.amodal-bag'), bagCount: q('.amodal-bagcount'), clearBag: q('.amodal-clearbag'),
+      rars: q('.amodal-rars'), all: q('.amodal-all'), search: q('.amodal-search'),
+      x: q('.amodal-x'),
+    };
+
+    inst.el.x.addEventListener('click', () => this._close(inst));
+    // 蒙版：吃掉点击，不关闭（必须点 ✕）
+    q('.amodal-mask').addEventListener('mousedown', (e) => { e.stopPropagation(); });
+    inst.el.save.addEventListener('click', () => this._saveMeta(inst));
+    inst.el.toggleAdmin.addEventListener('click', () => this._toggleAdmin(inst));
+    inst.el.resetPass.addEventListener('click', () => this._resetPass(inst));
+    inst.el.del.addEventListener('click', () => this._remove(inst));
+    inst.el.clearBag.addEventListener('click', () => this._clearBag(inst));
+    inst.el.search.addEventListener('input', () => {
+      inst.filter = inst.el.search.value.trim().toLowerCase();
+      this._renderAll(inst);
+    });
+    for (const rar of this._rarities()) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'amodal-rar';
+      b.dataset.rarity = rar;
+      b.textContent = I18N.t('Rarities/' + rar + '/Name', rar);
+      b.style.color = (typeof RARITIES !== 'undefined' && RARITIES[rar]) ? RARITIES[rar].color : '#fff';
+      b.addEventListener('click', () => {
+        inst.rarity = rar;
+        for (const o of inst.el.rars.children) o.classList.toggle('on', o === b);
+        this._renderAll(inst);
+      });
+      if (rar === inst.rarity) b.classList.add('on');
+      inst.el.rars.appendChild(b);
+    }
+  },
+
+  _fill(inst) {
+    const a = inst.acc;
+    const e = inst.el;
+    e.name.textContent = a.name || '';
+    e.id.textContent = '#' + a.id;
+    e.kind.textContent = a.kind === 'guest'
+      ? I18N.t('UI/Account/Kind/Guest') : I18N.t('UI/Account/Kind/User');
+    e.online.textContent = inst.online ? I18N.t('UI/Account/Admin/Online') : '';
+    e.online.className = 'amodal-online' + (inst.online ? ' on' : '');
+    e.lv.value = a.level;
+    e.xp.value = a.xp;
+    e.toggleAdmin.textContent = a.isAdmin
+      ? I18N.t('UI/Account/Admin/RevokeAdmin') : I18N.t('UI/Account/Admin/MakeAdmin');
+    this._renderBag(inst);
+    this._renderAll(inst);
+  },
+
+  _msg(inst, text, kind) {
+    if (!inst || !inst.el) return;
+    inst.el.msg.textContent = text || '';
+    inst.el.msg.className = 'amodal-msg acc-msg' + (kind ? ' ' + kind : '');
+  },
+
+  // ---------------- 卡片网格 ----------------
+  _card(inst, key, rarity, count) {
+    const petal = this._petalMap().get(key.split('|')[0]);
+    const cell = document.createElement('div');
+    cell.className = 'amodal-cell';
+    cell.dataset.key = key;
+    const cv = (petal && typeof CardRenderer !== 'undefined')
+      ? CardRenderer.createCard({
+        rarity, svg: petal.svg, count: count || 0,
+        size: this.CARD, pad: 0.0756, radius: 0.0588
+      })
+      : null;
+    if (cv) cell.appendChild(cv);
+    else cell.textContent = key;
+    cell._cv = cv;
+    const rn = I18N.t('Rarities/' + rarity + '/Name', rarity);
+    cell.title = (petal ? petal.name : key) + ' · ' + rn + (count ? ' ×' + count : '');
+    return cell;
+  },
+
+  // 左栏：只显示"有"的卡（数量 > 0），按稀有度从高到低、同稀有度按名字
+  _renderBag(inst) {
+    const grid = inst.el.bag;
+    grid.textContent = '';
+    const map = this._petalMap();
+    const rarIdx = (r) => {
+      const i = this._rarities().indexOf(r);
+      return i < 0 ? -1 : i;
+    };
+    const keys = Object.keys(inst.inv || {}).filter((k) => (inst.inv[k] || 0) > 0);
+    keys.sort((a, b) => {
+      const [pa, ra] = a.split('|'), [pb, rb] = b.split('|');
+      const d = rarIdx(rb) - rarIdx(ra);
+      if (d) return d;
+      const na = (map.get(pa) && map.get(pa).name) || pa;
+      const nb = (map.get(pb) && map.get(pb).name) || pb;
+      return na.localeCompare(nb);
+    });
+    for (const key of keys) {
+      const rarity = key.split('|')[1];
+      const cell = this._card(inst, key, rarity, inst.inv[key]);
+      cell.classList.add('amodal-cell-bag');
+      cell.addEventListener('click', (ev) => {
+        if (inst._suppressClick) { inst._suppressClick = false; return; }
+        const cur = inst.inv[key] || 0;
+        if (cur <= 0) return;
+        this._apply(inst, -1, key, ev.shiftKey ? cur : 1);
+      });
+      this._bindDrag(inst, cell, 'bag');
+      grid.appendChild(cell);
+    }
+    inst.el.bagCount.textContent = keys.length
+      ? I18N.tf('UI/Account/Admin/BagCount', { 0: keys.length }) : '';
+    if (!keys.length) {
+      const e = document.createElement('div');
+      e.className = 'set-note';
+      e.textContent = I18N.t('UI/Account/Admin/EmptyBag');
+      grid.appendChild(e);
+    }
+  },
+
+  // 右栏：当前稀有度的全部花瓣（可按名字过滤）
+  _renderAll(inst) {
+    const grid = inst.el.all;
+    grid.textContent = '';
+    const map = this._petalMap();
+    const list = Array.from(map.values())
+      .filter((p) => !inst.filter || String(p.name || '').toLowerCase().includes(inst.filter))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    for (const p of list) {
+      const key = p.key + '|' + inst.rarity;
+      const n = inst.inv[key] || 0;
+      const cell = this._card(inst, key, inst.rarity, n);
+      cell.addEventListener('click', (ev) => {
+        if (inst._suppressClick) { inst._suppressClick = false; return; }
+        this._apply(inst, +1, key, ev.shiftKey ? 10 : 1);
+      });
+      this._bindDrag(inst, cell, 'all');
+      grid.appendChild(cell);
+    }
+    if (!list.length) {
+      const e = document.createElement('div');
+      e.className = 'set-note';
+      e.textContent = I18N.t('UI/Account/Admin/NoPetal');
+      grid.appendChild(e);
+    }
+  },
+
+  // 右栏的数量角标 = 该玩家当前拥有多少（不重建 DOM，只改数字）
+  _syncAllCounts(inst) {
+    for (const cell of inst.el.all.querySelectorAll('.amodal-cell')) {
+      const k = cell.dataset.key;
+      const n = inst.inv[k] || 0;
+      if (cell._cv) CardRenderer.setCount(cell._cv, n);
+      if (cell.title) {
+        const petal = this._petalMap().get(k.split('|')[0]);
+        const rn = I18N.t('Rarities/' + inst.rarity + '/Name', inst.rarity);
+        cell.title = (petal ? petal.name : k) + ' · ' + rn + (n ? ' ×' + n : '');
+      }
+    }
+  },
+
+  // ---------------- 增删 ----------------
+  // dir > 0 加 n 张；dir < 0 减 n 张。全部走服务端，回执整份覆盖。
+  _apply(inst, dir, key, n) {
+    const parts = String(key).split('|');
+    const petal = parts[0], rarity = parts[1];
+    const delta = dir > 0 ? Math.max(1, n | 0) : -Math.max(1, n | 0);
+    // 串行化：连点时按顺序发，避免两个请求各拿旧值做加法互相覆盖
+    inst._queue = inst._queue.then(async () => {
+      if (inst._closed) return;
+      const r = await Account.adminInventory(inst.id, 'add', petal, rarity, delta);
+      if (inst._closed) return;
+      if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
+      inst.inv = r.inventory || {};
+      this._renderBag(inst);
+      this._syncAllCounts(inst);
+      this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+    });
+    return inst._queue;
+  },
+
+  // ---------------- 弹窗内的拖动（与 ui/drag.js 无关） ----------------
+  _bindDrag(inst, cell, pane) {
+    cell.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const key = cell.dataset.key;
+      const sx = e.clientX, sy = e.clientY;
+      let ghost = null, dragging = false;
+
+      const move = (ev) => {
+        if (!dragging) {
+          if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 8) return;
+          dragging = true;
+          ghost = this._ghost(key);
+          inst.wrap.classList.add('amodal-dragging');
+        }
+        ghost.style.left = ev.clientX + 'px';
+        ghost.style.top = ev.clientY + 'px';
+        this._highlight(inst, this._paneAt(ev.clientX, ev.clientY));
+      };
+      const up = (ev) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        this._highlight(inst, null);
+        if (ghost) ghost.remove();
+        inst.wrap.classList.remove('amodal-dragging');
+        if (!dragging) return;                    // 没真的拖 = 普通点击，交给 click
+        // 拖完会紧跟一次 click：吞掉它，否则松手处那张卡还会被点一次
+        inst._suppressClick = true;
+        setTimeout(() => { inst._suppressClick = false; }, 0);
+        const target = this._paneAt(ev.clientX, ev.clientY);
+        if (!target || target === pane) return;
+        const cur = inst.inv[key] || 0;
+        if (pane === 'all' && target === 'bag') this._apply(inst, +1, key, ev.shiftKey ? 10 : 1);
+        else if (pane === 'bag' && target === 'all' && cur > 0) {
+          this._apply(inst, -1, key, ev.shiftKey ? cur : 1);
+        }
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    });
+  },
+
+  _ghost(key) {
+    const g = document.createElement('div');
+    g.className = 'amodal-ghost';
+    const rarity = key.split('|')[1];
+    const petal = this._petalMap().get(key.split('|')[0]);
+    if (petal && typeof CardRenderer !== 'undefined') {
+      g.appendChild(CardRenderer.createCard({
+        rarity, svg: petal.svg, count: 0,
+        size: this.CARD, pad: 0.0756, radius: 0.0588
+      }));
+    }
+    document.body.appendChild(g);
+    return g;
+  },
+
+  _paneAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const pane = el && el.closest ? el.closest('[data-pane]') : null;
+    return pane ? pane.dataset.pane : null;
+  },
+
+  _highlight(inst, pane) {
+    for (const p of inst.wrap.querySelectorAll('[data-pane]')) {
+      p.classList.toggle('amodal-drop', !!pane && p.dataset.pane === pane);
+    }
+  },
+
+  // ---------------- 账户信息 ----------------
+  async _saveMeta(inst) {
+    const level = parseInt(inst.el.lv.value, 10);
+    const xp = parseInt(inst.el.xp.value, 10);
+    const r = await Account.adminUpdate(inst.id, { level, xp });
+    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
+    inst.acc.level = r.account.level;
+    inst.acc.xp = r.account.xp;
+    inst.el.lv.value = r.account.level;
+    inst.el.xp.value = r.account.xp;
+    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+    if (typeof AccountUI !== 'undefined') AccountUI.refreshList();
+  },
+
+  async _toggleAdmin(inst) {
+    const r = await Account.adminUpdate(inst.id, { isAdmin: !inst.acc.isAdmin });
+    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
+    inst.acc.isAdmin = r.account.isAdmin;
+    inst.el.toggleAdmin.textContent = r.account.isAdmin
+      ? I18N.t('UI/Account/Admin/RevokeAdmin') : I18N.t('UI/Account/Admin/MakeAdmin');
+    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+    if (typeof AccountUI !== 'undefined') AccountUI.refreshList();
+  },
+
+  async _resetPass(inst) {
+    const p = inst.el.pass.value || '';
+    const r = await Account.adminUpdate(inst.id, { password: p });
+    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
+    inst.el.pass.value = '';
+    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+  },
+
+  // 清空整个背包（不可撤销，所以先 confirm）
+  async _clearBag(inst) {
+    if (!window.confirm(I18N.tf('UI/Account/Admin/ConfirmClear', { 0: inst.acc.name }))) return;
+    const r = await Account.adminInventory(inst.id, 'clear');
+    if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
+    inst.inv = r.inventory || {};
+    this._renderBag(inst);
+    this._syncAllCounts(inst);
+    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+  },
+
+  async _remove(inst) {
+    if (!window.confirm(I18N.tf('UI/Account/Admin/ConfirmDelete', { 0: inst.acc.name }))) return;
+    const r = await Account.adminRemove(inst.id);
+    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
+    this._close(inst);
+  },
+};

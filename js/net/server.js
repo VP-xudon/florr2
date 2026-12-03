@@ -212,8 +212,11 @@ class LocalServer {
       case 'respawn':
         return this.requestRespawn(sessId);
       case 'teleport':
+        // 传送是管理员能力：请求也要过权限闸门，不能只靠客户端不显示 /tp
+        if (!this.isAdminSess(sessId)) return 'Chat/CommandError/NoPermission';
         return this.teleport(a.x, a.y, sessId) || null;    // null = 成功
       case 'init':
+        if (!this.isAdminSess(sessId)) return 'Chat/CommandError/NoPermission';
         this.initMap(a.map);
         return true;
       case 'player': {
@@ -227,8 +230,46 @@ class LocalServer {
         return this.players.map((p) => ({ id: p.sess ? p.sess.id : null, name: p.name }));
       case 'inv':
         return this.invRequest(a, sessId);
+      // 管理员发卡（/give）：客户端只能发 key + 数量，加多少由服务端算，权限也在这里判
+      case 'give': {
+        if (!this.isAdminSess(sessId)) return 'Chat/CommandError/NoPermission';
+        const key = String(a.key || '');
+        if (!/^[A-Za-z0-9_]+\|[a-z]+$/.test(key)) return { error: 'bad key' };
+        const n = Math.max(1, Math.min(999, Math.floor(Number(a.n) || 1)));
+        return this.invRequest({ op: 'grant', key, n }, sessId);
+      }
       case 'pickup':
         return this.pickup(a.ids, sessId);
+      // 完整账户状态：客户端入服后拉一次，用来重建装备/物品栏/背包/合成槽。
+      // 只读：写回永远走各自的权威入口（inv / loadout），客户端不能整份覆盖。
+      case 'profile': {
+        const sess = this.session(sessId);
+        const accountId = sess ? (sess.accountId || 0) : 0;
+        // 库是唯一权威：Node 服务端注入了 loadAccountState 时，先把库里那份读回来。
+        // rev 与会话记的不一致 = 库被外部改过（管理端 / 手工 SQL / 另一个进程），
+        // 此时以库为准重灌会话 —— 绝不能把内存里的旧值当成"最新"发出去。
+        if (accountId && typeof this.loadAccountState === 'function' && sess) {
+          const fresh = this.loadAccountState(accountId);
+          if (fresh && fresh.state && fresh.rev !== sess.stateRev) {
+            this.applyAccount(sessId, {
+              id: accountId,
+              name: sess.name,
+              kind: sess.accountKind,
+              isAdmin: sess.isAdmin,
+              level: fresh.level,
+              xp: fresh.xp,
+              state: fresh.state,
+              rev: fresh.rev,
+            });
+          }
+        }
+        const snap = this.serializeSession(sessId);
+        if (!snap) return null;
+        return Object.assign(snap, {
+          accountId,
+          kind: sess ? (sess.accountKind || 'anon') : 'anon',
+        });
+      }
       default:
         return { error: 'unknown request: ' + kind };
     }

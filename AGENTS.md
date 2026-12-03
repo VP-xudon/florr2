@@ -48,6 +48,12 @@
     `tools/gen_mob_crb.py` 从 SVG 矢量提取，属于"从原素材算出来的一次性数据"，允许保留。
   · 一旦发现某个"预处理产物"和原文件不一致（地图坏掉、译文陈旧），正确做法是
     **修读取路径**，不是重新生成那个产物。
+- 【硬规则：全局快捷键先问 `isTypingTarget(e.target)`】`js/util.js` 里的这个判定是所有
+  键盘热键（WASD / C / Z / R / M / 1~0 / 空格 / Enter / F3）的第一道闸。少了它，
+  输入框里按这些键会被 `preventDefault()` 吃掉，表现为"某些字母打不出来"。
+- 【硬规则：窗口互斥只写在一处】`UI.setWindow(name, v)` 打开窗口时自动关掉其它窗口；
+  各 `toggleXxx` 只调 `setWindow(x, !isWindowOpen(x))`。新增窗口 = 登记进
+  `UI._windowTable()` + DOM 加一个 `.window` 节点，不要再手写互斥列表。
 
 ## 2. 运行与调试
 
@@ -62,6 +68,16 @@ python -m http.server 8000
 - `server.js` 端口参数：`node server.js 8090`、`--port 8090` / `-p 8090`，默认 `8080`；
   `--host` 默认 `0.0.0.0`。`/ws` 是联机 WebSocket 端点，其余路径按 MIME 静态托管，`?v=N` 原样透传。
 - 启动先预生成整张花园（约 10s），日志出现 `服务已启动` 后再打开页面。
+
+- **账户数据库**：首次 `node server.js` 会问数据库路径（支持相对 / 绝对 / `files://`；
+  明确拒绝 `http(s)://`），自动建表并创建 id=1 的 `Admin`；密码只打印一次并复制到系统剪贴板。
+  参数：`--db <path>`、`--admin-pass <p>`、`--reset-admin-pass <p>`、`--backup-at 02:30`、
+  `--backup-keep 14`、`--no-restart`。每天北京时间 02:30 `VACUUM INTO` 备份后自重启
+  （进程管理器下自动关闭自重启）。数据文件与备份在 `data/`（`.gitignore` 已排除）。
+  纯静态托管（`python -m http.server`）没有账户体系：不出账户按钮，视为有管理员权限的测试游客。
+- **换身份不刷新页面**：登录 / 注册 / 退登成功后调 `Game.returnToStartScreen()` 退回准备页，
+  重新 Connecting → Ready 用新身份入服（`AccountUI._backToStart`）。权限与调试模式由
+  `Game.applyAccountRuntime()` 当场重算（启动与换身份共用这一处）。
 
 - URL 参数：`?hp=N`（同时设置当前与最大血量，非法值忽略）、`?touch=1`（桌面强制显示触控层）。
 - 热键：`F3` 调试屏幕、`C` 合成窗口（调试屏幕打开时改为切碰撞箱）、
@@ -95,6 +111,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/ui/touch.js` | 触控层：浮动摇杆 + `A`(reach) / `B`(detect)，桌面不创建元素 |
 | `js/ui/debug-screen.js` | `F3` 分栏调试屏幕，控制碰撞箱与小地图生物点 |
 | `js/ui/bossbar.js` | 顶部 Boss 血条（视野内离玩家最近的 `eternal` / `super`，最多 3 条） |
+| `js/ui/transition.js` | 圆形转场：`irisOpen` 黑幕挖孔露世界 / `irisClose` 用 `clipPath` 把准备页收束进圆孔 |
 | `js/map.js` | `garden.tmj` / `.tsj` 解析、翻转、碰撞、检查点、生成区、瓦片与小地图位图 |
 | `js/ai.js` | `MobAI`：按 `type.slug` 注册的物种 AI 引擎 |
 | `js/petal-effects.js` | `PetalFX`：花瓣主动/被动特效、脱轨、飞行、硬碰撞、仇恨吸引 |
@@ -114,7 +131,13 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/net/protocol.js` | 协议与生成参数、`FX_FIELDS`、`petalNetKey` |
 | `js/net/server.js` | `LocalServer` 权威世界、`STEP_SYSTEMS`、`nextEntityId`、请求分发 |
 | `js/net/client.js` | `Net` 接口、`LocalNet`、`WebSocketNet`（连接失败回退本地） |
-| `server.js` | Node 服务端：静态托管 + WebSocket + `vm` 加载同一套模拟模块，60Hz 世界 / 25Hz 快照，多会话 |
+| `js/net/account.js` | `AccountSystem` mixin：账户摘要 + 存档灌入会话、`serializeSession`、脏标记、`isAdminSess` 唯一权限闸门 |
+| `js/account.js` | 浏览器端 `Account`：key 生成/持久化、`/api/*` 调用、离线判定、错误文案 |
+| `js/ui/account-ui.js` | 左上角齿轮按钮 + 账户窗口（登录/注册/身份卡/管理列表） |
+| `js/ui/admin-modal.js` | 管理端「玩家详情」大弹窗：账户信息 + 可视化背包编辑（点/Shift/拖动），独立于窗口互斥 |
+| `server/db.js` | `AccountStore`（`node:sqlite`）：表结构、key 绑定、游客号段、注册/登录、存档、备份 |
+| `server/api.js` | `AccountApi`：`/api/auth|register|login|logout|admin/*`，限流、锁号、管理员鉴权 |
+| `server.js` | Node 服务端：静态托管 + WebSocket + `vm` 加载同一套模拟模块，60Hz 世界 / 25Hz 快照，多会话，账户库与每日备份 |
 | `js/chat.js` | 聊天频道、漂浮消息、指令解析与本地实现 |
 | `js/game.js` | `Game`：主循环、输入、相机、渲染、快照镜像、事件、拾取、小地图 |
 | `dev/check_versions.py` | 静态检查：引用、重名、i18n、版本号、跨文件契约 |
@@ -124,8 +147,11 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `assets/mob-shapes.js` | 离线预计算的生物轮廓与旋转轴心 |
 | `assets/petal-metrics.js` | 卡面布局参数（`vb/t/sw`） |
 | `assets/static/maps/*.tmj` | 官方地图，运行时只用 `garden.tmj` |
-| `scripts/` | 资源抓取、注册表生成、地图烘焙、i18n 抓取、校验 |
+| `scripts/` | 资源抓取、注册表生成、地图烘焙、i18n 抓取、校验、`deploy.sh`（拉代码不碰库） |
 | `tools/` | 离线图像处理：SVG 裁剪、碰撞轮廓、位图转矢量 |
+| `docs/DEPLOY.md` | 部署/更新：库路径优先级、systemd、备份恢复、安全清单 |
+| `docs/ADMIN_GUIDE.md` | 管理员手册：管理面板、账户/背包编辑、指令全表、调试工具、不可撤销操作 |
+| `README.md` | 项目介绍 + 开服 / 更新 / 维护指南（面向拿到项目的人） |
 | `.codebuddy/` | AI 助手的历史计划与临时脚本，不属于运行代码 |
 
 ## 4. 加载顺序
@@ -140,7 +166,8 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 → sim/constants.js → sim/exit.js → mob-fx.js → render/render-util.js
 → sim/physics.js → sim/mob-shape.js → sim/player.js → sim/mob.js → sim/drops.js → render/fx.js
 → net/protocol.js → net/server.js → net/client.js
-→ chat.js → ui/touch.js → ui/debug-screen.js → ui/bossbar.js
+→ chat.js → ui/touch.js → ui/debug-screen.js → ui/account-ui.js → ui/admin-modal.js
+→ ui/bossbar.js → ui/transition.js
 → game.js → main.js
 ```
 
@@ -248,6 +275,52 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   本地玩家在客户端预测，服务端跑同一套物理校验。
 - 上行：`{t:'input'}`、`{t:'loadout'}`、`{t:'respawn'}`、`{t:'chat'}`。
 - 下行：`{t:'snap'}`、`{t:'evt'}`。
+
+### 6.1 数据权威：库是唯一事实源，内存只是写穿缓冲
+
+- **写穿**：`markDirty()` 在同一个 tick 末尾把会话写进 SQLite（`rev = rev + 1`），
+  所以"库里那份"永远是最新的，不存在"内存比库新"的窗口。
+- **乐观锁**：会话记着 `stateRev`，写库时 `UPDATE ... WHERE id=? AND rev=?`。
+  条件不成立 = 库被外部改过（管理端 / 手工 SQL / 另一个进程）→
+  `reloadAccountState()` **用库覆盖会话**，绝不拿内存旧值回写。
+- **`profile` 读库**：`server.js` 注入 `srv.loadAccountState`，`handleRequest('profile')`
+  发现 `rev` 与会话不一致就先重灌再序列化。客户端拿到的永远是库里那份。
+- **客户端零持久缓存**：`localStorage` 只存身份 key，Cookie 只存界面设置。
+  背包镜像 `UI._gc` 只由服务端回执整份覆盖，**客户端不给自己造默认卡**。
+- **发卡只有一个入口**：`invRequest` 的 `grant`（管理员，`/give` 走 `req` 到服务端）。
+  客户端 `add` / `return` 必须有 `taken` 台账（take 过但还没装备的那张）才能加，
+  否则改个 op 就能凭空造 eternal。
+- **装备归属**：`syncLoadout` 把新旧槽位当多重集做差，新增的卡必须能从 `taken` 扣；
+  被卸下的卡由**服务端**退回背包并发 `invSync`，客户端不再自己 `add`。
+  管理员 / 单机（`accountsEnabled=false`）豁免 —— 那里的库存是 ∞。
+
+### 6.2 部署：代码可 pull，库不被覆盖
+
+见 `docs/DEPLOY.md`。要点：
+
+- 数据库路径优先级 `--db` > `FLORR_DB` > `FLORR_DATA_DIR` > `<仓库>/data/online.db`；
+  用环境变量指定时不再交互询问（systemd/pm2 下零配置初始化）。
+- `data/` 在 `.gitignore` 里；`scripts/deploy.sh` 只做 `git reset --hard`，
+  **从不 `git clean`**（`-x` 会把 data/ 清掉）。
+- 静态托管**拒绝** `data/`、`server/`、`dev/`、`docs/`、`scripts/`、`tools/`、
+  点开头的路径与 `*.db*` —— 库里有密码哈希和全部 key 哈希，绝不能被下载。
+- `AccountStore._migrate()` 只加列不改数据，老库启动时自动补 `rev`。
+
+### 6.3 安全边界（改网络/账户代码前先读）
+
+| 面 | 规则 |
+|---|---|
+| 身份 | 浏览器 32 字节随机 key，库里只存 `sha256`；`auth_keys` 是唯一事实源 |
+| 密码 | scrypt + 独立盐 + `timingSafeEqual`，最短 8 位（只约束"设置新密码"） |
+| 会话 | 重连要过两关：账户一致 **+** `resumeToken`（`joined.rt`，每次入服轮换） |
+| 撞库 | 名字连续失败 5 次锁 15 分钟；同 IP 连续失败 20 次也锁 |
+| 洪泛 | 每连接令牌桶 120/s（突发 240）；聊天 8 条/10s、正文 ≤200 字 |
+| 改包 | 血量上限钳 1000；移动方向模长钳 1；装备必须对得上 `taken` 台账 |
+| 跨站 | `/api/*` 只收 `application/json` 且校验 `Origin`；WS 握手校验 `Origin` |
+| XSS | 聊天正文一律 `textContent`；CSP 只允许同源脚本 + Google Fonts |
+| 泄露 | 静态托管黑名单见 6.2；`securityHeaders()` 给所有静态响应加 CSP/`nosniff`/`DENY` |
+
+回归：`node dev/_test_security.js`（27 项，含"库能被下载"这类致命项）。
 - **背包与合成是服务端权威**：`LocalServer.inventory`（`type.key|rarity -> 数量`）是唯一库存，
   客户端 `UI._gc` 只是回执镜像（由 `_applyInventory` 整体覆盖）。所有增减都走
   `net.request('inv', {op, key, n})` → `invRequest`，它核实数量、算完结果后回传**整份**新背包。

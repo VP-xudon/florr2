@@ -175,15 +175,10 @@ _syncInventoryCounts() {
   }
 },
 
-// 非调试模式的初始库存：只有 1 张 common Basic（STARTER_INV_KEY），其余一律 0。
-// 其它卡牌不再"天然存在"于背包，必须靠打怪掉落获得；调试模式仍为 ∞ 方便调试。
-_gcDefault(key) {
-  if (window.__debug) return Infinity;
-  const invKey = (typeof STARTER_INV_KEY !== 'undefined') ? STARTER_INV_KEY : null;
-  return (invKey && key === invKey) ? 1 : 0;
-},
-
 // 客户端背包 = 服务端库存的【只读镜像】。这里只渲染，不作为权威。
+// 数量只有一个来源：服务端回执（整份覆盖）。客户端【不给任何卡造默认值】——
+// 以前这里给 STARTER_INV_KEY 兜了个 1，结果"本地有、服务端没有"的差异会让
+// 数量与服务端对不上（装备时被判 not enough）。
 _applyInventory(inv) {
   if (!inv || typeof inv !== 'object') return;
   this._gc = Object.create(null);
@@ -208,12 +203,11 @@ syncInventoryFromServer() { return this._invRequest('get'); },
 
 // 画廊卡数量（调试=∞）；拿空(<=0)后该卡不再渲染。只读镜像，不在此扣减。
 _galleryCount(key) {
-  // 调试模式统一走 ∞：服务端回执里的真实数字（例如初始 Basic 的 1）会覆盖镜像，
+  // 调试模式统一走 ∞：服务端回执里的真实数字会覆盖镜像，
   // 不能再让它把"调试库存"压成有限值 —— 否则合成列表会显示 x1、连 5 张都装不进去。
   if (window.__debug) return Infinity;
   if (!this._gc) this._gc = {};
-  if (!(key in this._gc)) this._gc[key] = this._gcDefault(key);
-  return this._gc[key];
+  return this._gc[key] || 0;
 },
 
 // 装备取卡：预判只看镜像；实际扣除由服务端核实，回执纠正镜像。

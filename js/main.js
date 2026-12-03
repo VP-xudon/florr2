@@ -52,6 +52,11 @@ async function boot() {
     game.start();
     game.syncInventory();   // 初始渲染卡槽（花朵下方快捷栏常驻显示）
     window.__game = game;   // 供 UI 取玩家数据（如物品栏落点）
+    // 账户鉴权与素材预热并行：它只是一次 HTTP 往返，不该让 Loading 多等。
+    // 结果在准备页之前 await（见下方 Account.init 的等待点）。
+    if (typeof Account !== 'undefined') {
+      window.__accountP = Account.init().catch(() => null);
+    }
     // 背包是服务端权威，但此时还没入服（准备页 Ready 之后才 joinServer）：
     // 镜像在 Game.joinServer 里拉取，Loading 阶段不建立任何会话。
   } catch (e) {
@@ -141,6 +146,12 @@ async function boot() {
   if (left > 0) await new Promise((r) => setTimeout(r, left));
   clearTimeout(slowWarn);
   if (window.GARDEN_DATA) {
+    // 账户先就位：准备页要显示玩家名，按钮也要按"是否有账户系统"决定出不出来
+    if (window.__accountP) { try { await window.__accountP; } catch (e) { /* ignore */ } }
+    // 权限与调试模式按账户身份算一次（静态托管没有账户系统 = 管理员沙盒，走同一条规则）。
+    // 换身份时（登录/注册/退登）运行中也会再调一次，规则只有 Game.applyAccountRuntime 一份。
+    if (game && game.applyAccountRuntime) game.applyAccountRuntime();
+    if (typeof AccountUI !== 'undefined' && AccountUI.init) AccountUI.init();
     // 准备页必须在蒙版【开始淡出之前】就挂进 DOM：蒙版是渐隐撤掉的，
     // 那段渐隐里画布已经可见；先挂准备页（z-index 低于蒙版）就不会闪出游戏画面。
     if (UI && typeof UI.mountConnect === 'function') UI.mountConnect();

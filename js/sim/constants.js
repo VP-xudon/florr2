@@ -129,6 +129,9 @@ const FLOWER_HURT_INVULN = 0.2;
 const STATUS_FIELD_REFRESH_TICKS = 6;
 // 濒死晕影的起始血量比例：≤ 这个值屏幕四周开始出现暗角，越低越浓，死亡时最大。
 const LOW_HP_RATIO = 0.30;
+// 濒死晕影的最大不透明度（血量 0 / 死亡时）。层内阴影的浓度写在 CSS 里，
+// 这个值只压整体强度：太小看不清、太大会挡住视线，0.62 是"压暗但不瞎"的档位。
+const LOW_HP_VIG_MAX_OPACITY = 0.62;
 // Legend+ 蜘蛛的自铺蛛网：每 SPIDER_WEB_EVERY_TICKS 在原地铺一张，SPIDER_WEB_DUR_TICKS 后消失。
 // 网的存在时间到了【不是凭空消失】，而是走通用退场（见 sim/exit.js 的 EntityFX）。
 // 网的半径按蜘蛛稀有度取 Web 花瓣同档的 radius（见 LocalServer._fieldTick）。

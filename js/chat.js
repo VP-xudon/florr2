@@ -12,11 +12,12 @@
 //     金黄色频道标签/玩家名。文字统一 Ubuntu + 黑色描边（与画面内 canvas 同款）。
 
 // 频道定义。标签颜色对齐稀有度/专用色：local=common(草绿)、squad=heal(粉)、guild=mythic(天蓝)、whisper=rare(紫蓝)。
+// open = 默认是否勾选（= 默认接收该频道的消息）。四个频道默认全开。
 const CHAT_CHANNELS = [
-  { id: 'local',   open: true,  color: RARITIES.common.color, nameKey: 'Chat/Channel/Local' },
-  { id: 'squad',   open: false, color: HEAL_TEXT_COLOR,       nameKey: 'Chat/Channel/Squad' },
-  { id: 'guild',   open: false, color: RARITIES.mythic.color, nameKey: 'Chat/Channel/Guild' },
-  { id: 'whisper', open: false, color: RARITIES.rare.color,   nameKey: 'Chat/Channel/Whisper' }
+  { id: 'local',   open: true, color: RARITIES.common.color, nameKey: 'Chat/Channel/Local' },
+  { id: 'squad',   open: true, color: HEAL_TEXT_COLOR,       nameKey: 'Chat/Channel/Squad' },
+  { id: 'guild',   open: true, color: RARITIES.mythic.color, nameKey: 'Chat/Channel/Guild' },
+  { id: 'whisper', open: true, color: RARITIES.rare.color,   nameKey: 'Chat/Channel/Whisper' }
 ];
 // 发送范围/频道的标签配色（map=橙、global=紫；这两个只在指令/输入框出现，上方四选项卡不加）
 const SCOPE_COLORS = {
@@ -33,6 +34,11 @@ const CHAT_MAX_H = 168;
 const CHAT_SYS_COLOR = '#ff0000';
 // 频道标签 + 玩家名颜色（取自 notice2.PNG 实测）
 const CHAT_NAME_COLOR = '#ffe763';
+
+// 管理员指令：普通玩家的指令提示里【根本不列出】，真发出去也只会收到"没有权限"。
+// 客户端这一层只负责体验，真正的闸门在服务端（js/net/chat-server.js 的 ADMIN_COMMANDS）。
+const ADMIN_CMDS = new Set(['init', 'resphere', 'rot-speed', 'speed', 'reload', 'give',
+  'tp', 'summon', 'kill', 'kill-mob', 'map', 'global', 'print-players']);
 
 const Chat = {
   channel: 'local',       // 当前发送范围：local / global / map / whisper
@@ -128,7 +134,12 @@ const Chat = {
         // 输入范围切换指令后按空格：立即切换（/local /global /map /whisper <名> /reply）或对 squad/guild 报错，并去掉指令
         const val = this.refs.input.value.trim();
         let m = /^\/(local|global|map)$/i.exec(val);
-        if (m) { e.preventDefault(); this._setScope(m[1].toLowerCase()); this.refs.input.value = ''; this._refreshCmdMode(); return; }
+        if (m) {
+          e.preventDefault();
+          const sc = m[1].toLowerCase();
+          if (sc !== 'local' && !this._isAdmin()) { this._sys('Chat/CommandError/NoPermission'); this.refs.input.value = ''; return; }
+          this._setScope(sc); this.refs.input.value = ''; this._refreshCmdMode(); return;
+        }
         m = /^\/(whisper|w)\s+(\S+)$/i.exec(val);
         if (m) { e.preventDefault(); this._setScope('whisper', m[2]); this.refs.input.value = ''; this._refreshCmdMode(); return; }
         m = /^\/(reply|r)$/i.exec(val);
@@ -152,6 +163,18 @@ const Chat = {
   },
 
   chanName(c) { return I18N.t(c.nameKey, c.id); },
+
+  // 该频道当前是否接收（= 选项卡勾选状态）。global / map 不在选项卡里，恒接收。
+  _accepts(ch) {
+    const c = CHAT_CHANNELS.find((x) => x.id === ch);
+    return c ? c.open : true;
+  },
+
+  // 当前账户是否有管理员权限（静态托管 = 开发沙盒，视为管理员）
+  _isAdmin() {
+    if (typeof Account === 'undefined') return true;
+    return Account.isAdmin();
+  },
 
   // 网络层后补绑定：聊天必须走 Net 上行（服务器全局设定），不允许本地直插
   bindNet(net) { if (net) this._net = net; },
@@ -230,15 +253,19 @@ const Chat = {
   },
   // 枚举 i18n 里的全部指令名（来源：Chat/Command/<name>/Args）
   _allCommands() {
-    if (this._cmdsCache) return this._cmdsCache;
+    // 不缓存：i18n 是边加载边补的（commands.txt 可能晚于第一次调用），
+    // 而换账户不刷新页面会让"是否管理员"在同一个页面里变 —— 缓存任何一种都会读到过期的列表。
+    // 只在输入 / 开指令提示时调用，遍历几百个键的代价可以忽略。
+    const admin = this._isAdmin();
     const pack = (window.I18N && I18N.packs && I18N.packs.en_US) || {};
     const names = new Set();
     for (const k in pack) {
       const m = /^Chat\/Command\/([^/]+)\/Args$/.exec(k);
       if (m) names.add(m[1]);
     }
-    this._cmdsCache = Array.from(names).sort();
-    return this._cmdsCache;
+    return Array.from(names)
+      .filter((n) => admin || !ADMIN_CMDS.has(n))
+      .sort();
   },
   // 在历史区位置渲染匹配的指令：一条指令一个小半透明栏 = "/名 参数 - 介绍"
   _renderHints(token) {
@@ -268,11 +295,14 @@ const Chat = {
     const parts = text.split(/\s+/);
     const cmd = parts[0].replace(/^\//, '').toLowerCase();
     const args = parts.slice(1);
+    if (ADMIN_CMDS.has(cmd) && !this._isAdmin()) { this._sys('Chat/CommandError/NoPermission'); return; }
     if (/^(squad|guild)-/.test(cmd)) { this._sys('Chat/Command/Unavailable'); return; }   // 公会/小队子指令暂不可用
     switch (cmd) {
-      case 'local': this._setScope('local'); break;
-      case 'global': this._setScope('global'); break;
-      case 'map': this._setScope('map'); break;
+      // 频道指令：不带参数 = 只切换发送范围；带参数 = 切过去并把这条直接发出去
+      // （否则 `/global 你好` 会把"你好"吞掉，与提示里的 `/global <消息>` 不符）。
+      case 'local': this._setScope('local'); if (args.length) this._sendCurrent(args.join(' ')); break;
+      case 'global': this._setScope('global'); if (args.length) this._sendCurrent(args.join(' ')); break;
+      case 'map': this._setScope('map'); if (args.length) this._sendCurrent(args.join(' ')); break;
       case 'guild': this._setScope('guild'); break;    // 仅切输入框；发消息才报错
       case 'squad': this._setScope('squad'); break;
       case 'whisper':
@@ -342,6 +372,11 @@ const Chat = {
   },
   // 按当前范围发送：whisper -> 校验在线后密语；guild/squad -> 发消息才报错；其余 -> 上行服务端
   _sendCurrent(text) {
+    // global / map 是管理员频道：普通玩家在本地就拦掉，不用等服务端回一条红字
+    if ((this.channel === 'global' || this.channel === 'map') && !this._isAdmin()) {
+      this._sys('Chat/CommandError/NoPermission');
+      return;
+    }
     if (this.channel === 'whisper' && this.whisperTarget) {
       this._tryWhisper(this.whisperTarget, text);
     } else if (this.channel === 'guild' || this.channel === 'squad') {
@@ -350,13 +385,13 @@ const Chat = {
       this.send(text);
     }
   },
-  // 发一条密语（单机本地：直接入历史/漂浮）
+  // 发一条密语：与普通聊天同一条路 —— 上行服务端，由服务端只投给目标玩家并回显给自己。
+  // 不能在本地直接 push：那样对方永远收不到，且刷新后就没了。
   _whisper(target, text) {
     this.lastWhisperFrom = target;
-    this.push({ kind: 'whisper', channel: 'whisper', target, text });
+    this.send(text, target);
   },
-  // 本地已知的玩家名单：自己 + 快照里的远端玩家。
-  // 【不问服务端】—— 以前用 requestSync，联机下恒返回 undefined，导致 /give /w 全部失效。
+  // 本地已知的玩家名单：自己 + 快照里的远端玩家。  // 【不问服务端】—— 以前用 requestSync，联机下恒返回 undefined，导致 /give /w 全部失效。
   _playerList() {
     const g = (typeof window !== 'undefined') ? window.__game : null;
     const out = [];
@@ -384,12 +419,14 @@ const Chat = {
     }
     return null;
   },
-  // 发密语前匹配玩家：找不到报错、不能密语自己；用全名记录以便显示
+  // 发密语前的本地预检：只拦"密语自己"（本地能确定），目标是否存在交给服务端判定
+  // —— 本地名单只有视野内的玩家，远处在线的人匹配不到并不等于不存在。
   _tryWhisper(input, text) {
     const pl = this._matchPlayer(input);
-    if (!pl) { this._sys('Chat/CommandError/WhisperTargetNotFound'); return false; }
-    if (pl.name === this._selfName()) { this._sys('Chat/CommandError/WhisperSelf'); return false; }
-    this._whisper(pl.name, text);
+    const target = pl ? pl.name : String(input || '').trim();
+    if (!target) { this._sys('Chat/Command/WhisperUsage'); return false; }
+    if (pl && pl.name === this._selfName()) { this._sys('Chat/CommandError/WhisperSelf'); return false; }
+    this._whisper(target, text);
     return true;
   },
   // 系统消息（红字）。str 既可是 i18n key，也可是已格式化的文本
@@ -499,12 +536,21 @@ const Chat = {
       count = parseInt(args[3], 10);
       if (!isFinite(count) || count < 1 || count > 999) { this._sys('Chat/CommandError/GiveInvalidCount'); return; }
     }
-    for (let i = 0; i < count; i++) UI.addGalleryCount(type, rarity);
-    const g = window.__game;
-    if (g && UI.isBagVisible && UI.isBagVisible()) g.renderInventory();
-    const rarName = (typeof I18N !== 'undefined') ? I18N.t('Rarities/' + rarity + '/Name', rarity) : rarity;
-    this._sys(I18N.tf('Chat/Command/Give/Success',
-      { 0: count, 1: type.name, 2: rarName, 3: pl.name }));
+    // 发卡必须由服务端记账（客户端不能凭空给背包加数）：走 'give' 请求，
+    // 服务端再判一次管理员权限。回执带整份新背包，镜像跟着覆盖。
+    const req = (this._net && this._net.request)
+      ? this._net.request('give', { key: type.key + '|' + rarity, n: count })
+      : null;
+    if (!req) { this._sys('Chat/CommandError/InternalError'); return; }
+    req.then((r) => {
+      if (r && r.error) { this._sys(r.error); return; }
+      if (r && r.inventory && typeof UI !== 'undefined' && UI._applyInventory) UI._applyInventory(r.inventory);
+      const g = window.__game;
+      if (g && UI.isBagVisible && UI.isBagVisible()) g.renderInventory();
+      const rarName = (typeof I18N !== 'undefined') ? I18N.t('Rarities/' + rarity + '/Name', rarity) : rarity;
+      this._sys(I18N.tf('Chat/Command/Give/Success',
+        { 0: count, 1: type.name, 2: rarName, 3: pl.name }));
+    }).catch(() => this._sys('Chat/CommandError/InternalError'));
   },
   _unblock(name) {
     if (!name) { this._sys('Chat/Command/Unknown'); return; }
@@ -519,16 +565,29 @@ const Chat = {
   },
 
   // ---- 上行：用户发送 ----
-  send(text) {
-    if (!this._net) return;
+  // target 非空 = 密语（服务端只投递给该玩家并回显给自己）；否则按当前发送范围上行。
+  send(text, target) {
+    if (!this._net) return false;
     // 只经网络层上行；服务端路由后再作为事件回来，客户端不自己插历史
-    this._net.send({ t: 'chat', channel: this.channel, text });
+    this._net.send({
+      t: 'chat',
+      channel: target ? 'whisper' : this.channel,
+      text,
+      target: target || null
+    });
+    return true;
   },
 
   // ---- 下行：收到一条消息/事件 ----
   // ev: { kind:'chat', channel, from, text } 普通消息
+  //     { kind:'whisper', channel:'whisper', from|target, text } 密语（from=收到，target=自己发出）
   //     { kind:'sys',  channel, text }        系统私信（红字）
   push(ev) {
+    // 勾选框决定"接收哪些频道"：取消勾选的频道收到的普通消息直接丢弃。
+    // 系统消息不受勾选影响（指令回执、错误提示必须能看到）。
+    if (ev.kind !== 'sys' && !this._accepts(ev.channel)) return;
+    // 收到别人的密语 -> 记下来源，/reply 用它
+    if (ev.kind === 'whisper' && ev.from) this.lastWhisperFrom = ev.from;
     const msg = {
       sys: ev.kind === 'sys',
       whisper: ev.kind === 'whisper',
@@ -585,7 +644,7 @@ const Chat = {
     const tag = document.createElement('span');
     tag.className = 'chat-tag';
     if (m.whisper) {
-      // 密语行：[@自己 -> @对象]（发出）；收到方向 [@对象 -> @自己]（单机暂无）
+      // 密语行：带 from = 收到（[@对方 -> @自己]），带 target = 自己发出（[@自己 -> @对方]）
       const me = this._selfName();
       tag.textContent = m.from ? ('[@' + m.from + ' -> @' + me + ']') : ('[@' + me + ' -> @' + (m.target || '') + ']');
       tag.style.color = SCOPE_COLORS.whisper;
@@ -601,6 +660,8 @@ const Chat = {
     const nm = document.createElement('span');
     nm.className = 'chat-name';
     nm.textContent = (m.from || 'Guest') + ':';
+    // 只有自己的名字用黄色（CHAT_NAME_COLOR），别人的一律白字（.chat-name 的默认色）
+    if (m.from && m.from === this._selfName()) nm.style.color = CHAT_NAME_COLOR;
     const tx = document.createElement('span');
     tx.className = 'chat-text';
     tx.textContent = m.text;

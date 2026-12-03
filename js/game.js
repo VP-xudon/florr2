@@ -103,6 +103,23 @@ const EVT_HANDLERS = {
   sys(ev) {
     if (typeof Chat !== 'undefined') Chat.push(ev);
   },
+  whisper(ev) {
+    // 密语：私聊内容不上头顶气泡（只有收发双方看得到，冒泡会泄给别人）
+    if (typeof Chat !== 'undefined') Chat.push(ev);
+  },
+  profileChanged(ev) {
+    // 管理员改了等级 / 经验 / 背包：重新拉一次账户状态覆盖本地
+    this._pullProfile().catch(() => null).then(() => {
+      if (UI && UI.syncInventoryFromServer) UI.syncInventoryFromServer().catch(() => null);
+      if (typeof Account !== 'undefined' && Account.refresh) Account.refresh();
+    });
+  },
+  invSync(ev) {
+    // 服务端结算过背包（卸下装备退回、管理员发卡）：整份覆盖本地镜像
+    if (ev && ev.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
+      UI._applyInventory(ev.inventory);
+    }
+  },
   respawned(ev) {
     // 服务端复活（含 /resphere 原地复活）：客户端走同一个 resetForSpawn，
     // 保证花瓣实体、世代号、装填状态与服务端一致。
@@ -187,6 +204,12 @@ class Game {
     this._down = new Set();
     const codeOf = (e) => e.code || KEY_CODE_FALLBACK[(e.key || '').toLowerCase()] || '';
     window.addEventListener('keydown', (e) => {
+      // 焦点在输入框（聊天、账户、管理面板）时一律不抢键：这里会把 w/a/s/d/c/z/r/m/数字
+      // 拦下来做游戏操作，不跳过就会导致"输入框里打不出这些字母"。
+      if (isTypingTarget(e.target)) return;
+      // 管理端大弹窗开着时，游戏热键一律不响应：弹窗要独占鼠标与键盘（滚动、输入、拖卡），
+      // 否则在弹窗里按 Z/C/R 会把底下的背包、合成窗口打开，看起来像"点透了蒙版"。
+      if (typeof AdminModal !== 'undefined' && AdminModal.isOpen()) return;
       const code = codeOf(e);
       if (!code) return;
       const act = KEY_ACTION[code];
@@ -200,9 +223,10 @@ class Game {
       }
       if (e.repeat) return;            // 长按不重复触发开关类热键
       const k = (e.key || '').toLowerCase();
-      // F3：调试屏幕（取代原 /pending crash 与 /show-coord 两个指令）
+      // F3：调试屏幕（仅管理员账户）
       if (e.code === 'F3' || k === 'f3') {
         e.preventDefault();
+        if (!this.isAdmin()) return;
         if (typeof DebugScreen !== 'undefined') DebugScreen.toggle();
       }
       // C：调试屏幕打开时切碰撞箱；平时开关合成窗口（与左下角图标同一入口）
@@ -263,7 +287,12 @@ class Game {
     // 设置项即时生效（Cookie 的写入在 UI 侧完成，这里只负责应用到运行时）
     UI.onSettingChange = (key, value) => {
       if (key === 'keyboardMove') this.moveMode = value ? 'keyboard' : 'mouse';
-      else if (key === 'debug') window.__debug = !!value;
+      else if (key === 'debug') {
+        // 槽位数量由 slotCount() 读 window.__debug 决定，但玩家的 slots 数组是在建会话时
+        // 按当时的数量分配的 —— 只改开关不重建数组，界面就会画出 10 格而玩家只有 5 格。
+        window.__debug = !!value;
+        this._resizeSlots();
+      }
     };
     UI.onSlotClick = (i) => this.swapSlotColumn(i);         // 点击主槽卡 -> 与副槽同列互换（不再飞回背包）
     // 合成粒子：与掉落/起土同一套方形粒子，直接在花朵当前位置炸开（世界坐标）
@@ -314,6 +343,8 @@ class Game {
     this._onNetMessage = (msg) => {
       if (msg.t === 'snap') this._applySnap(msg.snap);
       else if (msg.t === 'evt') this._applyEvt(msg.ev);
+      // 服务端要求这个连接换身份（被退登 / 账户被删 / 号段被覆盖）：只能重新加载
+      else if (msg.t === 'kick') this._onKicked();
     };
 
     // 聊天走同一条网络通道（服务器全局设定）：上行发送、下行收事件
@@ -411,15 +442,111 @@ class Game {
       name: this.player.name,
     })).then((res) => {
       if (res && res.name) this.player.name = res.name;
-      this.joined = true;
       this._netPos = null;
       this.netLocal = !!(this.net && this.net.isLocal);
+      // 账户存档是权威的：先把服务端的完整状态拉下来覆盖本地，再允许上行 loadout。
+      // 顺序反了的话，本地初始装备会在下一帧把服务端存档冲掉（重进游戏装备全没）。
+      return this._pullProfile().catch(() => null);
+    }).then(() => {
+      this.joined = true;
       // 背包是服务端权威：入服后拉一次镜像
       if (UI && typeof UI.syncInventoryFromServer === 'function') {
         return UI.syncInventoryFromServer().catch(() => null);
       }
       return null;
     }).then(() => { this.syncInventory(); });
+  }
+
+  // 账户是否有管理员权限。静态托管（无账户系统）时视为管理员，那是开发沙盒。
+  isAdmin() {
+    if (typeof Account === 'undefined') return true;
+    return Account.isAdmin();
+  }
+
+  // 按当前账户身份重算"权限相关"的运行时状态：调试模式默认值 + 设置项可见性 + 槽位数量。
+  // 启动（main.js）与运行中换身份（登录/注册/退登/被踢）都走这一处，避免两份规则漂移。
+  applyAccountRuntime() {
+    const admin = (typeof Account === 'undefined') ? true : Account.isAdmin();
+    // 管理员默认开调试模式；用户自己关过就尊重（Settings.has 区分"没设过"与"设成 false"）。
+    // 非管理员一律关掉 —— 同一个浏览器之前开过，换了账户也不该继承。
+    if (admin && !Settings.has('debug')) Settings.set('debug', true);
+    window.__debug = admin ? !!Settings.get('debug') : false;
+    if (typeof UI !== 'undefined' && UI.applyAccountPermissions) UI.applyAccountPermissions(admin);
+    this._resizeSlots();
+  }
+
+  // 按当前 slotCount() 调整槽位数组长度（调试模式开关即时生效，不用重开页面）。
+  // 只增不减：缩小会把已装备的卡直接丢掉，那是有损操作，等下次入服再按新数量重建。
+  _resizeSlots() {
+    const p = this.player;
+    if (!p) return;
+    const n = (typeof slotCount === 'function') ? slotCount() : 0;
+    if (!n) return;
+    const grow = (arr) => {
+      const out = Array.isArray(arr) ? arr.slice() : [];
+      while (out.length < n) out.push(null);
+      return out;
+    };
+    p.slots = grow(p.slots);
+    p.subSlots = grow(p.subSlots);
+    p.recompute();
+    if (typeof UI !== 'undefined') this.syncInventory();
+  }
+
+  // 拉取账户完整状态并覆盖本地（装备 / 物品栏 / 背包 / 等级 / 经验）
+  _pullProfile() {
+    if (!this.net) return Promise.resolve(null);
+    return this.net.request('profile').then((p) => {
+      if (!p || p.error) return null;
+      this._applyProfile(p);
+      return p;
+    });
+  }
+
+  _applyProfile(p) {
+    const pl = this.player;
+    if (!pl || !p) return;
+    if (p.name) pl.name = p.name;
+    if (p.level) {
+      pl.level = p.level;
+      pl.xpNext = (typeof xpForLevel === 'function') ? xpForLevel(p.level) : pl.xpNext;
+    }
+    if (Number.isFinite(p.xp)) pl.xp = p.xp;
+    const st = p.state || {};
+    const card = (c) => ((c && c.key) ? makePetal(c.key, c.rarity) : null);
+    // 服务端存档是权威的，包括"空"：玩家把花瓣全卸了也要照空着还原。
+    // 不能因为"全是 null 就跳过"，否则每次重新入服都会白送一套初始花瓣。
+    // 新账户不用担心：服务端建会话时用的是客户端上行的那份模板，本来就有初始花瓣。
+    if (Array.isArray(st.slots)) {
+      const arr = st.slots.map(card);
+      // 槽位数量随调试模式变化：以本地当前长度为准，缺的补 null、多的截掉
+      while (arr.length < pl.slots.length) arr.push(null);
+      pl.slots = arr.slice(0, pl.slots.length);
+    }
+    if (Array.isArray(st.subSlots)) {
+      const arr = st.subSlots.map(card);
+      while (arr.length < pl.subSlots.length) arr.push(null);
+      pl.subSlots = arr.slice(0, pl.subSlots.length);
+    }
+    if (Array.isArray(st.invBar)) pl.invBar = st.invBar.map(card).filter(Boolean);
+    if (Array.isArray(st.backpack)) pl.backpack = st.backpack.map(card).filter(Boolean);
+    pl.recompute();
+    // 装备/物品栏被服务端改写后（管理员改档、作弊上行被拒），界面要跟着回到权威状态
+    if (typeof UI !== 'undefined' && UI.renderInventory) UI.renderInventory();
+  }
+
+  // 服务端要求换身份（退登 / 账户被删 / 游客号被覆盖）：旧会话里的玩家实体已经不属于我们了。
+  // 不刷新页面 —— 重新拉一次账户摘要（改名/删号后旧摘要失效），再退回准备页重连即可。
+  _onKicked() {
+    if (this._kicked) return;
+    this._kicked = true;
+    if (typeof Chat !== 'undefined' && Chat.push) {
+      Chat.push({ kind: 'sys', text: I18N.t('UI/Account/Reconnect') });
+    }
+    const go = () => this.returnToStartScreen();
+    if (typeof Account !== 'undefined' && Account.refresh) {
+      Account.refresh().catch(() => null).then(go);
+    } else go();
   }
 
   // 重连后的对齐：位置权威点作废（服务端把玩家放回出生点）、别人的视图全部重来、
@@ -526,21 +653,17 @@ class Game {
   }
 
   toggleBag() {
-    UI.setCraftVisible(false);          // 同一时刻只允许一个窗口
-    UI.setDexVisible(false);
-    UI.setSettingsVisible(false);
-    UI.setBagVisible(!UI.isBagVisible());
-    if (UI.isBagVisible()) this.renderInventory();
+    const open = !UI.isBagVisible();
+    UI.setWindow('bag', open);          // 打开时自动关掉其它窗口
+    if (open) this.renderInventory();
   }
 
   // ---------- 合成 ----------
   // 与背包/图鉴互斥；窗口内的状态机在 UI 侧（库存 _gc 与背包共用一份）
   toggleCraft() {
-    UI.setBagVisible(false);
-    UI.setDexVisible(false);
-    UI.setSettingsVisible(false);
-    UI.setCraftVisible(!UI.isCraftVisible());
-    if (UI.isCraftVisible()) UI.renderCraft();
+    const open = !UI.isCraftVisible();
+    UI.setWindow('craft', open);        // 打开时自动关掉其它窗口
+    if (open) UI.renderCraft();
   }
 
   // ---------- 主循环 ----------
@@ -660,35 +783,67 @@ class Game {
     if (typeof UI !== 'undefined' && UI.setNetLost) UI.setNetLost(false);
   }
 
+  // 玩家在屏幕上的像素坐标（与 render 的相机变换同一公式：
+  // sx = (wx - camX) * z + W/2）。准备页反向转场要绕着主人物收束时用。
+  _playerScreenPoint() {
+    const p = this.player;
+    const z = this.camZoom || 1;
+    if (!p) return { x: this.W / 2, y: this.H / 2 };
+    return {
+      x: (p.x - this.camera.x) * z + this.W / 2,
+      y: (p.y - this.camera.y) * z + this.H / 2,
+    };
+  }
+
   // 回退到开始界面：丢掉旧连接与旧世界的视图，重新走 Connecting -> Ready。
-  // 用于"太长时间联系不上"或"服务端说这个玩家已经没了"。
+  // 用于"太长时间联系不上"、"服务端说这个玩家已经没了"、以及换账户后重新入服。
+  // 视觉上是一场"准备页从圆孔外收束进来"的转场（圆心 = 主人物），
+  // 所以世界视图与玩家的清理要等转场结束再做 —— 否则圆孔里会先变成一片空地。
   returnToStartScreen() {
     if (this._returning) return;
     this._returning = true;
-    try {
-      this._clearNetLost();
-      this.joined = false;
-      this._netPos = null;
-      this._lastSnapAt = 0;
-      try { if (this.net && this.net.close) this.net.close(); } catch (e) { /* ignore */ }
-      this.net = null;
-      this.netLocal = false;
-      // 清掉上一个世界的视图：新会话的快照会重建（不清会残留别人的花/弹体）
-      if (this.remotePlayers) this.remotePlayers.clear();
-      if (this.hornetProjectiles) this.hornetProjectiles.clear();
-      if (this.mobViews) this.mobViews.clear();
-      this.mobs.length = 0;
-      this.drops.length = 0;
-      this.particles.length = 0;
-      this.dmgTexts.length = 0;
-      this.bubbles.length = 0;
-      this._resetPlayer(true);
-    } finally {
-      this._returning = false;
-    }
+    const center = this._playerScreenPoint();
+    this._clearNetLost();
+    this.joined = false;
+    this._holdWorld = true;      // 转场期间把世界画面冻在最后一帧（render 用）
+    this._kicked = false;
+    this._netPos = null;
+    this._lastSnapAt = 0;
+    try { if (this.net && this.net.close) this.net.close(); } catch (e) { /* ignore */ }
+    this.net = null;
+    this.netLocal = false;
+    this.closeAllWindows();
+
     if (typeof UI !== 'undefined' && UI.showConnect) {
+      // 准备页已经在显示（在准备页上换了身份）：不要再播一次收束动画，
+      // 那会让已经铺满屏幕的准备页先消失再长回来。
+      const already = !!UI._connectShown;
       UI.showConnect(() => this.connectServer(), () => this.joinServer());
+      if (!already && typeof Transition !== 'undefined' && Transition.irisClose && UI._connectEl) {
+        Transition.irisClose(UI._connectEl, center.x, center.y).then(() => this._finishReturn());
+        return;
+      }
     }
+    this._finishReturn();
+  }
+
+  // 转场结束（或没有转场）之后才做的清理：清掉上一个世界的视图并重置玩家。
+  _finishReturn() {
+    this._holdWorld = false;
+    // 清掉上一个世界的视图：新会话的快照会重建（不清会残留别人的花/弹体）
+    if (this.remotePlayers) this.remotePlayers.clear();
+    if (this.hornetProjectiles) this.hornetProjectiles.clear();
+    if (this.mobViews) this.mobViews.clear();
+    this.mobs.length = 0;
+    this.drops.length = 0;
+    this.particles.length = 0;
+    this.dmgTexts.length = 0;
+    this.bubbles.length = 0;
+    // 死亡界面属于旧会话：重连前收掉，否则准备页背后还挂着一张"你死了"
+    this._deathShown = false;
+    if (typeof UI !== 'undefined' && UI.hideDeathScreen) UI.hideDeathScreen();
+    this._resetPlayer(true);
+    this._returning = false;
   }
 
   update(dt) {
@@ -757,7 +912,8 @@ class Game {
     }
 
     // —— 上行：把输入意图与最新装备交给服务端；随后推进服务端并收取快照/事件 ——
-    this.net.send({ t: 'loadout', slots: p.slots, hold: p.reloadHold });
+    // subSlots 是"临时存储"，但同样是持久状态（重进游戏要原样在），必须一起上行。
+    this.net.send({ t: 'loadout', slots: p.slots, subSlots: p.subSlots, hold: p.reloadHold });
     // viewR = 当前可视半径：服务端拿它决定哪些生物醒着跑 AI（见 LocalServer.activeR）。
     this.net.sendInput({ dx: dir.x, dy: dir.y, mode: p.mode, viewR: this.viewRadius() });
     this.net.step(dt);
@@ -937,9 +1093,12 @@ class Game {
     if (dist < 1e-3) return { x: 0, y: 0 };
     // 只要【任意窗口】开着就停止鼠标驱动的移动（统一走 UI.isAnyWindowOpen，
     // 以后新增窗口不必再逐个补判断 —— 之前漏了设置窗口就是这个问题）。
+    // 管理端大弹窗不登记进窗口表（它要盖住一切），所以在这里单独问一句，
+    // 否则编辑别人背包时自己的花会一直朝鼠标方向跑。
     if (typeof UI !== 'undefined' && UI.isAnyWindowOpen && UI.isAnyWindowOpen()) {
       return { x: 0, y: 0 };
     }
+    if (typeof AdminModal !== 'undefined' && AdminModal.isOpen()) return { x: 0, y: 0 };
     const frac = Math.min(dist / (3 * (2 * p.r)), 1);   // 3 倍主角直径封顶
     return { x: dx / dist * frac, y: dy / dist * frac };
   }
@@ -1085,7 +1244,8 @@ class Game {
     const padX = 9, padY = 6, lh = 18;
     for (const bb of this.bubbles) {
       const o = this._bubbleOwner(bb);
-      if (!o || o.dead || o.gone || o.x + o.y === 0) continue;
+      // 死亡不影响说话：尸体头顶照样冒泡（只是尸体本身躺着不动）
+      if (!o || o.gone || o.x + o.y === 0) continue;
       // 折行：中文没有空格，按字符累加量宽
       const lines = [];
       let cur = '';
@@ -1204,8 +1364,10 @@ class Game {
     // Loading 蒙版是渐隐撤掉的，画布在那 450ms 里已经可见；若照常渲染，
     // 会先闪一下玩家/瓦片才进入准备页。这里只铺一层与 #connect 相同的底色。
     // 入服（点 Ready）之后才真正开始画世界。
-    if (!this.joined) {
-      ctx.fillStyle = '#24301f';
+    // _holdWorld = 回退转场期间：连接已经断了但画面要冻在最后一帧，
+    // 否则"准备页从圆孔外收束"时孔里会是一片底色。
+    if (!this.joined && !this._holdWorld) {
+      ctx.fillStyle = '#1ea761';
       ctx.fillRect(0, 0, this.W, this.H);
       return;
     }
@@ -1315,17 +1477,9 @@ class Game {
         try { rp.draw(ctx); } catch (e) { console.error('[draw player]', e); }
         // 图层高于生物的花瓣（Glass）：与本地玩家同一套补画入口
         if (!rp.dead) { try { rp.drawOverMobs(ctx); } catch (e) { console.error('[draw player over-mob petals]', e); } }
-        if (!rp.dead && rp.name) {
-          ctx.save();
-          ctx.font = '800 15px Ubuntu, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(0,0,0,.75)';
-          ctx.strokeText(rp.name, rp.x, rp.y - rp.r * 1.75);
-          ctx.fillStyle = '#fff';
-          ctx.fillText(rp.name, rp.x, rp.y - rp.r * 1.75);
-          ctx.restore();
-        }
+        // 头顶名牌：与生物同款恒显示（名称 + 血条 + "Lv. n"），见 Player.drawRemotePlate。
+        // 不再单独画一行大名字 —— 名字已经是名牌的第一行。
+        try { rp.drawRemotePlate(ctx); } catch (e) { console.error('[draw player plate]', e); }
       }
     }
     // 花瓣光环粒子：必须在玩家（花瓣就在它里面画）【之前】绘制，
@@ -1577,27 +1731,23 @@ class Game {
   isDefeated(mobId, rarity) { return !!(this.dex[mobId] && this.dex[mobId].has(rarity)); }
 
   toggleDex() {
-    UI.setBagVisible(false);            // 同一时刻只允许一个窗口
-    UI.setCraftVisible(false);
-    UI.setSettingsVisible(false);
-    UI.setDexVisible(!UI.isDexVisible());
-    if (UI.isDexVisible()) UI.renderDex(this);
+    const open = !UI.isDexVisible();
+    UI.setWindow('dex', open);          // 打开时自动关掉其它窗口
+    if (open) UI.renderDex(this);
   }
 
-  // 设置窗口：同样与背包/图鉴互斥
+  // 设置窗口
   toggleSettings() {
-    UI.setBagVisible(false);
-    UI.setCraftVisible(false);
-    UI.setDexVisible(false);
-    UI.setSettingsVisible(!UI.isSettingsVisible());
+    UI.setWindow('settings', !UI.isSettingsVisible());
   }
 
-  // 拖拽开始时关闭所有小窗口（背包/合成/图鉴/设置）
+  // 拖拽开始时关闭所有小窗口（背包/合成/图鉴/设置/账户）
   closeAllWindows() {
     UI.setBagVisible(false);
     UI.setCraftVisible(false);
     UI.setDexVisible(false);
     UI.setSettingsVisible(false);
+    if (UI.setAccountVisible) UI.setAccountVisible(false);
   }
 
   // ---------- 物品栏模型 ----------
@@ -1715,7 +1865,8 @@ class Game {
   // 卡槽里被替换下来的卡统一处理：回「背包画廊」(数量 +1)
   // animate=true 时额外从卡槽位置播放飞回背包动画（替换场景；点击卸下时幽灵已在飞，不重复播放）
   _slotCardToBag(slotIndex, card, animate, row) {
-    if (typeof UI !== 'undefined' && UI.addGalleryCount) UI.addGalleryCount(card.type, card.rarity);
+    // 卡回背包由【服务端】结算（loadout 差集 -> inventory +n -> 下发 invSync），
+    // 客户端不再自己 add：那条上行等于允许客户端凭空造卡。
     if (animate && typeof UI !== 'undefined' && UI.flySlotCardToBag) UI.flySlotCardToBag(slotIndex, card, row);
     this.renderInventory();
   }
