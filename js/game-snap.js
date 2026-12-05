@@ -232,6 +232,7 @@ _applySnap(snap) {
     v.hpBarTag = e.hpBarTag || null;                 // 血条下方额外标签（召唤物 = 'Summon'）
     v.faction = e.faction || 'enemy';                // 阵营（客户端只用于表现，不参与判定）
     v.isSummon = !!e.isSummon;
+    v.chasing = !!e.chase;                           // 追击中（蚁族抖动频率 ×2）
     // 表现层状态【表驱动】：字段清单只在 net/protocol.js 的 FX_FIELDS 里声明一次。
     // 服务端按 get() 写、客户端按 as/merge 回填 —— 不存在"服务端加了字段、客户端没回填"。
     if (e.dead && !v.exiting) EntityFX.despawn(v);   // 先离场，再对齐退场进度

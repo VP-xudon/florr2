@@ -107,6 +107,19 @@ function petalKnockbackWeight() {
 const ACC_ART_SIZE_K = 0.4992;
 const ACC_ART_LIFT_K = 0.95;    // 头顶高度 = R × 0.95
 const ACC_ART_DROP_K = 0.65;    // 再往下移 = 自身尺寸 × 0.65（0.5 落在额头，再下压 0.15 高度）
+
+// ---- 本体皮肤饰品（starowo）----
+// 装备后主角色的【内部】换成贴图：贴图的最大内接圆 = 本体圆，描边改成这个粉色。
+// 所有稀有度共用同一个颜色/尺寸 —— 用户口径是"不同等级无效果区别"。
+const BODY_SKIN_RING = '#ff7ab8';
+
+// ---- 召唤物底部光环（纯表现，只在客户端画）----
+// 用来一眼分辨"这是我召唤的"。金色半透明、粗细缓慢起伏、半径随等级略增。
+const SUMMON_HALO_COLOR = '#ffd24a';
+const SUMMON_HALO_ALPHA = 0.34;
+const SUMMON_HALO_R_K = 1.5;        // 光环半径 = 本体 r × 该值
+const SUMMON_HALO_LEVEL_K = 0.03;   // 每级 +3%
+const SUMMON_HALO_LEVEL_MAX = 0.6;  // 最多 +60%（高等级不会变成一个大圈）
 // 实体推挤的恢复系数（0=不弹，1=完全弹性）：低值主要表现为"推挤/阻力"而非弹飞
 const PUSH_RESTITUTION = 0.2;
 
@@ -385,6 +398,11 @@ const PETAL_KB_BASE = 26;          // px：单次接触传递的位移（系数 
 // 接触时必须【保留】的穿透量(px)：把两者推成"刚好相切"的话，下一 tick 的命中判定
 // 就变成 depth<=0 -> 既不再结算伤害也不再传能，看起来就"卡在碰撞箱外沿又打不到"。
 const PETAL_CONTACT_SKIN = 2.2;
+// 生物 ↔ 生物（召唤物 vs 敌对生物）的接触皮肤（px）。
+// physicsPush 会把重叠完全消掉，所以伤害判定必须自带一点余量才判得到"贴着"；
+// 花瓣早就有 PETAL_CONTACT_SKIN、花朵本体用 +0.5，唯独召唤物这条链路漏了 ——
+// 结果就是"生物要贴到召唤物中心才掉血"。
+const MOB_CONTACT_SKIN = 1.5;
 // 单次接触分离的重叠比例：一次推不完，剩下的下一帧继续（避免分离时"弹一下"和数值跳变）。
 const PETAL_SEP_K = 0.6;
 // 接触后沿法线的反弹比例（0 = 不反弹，只吸收内向速度）。花瓣撞上生物要"弹开"再绕回来，

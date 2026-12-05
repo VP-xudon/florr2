@@ -18,8 +18,14 @@
 //   ③ 圆 vs 圆（兜底）
 // 位置修正与冲量对【所有实体对】同一套反质量公式；static 方 inv=0，对方承担全部修正
 // —— "硬碰撞"由此而来，不需要任何调用方写特判。
-
-function _pairHit(a, b) {
+//
+// pad = 接触皮肤（px，默认 0）：把双方的等效半径都撑大 pad 来判"是否接触"。
+// 【伤害判定必须带皮肤】：physicsPush 会把重叠【完全】消掉（pa+pb = depth），
+// 紧接着的伤害判定若还用 pad=0，看到的永远是"刚好相切 → depth 0 → 不相交"，
+// 于是只有深到推不开（顶着墙 / 被别的实体卡住）的那一下才结算 ——
+// 表现就是"要贴到召唤物中心才掉血"。物理推挤本身仍然 pad=0（推到相切为止）。
+function _pairHit(a, b, pad) {
+  const k = pad || 0;
   // 判定优先级（一旦选定就返回该结果，绝不 fall through 到更粗的圆）：
   //   ① 静态多边形（shapePoly，Wax 这类落位实体）优先 —— 它的形状是"墙"，
   //     对方（玩家/生物）必须被这个真实多边形挡住；
@@ -29,24 +35,24 @@ function _pairHit(a, b) {
   // 用它参与判定会让碰撞范围大于 F3 显示的轮廓。
   if (b && b.shapePoly && b.shapePoly.length >= 3 && typeof polyVsCircle === 'function') {
     // polyVsCircle 的法线是 多边形 -> 圆心(a)，即 b -> a，取反成 a -> b
-    const h = polyVsCircle(b.shapePoly, b.x, b.y, b.cr || b.r || 1, a.x, a.y, a.r || 0);
+    const h = polyVsCircle(b.shapePoly, b.x, b.y, b.cr || b.r || 1, a.x, a.y, (a.r || 0) + k);
     return h ? { nx: -h.nx, ny: -h.ny, depth: h.depth } : null;
   }
   if (a && a.shapePoly && a.shapePoly.length >= 3 && typeof polyVsCircle === 'function') {
-    return polyVsCircle(a.shapePoly, a.x, a.y, a.cr || a.r || 1, b.x, b.y, b.r || 0);
+    return polyVsCircle(a.shapePoly, a.x, a.y, a.cr || a.r || 1, b.x, b.y, (b.r || 0) + k);
   }
   if (a && a.shape && a.shape.pts && a.shape.pts.length >= 3
     && typeof mobHitTest === 'function') {
-    return mobHitTest(a, b.x, b.y, b.r || 0);
+    return mobHitTest(a, b.x, b.y, (b.r || 0) + k);
   }
   if (b && b.shape && b.shape.pts && b.shape.pts.length >= 3
     && typeof mobHitTest === 'function') {
-    const h = mobHitTest(b, a.x, a.y, a.r || 0);
+    const h = mobHitTest(b, a.x, a.y, (a.r || 0) + k);
     return h ? { nx: -h.nx, ny: -h.ny, depth: h.depth } : null;
   }
   // ⑤ 圆 vs 圆
   const dx = b.x - a.x, dy = b.y - a.y;
-  const rr = (a.r || 0) + (b.r || 0);
+  const rr = (a.r || 0) + (b.r || 0) + k;
   const d2 = dx * dx + dy * dy;
   if (d2 >= rr * rr || d2 <= 1e-6) return null;
   const d = Math.sqrt(d2);

@@ -174,9 +174,18 @@ const AntArt = {
     const bodyKey = r.baseKey;
     const pv = (typeof SpriteStore !== 'undefined') ? SpriteStore.mobPivot(bodyKey) : { x: 0, y: 0 };
     const rot = (mob.facing || 0) + (mob.artRot || 0);
-    if (mob.antPhase == null) mob.antPhase = Math.random();      // 每只错开相位，不会齐刷刷同步
-    const now = ((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000) + mob.antPhase;
-    const swing = Math.sin(now * this.HZ * TAU);                 // -1..1，每秒 HZ 个来回
+    // 摆动相位【累积】而不是 now×频率：追击时频率翻倍，用 now×freq 的话
+    // 切换那一瞬间相位会跳变，翅膀/牙会"啪"地闪一下。
+    // 累积相位里频率怎么变都连续；每只随机初相，不会齐刷刷同步。
+    const nowS = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    if (mob.antPhase == null) { mob.antPhase = Math.random(); mob.antT = nowS; }
+    // 上一帧到现在（限幅：切到后台再回来时不要一次性跳一大段）
+    const dtA = Math.min(0.1, Math.max(0, nowS - (mob.antT || nowS)));
+    mob.antT = nowS;
+    // 追击（mob.chasing，服务端下发）时抖动频率 ×2，幅度不变
+    mob.antPhase += dtA * this.HZ * (mob.chasing ? 2 : 1);
+    if (mob.antPhase > 1e6) mob.antPhase -= 1e6;                 // 长时间运行不丢精度
+    const swing = Math.sin(mob.antPhase * TAU);                  // -1..1，每秒 HZ 个来回
     ctx.save();
     if (rot) ctx.rotate(rot);
     // 与 drawMob 同一坐标系：先摆到裁剪框左上角（轴心平移与本体一致）

@@ -599,6 +599,15 @@ EntityFX.hurt(ent, dur);
     判据是数据字段 `selfMove`，不是"哪种花瓣"。
   · 玩家 ↔ 落位型实体（Wax，`shape`/`shapePoly`）：有，走同一个 `physicsPushOnMap`。
   · 其余（玩家↔生物、生物↔生物、生物↔Wax）全部走 `physicsPush` / `physicsPushMob`。
+- **【伤害判定必须带接触皮肤】**：`_pairHit(a, b, pad)` 的 `pad` 把双方等效半径一起撑大。
+  原因：`physicsPush` 把重叠【完全】消掉（`pa + pb = depth`），而 `sysPush` 在 `sysCombat`
+  **之前**跑 —— 用 `pad = 0` 判伤害，看到的永远是"刚好相切 → depth 0 → 不相交"，
+  于是只有深到推不开（顶墙 / 被别的实体卡住）的那一下才结算，
+  表现就是"生物要贴到召唤物中心才掉血"。
+  · 花瓣：`PETAL_CONTACT_SKIN`（保留 2.2px 穿透）
+  · 花朵本体：`mobHitTest(m, p.x, p.y, p.r + 0.5)`
+  · 召唤物 ↔ 生物：`_pairHit(s, m, MOB_CONTACT_SKIN)`（1.5px）
+  物理推挤本身仍然 `pad = 0`（推到相切为止），不要顺手也加上皮肤。
 - `Mob._ensureShape()` 是碰撞轮廓唯一建立入口，键为 `'mob' + (artSvg || svg)`。
 - 生物的硬编码碰撞箱在 `assets/crbs/mobs/*.crb`，由 `tools/gen_mob_crb.py` 从 SVG 矢量几何生成：
   参与碰撞的是 `BODY_PARTS[id]` 列出的【填充路径颜色】，
@@ -1048,7 +1057,27 @@ EntityFX.hurt(ent, dur);
 - 能力字段声明在 `data.js` 的 `PETAL_TRAITS`，注册项 `traits` 只是可选覆盖。
 - `bonus(type, rarity)` 返回 `{ rotSpeed, reach, sight }`，`Player.recompute()` 只求和。
 - 装备型饰品（`accessory`）不进轨道、无装填、不参与战斗；`drawAccessory` 可接管绘制。
+  - `drawAccessory(ctx2d, acc, player, R, geom)` 的 **geom = { x, y } 是绘制圆心**：
+    世界里是玩家坐标，左上角状态框头像传自己的画布中心。注册项必须用它，
+    直接读 `player.x/player.y` 会让头像上的挂件画到画面外。
+  - `bodySkin: true` 的饰品（starowo）换的是**主人物本体**而不是额头挂件：
+    绘制在 `Player.drawFace`（贴图最大内接圆 → 本体圆 + 粉色描边，见 `BODY_SKIN_RING`），
+    `_drawAccessories` 会跳过它（否则额头上会再贴一张）。
+  - 左上角头像 `UI._drawHudFace` 复用同一份 `drawFace` + `_drawAccessories`，
+    所以"世界里戴了什么，头像上就有什么"；**装备列表必须进 `_phFaceSig`**，否则换装后头像不重画。
 - `artVariant` / `artOverlay` 按 `svgId` 改写素材与补画可动部件，卡面与世界共用。
+
+**位图素材（项目第一张非 SVG 贴图）**
+- registry 里写 `"file": "assets/petals/xxx.png"` + `"raster": true`；
+  `data.js` 把它落成 `type.art`（素材路径）与 `type.raster`（位图标记）。
+- 全项目只在 `data.js` 推导素材路径；`main.js` 的 `ASSET_LIST` 与 `cards.js` 都读 `type.art`，
+  **不要再假设扩展名是 `.svg`**。
+- `cards.js` 的 `asset` / `artImage` / `artCanvas` 都在最前面判 `rasterOf(svgId)`：
+  位图直接给图片 URL / Image，跳过"取 SVG 文本 → 量 bbox → 改 viewBox"那一整套矢量流程。
+  `loadRaw` 对位图返回 null（不要去 fetch 一个不存在的 `<id>.svg`）。
+- 卡面 `drawCard` 按 `naturalWidth/Height` 做 contain 适配，位图因此不会被拉伸变形。
+  · **位图卡面例外**：不走矢量那套"上移给名字让位"，而是 cover 铺满内板 + 居中 + 裁到内板，
+    也就是"图中心 = 卡面中心、大小 = 卡面、压在卡牌边缘之下"（用户口径）。
 
 ### 9.2 轨道
 
@@ -1066,6 +1095,11 @@ EntityFX.hurt(ent, dur);
 - 内置：`wander`（默认）、`bee`（S 型）、`centipede`（连续弧线）。
 - 蜈蚣：追击/避墙最小转弯半径 = 1 倍单节直径；游荡为大半径长弧；与墙保持 1 瓦片。
 - 寻路只看 `walkR`：`MobAI._util.steer` 用前方 0.9 格采样，缓存偏转角 0.3s。
+- **`mob.chasing`（纯表现标记）**：`Mob.update` 里按"AI 想走的速度是否明显高于游荡速度"置位，
+  随快照 `o.chase` 下发。判据是**实际移动欲望**而不是"有没有看见目标"，
+  否则站在远处发呆的个体也会被算成追击。
+- 蚁族的翅膀/牙尖抖动：游荡 ×1、追击 ×2（`AntArt.drawOver`）。相位是**累积**的
+  （`antPhase += dt × HZ × k`），不能用 `now × freq` —— 频率切换那一瞬间相位会跳变。
 - 新增生物：`MOB_TRAITS` 声明体型与速度倍率，需要行为时注册 AI，否则用 `wander`。
 
 ### 9.4 MobFX 与大招
@@ -1082,8 +1116,11 @@ EntityFX.hurt(ent, dur);
 - `loadGardenData()` 读取 `garden.tmj` 与引用的 `.tsj`，支持压缩层与 Tiled 翻转位。
 - 碰撞：tileset `objectgroup` 多边形归一化 + 瓦片遮罩。
 - 相机锁定玩家并夹紧地图边界；抖动 `HURT_SHAKE = 5.98`，按 `dt*30` 衰减。
-- 渲染顺序：草地 → 瓦片 → 地面卡/掉落粒子/掉落卡 → 传送标记 → 尸体 → 生物（按 y 排序）
-  → 花瓣光环粒子 → 活玩家（花瓣在其内部绘制）→ 普通粒子/飘字 → 调试 → 小地图。
+- 渲染顺序：草地 → 瓦片 → 地面卡/掉落粒子/掉落卡 → 传送标记 → 尸体 → **召唤物金色光环**
+  → 生物（按 y 排序）→ 花瓣光环粒子 → 活玩家（花瓣在其内部绘制）→ 普通粒子/飘字 → 调试 → 小地图。
+  · 召唤物光环（`Game._drawSummonHalos`）：金色半透明圆环、圆心 = 召唤物本体中心、
+    半径 = `r × 1.5 × 等级系数`（下限 9px）、粗细按 ~3.3s 正弦缓慢起伏、相位按 `seed` 错开。
+    画在生物之前 = 永远压在生物脚下；常量在 `sim/constants.js` 的 `SUMMON_HALO_*`。
 - 视口裁剪：先筛可见集合再按 y 排序；屏幕外余量按半屏。
 - 小地图 3 档，`M` 切换；生物点仅在 F3 打开时绘制。第 1 档（局部）的边长与覆盖瓦片数随
   Antennae 视野按 `1/camZoom` 同步放大（量化到 0.05 档后复用同一套 0.6s 过渡），悬浮热区跟随。

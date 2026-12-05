@@ -782,11 +782,17 @@ const UI = {
     if (!cv || !p || typeof p.drawFace !== 'function') return;
     // 死亡时头像要跟着尸体一起转：同一个 corpseT/deathRot，同一条 0.35s easeOutCubic 曲线
     // （见 Player._drawDeadBody），所以这两处签名必须包含它们，否则画面停在第一帧。
+    // 装备的饰品也要进签名：换上/卸下饰品时头像必须跟着重画，否则一直停在旧样子。
+    const accSig = (p.accessories || [])
+      .map((a) => (a && a.card && a.card.type) ? a.card.type.slug : '').join(',');
     const sig = [p.mode, (p.modeT || 0).toFixed(2), (p.poisonFx || 0).toFixed(2),
       (p.facing || 0).toFixed(2), p.dead ? 1 : 0,
-      p.dead ? (p.corpseT || 0).toFixed(2) : 0, p.dead ? (p.deathRot || 0).toFixed(3) : 0].join('|');
-    if (this._phFaceSig === sig) return;
-    this._phFaceSig = sig;
+      p.dead ? (p.corpseT || 0).toFixed(2) : 0, p.dead ? (p.deathRot || 0).toFixed(3) : 0,
+      accSig].join('|');
+    // 饰品素材没就绪时不能缓存签名：否则这一帧画了个空白头像，之后再也不重画。
+    const artReady = (typeof p._accessoryArtReady === 'function') ? p._accessoryArtReady() : true;
+    if (this._phFaceSig === sig && artReady) return;
+    this._phFaceSig = artReady ? sig : '';
     const ctx = cv.getContext('2d');
     if (!ctx) return;
     const P = this._PH;
@@ -799,7 +805,12 @@ const UI = {
       ctx.rotate((p.deathRot || 0) * (1 - Math.pow(1 - rk, 3)));
       ctx.translate(-cx, -cy);
     }
-    p.drawFace(ctx, cx, cy, P.face * 0.46);
+    const R = P.face * 0.46;
+    p.drawFace(ctx, cx, cy, R);
+    // 饰品与世界用【同一份】绘制：传入头像自己的圆心，于是"戴了什么头像上就有什么"。
+    // hud:true 让"头顶大装饰"（触角）自动跳过 —— 46px 的框装不下它。
+    // 死亡时不画（尸体不该顶着挂件）。
+    if (!p.dead && typeof p._drawAccessories === 'function') p._drawAccessories(ctx, R, cx, cy, { hud: true });
     ctx.restore();
   },
 

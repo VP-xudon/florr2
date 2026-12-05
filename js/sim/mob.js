@@ -572,6 +572,11 @@ class Mob {
     // 物种硬上限（蜈蚣要保证整条一定比普通生物慢）：
     // 由该物种的 AI 定义声明自己的 speedLimit，引擎统一钳制。
     MobAI.limitSpeed(this, want);
+    // 【追击标记】纯表现用（蚁族的翅膀/牙抖得更快）。
+    // 判据 = AI 想走的速度明显高于游荡速度 —— 直接看"它实际想怎么走"，
+    // 而不是"有没有看见目标"，否则站在远处发呆的个体也会被算成追击。
+    const wantSp = Math.hypot(want.x, want.y);
+    this.chasing = wantSp > Math.max(this.wanderSpeed || 0, 1) * 1.25;
     // 大招期间"定在原地"（蜘蛛大招自转）：位置锁死、速度清零，
     // AI 给的移动欲望一律忽略；连击退冲量也不能把它推走（见下方 ultHold 归位）。
     if (this.ultHold) {

@@ -2,8 +2,9 @@
 'use strict';
 
 const ASSET_LIST = [];
-// 花瓣/生物素材带 ASSET_VER：内容换过但文件名没变，必须靠版本号强制浏览器重新拉取
-for (const p of PETAL_TYPES) ASSET_LIST.push(['petal' + p.svg, 'assets/petals/' + p.svg + '.svg?v=' + ASSET_VER]);
+// 花瓣/生物素材带 ASSET_VER：内容换过但文件名没变，必须靠版本号强制浏览器重新拉取。
+// 路径取 type.art（registry 的 file），位图花瓣因此能指到 .png —— 这里不假设扩展名。
+for (const p of PETAL_TYPES) ASSET_LIST.push(['petal' + p.svg, p.art + '?v=' + ASSET_VER]);
 // 生物贴图：assets/mobs/ 只存【原始素材】（官方 SVG 直接落地，不做任何拆分/裁剪）。
 // 有专用渲染素材的生物（见下）：跳过 mobs/ 里的原始贴图，避免同一个 key 被重复加载覆盖。
 const RENDER_ASSET_MOBS = new Set(['3']);

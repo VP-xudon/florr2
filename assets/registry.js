@@ -2844,6 +2844,23 @@ window.REGISTRY = {
    },
    "identified": true,
    "note": ""
+  },
+  {
+   "id": 200,
+   "file": "assets/petals/starowo.png",
+   "name": "Starowo",
+   "realId": 200,
+   "kind": "misc",
+   "fanmade": false,
+   "raster": true,
+   "stats": {
+    "dmg": 0,
+    "hp": 0,
+    "spd": 0
+   },
+   "wiki": {},
+   "identified": true,
+   "note": "位图素材（项目第一张非 SVG 贴图）。饰品花瓣，无战斗效果；装备后主人物本体换成这张图。"
   }
  ],
  "mobs": [

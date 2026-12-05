@@ -97,6 +97,11 @@
     // 蒲公英花瓣与（尚未实装的）生物词条补齐，缺了会回落英文键
     'Petals/dandelion/Description': 'A puffy petal. Its hits weaken the healing of whatever it touches.',
     'Mobs/rock/Description': 'A rock. It doesn\'t do much.',
+    // Starowo：位图素材的饰品花瓣（无战斗效果，装备后换掉主人物本体）
+    // 没有特定中文译名 —— 两个语言包的 Name/FullName 都写 Starowo。
+    'Petals/starowo/Name': 'Starowo',
+    'Petals/starowo/FullName': 'Starowo',
+    'Petals/starowo/Description': 'Who would not want a third persona? This little one is tiny and adorable.',
 
     // ---- 全服击杀公告 ----
     'Chat/Sys/BossDestroyed': '{0} {1} {2} was destroyed by {3}',
@@ -367,6 +372,11 @@
     'Status/HealDown/Short': '−',
     'Petals/dandelion/Description': '蓬松的花瓣。它击中什么，什么受到的疗程就会变得更差。',
     'Mobs/rock/Description': '一块石头。它做不了什么。',
+    // Starowo：位图素材的饰品花瓣（无战斗效果，装备后换掉主人物本体）
+    // 没有特定中文译名 —— 两个语言包的 Name/FullName 都写 Starowo。
+    'Petals/starowo/Name': 'Starowo',
+    'Petals/starowo/FullName': 'Starowo',
+    'Petals/starowo/Description': '谁不想拥有的第三人格？这家伙小小一只的，可爱捏。',
 
     'Chat/Sys/BossDestroyed': '{3} 摧毁了 {1} {2}',
 

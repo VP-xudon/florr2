@@ -361,7 +361,9 @@ _combatTickFor(p) {
         if (s.dead || s === m) continue;
         // 接触判定只有这一个入口（与花瓣命中、玩家↔生物全部同源）。
         // 不要在调用方另写半径/皮厚——那就是第二套碰撞判定。
-        if (!_pairHit(s, m)) continue;
+        // 【必须带接触皮肤】：sysPush 在本步之前已经把重叠推到"刚好相切"，
+        // 用 pad=0 判到的永远是 depth≈0（不相交）→ 只有深到推不开才结算。
+        if (!_pairHit(s, m, MOB_CONTACT_SKIN)) continue;
         const toEnemy = this._dmg(s.dmg || 0, m.armor || 0);
         const toSummon = this._dmg(m.dmg || 0, s.armor || 0);
         if (toEnemy > 0) this._hitMob(m, toEnemy, s);

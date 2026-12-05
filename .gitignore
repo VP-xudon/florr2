@@ -17,3 +17,5 @@ data/
 
 # 开发期测试产物（临时数据库、无头 Chrome 的 profile）
 dev/_test/
+# 截图脚本的产物（同样含浏览器 profile，体积大且随时可重生成）
+dev/_shots/

@@ -1366,6 +1366,35 @@ class Game {
     for (let i = 0; i < n; i++) this.dropFx.push(new DropSpark(x, y, col, mode, half));
   }
 
+  // 召唤物底部的金色光环：金色半透明圆环，粗细缓慢起伏，半径随等级略增。
+  // 图层由调用点保证（画在所有生物之前），所以它永远在生物脚下。
+  // 圆心 = 召唤物本体中心；相位按实体种子错开，避免整屏召唤物同步呼吸。
+  _drawSummonHalos(ctx, list) {
+    if (!list || !list.length) return;
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    let started = false;
+    for (const m of list) {
+      if (!m || !m.isSummon || m.dead) continue;
+      if (!started) {
+        ctx.save();
+        ctx.strokeStyle = SUMMON_HALO_COLOR;
+        ctx.globalAlpha = SUMMON_HALO_ALPHA;
+        started = true;
+      }
+      const lv = Math.max(1, m.level || 1);
+      const lvK = 1 + Math.min(SUMMON_HALO_LEVEL_MAX, (lv - 1) * SUMMON_HALO_LEVEL_K);
+      // 下限 9px：0.25 倍的召唤物本体半径只有 ~3px，光环不能跟着缩到看不见
+      const r = Math.max(9, (m.r || 6) * SUMMON_HALO_R_K * lvK);
+      // 粗细：±0.06r 的缓慢正弦（周期 ≈ 3.3s），基线 0.16r
+      const ph = ((m.seed || 0) % 1000) / 159.15;      // 0..2π
+      ctx.lineWidth = r * (0.16 + 0.06 * Math.sin(now * 1.9 + ph));
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, r, 0, TAU);
+      ctx.stroke();
+    }
+    if (started) ctx.restore();
+  }
+
   // /tp 目标标记：实心红点 + 一圈脉冲 + 四向短线（长距离也一眼能定位）
   _drawTpMarker(ctx) {
     const t = this.tpTarget;
@@ -1493,6 +1522,8 @@ class Game {
       visible.push(m);
     }
     visible.sort((a, b) => a.y - b.y);
+    // 召唤物底部金色光环：画在【所有生物之前】= 永远压在生物脚下，不会盖住任何一只。
+    try { this._drawSummonHalos(ctx, visible); } catch (e) { console.error('[draw summon halo]', e); }
     for (const m of visible) {
       try { m.draw(ctx); } catch (e) { console.error('[draw entity]', e); }
     }

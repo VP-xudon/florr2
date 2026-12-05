@@ -1722,28 +1722,40 @@ class Player {
   // 装备型花瓣（饰品）绘制：不进入轨道，固定贴在人物身上。
   // 版面（尺寸 / 头顶高度 / 下压量）统一在 sim/constants.js 的 ACC_* 里，默认实现与
   // 注册项共用同一套，避免"默认画一个尺寸、接管又画另一个尺寸"。
-  _drawAccessories(ctx, R) {
+  //
+  // cx/cy 可指定圆心：世界里传空（用 this.x/this.y），左上角头像传它自己的画布中心 ——
+  // 于是头像能复用【同一份】饰品绘制，不会出现"世界里戴了、头像上没有"。
+  _drawAccessories(ctx, R, cx0, cy0, opts) {
     const list = this.accessories;
     if (!list || !list.length) return;
+    const hud = !!(opts && opts.hud);
+    const cx = (cx0 == null) ? this.x : cx0;
+    const cy = (cy0 == null) ? this.y : cy0;
     for (const a of list) {
+      const t = a && a.card && a.card.type;
+      // 本体皮肤（starowo）：它换的是 drawFace 里的本体，不是额头挂件。
+      // 这里再画一次会变成"贴图 + 额头上又一张贴图"。
+      if (t && t.bodySkin) continue;
+      // 头顶大装饰（触角）不进左上角头像：46px 的框装不下，只会被裁掉半截。
+      if (hud && t && t.hudHide) continue;
       // 引擎优先：注册项可以完全接管绘制（Third Eye 的可动眼珠就是自定义的）
       if (typeof PetalFX !== 'undefined' && PetalFX.drawAccessory
-        && PetalFX.drawAccessory(ctx, a, this, R)) continue;
+        && PetalFX.drawAccessory(ctx, a, this, R, { x: cx, y: cy })) continue;
       // 默认实现：素材原样画在【额头】—— 不随朝向绕圈，普通饰品不需要写绘制代码。
       // 素材用【矢量】版（SVG <img>），任意尺寸都清晰；位图只作未就绪时的兜底。
       const svg = a.card.type.svg;
       const img = CardRenderer.artImage(svg) || CardRenderer.artCanvas(svg, 256);
       if (!img) continue;
       const size = R * ACC_ART_SIZE_K;
-      const cx = this.x;
-      const cy = this.y - R * ACC_ART_LIFT_K + size * ACC_ART_DROP_K;
-      drawPetalArt(ctx, img, size, cx, cy, 0, 1, 1);
+      const ox = cx;
+      const oy = cy - R * ACC_ART_LIFT_K + size * ACC_ART_DROP_K;
+      drawPetalArt(ctx, img, size, ox, oy, 0, 1, 1);
       // 可动部件（如果这张花瓣声明了的话）由引擎统一补画，默认实现不必知道细节。
       // box = 画出的矩形 + 它覆盖的素材窗口（引擎据此把素材坐标换成像素）。
       const win = CardRenderer.entityWindow(svg);
       if (win && typeof PetalFX !== 'undefined' && PetalFX.artOverlay) {
         PetalFX.artOverlay(ctx, svg, this.facing, {
-          x: cx - size / 2, y: cy - size / 2, w: size, h: size,
+          x: ox - size / 2, y: oy - size / 2, w: size, h: size,
           ux: win[0], uy: win[1], uw: win[2], uh: win[3]
         });
       }
@@ -2014,6 +2026,55 @@ class Player {
     this._plateHex = (next === this._plateHex) ? target : next;
   }
 
+  // 饰品素材是否全部就绪（左上角头像用）。
+  // 头像只在签名变化时重画一次；素材没就绪就画不出来，而签名已经缓存 = 永远不会补画。
+  // 所以头像那边要靠这个判断"要不要把签名留空、下一帧再试"。
+  _accessoryArtReady() {
+    const list = this.accessories;
+    if (!list || !list.length) return true;
+    if (typeof CardRenderer === 'undefined' || !CardRenderer.artImage) return true;
+    for (const a of list) {
+      const t = a && a.card && a.card.type;
+      if (!t || t.bodySkin || t.hudHide) continue;    // 这两类头像不画，不用等
+      const img = CardRenderer.artImage(t.svg);
+      if (!(img && img.complete && img.naturalWidth > 0)) return false;
+    }
+    return true;
+  }
+
+  // 本体皮肤饰品（starowo）：返回那张贴图的 Image，没装备/未就绪时 null。
+  // 只认 type.bodySkin —— 普通饰品（Third Eye / Antennae）贴在额头，不换本体。
+  _bodySkinImage() {
+    const list = this.accessories;
+    if (!list || !list.length) return null;
+    if (typeof CardRenderer === 'undefined' || !CardRenderer.artImage) return null;
+    for (const a of list) {
+      const t = a && a.card && a.card.type;
+      if (!t || !t.bodySkin) continue;
+      const img = CardRenderer.artImage(t.svg);
+      if (img && img.complete && img.naturalWidth > 0) return img;
+    }
+    return null;
+  }
+
+  // 把贴图铺进本体圆：贴图的【最大内接圆】映射到本体圆（半径 R），其余部分被圆裁掉。
+  // 128×128 的方图 => 内接圆直径 = 边长，所以整张图正好撑满本体。
+  _drawBodySkin(ctx, cx, cy, R, img) {
+    const iw = img.naturalWidth || img.width || 1;
+    const ih = img.naturalHeight || img.height || 1;
+    const k = R / (Math.min(iw, ih) / 2);
+    const dw = iw * k, dh = ih * k;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
+    ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    ctx.restore();
+    // 描边：与普通脸同一粗细，只换颜色（粉色）
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU);
+    ctx.lineWidth = R * 0.085;
+    ctx.strokeStyle = BODY_SKIN_RING;
+    ctx.stroke();
+  }
+
   // 死亡本体：随机旋转一个角度后保持不动；叉叉眼 + 哭脸嘴（配色与存活时一致）
   // 主角笑脸 —— 世界里画在 (this.x, this.y)，左上角状态框的头像画在画布中心。
   // 【唯一一份绘制代码】：五官、中毒变色、reach/detect 眼型、哭/笑脸、死亡叉眼
@@ -2025,6 +2086,16 @@ class Player {
     const FACE_FILL = lerpHex('#fae26a', '#d9bce8', pf);
     const FACE_LINE = lerpHex('#dfbc4e', '#a882c6', pf);
     ctx.save();
+    // 本体皮肤（starowo）：内部换成贴图、描边转粉，五官不再画（贴图自己有脸）。
+    // 【死亡时不用皮肤】：叉叉眼是"死了"的唯一视觉信号，不能被贴图盖掉。
+    if (!(opts.dead || this.dead)) {
+      const skin = this._bodySkinImage();
+      if (skin) {
+        this._drawBodySkin(ctx, cx, cy, R, skin);
+        ctx.restore();
+        return;
+      }
+    }
     // 脸
     ctx.fillStyle = FACE_FILL;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();

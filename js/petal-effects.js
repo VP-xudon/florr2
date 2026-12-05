@@ -116,10 +116,12 @@ const PetalFX = {
   // 返回 true  = 注册项自己画完了（高度自定义，比如 Third Eye 的白色眼珠）；
   // 返回 false = 用玩家层的默认实现（把素材原样画在头顶上方）。
   // 这样普通饰品不需要写任何绘制代码，特殊饰品才需要接管。
-  drawAccessory(ctx2d, acc, player, R) {
+  // geom = { x, y }：绘制圆心。世界里是玩家坐标，左上角头像传自己的画布中心 ——
+  // 注册项必须用它，不能直接读 player.x/player.y（否则头像上的挂件会画到画面外）。
+  drawAccessory(ctx2d, acc, player, R, geom) {
     const def = acc && acc.card && this.defOf(acc.card.type);
     if (!def || !def.drawAccessory) return false;
-    return !!def.drawAccessory(ctx2d, acc, player, R);
+    return !!def.drawAccessory(ctx2d, acc, player, R, geom);
   },
 
   // ---- 素材渲染接管（可选）----
@@ -639,14 +641,17 @@ PetalFX.register('antennae', {
   bonus(type, rarity) {
     return { sight: (petalStatsFor(type, rarity).sight || 0) };
   },
-  drawAccessory(ctx2d, acc, player, R) {
+  drawAccessory(ctx2d, acc, player, R, geom) {
     const svg = acc.card.type.svg;
     const img = CardRenderer.artImage(svg) || CardRenderer.artCanvas(svg, 256);
     if (!img) return true;
     const size = R * ACC_ART_SIZE_K;
-    const baseY = player.y - R * ACC_ART_LIFT_K + size * ACC_ART_DROP_K;
+    // 圆心可被调用方指定（左上角头像），没给就用世界坐标
+    const px = (geom && geom.x != null) ? geom.x : player.x;
+    const py = (geom && geom.y != null) ? geom.y : player.y;
+    const baseY = py - R * ACC_ART_LIFT_K + size * ACC_ART_DROP_K;
     const scaledSize = size * 3;
-    drawPetalArt(ctx2d, img, scaledSize, player.x, baseY - size * 2, 0, 1, 1);
+    drawPetalArt(ctx2d, img, scaledSize, px, baseY - size * 2, 0, 1, 1);
     return true;
   }
 });

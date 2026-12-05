@@ -53,8 +53,16 @@ const CardRenderer = (function () {
   // 唯一素材来源：assets/petals/（无名称字母、图形居中、viewBox 不变）。
   // 带 ASSET_VER：素材内容变化但文件名不变时靠它强制刷新浏览器缓存。
   // 卡面名称由 i18n 实时绘制，不依赖素材中的文字。
+  //
+  // 【位图花瓣】：素材不是 SVG（项目第一张 .png）时，路径取 type.art、跳过取文本那一步。
+  // 返回 null 让调用方走位图分支 —— 不要在这里回退到 <id>.svg，那个文件根本不存在。
+  function rasterOf(svgId) {
+    const t = (typeof getPetal === 'function') ? getPetal(svgId) : null;
+    return (t && t.raster && t.art) ? t.art : null;
+  }
   function loadRaw(svgId) {
     if (_raw[svgId]) return _raw[svgId];
+    if (rasterOf(svgId)) { _raw[svgId] = Promise.resolve(null); return _raw[svgId]; }
     _raw[svgId] = fetch('assets/petals/' + svgId + '.svg?v=' + ASSET_VER)
       .then((r) => (r.ok ? r.text() : null))
       .catch(() => null);
@@ -365,6 +373,10 @@ const CardRenderer = (function () {
 
   // 取卡面素材（纯图形 + 统一缩放窗口）。只依赖素材本身，与稀有度无关。
   function asset(svgId) {
+    // 位图：直接用图片 URL。drawCard 按 naturalWidth/Height 做 contain 适配，
+    // 所以位图不需要"统一缩放窗口"这套矢量对齐，画出来就是原图比例。
+    const rs = rasterOf(svgId);
+    if (rs) return Promise.resolve(rs + '?v=' + ASSET_VER);
     if (_tinted[svgId] !== undefined) return Promise.resolve(_tinted[svgId]);
     return loadRaw(svgId).then((txt) => {
       if (!txt) { _tinted[svgId] = null; return null; }
@@ -447,6 +459,30 @@ const CardRenderer = (function () {
     const key = svgId + '|' + px;
     if (_artCv[key] !== undefined) return _artCv[key];
     _artCv[key] = null;                          // 占位：避免重复触发构建
+    // 位图：直接把图缩进 px×px（等比 contain，不拉伸变形）
+    const rs = rasterOf(svgId);
+    if (rs) {
+      const build = (im) => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = c.height = px;
+          const x = c.getContext('2d');
+          const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+          const k = Math.min(px / iw, px / ih);
+          const dw = iw * k, dh = ih * k;
+          x.drawImage(im, (px - dw) / 2, (px - dh) / 2, dw, dh);
+          _artCv[key] = c;
+        } catch (e) { /* 忽略 */ }
+      };
+      const ready = artImage(svgId);
+      if (ready) build(ready);
+      else {
+        const im = new Image();
+        im.onload = () => build(im);
+        im.src = rs + '?v=' + ASSET_VER;
+      }
+      return _artCv[key];
+    }
     artSvg(svgId).then((out) => {
       if (!out) return;
       const img = new Image();
@@ -491,6 +527,18 @@ const CardRenderer = (function () {
   const _artImg = {};   // svgId -> HTMLImageElement|null（未就绪为 null）
   function artImage(svgId) {
     if (_artImg[svgId] !== undefined) return _artImg[svgId];
+    // 位图：优先复用 SpriteStore 里预热好的那张（ASSET_LIST 已加载，key = 'petal'+id），
+    // 没有再自己拉一份。两种情况都返回 Image，调用方不需要区分矢量/位图。
+    const rs = rasterOf(svgId);
+    if (rs) {
+      const pre = (typeof SpriteStore !== 'undefined') ? SpriteStore.getImage('petal' + svgId) : null;
+      if (pre && pre.complete && pre.naturalWidth > 0) { _artImg[svgId] = pre; return pre; }
+      _artImg[svgId] = null;
+      const im = new Image();
+      im.onload = () => { _artImg[svgId] = im; };
+      im.src = rs + '?v=' + ASSET_VER;
+      return null;
+    }
     _artImg[svgId] = null;
     artSvg(svgId).then((out) => {
       if (!out) return;
@@ -725,32 +773,46 @@ const CardRenderer = (function () {
       const im = st.img;
       let ox = p, oy = p, dw = iw, dh = ih;
       if (im && im.complete && im.naturalWidth > 0 && im.naturalHeight > 0) {
-        const k = Math.min(iw / im.naturalWidth, ih / im.naturalHeight);
-        dw = im.naturalWidth * k; dh = im.naturalHeight * k;
-        ox = p + (iw - dw) / 2; oy = p + (ih - dh) / 2;
-        // 花瓣本体略微上移（按内板高度取比例），给底部名称文字让位
-        oy -= ih * ART_LIFT;
-        // 多体花瓣（Light）：按稀有度画 1~5 个相同小圆，布局见 LIGHT_LAYOUTS
-        const lay = multiLayout(st.svg, st.rarity);
-        if (lay) {
-          // 单体像素直径 = 素材里单体的实际尺寸；布局系数（x/y/k）按同一单位声明，
-          // 所以「画多大」完全由素材 + 布局表决定，引擎不再额外缩放。
-          const D = lightDRatio(st.svg, false) * dw;    // 单个 Light 的像素直径
-          drawMulti(ctx, im, dw, dh, D, ox + dw / 2, oy + dh / 2, 0, 1, null, lay, st.svg);
+        // 【位图卡面】：铺满内板、居中、不上移 —— 用户口径是"整张图中心 = 卡面中心、
+        // 大小和卡面一致、压在卡牌边缘之下"。矢量花瓣那套"上移给名字让位"对它不适用：
+        // 方图本来就没有留白，上移只会把图顶出卡面。超出内板的部分裁掉（永远不越出卡边）。
+        if (rasterOf(st.svg)) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(p, p, iw, ih);
+          ctx.clip();
+          const kr = Math.max(iw / im.naturalWidth, ih / im.naturalHeight);   // cover：铺满、不留空
+          const rw2 = im.naturalWidth * kr, rh2 = im.naturalHeight * kr;
+          ctx.drawImage(im, p + (iw - rw2) / 2, p + (ih - rh2) / 2, rw2, rh2);
+          ctx.restore();
         } else {
-          ctx.drawImage(im, ox, oy, dw, dh);
-          // 可动部件（如 Third Eye 的眼珠）：与世界里同一套引擎钩子。
-          // box = 画出的矩形 + 它覆盖的素材窗口 —— 注册项据此把"素材坐标"精确换算成像素，
-          // 所以卡面和世界（窗口比例完全不同）能画出同一个大小/位置的眼珠。
-          // look 取【本地客户端】的当前朝向：卡面因此和实装那颗完全同步
-          // （由 markDynamic/dynTick 在朝向变化时驱动重画）。
-          const aw = _artWin[st.svg];
-          if (aw && typeof PetalFX !== 'undefined' && PetalFX.artOverlay) {
-            // 装备中（主卡槽）才取实时朝向；其余场合传 null -> 画正中、不动
-            const look = (st.live && PetalFX.lookAngle) ? PetalFX.lookAngle() : null;
-            // 第 5 个参数 = 卡面状态（rarity 等）：程序化卡面（月石）要按稀有度画
-            PetalFX.artOverlay(ctx, st.svg, look,
-              { x: ox, y: oy, w: dw, h: dh, ux: aw[0], uy: aw[1], uw: aw[2], uh: aw[3] }, st);
+          const k = Math.min(iw / im.naturalWidth, ih / im.naturalHeight);
+          dw = im.naturalWidth * k; dh = im.naturalHeight * k;
+          ox = p + (iw - dw) / 2; oy = p + (ih - dh) / 2;
+          // 花瓣本体略微上移（按内板高度取比例），给底部名称文字让位
+          oy -= ih * ART_LIFT;
+          // 多体花瓣（Light）：按稀有度画 1~5 个相同小圆，布局见 LIGHT_LAYOUTS
+          const lay = multiLayout(st.svg, st.rarity);
+          if (lay) {
+            // 单体像素直径 = 素材里单体的实际尺寸；布局系数（x/y/k）按同一单位声明，
+            // 所以「画多大」完全由素材 + 布局表决定，引擎不再额外缩放。
+            const D = lightDRatio(st.svg, false) * dw;    // 单个 Light 的像素直径
+            drawMulti(ctx, im, dw, dh, D, ox + dw / 2, oy + dh / 2, 0, 1, null, lay, st.svg);
+          } else {
+            ctx.drawImage(im, ox, oy, dw, dh);
+            // 可动部件（如 Third Eye 的眼珠）：与世界里同一套引擎钩子。
+            // box = 画出的矩形 + 它覆盖的素材窗口 —— 注册项据此把"素材坐标"精确换算成像素，
+            // 所以卡面和世界（窗口比例完全不同）能画出同一个大小/位置的眼珠。
+            // look 取【本地客户端】的当前朝向：卡面因此和实装那颗完全同步
+            // （由 markDynamic/dynTick 在朝向变化时驱动重画）。
+            const aw = _artWin[st.svg];
+            if (aw && typeof PetalFX !== 'undefined' && PetalFX.artOverlay) {
+              // 装备中（主卡槽）才取实时朝向；其余场合传 null -> 画正中、不动
+              const look = (st.live && PetalFX.lookAngle) ? PetalFX.lookAngle() : null;
+              // 第 5 个参数 = 卡面状态（rarity 等）：程序化卡面（月石）要按稀有度画
+              PetalFX.artOverlay(ctx, st.svg, look,
+                { x: ox, y: oy, w: dw, h: dh, ux: aw[0], uy: aw[1], uw: aw[2], uh: aw[3] }, st);
+            }
           }
         }
       }

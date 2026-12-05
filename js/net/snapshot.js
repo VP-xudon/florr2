@@ -286,6 +286,8 @@ _fillEnts() {
     o.hpBarTag = m.hpBarTag || null;
     o.faction = m.faction || 'enemy';
     o.isSummon = !!m.isSummon;
+    // 追击中（纯表现）：蚁族据此把翅膀/牙的抖动频率翻倍
+    o.chase = !!m.chasing;
     // 表现层状态【表驱动】：字段清单只在 net/protocol.js 的 FX_FIELDS 里声明一次，
     // 这里按表写值，客户端 _applySnap 按同一张表回填 —— 不可能只改一半。
     const fxo = m._snapFx || (m._snapFx = {});

@@ -100,7 +100,7 @@ const ENABLED_PETAL_SLUGS = new Set([
   'basic', 'light', 'rose', 'stinger', 'pollen', 'honey', 'peas', 'leaf',
   'faster', 'third_eye', 'web', 'antennae', 'orange', 'missile', 'wax',
   'rice', 'corn', 'wing', 'ant_egg', 'clover', 'glass', 'basil', 'shovel', 'soil',
-  'rock', 'moon_rock', 'dandelion', 'heavy'
+  'rock', 'moon_rock', 'dandelion', 'heavy', 'starowo'
 ]);
 // 不受 reach 模式影响的花瓣（按住空格时轨道半径不放大，保持基础距离）：
 //   rose = 治疗型，延长轨道只会让回血更难命中主角，不计算延长效果。
@@ -581,7 +581,12 @@ const PETAL_TRAITS = {
   // Antennae（触角）：装备型饰品（同 Third Eye 的形态：不进轨道、无战斗、固定在人物身上）。
   //   效果 = 视野扩大：bonus.sight（0.10 = 看得远 10%），由相机缩放实现（平滑过渡）。
   //   同种不可堆叠：视野是全局能力，重复装备没有意义（只有最左边那格生效）。
-  antennae: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0 },
+  antennae: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0, hudHide: true },
+  // starowo：饰品花瓣，无任何战斗/数值效果（各稀有度完全一样）。
+  //   bodySkin = 它换的是【主人物本体】而不是额头上的挂件：
+  //   装备后本体内部变成贴图的最大内接圆、描边转粉（见 Player.drawFace）。
+  //   正因如此它不参与 _drawAccessories 的"贴额头"默认绘制，也不进左上角头像的挂件层。
+  starowo: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0, bodySkin: true },
   // Web：reach 模式下脱轨、顺惯性飞出，0.5s 后自毁并原地张开一张网（由 PetalFX 接管）。
   //   web.duration = 网的存在时长（秒）；web.radius 按稀有度在 PETAL_RARITY_OVERRIDES 里。
   //   装填立刻开始（不像 Honey 那样等实体消失），与 Pollen 同款"放下就走"。
@@ -733,7 +738,13 @@ function buildPetalTypes() {
       id, key, name,
       slug,                                    // 供 I18N 查 Description（Petals/<slug>/Description）
       zh: p.zh || '',
-      svg: id,                                  // assets/petals/<id>.svg
+      svg: id,                                  // 素材 key（= id；与文件扩展名无关）
+      // 素材来源：registry 的 file 优先（位图花瓣要指到 .png），否则沿用 <id>.svg 约定。
+      // 全项目只在这里推导路径，加载方（main.js 的 ASSET_LIST、cards.js 的 loadRaw）都读它。
+      art: p.file || ('assets/petals/' + id + '.svg'),
+      // raster = 位图素材：跳过"取 SVG 文本 + 量 bbox + 改 viewBox"那一整套矢量流程，
+      // 直接把 Image 画进目标矩形（见 cards.js 的 asset/artImage/artCanvas）。
+      raster: !!p.raster || /\.(png|jpe?g|webp)$/i.test(p.file || ''),
       dmg: (p.stats && p.stats.dmg) || 0,
       hp: (p.stats && p.stats.hp) || 0,
       heal: (p.stats && p.stats.heal) || 0,      // 治疗量：只有部分花瓣有（如 Rose），0 = 无此属性
@@ -783,6 +794,12 @@ function buildPetalTypes() {
       healDown: tr.healDown || null,
       // 装备型（饰品）：不进入轨道、无装填，固定在人物身上（Third Eye）
       accessory: !!tr.accessory,
+      // 本体皮肤型饰品（starowo）：换的是主人物本体本身，不是额头挂件。
+      // 渲染见 Player.drawFace（画贴图 + 粉色描边），_drawAccessories 会跳过它。
+      bodySkin: !!tr.bodySkin,
+      // 不在左上角头像里画：只有"头顶大装饰"需要（触角画到头顶上方 3 倍尺寸，
+      // 46px 的头像框装不下，硬画只会被裁掉半截）。默认都画。
+      hudHide: !!tr.hudHide,
       // 同种能否多件同时生效；false = 只有最左边那格生效，其余为暗灰未装填态
       stackable: tr.stackable !== false,
       healOverTime: !!tr.healOverTime,              // 持续回血，数值单位为「每秒」（Leaf）
