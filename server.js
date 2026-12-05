@@ -357,6 +357,8 @@ const WORLD_SCRIPTS = [
   'js/sim/constants.js',
   'js/sim/scheduler.js',
   'js/data.js',
+  // 等级<->经验换算：全工程唯一实现，依赖 data.js 的 LEVEL_XP / xpForLevel。
+  'js/sim/level.js',
   'js/sim/exit.js',
   'js/sim/status.js',
   'js/sim/physics.js',
@@ -573,6 +575,9 @@ async function main() {
   vm.runInContext('window.__srv = new LocalServer()', ctx);
   const srv = vm.runInContext('window.__srv', ctx);
   srv.accountsEnabled = true;      // 接上账户库：权限只看账户上的 is_admin（单机模式没有这一行）
+  // 等级<->经验换算的唯一实现（js/sim/level.js，与客户端同一份）。
+  // 管理端写库必须走它，否则会出现「改了等级经验没变」这种互不一致的行。
+  const LevelMath = vm.runInContext('LevelMath', ctx);
   // 库 -> 世界：profile 请求要能读到库里的权威状态；markDirty 要能立刻写穿。
   srv.loadAccountState = (id) => store.loadState(id);
   srv.flushDirty = flushDirty;
@@ -596,13 +601,20 @@ async function main() {
   // ---- 账户 HTTP 接口 ----
   const api = new AccountApi({
     store,
+    levelMath: LevelMath,
     isOnline: (id) => !!connOfAccount(id),
-    // 踢下线：先发一条明确的 kick（客户端据此重新加载），再关连接。
+    // 踢下线：先发一条明确的 kick（客户端据此重新加载），再关连接，
+    // 最后把这个账户的会话【移出世界】—— 只关连接会走"掉线保留"，
+    // 玩家还会在世界里站 30s（管理端删号/改名之后也会看到这个鬼影）。
     kick: (id) => {
       const conn = connOfAccount(id);
-      if (!conn) return;
-      try { conn.send({ t: 'kick', reason: 'account' }); } catch (e) { /* ignore */ }
-      setTimeout(() => { try { conn.close(4001, 'account'); } catch (e) { /* ignore */ } }, 50);
+      if (conn) {
+        try { conn.send({ t: 'kick', reason: 'account' }); } catch (e) { /* ignore */ }
+        setTimeout(() => { try { conn.close(4001, 'account'); } catch (e) { /* ignore */ } }, 50);
+      }
+      for (const [sid, s] of srv.sessions) {
+        if (s && s.accountId === id) { try { srv.removeSession(sid); } catch (e) { /* ignore */ } }
+      }
     },
     // 管理端要改这个账户的持久数据：先把在线会话的实时进度写回库，
     // 否则管理员改完之后，下一次 flush 会用会话里的旧值把这次修改冲掉。
@@ -794,6 +806,18 @@ async function main() {
           maxHp: Number.isFinite(msg.maxHp) ? Math.max(1, Math.min(msg.maxHp, 1000)) : undefined,
           hp: Number.isFinite(msg.hp) ? Math.max(0, Math.min(msg.hp, 1000)) : undefined,
         };
+        // 同一账户已在别处登录：先把旧连接【主动踢下线】（kick + 关连接），
+        // 稍后连同它的会话一起移出世界 —— 这是"主动退出"，不是掉线保留。
+        // 以前这里什么都不做，旧玩家会在世界里站着直到 DETACH_GRACE 才消失。
+        const stale = [];
+        if (acc) {
+          for (const [c2, s2] of clients) {
+            if (c2 === conn || s2.accountId !== acc.id) continue;
+            stale.push([c2, s2]);
+            try { c2.send({ t: 'kick', reason: 'account' }); } catch (e) { /* ignore */ }
+            setTimeout(() => { try { c2.close(4001, 'account'); } catch (e) { /* ignore */ } }, 50);
+          }
+        }
         // 断线重连：带旧会话 id 回来且它还在保留期内 -> 原地接上（玩家实体还在，
         // 名字/血量/背包/位置全不变）。校验两项：
         //   ① 账户一致 —— 否则猜一个 id 就能顶掉别人的身体；
@@ -812,6 +836,26 @@ async function main() {
           }
         }
         if (!sess) sess = srv.addSession(nextSessId++, tpl);
+        // 旧连接的会话：不是这次要接回来的那个 -> 直接移出世界（主动退出）
+        for (const [c2, s2] of stale) {
+          if (s2.id != null && s2.id !== sess.id) {
+            try { srv.removeSession(s2.id); } catch (e) { /* ignore */ }
+          }
+          s2.id = null; s2.session = null;
+          clients.delete(c2);
+        }
+        // 同一账户的【所有其它会话】一律移出世界 —— 包括【已经掉线、还在保留期】的那种。
+        // 刷新页面时旧连接早就断了、不在 clients 里，但会话还挂在世界中等重连：
+        // 只按连接清理会漏掉它，结果就是"刷新之后有两个自己"。
+        if (acc) {
+          const dead = [];
+          for (const [sid, s2] of srv.sessions) {
+            if (sid === sess.id) continue;
+            if (!s2 || s2.accountId !== acc.id) continue;
+            dead.push(sid);
+          }
+          for (const sid of dead) { try { srv.removeSession(sid); } catch (e) { /* ignore */ } }
+        }
         // 账户存档覆盖初始装备/背包/等级：客户端上报的初始状态一律不采信
         if (acc && !resumed) {
           const st = store.loadState(acc.id);

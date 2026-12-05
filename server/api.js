@@ -11,6 +11,9 @@
 //     不返回"这个用户名不存在"这类可枚举信息（登录失败统一 bad_login）。
 'use strict';
 
+// 内置管理员 id：权限规则里反复用到（#1 不可改/不可删、只有它能授管理员）
+const { ADMIN_ID } = require('./db');
+
 const RATE = {
   windowMs: 5 * 60 * 1000,      // 统计窗口
   maxAuth: 60,                  // 每 IP 每窗口的普通鉴权次数（正常页面只会调几次）
@@ -76,12 +79,15 @@ class AccountApi {
   //   flush(id) 把在线会话的实时进度写回库 —— 管理端改数据【之前】必须先调，
   //             否则改完的库会被下一次 flush 用会话里的旧值冲掉。
   //   sync(id)  把库里的权威状态灌回在线会话，并通知客户端重拉。
+  //   levelMath 等级<->经验换算（js/sim/level.js 的 LevelMath）。
+  //             必传：等级和经验是强关联的，写库前必须用它把两者拉成一致。
   constructor(hooks) {
     this.store = hooks.store;
     this.isOnline = hooks.isOnline || (() => false);
     this.kick = hooks.kick || (() => {});
     this.flush = hooks.flush || (() => {});
     this.sync = hooks.sync || (() => {});
+    this.levelMath = hooks.levelMath || null;
     this.log = hooks.log || (() => {});
     this.buckets = new Map();     // ip -> { t, n, guests }
     this.locks = new Map();       // nameKey -> { fails, until }
@@ -276,11 +282,64 @@ class AccountApi {
     return { body: { ok: true, account: summary(a), state: st ? st.state : null, online: this.isOnline(id) } };
   }
 
+  // 把 patch 里的 level / xp 拉成一对自洽的值（就地改写 patch）。
+  //
+  // 语义（管理员视角）——patch 里给了哪个字段就按哪个字段说话：
+  //   · 只填等级  -> 经验归 0（"设成 N 级" = 刚刚升到 N 级，本级进度清零）
+  //   · 只填经验  -> 从 1 级起算按经验表连续升级（填的是本级进度，不是累计总值）
+  //   · 两个都填  -> 保留等级，经验按上面的规则消化，超出则继续升级
+  //
+  // 两条硬约束
+  //   1. 结论一定是【两个字段一起写回】：只改经验时也要写等级，否则 UPDATE 只动
+  //      xp 列、等级仍是旧值，表现就是"改了没反应"。
+  //   2. 落库的行必然满足 xp < xpForLevel(level)，不可能出现自相矛盾的行。
+  _coupledLevelXp(id, patch) {
+    const hasLv = patch.level != null;
+    const hasXp = patch.xp != null;
+    if (!hasLv && !hasXp) return { ok: true };
+    const lm = this.levelMath;
+    if (!lm) return { ok: true };                    // 没接换算（单机/测试）：保持原样
+    if (!this.store.get(id)) return { ok: false, error: 'not_found' };
+
+    // 起点等级：只改经验时从 1 级起算 —— 管理员填的是「本级进度」，185 就是
+    // 「从 1 级攒够 185」，而不是「在第 10 级的基础上再加 185」。
+    // 用库里的旧等级当起点会让「只改经验」永远升不动（旧等级已经高于该经验值对应的等级）。
+    let lv = hasLv ? Math.floor(Number(patch.level)) : 1;
+    let xp = hasLv ? (hasXp ? Math.floor(Number(patch.xp)) : 0) : Math.floor(Number(patch.xp));
+    if (!Number.isFinite(lv) || lv < 1 || lv > 300) return { ok: false, error: 'bad_level' };
+    if (!Number.isFinite(xp) || xp < 0 || xp > 1e12) return { ok: false, error: 'bad_xp' };
+
+    const n = lm.normalizeLevelXp(lv, xp);
+    // 两个字段【一起】写回：只改经验时也必须把算出来的等级一起写，
+    // 否则 store.update 只更新 xp 列，等级仍是库里的旧值 —— 表现就是"改了没反应"。
+    // 这样落库的行必然满足 xp < xpForLevel(level)，是自洽的。
+    patch.level = n.level;
+    patch.xp = n.xp;
+    return { ok: true };
+  }
+
   _adminUpdate(acc, body) {
     const id = parseInt(body.id, 10);
     const patch = body.patch || {};
+    // #1 = 内置管理员：任何管理员都不能改它（改名/改经验/改权限/删除一律拒绝）。
+    // 它是"最后的钥匙"：改坏了就没人能再授管理员了。
+    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
+    // 授予/取消管理员：只有 #1 能做，别的管理员连碰都不许碰
+    if (patch.isAdmin != null && acc.id !== ADMIN_ID) {
+      return { code: 403, body: { ok: false, error: 'no_permission' } };
+    }
+    // 其它管理员：只能改等级 / 经验，不能改名、改公会、改权限
+    if (acc.id !== ADMIN_ID) {
+      for (const k of Object.keys(patch)) {
+        if (k !== 'level' && k !== 'xp') return { code: 403, body: { ok: false, error: 'no_permission' } };
+      }
+    }
     // 先把在线会话的实时进度落库，否则这次修改会在下一次 flush 时被旧值覆盖
     if (this.isOnline(id)) this.flush(id);
+    // 等级与经验强关联：只改了其中一个时，另一个必须跟着重算，不能让库里
+    // 出现「10 级但经验 0」或「1 级但经验 100 万」这种自相矛盾的行。
+    const lvPatch = this._coupledLevelXp(id, patch);
+    if (!lvPatch.ok) return { code: 400, body: { ok: false, error: lvPatch.error } };
     const r = this.store.update(id, patch);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     // 改名 = 身份变了，必须重新入服；改等级/经验/权限只需把库里的值灌回会话并让客户端重拉
@@ -304,6 +363,8 @@ class AccountApi {
   // 背包编辑：petal + rarity -> inventory[key] 加减/清零
   _adminInventory(acc, body) {
     const id = parseInt(body.id, 10);
+    // #1 的背包同样不可编辑
+    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
     const a = this.store.get(id);
     if (!a) return { code: 404, body: { ok: false, error: 'not_found' } };
     // 同上：先落库再改，否则改完的背包会被在线会话的旧值覆盖

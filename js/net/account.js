@@ -60,10 +60,12 @@ const AccountSystem = {
         ? { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) } : null;
     }
     if (p) {
-      p.level = Math.max(1, Math.floor(Number(acc.level) || 1));
-      p.xp = Math.max(0, Math.floor(Number(acc.xp) || 0));
-      p.xpNext = (typeof xpForLevel === 'function') ? xpForLevel(p.level) : 0;
-      if (!Number.isFinite(p.xpNext)) { p.xpNext = 0; p.xp = 0; }
+      // 存档里的 level/xp 可能互相不自洽（管理端直接写库、老存档字段漂移），
+      // 统一过 LevelMath 拉齐：等级升到经验撑得住的最高级，余量留在 xp。
+      const n = LevelMath.normalizeLevelXp(acc.level, acc.xp);
+      p.level = n.level;
+      p.xp = n.xp;
+      p.xpNext = n.xpNext;
     }
     sess.dirty = false;
     return sess;

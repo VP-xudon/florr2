@@ -132,7 +132,7 @@ const FLOWER_HURT_INVULN = 0.2;
 // 场地状态（蛛网减速）每次刷新给的时长：0.25s × 25 = 6 ticks
 const STATUS_FIELD_REFRESH_TICKS = 6;
 // 濒死晕影的起始血量比例：≤ 这个值屏幕四周开始出现暗角，越低越浓，死亡时最大。
-const LOW_HP_RATIO = 0.30;
+const LOW_HP_RATIO = 0.40;
 // 濒死晕影的最大不透明度（血量 0 / 死亡时）。层内阴影的浓度写在 CSS 里，
 // 这个值只压整体强度：太小看不清、太大会挡住视线，0.62 是"压暗但不瞎"的档位。
 const LOW_HP_VIG_MAX_OPACITY = 0.62;
@@ -358,10 +358,10 @@ const MOVE_DRAG_IDLE = 3.5;    // 松开输入时的阻尼：滑行时间常数 
 // 不再有"单次吸附时长上限"：用户口径是"持续被吸引、持续击退"，
 // 生物死亡 / 被拉太远 / 跑远 才是脱钩条件。
 const PETAL_D = PETAL_R * 2;
-// 【花瓣吸引范围】= 玩家属性（px），默认 15。口径：花瓣实体到生物【轮廓边缘】
-//（不是中心）的距离 ≤ 该值 -> 受到一个远大于回轨力的吸引，朝生物撞上去。
+// 【花瓣吸引范围】= 玩家属性（px），默认 22.5（= 15 × 1.5）。口径：花瓣实体到生物
+//【轮廓边缘】（不是中心）的距离 ≤ 该值 -> 受到一个远大于回轨力的吸引，朝生物撞上去。
 // 数值可在 PetalFX.bonus 里加 pullRange 扩展，这里只是默认值。
-const PETAL_PULL_BASE_RANGE = 15;
+const PETAL_PULL_BASE_RANGE = 22.5;
 // 旧口径（× 花瓣直径）保留给 nearMobs 的预筛余量，不再作为触发距离。
 const PETAL_PULL_RANGE = 0.75;
 const PETAL_PULL_BREAK_K = 4;      // 松手阈值（× 吸引范围）：与【正常轨道目标】的距离超过它即脱钩

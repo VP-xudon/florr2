@@ -142,6 +142,7 @@
     'UI/Hud/Xp': 'XP',
     // ---- 账户窗口 ----
     'UI/Account/Title': 'Account',
+    'UI/Quit/Title': 'Leave server',
     'UI/Account/Tab/Login': 'Log in',
     'UI/Account/Tab/Register': 'Register',
     'UI/Account/Tab/Admin': 'Database',
@@ -354,6 +355,7 @@
     'UI/Hud/Xp': '经验',
     // ---- 账户窗口 ----
     'UI/Account/Title': '账户',
+    'UI/Quit/Title': '退出服务器',
     'UI/Account/Tab/Login': '登录',
     'UI/Account/Tab/Register': '注册',
     'UI/Account/Tab/Admin': '数据库',

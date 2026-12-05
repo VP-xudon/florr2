@@ -279,6 +279,22 @@ def check_engine_rules(scripts: list[Path]) -> None:
     if hits:
         warn(f"物种特判仍有 {hits} 处（目标 0，见计划 C1）")
 
+    # 6) 外推上限只有一个常量：interpSnap 的 kMax 必须传 KMAX，不能写字面量。
+    #    以前花瓣写死 1.5、远端玩家/投射物写 1.6，同屏两种实体被拉到不同提前量，
+    #    高移速下就是"花瓣被服务端往回拽"的观感差异。改这个值 = 改所有实体的跟手程度。
+    for path in list(scripts) + [ROOT / "server.js"]:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        if rel == "js/net/interp.js":      # KMAX 自己的定义处
+            continue
+        for ln, line in enumerate(read(path).splitlines(), 1):
+            code = line.split("//")[0]
+            if re.search(r"interpSnap\s*\([^)]*,\s*\d+(?:\.\d+)?\s*\)", code):
+                err(f"{rel}:{ln} interpSnap 的 kMax 用了字面量，请传 KMAX: {line.strip()}")
+            if re.search(r"k\s*>\s*1\.\d+", code) and "KMAX" not in code:
+                warn(f"{rel}:{ln} 手写了外推上限，请改用 KMAX: {line.strip()}")
+
 
 def check_asset_ver() -> None:
     util = ROOT / "js" / "util.js"

@@ -284,6 +284,8 @@ class Game {
     UI.onCraftToggle = () => this.toggleCraft();
     UI.onDexToggle = () => this.toggleDex();
     UI.onSettingsToggle = () => this.toggleSettings();
+    // 退出服务器 = 主动退出：断开连接（服务端 removeSession）并回主界面
+    UI.onQuitToggle = () => this.leaveServer();
     // 设置项即时生效（Cookie 的写入在 UI 侧完成，这里只负责应用到运行时）
     UI.onSettingChange = (key, value) => {
       if (key === 'keyboardMove') this.moveMode = value ? 'keyboard' : 'mouse';
@@ -537,6 +539,15 @@ class Game {
 
   // 服务端要求换身份（退登 / 账户被删 / 游客号被覆盖）：旧会话里的玩家实体已经不属于我们了。
   // 不刷新页面 —— 重新拉一次账户摘要（改名/删号后旧摘要失效），再退回准备页重连即可。
+  // 主动退出服务器：断开连接、清掉本地预测状态、回主界面。
+  // 与"掉线"不同：服务端会立刻 removeSession，世界里不会再留下这具身体。
+  leaveServer() {
+    try { if (this.net && this.net.close) this.net.close(); } catch (e) { /* ignore */ }
+    this.net = null;
+    this.joined = false;
+    this.returnToStartScreen();
+  }
+
   _onKicked() {
     if (this._kicked) return;
     this._kicked = true;

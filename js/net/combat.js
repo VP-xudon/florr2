@@ -189,17 +189,14 @@ pickup(ids, sessId) {
 _grantXp(p, m) {
   const rs = (m.type && m.type.rarityStats) ? m.type.rarityStats[m.rarity] : null;
   const gain = Math.max(1, Math.round((rs && rs.exp) || 0));
-  p.xp = (p.xp || 0) + gain;
-  let up = 0;
-  while (p.level < XP_MAX_LEVEL) {
-    const need = xpForLevel(p.level);
-    if (!(p.xp >= need)) break;
-    p.xp -= need;
-    p.level++;
-    up++;
-  }
-  p.xpNext = xpForLevel(p.level);
-  if (!Number.isFinite(p.xpNext)) { p.xpNext = 0; p.xp = 0; }   // 满级：不再累积
+  const before = p.level;
+  // 升级循环只存在于 sim/level.js（normalizeLevelXp）：这里再加经验后整份过一遍，
+  // 保证「加经验」与「管理端改经验/等级」用的是同一套换算。
+  const n = LevelMath.normalizeLevelXp(p.level, (p.xp || 0) + gain);
+  p.level = n.level;
+  p.xp = n.xp;
+  p.xpNext = n.xpNext;
+  const up = p.level - before;
   if (p.sess) this.markDirty(p.sess.id);                        // 经验/等级要落库
   if (up > 0) this._event(p.sess, { kind: 'levelUp', level: p.level, up });
 },

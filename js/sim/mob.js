@@ -34,10 +34,16 @@ class Mob {
     // 视觉直径 = 稀有度倍率 × 等级缩放 × 该物种的等比体型倍数（数据表 MOB_TRAITS.sizeScale）
     // × 【体型档位偏移】(sizeTier)：±1 档 = ×/÷ MOB_DIAM_STEP（整族一起平移一档，
     //   比给每个物种手写一个小数倍率更好读，也不会和稀有度表脱节）。
+    // 【直径可被外部直接指定】（type.forceDiam）：召唤物要对本体做"精确 k 倍"。
+    // 常规路径统一 round 到整数像素；但 round(body×k) / round(body) 恒不等于 k
+    //（round(110×0.25)=28 -> 0.2545，误差最大 2%）。所以召唤物由调用方给出
+    // 【未取整的 body×k】，这里原样采用 —— 取整只发生在绘制/缓存层
+    //（assets.js 建图时 Math.round(drawSize)），碰撞与比例关系保持精确。
     const sizeScale = type.sizeScale || 1;
     const tierK = type.sizeTier ? Math.pow(MOB_DIAM_STEP, type.sizeTier) : 1;
-    const diam = Math.round(PLAYER_VISUAL_D * (MOB_DIAM[this.rarity] || MOB_DIAM_BASE)
-      * mobScale(this.level) * sizeScale * tierK);
+    const diam = (type.forceDiam > 0) ? type.forceDiam
+      : Math.round(PLAYER_VISUAL_D * (MOB_DIAM[this.rarity] || MOB_DIAM_BASE)
+        * mobScale(this.level) * sizeScale * tierK);
     this.visualD = diam;
     this.drawSize = diam;               // 视觉裁剪框（含体型倍数，决定画多大）
     // 碰撞尺寸 = 绘制尺寸：画多大就判多大，不按物种再折算。
@@ -482,11 +488,18 @@ class Mob {
         bestD = Math.hypot(player.x - this.x, player.y - this.y);
       }
     }
+    // 【候选表的半径上限】：候选表现在是"本帧全部醒着的实体"（不再受遍历顺序影响），
+    // 但选目标仍必须有距离上限 —— 否则 1200px 外的敌人也会被锁成目标，召唤物会
+    // 直接弃守玩家位置往地图另一头跑。上限 = 自己的脱战范围（canChase 同一口径）。
+    const lim = (this.sightR || MOB_SIGHT_R) * MOB_DEAGGRO_K;
+    const lim2 = lim * lim;
     for (const m of others || []) {
       if (!m || m === this || m.dead) continue;
       if ((m.faction || 'enemy') === mine) continue;      // 同阵营不互打
-      const d = Math.hypot(m.x - this.x, m.y - this.y);
-      if (d < bestD) { best = m; bestD = d; }
+      const dx = m.x - this.x, dy = m.y - this.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > lim2) continue;
+      if (d2 < bestD * bestD) { best = m; bestD = Math.sqrt(d2); }
     }
     // 玩家阵营（召唤物）绝不把玩家当目标：没有敌人就原地待命。
     if (mine === 'player') return best || null;

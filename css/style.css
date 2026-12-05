@@ -78,6 +78,12 @@ body {
 #dexBtn { width: 45.36px; height: 45.36px; }
 /* 设置按钮：与图鉴同级；内联 SVG 便于单独转动中间齿轮 */
 #setBtn { width: 45.36px; height: 45.36px; }
+/* 退出服务器按钮：与其它顶部按钮同尺寸同间距，里面的 ✕ 取边长的 0.5 */
+#quitBtn {
+  width: 45.36px; height: 45.36px; display: flex; align-items: center; justify-content: center;
+  order: 99;      /* 账户按钮是运行时 append 进来的，靠 order 保证退出永远在最右 */
+}
+#quitBtn img { width: 50%; height: 50%; display: block; pointer-events: none; }
 .setbtn-svg { width: 100%; height: 100%; display: block; }
 /* 只有中间那个白色齿轮转：外框与底板保持不动 */
 #setBtn .gear { transform-box: view-box; transform-origin: 50% 50%; }
@@ -246,10 +252,13 @@ body {
 }
 /* Continue 按钮：略下移、更小；加粗描边且描边色 = 原主色(#1ea761)，主色(底色)改浅 */
 .death-continue {
-  margin-top: 20px; padding: 7px 34px;
-  font-family: inherit; font-weight: 800; font-size: 14.5px;
-  color: #fff; -webkit-text-stroke: 1px #000; paint-order: stroke fill;
-  background: #2fc47a; border: 4px solid #1ea761; border-radius: 8px;
+  /* 与准备页 Ready 按钮同一套：同样的绿、同样的深绿描边与底部硬阴影，
+     只是【没有右侧三角】，所以左右内边距对称、宽度贴合文字。 */
+  margin-top: 18px; padding: 6px 16px;
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 17px; line-height: 1;
+  color: #fff; -webkit-text-stroke: 1px #06341d; paint-order: stroke fill;
+  background: #2fc47a; border: 3px solid #1a8a52; border-radius: 6px;
+  box-shadow: 0 3px 0 #14663c;
   cursor: pointer;
   pointer-events: auto;            /* 死亡面板里唯一可点的元素 */
   transition: transform 0.15s ease, background 0.15s ease;
@@ -966,7 +975,12 @@ body.touch-ui .chat-float { max-width: 46vw; }
   left: 16px; top: 64px; bottom: auto;
   width: 430px; min-height: 0; max-height: 520px;
   background: #B24949; border-color: #8F3A3A;
+  transform-origin: left top;
 }
+/* 左上角的窗口一律【水平】弹入/收回。
+   少了这一条就会继承 .window.hidden 的 translateY(100%) —— 窗口明明钉在左上角，
+   却从屏幕底部往上冒（用户看到的就是这个）。 */
+#account.window.hidden { transform: translateX(-18px); opacity: 0; }
 #account .set-tab.on { background: #fefefe; color: #8F3A3A; }
 #account .win-body { display: flex; flex-direction: column; gap: 8px; }
 

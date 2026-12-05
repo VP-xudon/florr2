@@ -1,39 +1,45 @@
 // ui/transition.js — 准备页 <-> 主游戏 的圆形转场
 //
-// 正向（准备页 -> 游戏）：整屏黑幕，屏幕中心一个圆孔逐渐变大，孔里露出的是已经跑起来的
-//   游戏画面；圆孔大到盖住整屏时撤掉黑幕与准备页，转场结束。
-// 反向（游戏 -> 准备页）：准备页以"圆孔之外"的形状出现，圆孔从屏幕外收缩到主人物身上，
-//   收到 0 时整屏都是准备页。圆心用主角色的屏幕坐标 —— 贴地图边缘时它不在正中。
+// 【两个方向只有一件事不同：半径怎么动】
+//   · 正向（准备页 -> 游戏）：圆孔半径 0 -> 盖住四角。孔外的准备页被"推"到屏幕外，
+//     孔里露出已经跑起来的游戏画面。
+//   · 反向（游戏 -> 准备页）：圆孔半径 盖住四角 -> 0。准备页从屏幕四周收拢进来，
+//     最后铺满整屏。
 //
-// 反向为什么不用黑幕：反向要保留的是游戏画面（在圆孔里），要露出的是准备页（在圆孔外），
-// 所以遮罩不是黑色，而是准备页自身 —— 用 SVG clipPath 的 evenodd（整屏矩形 - 圆）挖洞。
+// 【分层与裁剪口径（两个方向完全一致，这是唯一正确的一组）】
+//   z = Z+2  黑边 #irisRing      —— 圆孔边界
+//   z = Z+1  准备页              —— clipPath = url(#irisHole)：只保留【圆外】
+//   z = Z    纯色遮罩 #irisVeil  —— 同样 clipPath = url(#irisHole)：只保留【圆外】，垫在准备页下面
+//   游戏 canvas                  —— 不加任何遮罩，圆内直接露出来
+//
+// 关键点：**遮罩也只保留圆外**。遮罩若铺满整屏（不裁剪），圆内就会被纯色盖住，
+// 表现就是"转场时整个圆是绿幕、游戏画面根本看不见"。它在这里只是准备页的兜底背景
+// （页面万一有半透明/圆角区域，露出来的是纯色而不是突兀的游戏画面），绝不参与圆内。
+//
+// 为什么两个元素都要 clipPath，而不是只在准备页上挖洞：
+//   准备页背景与游戏是同一张 grass_c_0.svg（#1ea761）、同样 288px 平铺 ——
+//   如果圆外什么都不铺，圆内外的草地像素级一致，只能靠那道黑边分辨。
+//   保留准备页本体（它的标题/按钮/装饰都在）才能一眼看出"圆外还是原来那一页"。
 'use strict';
 
 const Transition = {
   DUR_OPEN: 720,     // ms
   DUR_CLOSE: 700,    // ms
   Z: 700,            // 高于窗口(100)/F3(80)/准备页(48)，低于 Loading 蒙版(900)
+  // 遮罩色：取准备页草地的【压暗版】，只在准备页有透明区域时作为兜底露出。
+  VEIL: '#125c37',
 
-  _cv: null,
   _svg: null,
   _path: null,
+  _ring: null,
+  _veil: null,
 
   // 缓出：起手快、收尾稳，圆孔不会在最后几帧突然停住
   _ease(k) { return 1 - Math.pow(1 - k, 3); },
 
-  // 黑幕画布（懒建；转场结束只隐藏不销毁）
-  _canvas() {
-    if (this._cv && this._cv.isConnected) return this._cv;
-    const cv = document.createElement('canvas');
-    cv.id = 'iris';
-    cv.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;' +
-      'z-index:' + this.Z + ';pointer-events:none;display:none';
-    document.body.appendChild(cv);
-    this._cv = cv;
-    return cv;
-  },
-
-  // 挖洞用的 SVG clipPath：一个整屏矩形 + 一个圆，evenodd 下圆就是洞
+  // 挖洞用的 SVG clipPath：一个整屏矩形 + 一个圆，evenodd 下圆就是洞。
+  // 页面与遮罩共用这同一条 path —— 两者的裁剪区域必须逐像素一致，
+  // 否则会在边界处露出一条"既不是页面也不是纯色"的缝。
   _clipSvg() {
     if (this._svg && this._svg.isConnected) return this._svg;
     const ns = 'http://www.w3.org/2000/svg';
@@ -57,7 +63,61 @@ const Transition = {
     return svg;
   },
 
-  // 整屏矩形减去圆 -> 只剩"圆外"可见
+  // 圆孔边缘的那道黑边：展开和收场共用同一个元素，两个方向看起来才一致。
+  // 用"绝对定位的圆 div + 粗边框"，比在 canvas 里描边简单，且不受 dpr 影响。
+  _ringEl() {
+    if (this._ring && this._ring.isConnected) return this._ring;
+    const d = document.createElement('div');
+    d.id = 'irisRing';
+    d.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;box-sizing:border-box;' +
+      'border:3px solid #000;border-radius:50%;pointer-events:none;display:none;' +
+      // Z+2：压在准备页(Z+1)与遮罩(Z)之上，两个方向都得看得见同一道边。
+      'z-index:' + (this.Z + 2);
+    document.body.appendChild(d);
+    this._ring = d;
+    return d;
+  },
+  _showRing(cx, cy, r) {
+    const el = this._ringEl();
+    if (!(r > 0.5)) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.style.left = (cx - r) + 'px';
+    el.style.top = (cy - r) + 'px';
+    el.style.width = (r * 2) + 'px';
+    el.style.height = (r * 2) + 'px';
+  },
+  _hideRing() { if (this._ring) this._ring.style.display = 'none'; },
+
+  // 纯色遮罩：永远只保留【圆外】（与准备页同一个洞）。
+  // 它不参与圆内 —— 圆内必须完全空出来，游戏画面才透得过去。
+  _veilEl() {
+    if (this._veil && this._veil.isConnected) return this._veil;
+    const d = document.createElement('div');
+    d.id = 'irisVeil';
+    d.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;' +
+      'background:' + this.VEIL + ';pointer-events:none;display:none;' +
+      'z-index:' + this.Z;
+    document.body.appendChild(d);
+    this._veil = d;
+    return d;
+  },
+  _showVeil() {
+    const el = this._veilEl();
+    el.style.display = 'block';
+    el.style.zIndex = String(this.Z);
+    el.style.clipPath = 'url(#irisHole)';
+    el.style.webkitClipPath = 'url(#irisHole)';
+    return el;
+  },
+  _hideVeil() {
+    const el = this._veil;
+    if (!el) return;
+    el.style.display = 'none';
+    el.style.clipPath = '';
+    el.style.webkitClipPath = '';
+  },
+
+  // 整屏矩形减去圆 -> 只剩"圆外"可见。页面与遮罩都读这一条。
   _setHole(W, H, cx, cy, r) {
     const rr = Math.max(0.01, r);
     const d = 'M0 0H' + W + 'V' + H + 'H0Z' +
@@ -67,72 +127,80 @@ const Transition = {
     this._path.setAttribute('d', d);
   },
 
-  // 正向：黑幕 + 中心圆孔放大。resolve 时整屏都是游戏画面（黑幕已隐藏）。
-  // opts.hide = 黑幕画好之后要撤掉的元素（准备页）：必须等第一帧黑幕真的画上去再撤，
-  // 撤早了会闪一帧游戏画面；撤晚了圆孔里露出的会是准备页而不是游戏。
-  irisOpen(opts) {
-    const dur = (opts && opts.duration) || this.DUR_OPEN;
-    const cv = this._canvas();
-    const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    cv.width = Math.round(W * dpr);
-    cv.height = Math.round(H * dpr);
-    const ctx = cv.getContext('2d');
-    const cx = W / 2, cy = H / 2;
-    const maxR = Math.hypot(W, H) / 2 + 8;      // 盖住四角
-    const paint = (k) => {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, W, H);
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(0.01, maxR * this._ease(k)), 0, TAU);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
+  // 把准备页摆成"只保留圆外"的层。两个方向共用，只有半径的动画方向不同。
+  _placePage(el) {
+    el.style.pointerEvents = 'none';
+    el.style.transition = 'none';
+    el.style.opacity = '1';
+    el.style.display = '';
+    el.style.zIndex = String(this.Z + 1);      // 压在遮罩之上：圆外看到的是页面本体
+    el.style.clipPath = 'url(#irisHole)';
+    el.style.webkitClipPath = 'url(#irisHole)';
+  },
+  _restorePage(el) {
+    el.style.opacity = '';
+    el.style.transition = '';
+    el.style.pointerEvents = '';
+    el.style.zIndex = '';
+    el.style.clipPath = '';
+    el.style.webkitClipPath = '';
+  },
+
+  // 统一的动画骨架：r 从 r0 变到 r1，每帧同步写洞与黑边。
+  // onDone 在最后一帧之后调用（撤遮罩 / 黑边 / 恢复准备页）。
+  _run(W, H, cx, cy, r0, r1, dur, onDone) {
+    this._clipSvg();
+    const paint = (r) => {
+      this._setHole(W, H, cx, cy, r);
+      this._showRing(cx, cy, r);
     };
-    cv.style.display = 'block';
-    paint(0);                                   // 先同步画成"全黑、孔为 0"
-    if (opts && opts.hide) opts.hide.style.display = 'none';
+    paint(r0);                                  // 先同步画出起始帧，避免第一帧闪一下旧状态
     return new Promise((resolve) => {
       const t0 = performance.now();
       const frame = (now) => {
         const k = Math.min(1, (now - t0) / dur);
-        paint(k);
+        const r = r0 + (r1 - r0) * this._ease(k);
+        paint(r);
         if (k < 1) { requestAnimationFrame(frame); return; }
-        cv.style.display = 'none';
+        this._hideVeil();
+        this._hideRing();
+        onDone();
         resolve();
       };
       requestAnimationFrame(frame);
     });
   },
 
-  // 反向：el（准备页）从"圆孔之外"收束，圆孔由屏幕外缩到 (cx,cy) 的 0。
-  // 返回的 Promise 在准备页完整铺满、clip 已撤掉时 resolve。
+  // 正向：圆孔 0 -> 盖住四角。孔外一直是准备页，孔里是已经跑起来的游戏画面。
+  // opts.hide = 要撤掉的准备页元素（转场结束时把它移出布局）。
+  irisOpen(opts) {
+    const el = opts && opts.hide;
+    const dur = (opts && opts.duration) || this.DUR_OPEN;
+    const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
+    const cx = W / 2, cy = H / 2;
+    const maxR = Math.hypot(W, H) / 2 + 8;      // 盖住四角
+    if (el) this._placePage(el);
+    this._showVeil();
+    return this._run(W, H, cx, cy, 0.01, maxR, dur, () => {
+      if (!el) return;
+      this._restorePage(el);
+      el.style.display = 'none';
+    });
+  },
+
+  // 反向：圆孔 盖住四角 -> 0。准备页从四周收拢进来，最后铺满整屏。
+  // 圆心用主角色的屏幕坐标 —— 贴地图边缘时它不在正中。
   irisClose(el, cx, cy, opts) {
     if (!el) return Promise.resolve();
     const dur = (opts && opts.duration) || this.DUR_CLOSE;
-    this._clipSvg();
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
     // 起始半径要盖住屏幕四角：圆心不在正中（贴地图边缘）时按较远的那条边算
     const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
-    el.style.pointerEvents = 'none';
-    el.style.zIndex = String(this.Z);
-    el.style.clipPath = 'url(#irisHole)';
-    el.style.webkitClipPath = 'url(#irisHole)';
-    return new Promise((resolve) => {
-      const t0 = performance.now();
-      const frame = (now) => {
-        const k = Math.min(1, (now - t0) / dur);
-        this._setHole(W, H, cx, cy, maxR * (1 - this._ease(k)));
-        if (k < 1) { requestAnimationFrame(frame); return; }
-        el.style.clipPath = '';
-        el.style.webkitClipPath = '';
-        el.style.zIndex = '';
-        el.style.pointerEvents = '';
-        resolve();
-      };
-      requestAnimationFrame(frame);
+    this._placePage(el);
+    this._showVeil();
+    return this._run(W, H, cx, cy, maxR, 0.01, dur, () => {
+      // 收到 0：整屏都是准备页，恢复成普通全屏元素
+      this._restorePage(el);
     });
   },
 };

@@ -164,8 +164,8 @@ _tickMobViews(dt) {
     // 所有动画计时走统一实体引擎；退场播完才由引擎判定回收
     EntityFX.tickEntity(projectile, dt);
     if (!projectile.exiting && projectile.bt != null) {
-      // 与远端玩家同一条插值（net/interp.js）：按时间推进、k 上限 1.6
-      interpSnap(projectile, dt, SNAP_DT, 1.6);
+      // 与远端玩家同一条插值（net/interp.js）：按时间推进、k 上限 KMAX
+      interpSnap(projectile, dt, SNAP_DT, KMAX);
     }
     if (projectile.exiting && EntityFX.done(projectile)) this.hornetProjectiles.delete(id);
   }
@@ -274,8 +274,8 @@ _tickRemotePlayers(dt) {
     // Soil 体型平滑过渡（只做半径，血量上限以快照为准）
     v._tickSoil(dt, true);
     // 位置插值（25Hz 快照 -> 每帧），与生物同一条曲线：只还原，不积分。
-    // 唯一实现见 net/interp.js；k 上限 1.6 = 允许少量外推补帧，快照迟到时不停住。
-    if (!v.gone) interpSnap(v, dt, this._snapDt || SNAP_DT, 1.6);
+    // 唯一实现见 net/interp.js；k 上限 KMAX = 允许少量外推补帧，快照迟到时不停住。
+    if (!v.gone) interpSnap(v, dt, this._snapDt || SNAP_DT, KMAX);
     v._tickHpBar(dt);                        // 别人头顶的血条也要有同样的淡入淡出
     v._tickPlateColor(dt);                   // 名牌等级字颜色：快速平滑追上"最高稀有度"
     v._syncPetals(dt, null, null);           // 花瓣实体：与本地玩家同一个函数（退场表也在里面推进）

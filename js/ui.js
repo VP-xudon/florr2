@@ -254,6 +254,11 @@ const UI = {
         <button id="dexBtn" class="dockbtn">
           <img src="assets/ui/btn-bee.svg?v=2" alt="">
         </button>
+        <!-- 退出服务器：外观与窗口右上角的 ✕ 同款，但整颗按钮与其它顶部按钮同尺寸，
+             里面的 ✕ 图形取按钮边长的 0.5（视觉上比窗口里那颗大得多）。 -->
+        <button id="quitBtn" class="dockbtn">
+          <img src="assets/ui/btn-close.svg?v=2" alt="">
+        </button>
       </div>
 
       <!-- 底部常驻快捷栏：上行 = 当前装备的卡（主槽），下行 = 副槽（临时存储，按 R 整排互换） -->
@@ -380,7 +385,7 @@ const UI = {
 
     const $ = (id) => root.querySelector('#' + id);
     this.refs = {
-      bagBtn: $('bagBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'),
+      bagBtn: $('bagBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'), quitBtn: $('quitBtn'),
       craftBtn: $('craftBtn'),
       inv: $('inventory'), invGallery: $('invGallery'),
       craft: $('craft'), craftStage: $('craftStage'), craftGo: $('craftGo'),
@@ -406,13 +411,16 @@ const UI = {
     this.refs.craftGo.addEventListener('click', () => this._craftStart());
     this.refs.dexBtn.addEventListener('click', () => { if (this.onDexToggle) this.onDexToggle(); });
     this.refs.setBtn.addEventListener('click', () => { if (this.onSettingsToggle) this.onSettingsToggle(); });
+    // 退出服务器：主动断开、回主界面（不是掉线，服务端会把会话直接移出世界）
+    if (this.refs.quitBtn) this.refs.quitBtn.addEventListener('click', () => { if (this.onQuitToggle) this.onQuitToggle(); });
     // 硬窗口风格：左下角按钮不接收键盘焦点，避免按空格（reach）误触发其默认 click /
     // 回车等，导致非主动的焦点交互（如空格开关 Mob Gallery）。鼠标点击不受影响。
-    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn].forEach(b => { if (b) b.tabIndex = -1; });
+    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn].forEach(b => { if (b) b.tabIndex = -1; });
     // 按钮悬浮提示：使用与卡牌同款式的 canvas 悬浮框，不用原生 title
     this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title'));
     this._bindSimpleTip(this.refs.craftBtn, () => I18N.t('UI/Craft/Title'));
     this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title'));
+    if (this.refs.quitBtn) this._bindSimpleTip(this.refs.quitBtn, () => I18N.t('UI/Quit/Title'));
     this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title'));
     this._initSettings();
     // 红色矢量叉 -> 关闭对应窗口

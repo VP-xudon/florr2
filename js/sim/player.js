@@ -151,7 +151,7 @@ class Player {
     // 回血增幅：给 PetalFX.ctx.heal 用（最后结算，只乘一次）
     this.healBonus = healBonus;
     // 花瓣吸引范围（px）：花瓣【到生物轮廓边缘】的距离 ≤ 这个值就被强吸引过去。
-    // 默认 15px，数据/能力可加成（PetalFX.bonus 的 pullRange）。
+    // 默认 PETAL_PULL_BASE_RANGE，数据/能力可加成（PetalFX.bonus 的 pullRange）。
     this.pullRange = Math.max(0, PETAL_PULL_BASE_RANGE + pullBonus);
   }
 
@@ -1072,7 +1072,12 @@ class Player {
     // k > 1 = 样本已走完、下一份还没到：允许少量【外推】继续往 B 的方向走。
     // 夹在 1 会让花瓣在每两份快照之间"停住半帧"，移速越快越明显（就是"一卡一卡"）。
     // 外推超出的部分由"下一份快照从当前渲染位置重新起步"吸收，不会累积。
-    if (k < 0) k = 0; else if (k > 1.5) k = 1.5;
+    // 上限取 net/interp.js 的 KMAX：与远端玩家/投射物同一个提前量，否则同屏两种实体
+    // 被拉到不同的外推位置，高移速下看起来就像花瓣被往回拽。
+    // （player.js 比 interp.js 先加载，但这里在运行时才取值，那时两个脚本都已就位；
+    //   单机/测试环境没加载 interp.js 时退回 1.6，与 KMAX 同值。）
+    const kCap = (typeof KMAX === 'number') ? KMAX : 1.6;
+    if (k < 0) k = 0; else if (k > kCap) k = kCap;
     b.nBlend = k;
     // 【rel 决定坐标系】：挂载/绕轨的花瓣用"相对玩家"的偏移（环永远跟着花心）；
     // 滞留实体（Pollen / Honey / Web）是【放在地上的】，必须用绝对坐标 ——

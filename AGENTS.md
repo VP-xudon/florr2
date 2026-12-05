@@ -111,7 +111,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/ui/touch.js` | 触控层：浮动摇杆 + `A`(reach) / `B`(detect)，桌面不创建元素 |
 | `js/ui/debug-screen.js` | `F3` 分栏调试屏幕，控制碰撞箱与小地图生物点 |
 | `js/ui/bossbar.js` | 顶部 Boss 血条（视野内离玩家最近的 `eternal` / `super`，最多 3 条） |
-| `js/ui/transition.js` | 圆形转场：`irisOpen` 黑幕挖孔露世界 / `irisClose` 用 `clipPath` 把准备页收束进圆孔 |
+| `js/ui/transition.js` | 圆形转场：准备页与遮罩**都只保留圆外**，圆内露出游戏；`irisOpen` 半径 0→满屏、`irisClose` 满屏→0 |
 | `js/map.js` | `garden.tmj` / `.tsj` 解析、翻转、碰撞、检查点、生成区、瓦片与小地图位图 |
 | `js/ai.js` | `MobAI`：按 `type.slug` 注册的物种 AI 引擎 |
 | `js/petal-effects.js` | `PetalFX`：花瓣主动/被动特效、脱轨、飞行、硬碰撞、仇恨吸引 |
@@ -479,7 +479,7 @@ EntityFX.hurt(ent, dur);
   生物体伤、Hornet 尾针（挂载态与飞行态两段）、Pollen 弹等**所有外部伤害入口都只问它**，
   不许各自拼 `noDamage / noPush / noHealth` 的组合 —— 漏一处就是"Basil 被尾针打碎"。
 - 【花瓣自动锁敌（吸附）】`Player._syncPetals` 的吸附段，**所有花瓣都参与**（不再只限 sticky）：
-  · 触发 = 花瓣【表面】到生物【碰撞轮廓边缘】的距离 ≤ `player.pullRange`（默认 15px）。
+  · 触发 = 花瓣【表面】到生物【碰撞轮廓边缘】的距离 ≤ `player.pullRange`（默认 22.5px）。
     `mobShapeNearest(m, x, y).dist` 是【花瓣中心】到轮廓的距离，必须再减掉花瓣自己的
     碰撞半径（`b.cr || PETAL_R`）—— 不减的话大花瓣中心永远离边缘很远，只有重合才判得到。
   · 吸住后落点 = 轮廓最近点 + 外法线×轻微嵌入，弹簧刚度 ×`PETAL_PULL_K`（吸上就难回来），

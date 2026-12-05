@@ -119,11 +119,23 @@ sysMobs(dt) {
   // 分区自愈：外部代码（/summon、生成器）若直接往 this.ents 塞了个体，分区会缺人 ——
   // 数量对不上就重建一次（否则新个体永远不跑 AI，看起来像"召唤出来是木桩"）。
   if (act.length + rest.length !== this.ents.length) this._rebuildPartition();
+  // 召唤物缓存：_isAwake 要靠它判断"这只敌人是否被某个召唤物盯上"（见 _summonNear）。
+  // 必须每步重建 —— 召唤物会移动，缓存过期会让敌人在地图另一端被误判成"醒着"。
+  this._rebuildSummonCache();
   // 周期性唤醒：玩家会走动，睡着的个体里够近的要叫醒。
   this._sleepAcc = (this._sleepAcc || 0) + dt;
   if (this._sleepAcc >= 0.2) { this._sleepAcc = 0; this._wakeNearby(); }
   let needCompact = false;
   let actN = 0;
+  // 【AI 候选表必须循环前收齐】：`awake` 是边遍历边 push 的（第 N 个实体看不到 N+1 个），
+  // 拿它当 AI 的 others 会让召唤物漏掉"排在它后面的敌人" —— 表现就是"敌人就在旁边却不追"。
+  // 这里在循环前把本帧要跑的个体全量收一份（含本步即将判死的老尸体，_pickTarget 会跳过 dead）。
+  const cand = this._aiCand || (this._aiCand = []);
+  cand.length = 0;
+  for (let i = 0; i < act.length; i++) {
+    const m = act[i];
+    if (m && !m.dead) cand.push(m);
+  }
   for (let i = 0; i < act.length; i++) {
     const m = act[i];
     if (m.dead) {
@@ -158,10 +170,11 @@ sysMobs(dt) {
     m._chainLocked = !!m._lead;
     // 位置一律由 _solveChains 沿头的实际路径解算。
     m._followPt = null;
-    // 传入本帧醒着的个体：AI 的目标按【阵营】从"玩家 + 其它实体"里选最近的，
+    // 传入【循环前收齐】的候选表：AI 的目标按【阵营】从"玩家 + 其它实体"里选最近的，
     // 而不是固定盯着玩家（召唤物要打敌对生物，敌对生物也会打召唤物）。
+    // 绝不能用 awake —— 它是边跑边填的，排在后面的敌人对前面的召唤物不可见。
     const target = (m.faction === 'player' && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
-    m.update(dt, target, this.map, this._awake);
+    m.update(dt, target, this.map, cand);
     if (m.hornet && m.hornet.projectiles && m.hornet.projectiles.length) {
       for (const projectile of m.hornet.projectiles) {
         projectile.owner = m;
@@ -535,12 +548,29 @@ _spawnSummon(src, card, def, owner) {
     return null;
   }
   const k = def.scale || 1;
+  // 四项（health / damage / armor / size）全部 ×k，口径 = 同稀有度该物种本体。
+  // armor 必须一起缩：漏掉它就成了"召唤物 hp/dmg 只有 1/4，护甲却和本体一样"，
+  // 实际减伤比例被放大 4 倍（common 兵蚁 armor 1 挡 25 dmg 的召唤物 = 挡掉 4%，
+  // 却按本体口径挡住 1/10 的伤害）。armor 允许小数（_dmg 是纯减法）。
+  // exp 归零：召唤物被打死不给经验，否则玩家可以刷自己的蛋。
   const st = Object.assign({}, base, {
-    hp: base.hp * k, dmg: (base.dmg || 0) * k, exp: 0
+    hp: base.hp * k,
+    dmg: (base.dmg || 0) * k,
+    armor: (base.armor != null ? base.armor : (MOB_ARMOR[card.rarity] || 0)) * k,
+    exp: 0
   });
+  // 尺寸：先按本体的公式算出【本体的整数直径】，再乘 k 得到浮点直径 ——
+  // 交给 Mob 的 forceDiam 原样采用（不再取整）。这样 召唤物直径 / 本体直径 严格 = k
+  //（各自独立 round 的话 round(110×0.25)=28 会让比值变成 0.2545）。
+  const tierK = type.sizeTier ? Math.pow(MOB_DIAM_STEP, type.sizeTier) : 1;
+  const bodyDiam = Math.round(PLAYER_VISUAL_D * (MOB_DIAM[card.rarity] || MOB_DIAM_BASE)
+    * mobScale(1) * (type.sizeScale || 1) * tierK);
   const type2 = Object.assign({}, type, {
     rarityStats: Object.assign({}, type.rarityStats, { [card.rarity]: st }),
-    sizeScale: (type.sizeScale || 1) * k
+    // sizeScale 仍是 ×k（形态一致：体型倍率是"这个物种多大"的声明）；
+    // forceDiam 覆盖最终直径，只用来消掉两次取整的量化误差。
+    sizeScale: (type.sizeScale || 1) * k,
+    forceDiam: bodyDiam * k
   });
   const mob = new Mob(type2, src.x, src.y, 1, card.rarity);
   mob.netId = this.nextEntityId();

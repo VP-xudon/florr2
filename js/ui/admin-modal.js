@@ -166,6 +166,9 @@ const AdminModal = {
     // 蒙版：吃掉点击，不关闭（必须点 ✕）
     q('.amodal-mask').addEventListener('mousedown', (e) => { e.stopPropagation(); });
     inst.el.save.addEventListener('click', () => this._saveMeta(inst));
+    // 输入时就地预览联动：改等级清零经验、改经验反推等级，保存前就能看到结果
+    inst.el.lv.addEventListener('change', () => this._previewLevelXp(inst, 'lv'));
+    inst.el.xp.addEventListener('change', () => this._previewLevelXp(inst, 'xp'));
     inst.el.toggleAdmin.addEventListener('click', () => this._toggleAdmin(inst));
     inst.el.resetPass.addEventListener('click', () => this._resetPass(inst));
     inst.el.del.addEventListener('click', () => this._remove(inst));
@@ -407,11 +410,32 @@ const AdminModal = {
     }
   },
 
+  // 等级和经验强关联：改等级 = 本级进度归 0；改经验 = 按经验表反推等级。
+  // 这里做的只是【本地预览】，保存后以服务端返回值为准（见 _saveMeta）——
+  // 两边用同一份 LevelMath，所以预览值与服务端结果一致。
+  _previewLevelXp(inst, which) {
+    if (typeof LevelMath === 'undefined') return;
+    const lvEl = inst.el.lv, xpEl = inst.el.xp;
+    let lv = parseInt(lvEl.value, 10);
+    let xp = parseInt(xpEl.value, 10);
+    if (!Number.isFinite(lv) || lv < 1) lv = 1;
+    if (!Number.isFinite(xp) || xp < 0) xp = 0;
+    // 改等级：本级进度清零（"设成 N 级" = 刚刚升到 N 级）
+    const n = LevelMath.normalizeLevelXp(lv, which === 'lv' ? 0 : xp);
+    lvEl.value = n.level;
+    xpEl.value = n.xp;
+  },
+
   // ---------------- 账户信息 ----------------
   async _saveMeta(inst) {
+    // 两个字段一起发：服务端会把它们拉成一对自洽的值再写库（见 api.js 的 _coupledLevelXp）。
+    // 只发其中一个会让服务端按"只改那一项"的语义重算，覆盖掉另一个框里没保存的输入。
     const level = parseInt(inst.el.lv.value, 10);
     const xp = parseInt(inst.el.xp.value, 10);
-    const r = await Account.adminUpdate(inst.id, { level, xp });
+    const r = await Account.adminUpdate(inst.id, {
+      level: Number.isFinite(level) ? level : 1,
+      xp: Number.isFinite(xp) ? xp : 0,
+    });
     if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
     inst.acc.level = r.account.level;
     inst.acc.xp = r.account.xp;

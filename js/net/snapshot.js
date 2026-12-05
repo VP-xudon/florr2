@@ -30,10 +30,15 @@ activeR() {
 //   · 多会话：只要落在【任意一个】玩家的醒/睡半径内就醒着。
 //   · 死亡玩家照样算：他还在用尸体视角看世界，视野里的生物必须继续跑 AI/物理，
 //     否则"一死全场就冻住"。死亡只影响"谁可以被追"（见 _nearestPlayer），不影响醒/睡。
+//   · 【召唤物永远醒着】：它是玩家拥有的实体，追出视野后若跟着睡，就会僵在半路
+//     —— 观感是"召唤物追着追着就不动了"。它数量极少（每张卡一只），不构成负载问题。
+//   · 【被召唤物盯上的敌人也醒着】见 _summonNear()。
 _isAwake(m) {
   if (m.dead) return true;
+  if (m.isSummon) return true;
   const head = (m._head && !m._head.dead) ? m._head : m;
   const chain = head._chainLen || 0;
+  if (this._summonNear(head)) return true;
   for (const s of this.sessions.values()) {
     const p = s.player;
     if (!p) continue;
@@ -41,6 +46,31 @@ _isAwake(m) {
     const R = Math.max(MOB_ACTIVE_MIN, v + MOB_ACTIVE_PAD);
     const lim = R + chain;
     if (dist2(head.x, head.y, p.x, p.y) <= lim * lim) return true;
+  }
+  return false;
+},
+
+// 召唤物列表缓存：_isAwake 每步被调用 N 次（N = 醒着 + 尝试唤醒的个体数），
+// 若每次都扫全表找召唤物就是 O(N²)。这里每步重建一次（召唤物数量是玩家数级别，
+// 成本可忽略），_isAwake 只做"遍历这几只 + 比距离"。
+// 返回值：是否存在距 (x,y) 在【该召唤物锁敌半径】内的召唤物。
+_rebuildSummonCache() {
+  const c = this._summonCache || (this._summonCache = []);
+  c.length = 0;
+  for (const m of this.ents) {
+    if (m && m.isSummon && m.faction === 'player' && !m.dead) c.push(m);
+  }
+},
+_summonNear(head) {
+  const c = this._summonCache;
+  if (!c || !c.length) return false;
+  const hx = head.x, hy = head.y;
+  for (let i = 0; i < c.length; i++) {
+    const e = c[i];
+    if (e.dead) continue;
+    // 锁敌半径与 _pickTarget 同口径：sightR × MOB_DEAGGRO_K
+    const sr = (e.sightR || MOB_SIGHT_R) * MOB_DEAGGRO_K;
+    if (dist2(hx, hy, e.x, e.y) <= sr * sr) return true;
   }
   return false;
 },
