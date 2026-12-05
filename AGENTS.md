@@ -407,6 +407,45 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 - **注意**：`ipOf` 优先取 `x-forwarded-for`（与限流同一口径）。这要求部署在可信反代
   （Cloudflare / Nginx）之后；**直接把端口暴露到公网时，客户端可以伪造这个头绕过 IP 封禁**。
 
+### 6.5 多窗口 / 同一枚 key 的一致性
+
+同一浏览器里所有窗口共享 `localStorage` 的那枚 key，因此它们指向**同一个账户**。
+身份一变，所有窗口必须立刻一致 —— 否则旧窗口会拿着失效身份继续写存档。
+
+**服务端：换身份时按 key 踢人，不是按账户**
+- `state.keyHash` 在 join 时记下（`store.keyHash(key)`）。`login` / `register` / `logout`
+  成功后调 `kickKey(hash)`：把**拿着同一枚 key 的所有连接**踢掉（reason `identity`）。
+  按账户踢不够 —— key 重绑之后，那些连接的 `accountId` 已经指向旧账户甚至已被删除的行。
+- 账户被删除时必须清掉它的在线会话，否则 `saveState` 的 `UPDATE` 影响 0 行（静默丢进度）：
+  - `register` 回收原游客号 -> 返回 `deletedId`；
+  - `login` 回收原游客号 -> 返回 `deletedId`；
+  - `logout` 回收无 key 的游客 -> 返回 `deletedId`；
+  - `createGuest` 号段满时覆盖最久未上线的游客 -> `takeEvictedId()`。
+- 同 key 的第二个窗口 join 时，旧连接收到 `reason:'elsewhere'`（不是 `account`）——
+  这是"你自己在另一个窗口进了游戏"，客户端据此显示不同文案。
+- **一个账户同时只有一个世界会话**（防"两个自己"），这条不变；变的是被顶掉的那一方
+  能拿到准确原因并干净退回准备页。
+
+**客户端：跨窗口广播（`js/account.js`）**
+- 通道：`BroadcastChannel('florr-account')`，兜底 `localStorage['florr_auth_rev']` + `storage` 事件
+  （storage 事件只在其它窗口触发，不会自激）。
+- `login` / `register` / `logout` 成功后 `_publish()`；`refresh()` 只在身份指纹真的变了时发布
+  （管理端改名 / 封禁也能同步出去）。
+- 收到广播后**重新问服务端**（`refresh({silent:true})`），不采信消息内容 —— 以库为准。
+  `silent` 防止 A 广播 -> B 刷新 -> B 再广播的来回弹。
+- 身份指纹 `_identity()` = id | kind | isAdmin | banned | banPerm | banUntil | name。
+- 应用结果：被封禁 -> 铺封禁整屏；名字变了 -> 刷准备页玩家名；账户 id 变了且本窗口在游戏里
+  -> 退回准备页（服务端那边也已经踢了）。
+
+**被接管/换身份时的准备页竞态（`UI._connectJoining` / `_connectSeq`）**
+- `_connectShown` 只表示"准备页在等玩家点 Ready"。玩家点了 Ready、入服转场还在跑的这段时间，
+  准备页正被 `irisOpen` 吃掉 —— 这时**不能**把它当"可复用"，否则退回准备页会复用一个正在消失的页面。
+  所以拆出 `_connectJoining`：`returnToStartScreen` 用它判断要不要等转场收完再挂新的。
+- `_connectSeq`：只有**最新一次** `showConnect` 有资格在结束时清 `_connectShown/_connectJoining`。
+  旧的那次可能因为转场/后台节流晚到，它收尾时清标记会让"准备页明明在，却报告没显示"。
+- `Transition._seq` 同理：遮罩与黑边是全局单例，旧动画晚到时**不能**调 `_hideVeil/_hideRing`，
+  否则会把正在跑的新转场的底板一起抹掉。
+
 ## 7. 实体层
 
 ### 7.1 生命周期契约（`js/sim/exit.js`）

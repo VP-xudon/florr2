@@ -216,6 +216,8 @@ const UI = {
   _drag: null,
   _invBuilt: false,   // 画廊内容静态：只构建一次（现已改为每次重建以反映数量）
   _dexBuilt: false,
+  _connectShown: false,    // 准备页正在显示（等玩家点 Ready）
+  _connectJoining: false,  // 玩家已点 Ready、入服转场进行中（准备页正在被吃掉）
   _gc: null,          // 画廊卡数量（key = type.key|rarity）
   _rowsVer: 0,        // 卡槽行版本号：renderInvBar 重建 / 窗口尺寸变化时 +1（失效矩形缓存）
   _tip: null,         // 当前悬浮框数据（canvas 绘制）
@@ -1154,8 +1156,15 @@ const UI = {
   async showConnect(connectFn, joinFn) {
     // 已经在准备页（还没点 Ready）：换身份后只需刷新玩家名，不能重挂 DOM，
     // 否则会丢掉正在等待点击的那个 Ready 按钮的 Promise。
-    if (this._connectShown) { this._refreshConnectName(); return; }
+    // 【正在入服的那一段不能算"已在准备页"】：那时准备页正被展开转场吃掉，
+    // 复用它会得到一个正在消失的页面 —— 调用方（returnToStartScreen）靠
+    // _connectJoining 判断要不要等，这里保持一致。
+    if (this._connectShown && !this._connectJoining) { this._refreshConnectName(); return; }
+    // 序号：只有【最新一次】showConnect 有资格在结束时清标记。
+    // 旧的那次可能因为转场/节流晚到，它收尾时把新的标记清掉 = 准备页明明在却报告"没显示"。
+    const mySeq = (this._connectSeq = (this._connectSeq || 0) + 1);
     this._connectShown = true;
+    this._connectJoining = false;
     const el = this.mountConnect();
     const text = el.querySelector('#connectText');
     const btn = el.querySelector('#connectBtn');
@@ -1175,6 +1184,8 @@ const UI = {
     await new Promise((resolve) => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
+        // 从这里到转场结束，准备页正在被吃掉：这期间不能把它当"可复用"的
+        if (this._connectSeq === mySeq) this._connectJoining = true;
         try { if (joinFn) await joinFn(); } catch (e) { console.error('[join]', e); }
         // 黑幕 + 中心圆孔放大：孔里是已经跑起来的游戏画面，放大到盖住整屏后再撤掉准备页
         if (typeof Transition !== 'undefined' && Transition.irisOpen) {
@@ -1192,7 +1203,10 @@ const UI = {
         }, 450);
       }, { once: true });
     });
-    this._connectShown = false;
+    if (this._connectSeq === mySeq) {
+      this._connectJoining = false;
+      this._connectShown = false;
+    }
   },
 
   // studio logo 的 SVG 文本只取一次（init 时预取，hideLoading 直接用缓存）。

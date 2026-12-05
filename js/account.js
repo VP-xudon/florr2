@@ -52,6 +52,79 @@ const Account = {
   onChange(cb) { if (typeof cb === 'function') this._listeners.push(cb); },
   _emit() { for (const cb of this._listeners) { try { cb(this.me); } catch (e) { /* ignore */ } } },
 
+  // ---- 多窗口同步 ----
+  // 同一枚 key 在同一个浏览器里被所有窗口共享（localStorage），所以它们指向【同一个账户】。
+  // 一旦身份变了（登录 / 注册 / 退登 / 被改名 / 被封禁），其它窗口必须立刻跟上 ——
+  // 否则它们会拿着旧身份继续写存档，多窗口之间状态就对不上了。
+  //
+  // 两条通道，任一条可用即可：
+  //   · BroadcastChannel：同源窗口之间直接传消息（首选，不受存储配额影响）；
+  //   · localStorage + storage 事件：老浏览器 / 隐私模式下的兜底。
+  //     storage 事件【只在其它窗口触发】，天然不会自激。
+  // 收到消息后一律【重新问服务端】，不采信消息里的内容 —— 以库为准，避免过期数据回灌。
+  _SYNC_CH: 'florr-account',
+  _SYNC_KEY: 'florr_auth_rev',
+
+  _syncInit() {
+    if (this._syncReady) return;
+    this._syncReady = true;
+    try {
+      if (typeof BroadcastChannel === 'function') {
+        this._bc = new BroadcastChannel(this._SYNC_CH);
+        this._bc.onmessage = (e) => { this._onRemote(e && e.data); };
+      }
+    } catch (e) { this._bc = null; }
+    try {
+      window.addEventListener('storage', (e) => {
+        if (e.key !== this._SYNC_KEY) return;
+        this._onRemote({ type: 'changed' });
+      });
+    } catch (e) { /* ignore */ }
+  },
+
+  // 广播"身份可能变了"。只在【真的改了身份】之后调用，别在读取路径上调。
+  _publish() {
+    try { localStorage.setItem(this._SYNC_KEY, Date.now() + ':' + Math.random().toString(36).slice(2)); }
+    catch (e) { /* 隐私模式：BC 仍可用 */ }
+    if (this._bc) { try { this._bc.postMessage({ type: 'changed' }); } catch (e) { /* ignore */ } }
+  },
+
+  async _onRemote(msg) {
+    if (!msg || msg.type !== 'changed' || this.offline) return;
+    const prev = this._identity(this.me);
+    await this.refresh({ silent: true });
+    if (this._identity(this.me) === prev) return;      // 没变，忽略（重复消息 / 与自己无关）
+    this._applyExternal(prev);
+  },
+
+  // 身份指纹：id / 类型 / 权限 / 封禁 / 名字，任一变化都算"变了"
+  _identity(me) {
+    if (!me) return 'none';
+    return [me.id, me.kind || '', me.isAdmin ? 1 : 0,
+      me.banned ? 1 : 0, me.banPerm ? 1 : 0, me.banUntil || 0, me.name || ''].join('|');
+  },
+
+  _applyExternal(prev) {
+    // 被封禁：铺满整屏（与本人操作后看到的完全一样）
+    if (typeof BanScreen !== 'undefined' && this.me && this.me.banned) {
+      BanScreen.show(this.me);
+      return;
+    }
+    // 准备页上的玩家名要跟着改（换身份不刷新页面，名字是手动刷的）
+    if (typeof UI !== 'undefined' && UI._refreshConnectName) UI._refreshConnectName();
+    // 账户 id 变了（注册 / 登录到别的号 / 退登）：在游戏里的窗口会话已经作废，
+    // 服务端那边也已经把连接踢了；这里退回准备页，别让它挂着旧身份继续跑。
+    const prevId = String(prev).split('|')[0];
+    const curId = this.me ? String(this.me.id) : 'none';
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    if (g && g.joined && prevId !== curId) {
+      if (typeof Chat !== 'undefined' && Chat.push) {
+        Chat.push({ kind: 'sys', text: I18N.t('UI/Account/Reconnect') });
+      }
+      g.returnToStartScreen();
+    }
+  },
+
   // ---- HTTP ----
   async _post(path, body, timeoutMs) {
     const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -75,6 +148,7 @@ const Account = {
   // 启动时鉴权：拿到账户摘要；拿不到就进 offline 模式（静态托管）。
   async init() {
     if (this.ready) return this.me;
+    this._syncInit();
     let res = null;
     try {
       res = await this._post('/api/auth', { key: this.key() }, 6000);
@@ -119,37 +193,42 @@ const Account = {
   },
 
   // ---- 注册 / 登录 / 退登 ----
-  // 三者成功都会改变身份 -> 必须重新入服，统一由调用方 reload。
+  // 三者成功都会改变身份 -> 本窗口重新入服（调用方 _backToStart），
+  // 其它窗口靠 _publish 收到通知后各自重新鉴权。
   async register(name, pass, pass2) {
     if (this.offline) return { ok: false, error: 'offline' };
     const r = await this._post('/api/register', { key: this.key(), name, password: pass, password2: pass2 });
-    if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); return { ok: true }; }
+    if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); this._publish(); return { ok: true }; }
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
   async login(name, pass) {
     if (this.offline) return { ok: false, error: 'offline' };
     const r = await this._post('/api/login', { key: this.key(), name, password: pass });
-    if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); return { ok: true }; }
+    if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); this._publish(); return { ok: true }; }
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
   async logout() {
     if (this.offline) return { ok: false, error: 'offline' };
     const r = await this._post('/api/logout', { key: this.key() });
-    if (r.body && r.body.ok) { this.me = null; this._emit(); return { ok: true }; }
+    if (r.body && r.body.ok) { this.me = null; this._emit(); this._publish(); return { ok: true }; }
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
-  // 重新拉一次账户摘要（被管理员改过等级/权限后用）
-  async refresh() {
+  // 重新拉一次账户摘要（被管理员改过等级/权限/封禁后用）。
+  // opts.silent = 不广播（接收别的窗口的通知时用，避免来回弹）。
+  async refresh(opts) {
     if (this.offline) return null;
+    const prev = this._identity(this.me);
     try {
       const r = await this._post('/api/auth', { key: this.key() });
       if (r.body && r.body.ok) { this.me = r.body.account; this._lastError = null; this._emit(); }
       // 失败时记下原因（例如 ip_banned）：调用方据此决定要不要铺封禁整屏
       else if (r.body && r.body.error) this._lastError = r.body.error;
     } catch (e) { /* ignore */ }
+    // 身份真的变了才广播：管理端改名 / 封禁也要同步到其它窗口
+    if (!(opts && opts.silent) && this._identity(this.me) !== prev) this._publish();
     return this.me;
   },
 

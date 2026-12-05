@@ -450,6 +450,14 @@ class AccountStore {
   }
 
   // ---- key ----
+  // 一枚 key 的指纹（库里存的就是它）。服务端用它把"同一枚 key 的所有连接"归到一起 ——
+  // 换身份（登录/注册/退登）时必须按 key 踢人，而不是按账户：
+  // key 重绑之后，那些连接身上的 accountId 已经指向旧账户（甚至已被删除）。
+  keyHash(key) {
+    if (!key || typeof key !== 'string') return '';
+    return sha256hex(key);
+  }
+
   // key -> 账户：auth_keys 是唯一事实来源（"账户的有效 key 列表"与"key 对应的账户"是同一条记录的两端）
   accountByKey(key) {
     if (!key || typeof key !== 'string' || key.length < 16 || key.length > 200) return null;
@@ -487,6 +495,7 @@ class AccountStore {
   // 号段 2..9999：在【空号】里随机挑一个（不按顺序发放 —— 顺序发放等于把在线人数
   // 和账号总量暴露成一个可枚举的连号）。号段真的占满才覆盖最久没上线的游客（连同它的 key）。
   createGuest() {
+    this._evicted = 0;
     const used = new Set(this._q('SELECT id FROM accounts WHERE id BETWEEN ? AND ?').all(GUEST_MIN, GUEST_MAX)
       .map((r) => Number(r.id)));
     const free = [];
@@ -499,6 +508,10 @@ class AccountStore {
     return this.get(id);
   }
 
+  // 号段满时被覆盖掉的游客 id（没有则为 0）。调用方要把它名下的在线会话踢掉 ——
+  // 账户已经不存在了，继续跑只会往一个不存在的 id 写存档（UPDATE 影响 0 行，静默丢数据）。
+  takeEvictedId() { const v = this._evicted || 0; this._evicted = 0; return v; }
+
   _evictOldestGuest() {
     const r = this._q(`SELECT id FROM accounts WHERE kind = 'guest' ORDER BY last_seen ASC LIMIT 1`).get();
     if (!r) throw new Error('[db] 游客号段已满且没有可覆盖的游客（不该发生）');
@@ -507,6 +520,7 @@ class AccountStore {
     this._q('DELETE FROM auth_keys WHERE account_id = ?').run(id);
     this._q('DELETE FROM accounts WHERE id = ?').run(id);
     console.log('[db] 游客号段已满，覆盖最久未上线的游客 #' + id);
+    this._evicted = id;
     return id;
   }
 
@@ -597,7 +611,8 @@ class AccountStore {
       try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
       throw e;
     }
-    return { ok: true, account: this.get(id) };
+    // deletedId：原游客号已被回收，它的在线会话必须被踢掉（否则会往不存在的 id 写存档）
+    return { ok: true, account: this.get(id), deletedId: guestId };
   }
 
   // ---- 登录（异地）----
@@ -609,11 +624,13 @@ class AccountStore {
     if (!row || !row.pass_hash || !verifyPassword(password, row.pass_hash)) return { ok: false, error: 'bad_login' };
     // 这枚 key 原来若绑着游客号，且该游客号没有别的 key 了，顺手回收（避免垃圾账号占号段）
     const prev = this.accountByKey(key);
+    let deletedId = 0;
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.bindKey(key, acc.id, ua);
       if (prev && prev.id !== acc.id && prev.kind === 'guest' && this.keyCount(prev.id) === 0) {
         this._q('DELETE FROM accounts WHERE id = ?').run(prev.id);
+        deletedId = prev.id;
       }
       this.touch(acc.id);
       this.db.exec('COMMIT');
@@ -621,19 +638,21 @@ class AccountStore {
       try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
       throw e;
     }
-    return { ok: true, account: this.get(acc.id) };
+    return { ok: true, account: this.get(acc.id), deletedId };
   }
 
   // ---- 退登：删掉这枚 key 的绑定（其它设备不受影响）----
   logout(key) {
     const accId = this.unbindKey(key);
-    if (!accId) return { ok: true };
+    if (!accId) return { ok: true, deletedId: 0 };
     const acc = this.get(accId);
+    let deletedId = 0;
     // 游客没有密码，key 全没了就永远登不回来 -> 直接回收，别占号段
     if (acc && acc.kind === 'guest' && this.keyCount(acc.id) === 0) {
       this._q('DELETE FROM accounts WHERE id = ?').run(acc.id);
+      deletedId = acc.id;
     }
-    return { ok: true, account: acc };
+    return { ok: true, account: acc, deletedId };
   }
 
   // ---- 状态 ----

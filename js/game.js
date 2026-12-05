@@ -346,7 +346,7 @@ class Game {
       if (msg.t === 'snap') this._applySnap(msg.snap);
       else if (msg.t === 'evt') this._applyEvt(msg.ev);
       // 服务端要求这个连接换身份（被退登 / 账户被删 / 号段被覆盖）：只能重新加载
-      else if (msg.t === 'kick') this._onKicked();
+      else if (msg.t === 'kick') this._onKicked(msg.reason);
     };
 
     // 聊天走同一条网络通道（服务器全局设定）：上行发送、下行收事件
@@ -548,11 +548,14 @@ class Game {
     this.returnToStartScreen();
   }
 
-  _onKicked() {
+  _onKicked(reason) {
     if (this._kicked) return;
     this._kicked = true;
     if (typeof Chat !== 'undefined' && Chat.push) {
-      Chat.push({ kind: 'sys', text: I18N.t('UI/Account/Reconnect') });
+      // 'elsewhere' = 同一个浏览器里的另一个窗口用同一枚 key 进了游戏。
+      // 这不是异常，也不该报"会话失效"—— 明确告诉玩家是自己在别处接管了。
+      const key = reason === 'elsewhere' ? 'UI/Account/Elsewhere' : 'UI/Account/Reconnect';
+      Chat.push({ kind: 'sys', text: I18N.t(key) });
     }
     const go = () => {
       // 被封禁踢下线：直接铺封禁整屏，【不要】回准备页 ——
@@ -837,12 +840,27 @@ class Game {
     if (typeof UI !== 'undefined' && UI.showConnect) {
       // 准备页已经在显示（在准备页上换了身份）：不要再播一次收束动画，
       // 那会让已经铺满屏幕的准备页先消失再长回来。
-      const already = !!UI._connectShown;
-      UI.showConnect(() => this.connectServer(), () => this.joinServer());
-      if (!already && typeof Transition !== 'undefined' && Transition.irisClose && UI._connectEl) {
-        Transition.irisClose(UI._connectEl, center.x, center.y).then(() => this._finishReturn());
-        return;
+      // 【正在入服的那一段不算"已经在显示"】：那时准备页正被展开转场吃掉，
+      // 复用它会得到一个正在消失的页面 —— 必须等它收完再挂新的。
+      const joining = !!UI._connectJoining;
+      const already = !!UI._connectShown && !joining;
+      const start = () => {
+        UI.showConnect(() => this.connectServer(), () => this.joinServer());
+        if (!already && typeof Transition !== 'undefined' && Transition.irisClose && UI._connectEl) {
+          Transition.irisClose(UI._connectEl, center.x, center.y).then(() => this._finishReturn());
+          return;
+        }
+        this._finishReturn();
+      };
+      if (joining) {
+        // 两边会抢同一层遮罩（irisOpen 结束时 _hideVeil 会把 irisClose 的底板也藏掉），
+        // 所以等展开转场走完再开始收场。
+        const wait = ((typeof Transition !== 'undefined' && Transition.DUR_OPEN) || 720) + 100;
+        setTimeout(start, wait);
+      } else {
+        start();
       }
+      return;
     }
     this._finishReturn();
   }

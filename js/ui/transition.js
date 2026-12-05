@@ -33,6 +33,7 @@ const Transition = {
   _path: null,
   _ring: null,
   _veil: null,
+  _seq: 0,           // 转场序号：只有最新一次能收尾（见 _run）
 
   // 缓出：起手快、收尾稳，圆孔不会在最后几帧突然停住
   _ease(k) { return 1 - Math.pow(1 - k, 3); },
@@ -150,6 +151,9 @@ const Transition = {
   // onDone 在最后一帧之后调用（撤遮罩 / 黑边 / 恢复准备页）。
   _run(W, H, cx, cy, r0, r1, dur, onDone) {
     this._clipSvg();
+    // 序号：遮罩与黑边是【全局单例】。旧动画晚到时不能把它们藏掉 ——
+    // 那会把正在跑的新动画的底板一起抹掉（表现为转场突然变成纯画面切换）。
+    const mySeq = (this._seq = (this._seq || 0) + 1);
     const paint = (r) => {
       this._setHole(W, H, cx, cy, r);
       this._showRing(cx, cy, r);
@@ -162,8 +166,7 @@ const Transition = {
         const r = r0 + (r1 - r0) * this._ease(k);
         paint(r);
         if (k < 1) { requestAnimationFrame(frame); return; }
-        this._hideVeil();
-        this._hideRing();
+        if (this._seq === mySeq) { this._hideVeil(); this._hideRing(); }
         onDone();
         resolve();
       };

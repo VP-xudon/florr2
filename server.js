@@ -641,6 +641,17 @@ async function main() {
         if (st.id != null) { try { srv.removeSession(st.id); } catch (e) { /* ignore */ } }
       }
     },
+    // 同一枚 key 的连接全部踢掉（换身份：登录 / 注册 / 退登）。
+    // 与 kickIp 同一套收尾：先发 kick 说明原因，再关连接，最后把会话移出世界。
+    kickKey: (hash) => {
+      if (!hash) return;
+      for (const [c, st] of clients) {
+        if (!st || st.keyHash !== hash) continue;
+        try { c.send({ t: 'kick', reason: 'identity' }); } catch (e) { /* ignore */ }
+        setTimeout(() => { try { c.close(4004, 'identity'); } catch (e) { /* ignore */ } }, 50);
+        if (st.id != null) { try { srv.removeSession(st.id); } catch (e) { /* ignore */ } }
+      }
+    },
     // 管理端要改这个账户的持久数据：先把在线会话的实时进度写回库，
     // 否则管理员改完之后，下一次 flush 会用会话里的旧值把这次修改冲掉。
     flush: (id) => { flushAccountSessions(id); },
@@ -799,8 +810,9 @@ async function main() {
       '\r\n'
     );
     const conn = new WSConn(socket);
-    // ip 存进连接状态：IP 封禁要能"立刻踢掉这个 IP 上的所有连接"。
-    const state = { id: null, session: null, accountId: null, ip };
+    // ip：IP 封禁要能"立刻踢掉这个 IP 上的所有连接"。
+    // keyHash：换身份时要能"立刻踢掉拿着同一枚 key 的所有连接"（多窗口同步）。
+    const state = { id: null, session: null, accountId: null, ip, keyHash: '' };
     clients.set(conn, state);
 
     // 每连接令牌桶：120 条/秒，突发 240。正常客户端上限是输入 60/s + 少量请求，
@@ -876,12 +888,16 @@ async function main() {
         // 稍后连同它的会话一起移出世界 —— 这是"主动退出"，不是掉线保留。
         // 以前这里什么都不做，旧玩家会在世界里站着直到 DETACH_GRACE 才消失。
         const stale = [];
+        const myKeyHash = key ? store.keyHash(key) : '';
         if (acc) {
           for (const [c2, s2] of clients) {
             if (c2 === conn || s2.accountId !== acc.id) continue;
             stale.push([c2, s2]);
-            try { c2.send({ t: 'kick', reason: 'account' }); } catch (e) { /* ignore */ }
-            setTimeout(() => { try { c2.close(4001, 'account'); } catch (e) { /* ignore */ } }, 50);
+            // 同一个 key = 同一个浏览器里的另一个窗口。这不是"被别人顶号"，
+            // 而是"你自己在另一个窗口进了游戏"，客户端要给出不同的提示。
+            const sameKey = !!myKeyHash && s2.keyHash === myKeyHash;
+            try { c2.send({ t: 'kick', reason: sameKey ? 'elsewhere' : 'account' }); } catch (e) { /* ignore */ }
+            setTimeout(() => { try { c2.close(4001, sameKey ? 'elsewhere' : 'account'); } catch (e) { /* ignore */ } }, 50);
           }
         }
         // 断线重连：带旧会话 id 回来且它还在保留期内 -> 原地接上（玩家实体还在，
@@ -936,6 +952,8 @@ async function main() {
         state.id = sess.id;
         state.session = sess;
         state.accountId = acc ? acc.id : null;
+        // 记下这枚 key 的指纹：换身份（登录/注册/退登）时按它踢人
+        state.keyHash = key ? store.keyHash(key) : '';
         // 每次入服重发一枚会话凭证（旧的自然作废）
         sess.resumeToken = crypto.randomBytes(18).toString('base64url');
         conn.send({

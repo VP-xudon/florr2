@@ -118,6 +118,10 @@ class AccountApi {
     this.kick = hooks.kick || (() => {});
     // 断开某个 IP 上的全部连接（IP 封禁要立刻生效，不能等对方自己掉线）
     this.kickIp = hooks.kickIp || (() => {});
+    // 断开【同一枚 key】的全部连接。换身份（登录/注册/退登）时必须调它：
+    // key 在服务端被重绑到别的账户之后，那些连接身上的 accountId 已经失效，
+    // 继续跑就是"拿着旧身份在新账户上写存档"，多窗口之间状态必然对不上。
+    this.kickKey = hooks.kickKey || (() => {});
     this.flush = hooks.flush || (() => {});
     this.sync = hooks.sync || (() => {});
     this.levelMath = hooks.levelMath || null;
@@ -218,6 +222,9 @@ class AccountApi {
       if (b.guests >= RATE.maxNewGuestPerHour) return send(res, 429, { ok: false, error: 'rate_limited' }), true;
       b.guests++;
       acc = this.store.createGuest();
+      // 号段满时被覆盖掉的游客：它的在线会话已经指向一个不存在的账户，必须踢掉
+      const evicted = this.store.takeEvictedId();
+      if (evicted) this.kick(evicted);
       this.store.bindKey(key, acc.id, ua);
       isNew = true;
       this.log('[db] 新游客 #' + acc.id + ' ' + acc.name + '（IP ' + ip + '）');
@@ -240,8 +247,10 @@ class AccountApi {
     if (!r.ok) return send(res, 400, { ok: false, error: r.error }), true;
     this.store.setLastIp(r.account.id, ip);
     this.log('[db] 注册 ' + r.account.name + ' #' + r.account.id + '（原游客 #' + acc.id + '）');
-    // 号段变了：如果这个账户在线，踢下线让客户端带新身份重新入服
-    if (this.isOnline(acc.id)) this.kick(acc.id);
+    // 号段变了：这枚 key 现在指向新账户，【所有】拿着它的窗口都必须重新入服 ——
+    // 否则别的窗口还挂着旧游客号（那个号已被回收），写进去的存档全部丢失。
+    this.kickKey(this.store.keyHash(key));
+    if (r.deletedId) this.kick(r.deletedId);
     send(res, 200, { ok: true, account: summary(r.account) });
     return true;
   }
@@ -275,6 +284,10 @@ class AccountApi {
     this.locks.delete(nameKey);
     this.ipLocks.delete(ip);
     this.store.setLastIp(r.account.id, ip);
+    // 这枚 key 现在指向登录的账户：所有拿着它的窗口都要带新身份重新入服。
+    // 原来那个游客号如果被回收了，它的会话也要一并清掉。
+    this.kickKey(this.store.keyHash(key));
+    if (r.deletedId) this.kick(r.deletedId);
     send(res, 200, { ok: true, account: summary(r.account) });
     return true;
   }
@@ -283,7 +296,10 @@ class AccountApi {
     const key = this._key(body);
     if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
     const r = this.store.logout(key);
-    if (r.account && this.isOnline(r.account.id)) this.kick(r.account.id);
+    // 退登后这枚 key 在服务端已经不代表任何账户：拿着它的窗口必须断开，
+    // 否则它们会继续用旧账户身份写存档（而 key 早已解绑）。
+    this.kickKey(this.store.keyHash(key));
+    if (r.deletedId) this.kick(r.deletedId);
     send(res, 200, { ok: true });
     return true;
   }
