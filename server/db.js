@@ -46,7 +46,7 @@ const GUEST_MAX = 9999;
 const USER_MIN = 10000;
 const ADMIN_ID = 1;
 // 库结构版本：加列/加表时 +1，_migrate() 负责把老库补到当前版本（只加不改，不动数据）。
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 4;
 
 // 状态容量上限：与 Player 的容量一致（调试模式槽位 10），留一点余量
 const STATE_LIMITS = { slots: 10, subSlots: 10, invBar: 16, backpack: 48, inventory: 4096 };
@@ -253,6 +253,7 @@ class AccountStore {
     this.file = file;
     this.db = null;
     this._stmt = Object.create(null);
+    this._ipCache = null;      // IP 封禁集合的内存缓存（变更时失效）
   }
 
   // 打开并建表。已有库只做迁移检查，不动数据。
@@ -294,7 +295,19 @@ class AccountStore {
         created_at INTEGER NOT NULL,
         last_seen  INTEGER NOT NULL,
         data       TEXT    NOT NULL DEFAULT '{}',
-        rev        INTEGER NOT NULL DEFAULT 0
+        rev        INTEGER NOT NULL DEFAULT 0,
+        ban_until  INTEGER NOT NULL DEFAULT 0,
+        ban_perm   INTEGER NOT NULL DEFAULT 0,
+        ban_at     INTEGER NOT NULL DEFAULT 0,
+        last_ip    TEXT    NOT NULL DEFAULT ''
+      );
+      -- IP 封禁：与账户封禁【完全独立】的另一张表，且【一律永久】（没有到期字段）。
+      -- 单独成表而不是给 accounts 加列，是因为一个 IP 可能对应多个账户，
+      -- 而封的是"这个来源"，不是"这个人"。
+      CREATE TABLE IF NOT EXISTS banned_ips (
+        ip         TEXT    PRIMARY KEY,
+        created_at INTEGER NOT NULL,
+        by_admin   TEXT    NOT NULL DEFAULT ''
       );
       CREATE TABLE IF NOT EXISTS auth_keys (
         key_hash   TEXT PRIMARY KEY,
@@ -309,14 +322,26 @@ class AccountStore {
     this._migrate();
   }
 
-  // 迁移：只加列、不动数据。老库（没有 rev 列）在这里补齐，一次到位，不需要人工干预。
+  // 迁移：只加列、不动数据。老库缺哪列补哪列，一次到位，不需要人工干预。
+  // 判定一律走 PRAGMA 读到的真实列名，所以重复执行安全（不会因为版本号没更新而漏迁移）。
   _migrate() {
     let cols = [];
     try { cols = this._q('PRAGMA table_info(accounts)').all().map((c) => String(c.name)); }
     catch (e) { cols = []; }
-    if (cols.length && cols.indexOf('rev') < 0) {
-      this.db.exec('ALTER TABLE accounts ADD COLUMN rev INTEGER NOT NULL DEFAULT 0');
-      console.log('[db] 迁移：accounts 表补上 rev 列（写库乐观锁）');
+    if (cols.length) {
+      const add = (name, ddl, note) => {
+        if (cols.indexOf(name) >= 0) return;
+        this.db.exec('ALTER TABLE accounts ADD COLUMN ' + ddl);
+        console.log('[db] 迁移：accounts 表补上 ' + name + ' 列（' + note + '）');
+      };
+      add('rev', 'rev INTEGER NOT NULL DEFAULT 0', '写库乐观锁');
+      // 封禁：ban_until = 【解禁时刻】（unix 秒，0 = 无封禁），ban_perm=1 表示永久。
+      // 两者分开存，"永久"就不必依赖一个魔法时间戳（2100 年也会到期）。
+      add('ban_until', 'ban_until INTEGER NOT NULL DEFAULT 0', '解禁时刻');
+      add('ban_perm', 'ban_perm INTEGER NOT NULL DEFAULT 0', '永久封禁标记');
+      add('ban_at', 'ban_at INTEGER NOT NULL DEFAULT 0', '封禁时刻（审计）');
+      // 最近一次访问的 IP：管理端要能"就地封禁这个 IP"，否则无从知道该封哪个。
+      add('last_ip', "last_ip TEXT NOT NULL DEFAULT ''", '最近访问 IP');
     }
     this._setMeta('schema_version', String(SCHEMA_VERSION));
   }
@@ -387,11 +412,14 @@ class AccountStore {
     if (this.db) { try { this.db.close(); } catch (e) { /* ignore */ } }
     this.db = null;
     this._stmt = Object.create(null);
+    this._ipCache = null;
   }
 
   // ---- 行 -> 对象 ----
   static row(r) {
     if (!r) return null;
+    const banPerm = !!r.ban_perm;
+    const banUntil = Number(r.ban_until) || 0;
     return {
       id: Number(r.id),
       name: r.name,
@@ -403,6 +431,13 @@ class AccountStore {
       createdAt: Number(r.created_at) || 0,
       lastSeen: Number(r.last_seen) || 0,
       hasPass: !!r.pass_hash,
+      banPerm,
+      banUntil,
+      banAt: Number(r.ban_at) || 0,
+      lastIp: r.last_ip || '',
+      // 封禁是否【此刻】生效：永久，或解禁时刻还没到。
+      // 到期后不必写库，读的时候自然变成 false —— "到期自动解禁"靠这一条实现。
+      banned: banPerm || (banUntil > nowSec()),
     };
   }
 
@@ -476,6 +511,58 @@ class AccountStore {
   }
 
   touch(id) { this._q('UPDATE accounts SET last_seen = ? WHERE id = ?').run(nowSec(), id); }
+
+  // 记录最近访问 IP。管理端靠它决定"就地封哪个 IP"。
+  // 传空串（拿不到 IP 的场合）时保持原值，不要把已有记录清掉。
+  setLastIp(id, ip) {
+    const v = String(ip || '').trim();
+    if (!v) return;
+    this._q('UPDATE accounts SET last_ip = ? WHERE id = ?').run(v.slice(0, 64), id);
+  }
+
+  // ---- IP 封禁（独立于账户封禁，一律永久）----
+  // 【带内存缓存】：HTTP 每个请求（含每个静态资源）都要问一次"这个 IP 被封了吗"，
+  // 每次都走 SQLite 是纯浪费。封禁表只在管理员操作时变，这里只在变更时失效重建。
+  _ipSet() {
+    if (this._ipCache) return this._ipCache;
+    const s = new Set();
+    for (const r of this._q('SELECT ip FROM banned_ips').all()) s.add(String(r.ip));
+    this._ipCache = s;
+    return s;
+  }
+
+  isIpBanned(ip) {
+    const v = String(ip || '').trim();
+    if (!v) return false;
+    return this._ipSet().has(v);
+  }
+
+  // 已存在时返回 already:true（不覆盖封禁时间与操作人 —— 封禁记录是审计信息）
+  banIp(ip, byAdmin) {
+    const v = String(ip || '').trim();
+    if (!v) return { ok: false, error: 'bad_ip' };
+    if (this.isIpBanned(v)) return { ok: true, already: true };
+    this._q('INSERT INTO banned_ips(ip, created_at, by_admin) VALUES(?,?,?)')
+      .run(v.slice(0, 64), nowSec(), String(byAdmin || '').slice(0, 32));
+    this._ipCache = null;
+    return { ok: true, already: false };
+  }
+
+  unbanIp(ip) {
+    const v = String(ip || '').trim();
+    if (!v) return { ok: false, error: 'bad_ip' };
+    const r = this._q('DELETE FROM banned_ips WHERE ip = ?').run(v);
+    this._ipCache = null;
+    return { ok: true, removed: Number(r.changes) > 0 };
+  }
+
+  listBannedIps() {
+    return this._q('SELECT * FROM banned_ips ORDER BY created_at DESC').all().map((r) => ({
+      ip: r.ip,
+      createdAt: Number(r.created_at) || 0,
+      byAdmin: r.by_admin || '',
+    }));
+  }
 
   // ---- 注册（游客 -> 正式）----
   // 把游客的等级/经验/状态整体搬到新的正式号，然后回收游客号与它的 key。
@@ -607,6 +694,30 @@ class AccountStore {
     const u = this._q("SELECT COUNT(*) AS n FROM accounts WHERE kind='user'").get();
     const k = this._q('SELECT COUNT(*) AS n FROM auth_keys').get();
     return { guests: Number(g.n), users: Number(u.n), keys: Number(k.n) };
+  }
+
+  // ---- 封禁 ----
+  // 只负责落库，不判定"是否已封禁"——那条业务规则在 AccountApi 里（要返回错误码给管理员）。
+  // 参数：
+  //   until = 解禁时刻（unix 秒）；perm = true 表示永久（until 会被忽略并清零）
+  setBan(id, { until, perm }) {
+    const acc = this.get(id);
+    if (!acc) return { ok: false, error: 'not_found' };
+    if (Number(id) === ADMIN_ID) return { ok: false, error: 'protected' };
+    const p = perm ? 1 : 0;
+    const u = p ? 0 : Math.max(0, Math.floor(Number(until) || 0));
+    if (!p && u <= nowSec()) return { ok: false, error: 'bad_until' };
+    this._q('UPDATE accounts SET ban_until = ?, ban_perm = ?, ban_at = ? WHERE id = ?')
+      .run(u, p, nowSec(), id);
+    return { ok: true, account: this.get(id) };
+  }
+
+  // 解禁：清掉三个字段。到期自动解禁不需要调它（row() 里按时间判）。
+  clearBan(id) {
+    const acc = this.get(id);
+    if (!acc) return { ok: false, error: 'not_found' };
+    this._q('UPDATE accounts SET ban_until = 0, ban_perm = 0, ban_at = 0 WHERE id = ?').run(id);
+    return { ok: true, account: this.get(id) };
   }
 
   remove(id) {

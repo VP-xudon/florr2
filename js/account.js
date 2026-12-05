@@ -146,7 +146,9 @@ const Account = {
     if (this.offline) return null;
     try {
       const r = await this._post('/api/auth', { key: this.key() });
-      if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); }
+      if (r.body && r.body.ok) { this.me = r.body.account; this._lastError = null; this._emit(); }
+      // 失败时记下原因（例如 ip_banned）：调用方据此决定要不要铺封禁整屏
+      else if (r.body && r.body.error) this._lastError = r.body.error;
     } catch (e) { /* ignore */ }
     return this.me;
   },
@@ -168,4 +170,12 @@ const Account = {
   adminUpdate(id, patch) { return this._admin('update', { id, patch }); },
   adminRemove(id) { return this._admin('remove', { id }); },
   adminInventory(id, op, petal, rarity, n) { return this._admin('inventory', { id, op, petal, rarity, n }); },
+  // 封禁 / 解禁。封禁时长用 (amount, unit) 表达，unit = minute|hour|day|month|year；
+  // perm = true 为无期封禁（此时忽略 amount/unit）。
+  adminBan(id, amount, unit, perm) { return this._admin('ban', { id, amount, unit, perm: !!perm }); },
+  adminUnban(id) { return this._admin('unban', { id }); },
+  // IP 封禁：与账户封禁独立，且【一律永久】（没有时长参数）
+  adminBanIp(ip) { return this._admin('banip', { ip }); },
+  adminUnbanIp(ip) { return this._admin('unbanip', { ip }); },
+  adminIpList() { return this._admin('iplist', {}); },
 };

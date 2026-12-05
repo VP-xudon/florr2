@@ -134,9 +134,12 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/net/account.js` | `AccountSystem` mixin：账户摘要 + 存档灌入会话、`serializeSession`、脏标记、`isAdminSess` 唯一权限闸门 |
 | `js/account.js` | 浏览器端 `Account`：key 生成/持久化、`/api/*` 调用、离线判定、错误文案 |
 | `js/ui/account-ui.js` | 左上角齿轮按钮 + 账户窗口（登录/注册/身份卡/管理列表） |
-| `js/ui/admin-modal.js` | 管理端「玩家详情」大弹窗：账户信息 + 可视化背包编辑（点/Shift/拖动），独立于窗口互斥 |
-| `server/db.js` | `AccountStore`（`node:sqlite`）：表结构、key 绑定、游客号段、注册/登录、存档、备份 |
-| `server/api.js` | `AccountApi`：`/api/auth|register|login|logout|admin/*`，限流、锁号、管理员鉴权 |
+| `js/ui/admin-modal.js` | 管理端「玩家详情」大弹窗：账户信息 + 封禁 + 可视化背包编辑（点/Shift/拖动），独立于窗口互斥 |
+| `js/ui/ban-screen.js` | 封禁整屏提示：马卡龙红底 + Ubuntu 白字黑描边 + 年/月/天/时/分/秒倒计时，到期自动解禁 |
+| `server/db.js` | `AccountStore`（`node:sqlite`）：表结构、key 绑定、游客号段、注册/登录、存档、封禁字段、备份 |
+| `server/api.js` | `AccountApi`：`/api/auth|register|login|logout|admin/*`（含 `admin/ban|unban`），限流、锁号、管理员鉴权 |
+| `server/geo.js` | 按请求头的国家码做访问限制（美国及其领地、巴西），命中返回 451 法律声明页 |
+| `server/macaron-page.js` | 地区限制页 / IP 封禁页共用的整页模板（马卡龙红 + 白字黑描边 + 多语言文案） |
 | `server.js` | Node 服务端：静态托管 + WebSocket + `vm` 加载同一套模拟模块，60Hz 世界 / 25Hz 快照，多会话，账户库与每日备份 |
 | `js/chat.js` | 聊天频道、漂浮消息、指令解析与本地实现 |
 | `js/game.js` | `Game`：主循环、输入、相机、渲染、快照镜像、事件、拾取、小地图 |
@@ -353,6 +356,56 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   某一节死亡导致断链时，新段首要重置自己和后续所有节的 `_head` 与 `_chainLen`。
 - 生物互相推挤用均匀网格宽相位：格距 192px，按最大半径扩圈，`_pseq` 保证每对只算一次。
 - 新增网络实现只需实现 `Net` 子类，客户端代码不变。
+
+### 6.4 封禁与地区限制
+
+**封禁（账户级）**
+- 存储：`accounts` 三列 —— `ban_until`（解禁时刻，unix 秒，0 = 无）、`ban_perm`（永久）、`ban_at`（审计）。
+  **两者分开存**，"永久"不必依赖一个会到期的魔法时间戳。
+- **到期自动解禁不写库**：`AccountStore.row()` 里 `banned = banPerm || banUntil > now()`，
+  读的时候自然失效。所以不需要任何定时任务，也不会出现"库没清、人还在封"。
+- 接口：`POST /api/admin/ban`（`{id, amount, unit, perm}`）、`/api/admin/unban`（`{id}`）。
+  单位 `minute|hour|day|month|year`，**1 月 = 30 天、1 年 = 365 天**（固定值，不做日历运算），
+  上限 100 年（更久请用永久）。
+- **封禁中不允许改剩余时间**：`_adminBan` 见到 `target.banned` 直接回 `409 already_banned`。
+  这是业务规则（一次封禁 = 一次管理操作，时间不可微调），改时长必须先 `/unban` 再重新封。
+- 封禁立刻生效：在线的话 `kick(id)`；WebSocket `join` 里再挡一次（改过的客户端也进不来）。
+- `#1` 不可封禁；封禁管理员账户只有 `#1` 能做。
+- 客户端：`/api/auth` 的摘要带 `banned / banPerm / banUntil`，`BanScreen.check(Account.me)`
+  命中就铺满整屏并**跳过准备页**（准备页背景就是游戏地图，封禁期间不该露）。
+  到期后 `BanScreen` 先 `Account.refresh()` 问服务端，确认不封了才 `location.reload()` ——
+  **绝不凭本地时钟自己解禁**（改系统时间就能绕过）。
+- 倒计时显示按 **12 月 = 1 年** 折算（`formatRemaining`）：月固定 30 天、年固定 365 天，
+  各算各的会出现"1 年 12 月"这种读起来就错的数字。
+
+**地区限制（`server/geo.js`）**
+- 受限：`US` 及其领地 `PR GU VI AS MP UM`，以及 `BR`（巴西的州与属地共用同一国家码）。
+- 国家码从请求头读（`cf-ipcountry` / `x-vercel-ip-country` / `x-country-code` / `x-geoip-country` / `x-real-country`）。
+- **没有国家码一律放行**：本地开发、直连 IP、内网都不带这些头，当成受限会让开发者连自己的页面都打不开。
+- 命中后整站返回 `451`，正文只有一张法律声明页（马卡龙红 + 白字黑描边，按 `Accept-Language` 选语言），
+  **不加载任何站点资源**（连 index.html / 素材都不发）。
+- 测试：环境变量 `GEO_COUNTRY=US` 强制指定国家码。
+
+**IP 封禁（`banned_ips` 表，独立于账户封禁，一律永久）**
+- **单独成表**而不是给 `accounts` 加列：一个 IP 可能对应多个账户，封的是"来源"不是"这个人"。
+  表里**没有到期字段** —— 永久是设计，不是"很久以后到期"。
+- 接口：`/api/admin/banip`、`/api/admin/unbanip`、`/api/admin/iplist`。
+- 三个拦截点，缺一个就等于没封：
+  1. HTTP 入口（`http.createServer`）—— 403 + 马卡龙提示页，**排在地区限制之前**
+     （IP 封禁是人工下的，提示要说"是你被封了"，不是含糊的"本地区不开放"）；
+  2. `AccountApi.handle` —— 403 `{error:'ip_banned'}`，排在限流桶与鉴权之前；
+  3. WebSocket `upgrade` —— **握手前**就回 403，连连接都不建立。
+- 封禁时立刻 `kickIp(ip)`：断开该 IP 上所有连接并移出会话（否则他能玩到自然掉线）。
+- **不允许封自己当前的 IP**（`self_ip`）：会把自己锁在门外且无界面可自救。
+  停服解封的唯一口子：`node server.js --unban-ip <ip>`。
+- IP 归一化（`normIp`）是匹配正确性的前提：`::ffff:1.2.3.4` → `1.2.3.4`、`::1` → `127.0.0.1`。
+  不做归一就会出现"封了 127.0.0.1，实际请求是 ::ffff:127.0.0.1，永远匹配不上"。
+- `accounts.last_ip` 记录最近访问 IP（`/api/auth`、`/api/login`、`/api/register` 时写入），
+  管理端据此"就地封禁这个 IP"——否则管理员根本不知道该封哪个地址。
+- 封禁集合在内存里缓存（`_ipSet()`），只在 `banIp`/`unbanIp` 时失效 ——
+  每个静态资源请求都查一次 SQLite 是纯浪费。
+- **注意**：`ipOf` 优先取 `x-forwarded-for`（与限流同一口径）。这要求部署在可信反代
+  （Cloudflare / Nginx）之后；**直接把端口暴露到公网时，客户端可以伪造这个头绕过 IP 封禁**。
 
 ## 7. 实体层
 

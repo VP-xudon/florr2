@@ -148,6 +148,24 @@ async function boot() {
   if (window.GARDEN_DATA) {
     // 账户先就位：准备页要显示玩家名，按钮也要按"是否有账户系统"决定出不出来
     if (window.__accountP) { try { await window.__accountP; } catch (e) { /* ignore */ } }
+    // 封禁：整屏提示直接盖住一切，【不建准备页也不入服】——
+    // 封禁期间玩家不该看到任何游戏内容（准备页背景就是游戏地图）。
+    // 到期由 BanScreen 自己重新鉴权 + 重载页面，所以这里直接 return。
+    if (typeof BanScreen !== 'undefined' && typeof Account !== 'undefined'
+      && BanScreen.check(Account.me)) {
+      if (UI && typeof UI.hideLoading === 'function') await UI.hideLoading();
+      window.__uiBooted = true;
+      return;
+    }
+    // IP 封禁：/api/auth 直接 403（页面本身通常是服务端整页拦截的，
+    // 能走到这里说明是"页面已加载、IP 随后才被封"）。同样不建准备页。
+    if (typeof BanScreen !== 'undefined' && typeof Account !== 'undefined'
+      && Account._lastError === 'ip_banned') {
+      BanScreen.showIp();
+      if (UI && typeof UI.hideLoading === 'function') await UI.hideLoading();
+      window.__uiBooted = true;
+      return;
+    }
     // 权限与调试模式按账户身份算一次（静态托管没有账户系统 = 管理员沙盒，走同一条规则）。
     // 换身份时（登录/注册/退登）运行中也会再调一次，规则只有 Game.applyAccountRuntime 一份。
     if (game && game.applyAccountRuntime) game.applyAccountRuntime();

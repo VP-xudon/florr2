@@ -20,7 +20,9 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 const { AccountStore, chooseDbPath } = require('./server/db');
-const { AccountApi } = require('./server/api');
+const { AccountApi, ipOf, normIp } = require('./server/api');
+const geo = require('./server/geo');
+const macaron = require('./server/macaron-page');
 
 const ROOT = __dirname;
 const SNAP_DT = 0.04;          // 25Hz 快照（与 sim/constants.js 的 SNAP_HZ 同频）
@@ -38,6 +40,7 @@ function parseArgs(argv) {
     noRestart: false,     // --no-restart：备份后不自重启（交给进程管理器）
     backupAt: '02:30',    // 每日备份 + 重启的时刻（北京时间）
     backupKeep: 14,
+    unbanIps: [],         // --unban-ip <ip>：启动时解封这些 IP（可重复）
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -56,6 +59,11 @@ function parseArgs(argv) {
       out.resetAdmin = true;
     }
     else if (a === '--no-restart') out.noRestart = true;
+    // 停服状态下解封 IP：被封的 IP 连不到 /api，管理端也就没法自救 —— 这是唯一的口子。
+    else if (a === '--unban-ip') {
+      const next = argv[i + 1];
+      if (next && next[0] !== '-') { out.unbanIps.push(next); i++; }
+    }
     else if (a === '--backup-at') out.backupAt = argv[++i] || out.backupAt;
     else if (a === '--backup-keep') out.backupKeep = parseInt(argv[++i], 10) || out.backupKeep;
     else if (/^\d+$/.test(a)) out.port = parseInt(a, 10);
@@ -565,6 +573,13 @@ async function main() {
   }
   const store = new AccountStore(dbFile).open({ adminPass: args.adminPass, resetAdmin: args.resetAdmin });
   console.log('[db] 数据库：' + dbFile + '（' + store.stats().guests + ' 游客 / ' + store.stats().users + ' 正式账户）');
+  // --unban-ip：停服状态下解封（被封 IP 连不到 /api，管理端救不了自己）
+  for (const raw of args.unbanIps) {
+    const ip = normIp(raw);
+    if (!ip) { console.log('[db] --unban-ip 参数无效：' + raw); continue; }
+    const r = store.unbanIp(ip);
+    console.log('[db] 解封 IP ' + ip + (r.removed ? '（已移除）' : '（本来就不在封禁表里）'));
+  }
 
   console.log('[server] 加载世界模块…');
   const { ctx, sandbox } = loadWorld();
@@ -614,6 +629,16 @@ async function main() {
       }
       for (const [sid, s] of srv.sessions) {
         if (s && s.accountId === id) { try { srv.removeSession(sid); } catch (e) { /* ignore */ } }
+      }
+    },
+    // IP 封禁立刻生效：把这个 IP 上的所有连接踢掉，并把它们的会话移出世界。
+    // 与账户踢下线走同一套收尾（只关连接会走"掉线保留"，玩家会在世界里站 30s）。
+    kickIp: (ip) => {
+      for (const [c, st] of clients) {
+        if (!st || st.ip !== ip) continue;
+        try { c.send({ t: 'kick', reason: 'ip_banned' }); } catch (e) { /* ignore */ }
+        setTimeout(() => { try { c.close(4003, 'ip_banned'); } catch (e) { /* ignore */ } }, 50);
+        if (st.id != null) { try { srv.removeSession(st.id); } catch (e) { /* ignore */ } }
       }
     },
     // 管理端要改这个账户的持久数据：先把在线会话的实时进度写回库，
@@ -690,7 +715,32 @@ async function main() {
     }
   }
 
+  // 整页拒绝：统一的响应头 + 直接吐一页 HTML（或 API 的 JSON）。
+  // 地区限制与 IP 封禁都走它，两个拦截点就不会各写一套 header。
+  function rejectRequest(req, res, status, html, apiCode) {
+    const isApi = String(req.url || '').split('?')[0].indexOf('/api') === 0;
+    const body = Buffer.from(isApi ? JSON.stringify({ ok: false, error: apiCode }) : html, 'utf8');
+    res.writeHead(status, Object.assign({
+      'Content-Type': isApi ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-store',
+    }, securityHeaders()));
+    res.end(body);
+  }
+
   const server = http.createServer((req, res) => {
+    // 【IP 封禁优先于地区限制】：两者都是硬拒绝，但 IP 封禁是管理员手动下的，
+    // 提示语要说明"是你被封了"，而不是含糊的"本地区不开放"。
+    if (store.isIpBanned(ipOf(req))) {
+      rejectRequest(req, res, 403, macaron.ipBannedHtml(req), 'ip_banned');
+      return;
+    }
+    // 受限地区：整站不提供任何内容，只回一张法律声明页（451）。
+    // 放在最前面 —— 连 index.html、素材、脚本都不该发出去（"不予展示任何"）。
+    if (geo.isBlocked(req)) {
+      rejectRequest(req, res, 451, geo.blockedHtml(req), 'region_blocked');
+      return;
+    }
     api.handle(req, res, req.url).then((handled) => {
       if (!handled) serveStatic(req, res);
     }).catch((e) => {
@@ -724,6 +774,13 @@ async function main() {
   server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
+    // IP 封禁在【升级握手前】就拒掉：被封的来源连 WS 连接都不该建立。
+    const ip = ipOf(req);
+    if (store.isIpBanned(ip)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     if (!originAllowed(req)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
@@ -742,7 +799,8 @@ async function main() {
       '\r\n'
     );
     const conn = new WSConn(socket);
-    const state = { id: null, session: null, accountId: null };
+    // ip 存进连接状态：IP 封禁要能"立刻踢掉这个 IP 上的所有连接"。
+    const state = { id: null, session: null, accountId: null, ip };
     clients.set(conn, state);
 
     // 每连接令牌桶：120 条/秒，突发 240。正常客户端上限是输入 60/s + 少量请求，
@@ -798,6 +856,14 @@ async function main() {
         // 但拿不到任何账户数据、也没有管理员权限 —— 那是给脚本/机器人用的匿名会话。
         const key = (typeof msg.key === 'string' && msg.key.length >= 16 && msg.key.length <= 200) ? msg.key : null;
         const acc = key ? store.accountByKey(key) : null;
+        // 【封禁账户不允许入服】：HTTP 侧已经会把封禁页推给客户端，这里再挡一次 ——
+        // 否则改过的客户端/脚本可以绕过界面直接 join 进世界。
+        // 到期自动解禁靠 acc.banned 的时间判定，不需要定时任务。
+        if (acc && acc.banned) {
+          try { conn.send({ t: 'kick', reason: 'banned', banPerm: !!acc.banPerm, banUntil: acc.banUntil || 0 }); } catch (e) { /* ignore */ }
+          setTimeout(() => { try { conn.close(4003, 'banned'); } catch (e) { /* ignore */ } }, 50);
+          return;
+        }
         const name = (msg.name && String(msg.name).slice(0, 24)) || null;
         const tpl = {
           name: (acc && acc.name) || name || ('Guest #' + (1000 + Math.floor(Math.random() * 9000))),

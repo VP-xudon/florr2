@@ -1184,6 +1184,68 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .amodal-info .amodal-form input { width: 62px; }
 .amodal-info .amodal-pass { flex: 1 1 auto; min-width: 0; width: auto; }
 .amodal-msg { min-height: 16px; }
+
+/* ---- 封禁（管理端） ---- */
+/* 状态行：未封禁时是空行（不占视觉重量），封禁中显示红底白字 */
+.amodal-banstatus { min-height: 0; font-size: 12px; line-height: 1.5; }
+.amodal-banstatus.on {
+  padding: 3px 8px; border-radius: 4px;
+  background: #b3352f; color: #fff; font-weight: 600;
+}
+.amodal-banform select,
+.amodal-banform input {
+  width: 62px;
+}
+.amodal-banform select { width: auto; min-width: 74px; }
+.amodal-banform input:disabled,
+.amodal-banform select:disabled { opacity: .45; }
+.amodal-banpermlabel {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; cursor: pointer; user-select: none;
+}
+.amodal-banpermlabel input { width: auto; margin: 0; }
+.acc-btn:disabled { opacity: .45; cursor: default; }
+/* 列表里的封禁标记：一个红色 B，比整行变色更省地方 */
+.acc-item-ban {
+  font-size: 10px; font-weight: 700; line-height: 1;
+  padding: 2px 4px; border-radius: 3px;
+  background: #b3352f; color: #fff;
+}
+
+/* ---- IP 封禁（管理端） ---- */
+/* 信息栏现在有账户 + 封禁 + IP 三段，超出高度要能滚，不能撑破弹窗 */
+.amodal-info { overflow-y: auto; scrollbar-width: thin; }
+.amodal-iprow {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; min-height: 20px;
+}
+.amodal-lastip {
+  flex: 1 1 auto; min-width: 0;
+  font-family: monospace; opacity: .9;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.amodal-iprow .acc-btn { padding: 3px 8px; font-size: 11px; }
+.amodal-ipinput { width: 100%; min-width: 0; font-family: monospace; }
+/* 已封禁 IP 列表：最多 5 行高度，超出滚动 */
+.amodal-iplist {
+  max-height: 92px; overflow-y: auto; scrollbar-width: thin;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.amodal-ipitem {
+  display: flex; align-items: center; gap: 6px;
+  font: 600 11px/1.6 monospace;
+  padding: 1px 2px 1px 6px; border-radius: 3px;
+  background: rgba(179, 53, 47, .22);
+}
+.amodal-ipitem span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.amodal-ipx {
+  flex: 0 0 auto; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 3px; cursor: pointer;
+  background: rgba(0, 0, 0, .35); color: #fff;
+  font: 700 13px/1 'Ubuntu', sans-serif;
+}
+.amodal-ipx:hover { background: #b3352f; }
+.amodal-ipempty { font-size: 11px; opacity: .55; padding: 2px 0; }
 /* 窄屏（平板/小窗）：三栏塞不下就把账户信息提到最上面占满一行 */
 @media (max-width: 900px) {
   .amodal-body { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; }

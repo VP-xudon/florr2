@@ -35,10 +35,27 @@ const API_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
 };
 
+// 归一化 IP：封禁表里存的必须是【同一种写法】，否则封了 127.0.0.1
+// 而实际请求是 ::ffff:127.0.0.1，就永远匹配不上。
+//   ::ffff:1.2.3.4 / [::ffff:1.2.3.4] -> 1.2.3.4（IPv4-mapped IPv6）
+//   ::1 -> 127.0.0.1（本机回环的两种写法统一）
+//   其余统一小写（IPv6 十六进制大小写不敏感）
+function normIp(raw) {
+  let v = String(raw || '').trim();
+  if (!v) return '';
+  if (v.charAt(0) === '[' && v.charAt(v.length - 1) === ']') v = v.slice(1, -1);
+  const m = v.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (m) return m[1];
+  if (v === '::1' || v === '0:0:0:0:0:0:0:1') return '127.0.0.1';
+  return v.toLowerCase();
+}
+
 function ipOf(req) {
   const xf = req.headers['x-forwarded-for'];
-  if (xf) return String(xf).split(',')[0].trim();
-  return (req.socket && req.socket.remoteAddress) || 'unknown';
+  const v = xf ? normIp(String(xf).split(',')[0]) : normIp((req.socket && req.socket.remoteAddress) || '');
+  // 拿不到 IP 时用 'unknown' 占位：限流桶需要一个稳定 key，
+  // 而 'unknown' 不会出现在封禁表里（不会误伤）。
+  return v || 'unknown';
 }
 
 function readJson(req) {
@@ -71,7 +88,21 @@ function send(res, code, obj) {
 
 function summary(a) {
   if (!a) return null;
-  return { id: a.id, name: a.name, kind: a.kind, isAdmin: !!a.isAdmin, level: a.level, xp: a.xp, guild: a.guild || '' };
+  const o = {
+    id: a.id, name: a.name, kind: a.kind, isAdmin: !!a.isAdmin,
+    level: a.level, xp: a.xp, guild: a.guild || '',
+  };
+  // 封禁状态随摘要一起下发：客户端拿到 /api/auth 的返回就能直接决定
+  // "进游戏"还是"显示封禁页"，不需要再多打一次接口。
+  // banned 是【服务端算好的当下结论】，客户端只负责按 until 倒计时。
+  if (a.banned) {
+    o.banned = true;
+    o.banPerm = !!a.banPerm;
+    o.banUntil = Number(a.banUntil) || 0;
+  } else {
+    o.banned = false;
+  }
+  return o;
 }
 
 class AccountApi {
@@ -85,6 +116,8 @@ class AccountApi {
     this.store = hooks.store;
     this.isOnline = hooks.isOnline || (() => false);
     this.kick = hooks.kick || (() => {});
+    // 断开某个 IP 上的全部连接（IP 封禁要立刻生效，不能等对方自己掉线）
+    this.kickIp = hooks.kickIp || (() => {});
     this.flush = hooks.flush || (() => {});
     this.sync = hooks.sync || (() => {});
     this.levelMath = hooks.levelMath || null;
@@ -134,6 +167,9 @@ class AccountApi {
       if (!okOrigin) { send(res, 403, { ok: false, error: 'bad_origin' }); return true; }
     }
     const ip = ipOf(req);
+    // 【IP 封禁优先于一切】：连限流桶都不该为它计数。
+    // 放在鉴权之前，被封的 IP 拿不到任何账户信息（包括"这个账户存不存在"）。
+    if (this.store.isIpBanned(ip)) { send(res, 403, { ok: false, error: 'ip_banned' }); return true; }
     if (this._tooMany(ip)) { send(res, 429, { ok: false, error: 'rate_limited' }); return true; }
     const body = await readJson(req);
     if (body === null) { send(res, 400, { ok: false, error: 'bad_body' }); return true; }
@@ -151,6 +187,11 @@ class AccountApi {
         case '/api/admin/update': return this._admin(res, body, (s) => this._adminUpdate(s, body));
         case '/api/admin/remove': return this._admin(res, body, (s) => this._adminRemove(s, body));
         case '/api/admin/inventory': return this._admin(res, body, (s) => this._adminInventory(s, body));
+        case '/api/admin/ban': return this._admin(res, body, (s) => this._adminBan(s, body));
+        case '/api/admin/unban': return this._admin(res, body, (s) => this._adminUnban(s, body));
+        case '/api/admin/banip': return this._admin(res, body, (s, reqIp) => this._adminBanIp(s, body, reqIp), ip);
+        case '/api/admin/unbanip': return this._admin(res, body, (s, reqIp) => this._adminUnbanIp(s, body, reqIp), ip);
+        case '/api/admin/iplist': return this._admin(res, body, () => this._adminIpList());
         default: send(res, 404, { ok: false, error: 'no_route' }); return true;
       }
     } catch (e) {
@@ -182,6 +223,7 @@ class AccountApi {
       this.log('[db] 新游客 #' + acc.id + ' ' + acc.name + '（IP ' + ip + '）');
     }
     this.store.touch(acc.id);
+    this.store.setLastIp(acc.id, ip);
     send(res, 200, { ok: true, account: summary(acc), isNew });
     return true;
   }
@@ -196,6 +238,7 @@ class AccountApi {
     if (body.password !== body.password2) return send(res, 400, { ok: false, error: 'pass_mismatch' }), true;
     const r = this.store.register(acc.id, body.name, body.password, key, ua);
     if (!r.ok) return send(res, 400, { ok: false, error: r.error }), true;
+    this.store.setLastIp(r.account.id, ip);
     this.log('[db] 注册 ' + r.account.name + ' #' + r.account.id + '（原游客 #' + acc.id + '）');
     // 号段变了：如果这个账户在线，踢下线让客户端带新身份重新入服
     if (this.isOnline(acc.id)) this.kick(acc.id);
@@ -231,6 +274,7 @@ class AccountApi {
     }
     this.locks.delete(nameKey);
     this.ipLocks.delete(ip);
+    this.store.setLastIp(r.account.id, ip);
     send(res, 200, { ok: true, account: summary(r.account) });
     return true;
   }
@@ -246,12 +290,12 @@ class AccountApi {
 
   // ---- 管理员 ----
   // 每次调用都重新用 key 查库判定 is_admin：绝不信任客户端传来的"我是管理员"
-  _admin(res, body, fn) {
+  _admin(res, body, fn, reqIp) {
     const key = this._key(body);
     const acc = key ? this.store.accountByKey(key) : null;
     if (!acc) return send(res, 401, { ok: false, error: 'bad_key' }), true;
     if (!acc.isAdmin) return send(res, 403, { ok: false, error: 'no_permission' }), true;
-    const out = fn(acc);
+    const out = fn(acc, reqIp);
     send(res, out.code || 200, out.body);
     return true;
   }
@@ -266,6 +310,8 @@ class AccountApi {
           lastSeen: a.lastSeen,
           createdAt: a.createdAt,
           hasPass: a.hasPass,
+          // 最近访问 IP：管理端据此"就地封禁这个 IP"
+          lastIp: a.lastIp || '',
         })),
         stats: this.store.stats(),
       },
@@ -279,7 +325,13 @@ class AccountApi {
     const a = this.store.get(id);
     if (!a) return { code: 404, body: { ok: false, error: 'not_found' } };
     const st = this.store.loadState(id);
-    return { body: { ok: true, account: summary(a), state: st ? st.state : null, online: this.isOnline(id) } };
+    return {
+      body: {
+        ok: true, account: summary(a), state: st ? st.state : null, online: this.isOnline(id),
+        // 最近访问 IP（只有管理端看得到）：用来"就地封禁这个 IP"
+        lastIp: a.lastIp || '',
+      },
+    };
   }
 
   // 把 patch 里的 level / xp 拉成一对自洽的值（就地改写 patch）。
@@ -360,6 +412,102 @@ class AccountApi {
     return { body: { ok: true } };
   }
 
+  // ---- 封禁 ----
+  // 单位换算：1 月 = 30 天、1 年 = 365 天（固定值，不做日历运算 ——
+  // 封禁时长是"大约多久"，按日历算反而会让同一个 1 年封禁在闰年多一天）。
+  _banSeconds(body) {
+    const unit = String(body.unit || 'day');
+    const K = { minute: 60, hour: 3600, day: 86400, month: 30 * 86400, year: 365 * 86400 };
+    if (!K[unit]) return { ok: false, error: 'bad_unit' };
+    const n = Number(body.amount);
+    if (!Number.isFinite(n) || n <= 0) return { ok: false, error: 'bad_amount' };
+    const sec = Math.round(n * K[unit]);
+    // 上限 100 年：再长就请用"永久封禁"，避免出现一堆数值溢出级别的解禁时刻。
+    if (sec > 100 * K.year) return { ok: false, error: 'too_long' };
+    return { ok: true, sec };
+  }
+
+  // 封禁。规则（用户口径）：
+  //   · 已经在封禁中的账户【不允许改剩余时间】—— 必须先用 /unban 解禁再重新封。
+  //     这条不是防呆，是审计要求：一次封禁对应一次管理操作，时间不可被"微调"。
+  //   · perm = true 为无期封禁（不参与倒计时）。
+  _adminBan(acc, body) {
+    const id = parseInt(body.id, 10);
+    if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
+    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
+    if (id === acc.id) return { code: 400, body: { ok: false, error: 'self' } };
+    const target = this.store.get(id);
+    if (!target) return { code: 404, body: { ok: false, error: 'not_found' } };
+    // 封禁管理员是"拆自己的台"：只有内置管理员(#1)能做，其它管理员一律拒绝。
+    if (target.isAdmin && acc.id !== ADMIN_ID) return { code: 403, body: { ok: false, error: 'no_permission' } };
+    // 已封禁 -> 拒绝。客户端据此提示"请先解禁"。
+    if (target.banned) return { code: 409, body: { ok: false, error: 'already_banned' } };
+
+    const perm = !!body.perm;
+    let until = 0;
+    if (!perm) {
+      const s = this._banSeconds(body);
+      if (!s.ok) return { code: 400, body: { ok: false, error: s.error } };
+      until = Math.floor(Date.now() / 1000) + s.sec;
+    }
+    const r = this.store.setBan(id, { until, perm });
+    if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
+    // 在线就踢下线：封禁必须【立刻】生效，不能等他自己掉线。
+    if (this.isOnline(id)) this.kick(id);
+    this.log('[db] 管理员 ' + acc.name + ' 封禁 #' + id + (perm ? '（永久）' : ' 至 ' + new Date(until * 1000).toISOString()));
+    return { body: { ok: true, account: summary(r.account) } };
+  }
+
+  _adminUnban(acc, body) {
+    const id = parseInt(body.id, 10);
+    if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
+    const r = this.store.clearBan(id);
+    if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
+    this.log('[db] 管理员 ' + acc.name + ' 解禁 #' + id);
+    return { body: { ok: true, account: summary(r.account) } };
+  }
+
+  // ---- IP 封禁 ----
+  // 与账户封禁【完全独立】：封的是"这个来源"，不是"这个人"；
+  // 而且【一律永久】—— 没有时长参数，也没有到期判定。
+  _validIp(ip) {
+    const v = String(ip || '');
+    if (!v || v.length > 64) return false;
+    // IPv4：四段 0~255
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(v)) {
+      return v.split('.').every((n) => { const x = Number(n); return x >= 0 && x <= 255; });
+    }
+    // IPv6：只允许十六进制、冒号、点（IPv4-mapped）和 %zone
+    return /^[0-9a-f:.%]+$/i.test(v) && v.indexOf(':') >= 0;
+  }
+
+  _adminBanIp(acc, body, reqIp) {
+    const ip = normIp(body.ip);
+    if (!this._validIp(ip)) return { code: 400, body: { ok: false, error: 'bad_ip' } };
+    // 不允许封自己当前的 IP：那会把自己锁在门外，而且没有任何界面能自救。
+    // 真要封就换一台机器操作（或停服后用 --unban-ip）。
+    if (reqIp && ip === reqIp) return { code: 400, body: { ok: false, error: 'self_ip' } };
+    const r = this.store.banIp(ip, acc.name);
+    if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
+    // 立刻断开该 IP 上所有在线连接（否则他还能继续玩到掉线为止）
+    this.kickIp(ip);
+    this.log('[db] 管理员 ' + acc.name + ' 封禁 IP ' + ip + (r.already ? '（已存在）' : '（永久）'));
+    return { body: { ok: true, ip, already: !!r.already, ips: this.store.listBannedIps() } };
+  }
+
+  _adminUnbanIp(acc, body) {
+    const ip = normIp(body.ip);
+    if (!this._validIp(ip)) return { code: 400, body: { ok: false, error: 'bad_ip' } };
+    const r = this.store.unbanIp(ip);
+    if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
+    this.log('[db] 管理员 ' + acc.name + ' 解封 IP ' + ip);
+    return { body: { ok: true, ip, removed: r.removed, ips: this.store.listBannedIps() } };
+  }
+
+  _adminIpList() {
+    return { body: { ok: true, ips: this.store.listBannedIps() } };
+  }
+
   // 背包编辑：petal + rarity -> inventory[key] 加减/清零
   _adminInventory(acc, body) {
     const id = parseInt(body.id, 10);
@@ -395,4 +543,4 @@ class AccountApi {
   }
 }
 
-module.exports = { AccountApi, KEY_RE };
+module.exports = { AccountApi, KEY_RE, ipOf, normIp };

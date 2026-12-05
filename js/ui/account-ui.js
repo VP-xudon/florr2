@@ -399,9 +399,11 @@ const AccountUI = {
       row.className = 'acc-item' + (a.id === this._sel ? ' on' : '');
       row.dataset.id = a.id;
       const kind = a.kind === 'guest' ? 'G' : 'U';
+      // 封禁标记：列表里一眼能看出来（红色 "B"），不必逐个点开详情
       row.innerHTML = '<span class="acc-item-id">#' + a.id + '</span>'
         + '<span class="acc-item-name">' + (a.name || '') + '</span>'
         + '<span class="acc-item-tag">' + kind + (a.isAdmin ? '·A' : '') + '</span>'
+        + (a.banned ? '<span class="acc-item-ban" title="' + I18N.t('UI/Account/Admin/BanStatus') + '">B</span>' : '')
         + '<span class="acc-item-dot' + (a.online ? ' on' : '') + '"></span>';
       row.addEventListener('click', () => {
         this._sel = a.id;

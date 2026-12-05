@@ -554,7 +554,16 @@ class Game {
     if (typeof Chat !== 'undefined' && Chat.push) {
       Chat.push({ kind: 'sys', text: I18N.t('UI/Account/Reconnect') });
     }
-    const go = () => this.returnToStartScreen();
+    const go = () => {
+      // 被封禁踢下线：直接铺封禁整屏，【不要】回准备页 ——
+      // 准备页背后就是游戏世界，封禁期间不该露出来。
+      if (typeof BanScreen !== 'undefined' && typeof Account !== 'undefined') {
+        if (BanScreen.check(Account.me)) return;
+        // IP 封禁：账户本身没被封，但所有请求都已 403 —— 回准备页只会无限重连
+        if (Account._lastError === 'ip_banned') { BanScreen.showIp(); return; }
+      }
+      this.returnToStartScreen();
+    };
     if (typeof Account !== 'undefined' && Account.refresh) {
       Account.refresh().catch(() => null).then(go);
     } else go();

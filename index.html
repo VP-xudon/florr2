@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=108" />
+  <link rel="stylesheet" href="css/style.css?v=109" />
   <!-- 语言不再由 URL 决定：所有语言包都在下方【同步】加载，具体用哪个由
        用户设置（Cookie，见 util.js -> window.Settings）在 lang.js 里选定。
        语言包必须在 data.js 之前注册（RARITIES/花瓣名在加载时就要取到译文）。 -->
@@ -32,8 +32,8 @@
   <script src="js/lang.js?v=15"></script>
   <!-- 项目自建文案必须在 data.js 之前注册：花瓣/生物名称在 data.js 构建类型表时就会取译文，
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
-  <script src="js/i18n-extra.js?v=21"></script>
-  <script src="js/account.js?v=1"></script>
+  <script src="js/i18n-extra.js?v=22"></script>
+  <script src="js/account.js?v=2"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=16"></script>
   <script src="js/sim/constants.js?v=51"></script>
@@ -92,16 +92,18 @@
   <script src="js/ui/touch.js?v=5"></script>
   <!-- F3 调试屏幕：取代原 /pending crash、/show-coord 指令 -->
   <script src="js/ui/debug-screen.js?v=8"></script>
-  <script src="js/ui/account-ui.js?v=6"></script>
+  <script src="js/ui/account-ui.js?v=7"></script>
   <!-- 管理端「玩家详情」大弹窗（独立于窗口互斥体系，遮罩独占鼠标） -->
-  <script src="js/ui/admin-modal.js?v=2"></script>
+  <script src="js/ui/admin-modal.js?v=3"></script>
   <!-- 屏幕顶部 Boss 血条（Super 生物） -->
   <script src="js/ui/bossbar.js?v=18"></script>
   <!-- 准备页 <-> 主游戏 的圆形转场 -->
-  <script src="js/ui/transition.js?v=12"></script>
-  <script src="js/game.js?v=177"></script>
+  <script src="js/ui/transition.js?v=13"></script>
+  <!-- 封禁整屏提示（盖在一切之上，含 Loading 蒙版） -->
+  <script src="js/ui/ban-screen.js?v=2"></script>
+  <script src="js/game.js?v=178"></script>
   <script src="js/game-net.js?v=2"></script>
   <script src="js/game-snap.js?v=1"></script>
-  <script src="js/main.js?v=62"></script>
+  <script src="js/main.js?v=63"></script>
 </body>
 </html>

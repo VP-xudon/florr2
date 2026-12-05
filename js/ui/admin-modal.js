@@ -58,7 +58,13 @@ const AdminModal = {
     if (!res.ok) { this._msg(inst, Account.errorText(res.error), 'err'); return inst; }
     inst.acc = res.account;
     inst.online = !!res.online;
+    inst.lastIp = res.lastIp || '';
     inst.inv = (res.state && res.state.inventory) || {};
+    // IP 封禁表是全局的（不按账户），每次打开详情都拉一次最新
+    try {
+      const ips = await Account.adminIpList();
+      if (ips && ips.ok) inst.ipList = ips.ips || [];
+    } catch (e) { /* 拿不到就显示空表，不影响其它功能 */ }
     this._fill(inst);
     return inst;
   },
@@ -124,6 +130,39 @@ const AdminModal = {
                      placeholder="${I18N.t('UI/Account/Admin/ResetPass')}">
               <button class="acc-btn sm amodal-resetpass" type="button">${I18N.t('UI/Account/Admin/Reset')}</button>
             </div>
+            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/BanTitle')}</div>
+            <div class="amodal-banstatus"></div>
+            <div class="acc-grid amodal-banform">
+              <label>${I18N.t('UI/Account/Admin/BanAmount')}<input class="amodal-banamount" type="number" min="1" step="1" value="1"></label>
+              <label>${I18N.t('UI/Account/Admin/BanUnit')}
+                <select class="amodal-banunit">
+                  <option value="minute">${I18N.t('UI/Account/Admin/BanUnitMinute')}</option>
+                  <option value="hour">${I18N.t('UI/Account/Admin/BanUnitHour')}</option>
+                  <option value="day" selected>${I18N.t('UI/Account/Admin/BanUnitDay')}</option>
+                  <option value="month">${I18N.t('UI/Account/Admin/BanUnitMonth')}</option>
+                  <option value="year">${I18N.t('UI/Account/Admin/BanUnitYear')}</option>
+                </select>
+              </label>
+            </div>
+            <label class="amodal-banpermlabel">
+              <input class="amodal-banperm" type="checkbox">
+              ${I18N.t('UI/Account/Admin/BanPermanent')}
+            </label>
+            <div class="acc-grid">
+              <button class="acc-btn sm danger amodal-banapply" type="button">${I18N.t('UI/Account/Admin/BanApply')}</button>
+              <button class="acc-btn sm amodal-unban" type="button">${I18N.t('UI/Account/Admin/Unban')}</button>
+            </div>
+            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/IpTitle')}</div>
+            <div class="amodal-iprow">
+              <span class="amodal-lastip" title="${I18N.t('UI/Account/Admin/IpLastHint')}"></span>
+              <button class="acc-btn sm danger amodal-banlastip" type="button">${I18N.t('UI/Account/Admin/IpBanLast')}</button>
+            </div>
+            <div class="acc-grid">
+              <input class="amodal-ipinput" type="text" maxlength="64"
+                     placeholder="${I18N.t('UI/Account/Admin/IpPlaceholder')}">
+              <button class="acc-btn sm danger amodal-banip" type="button">${I18N.t('UI/Account/Admin/IpBan')}</button>
+            </div>
+            <div class="amodal-iplist"></div>
             <div class="amodal-msg"></div>
             <div class="set-note">${I18N.t('UI/Account/Admin/BagHint')}</div>
           </div>
@@ -157,6 +196,11 @@ const AdminModal = {
       save: q('.amodal-save'), toggleAdmin: q('.amodal-toggleadmin'),
       pass: q('.amodal-pass'), resetPass: q('.amodal-resetpass'), del: q('.amodal-del'),
       msg: q('.amodal-msg'),
+      banStatus: q('.amodal-banstatus'),
+      banAmount: q('.amodal-banamount'), banUnit: q('.amodal-banunit'),
+      banPerm: q('.amodal-banperm'), banApply: q('.amodal-banapply'), unban: q('.amodal-unban'),
+      lastIp: q('.amodal-lastip'), banLastIp: q('.amodal-banlastip'),
+      ipInput: q('.amodal-ipinput'), banIp: q('.amodal-banip'), ipList: q('.amodal-iplist'),
       bag: q('.amodal-bag'), bagCount: q('.amodal-bagcount'), clearBag: q('.amodal-clearbag'),
       rars: q('.amodal-rars'), all: q('.amodal-all'), search: q('.amodal-search'),
       x: q('.amodal-x'),
@@ -173,6 +217,18 @@ const AdminModal = {
     inst.el.resetPass.addEventListener('click', () => this._resetPass(inst));
     inst.el.del.addEventListener('click', () => this._remove(inst));
     inst.el.clearBag.addEventListener('click', () => this._clearBag(inst));
+    inst.el.banApply.addEventListener('click', () => this._applyBan(inst));
+    inst.el.unban.addEventListener('click', () => this._unban(inst));
+    // 勾"永久"就禁掉时长输入：避免"填了 3 天又勾永久"这种自相矛盾的提交
+    inst.el.banPerm.addEventListener('change', () => this._syncBanForm(inst));
+    inst.el.banLastIp.addEventListener('click', () => {
+      const ip = inst.el.lastIp.textContent.trim();
+      if (ip && ip !== '-') this._banIp(inst, ip);
+    });
+    inst.el.banIp.addEventListener('click', () => {
+      const ip = inst.el.ipInput.value.trim();
+      if (ip) this._banIp(inst, ip);
+    });
     inst.el.search.addEventListener('input', () => {
       inst.filter = inst.el.search.value.trim().toLowerCase();
       this._renderAll(inst);
@@ -209,6 +265,143 @@ const AdminModal = {
       ? I18N.t('UI/Account/Admin/RevokeAdmin') : I18N.t('UI/Account/Admin/MakeAdmin');
     this._renderBag(inst);
     this._renderAll(inst);
+    this._renderBan(inst);
+    this._renderIp(inst);
+  },
+
+  // ---------------- IP 封禁 ----------------
+  // 与账户封禁完全独立：封的是来源，一律永久，没有时长也没有到期。
+  _renderIp(inst) {
+    const e = inst.el;
+    const ip = inst.lastIp || '';
+    e.lastIp.textContent = ip || '-';
+    e.banLastIp.disabled = !ip;
+    this._renderIpList(inst);
+  },
+
+  _renderIpList(inst) {
+    const box = inst.el.ipList;
+    box.textContent = '';
+    const list = inst.ipList || [];
+    if (!list.length) {
+      const d = document.createElement('div');
+      d.className = 'amodal-ipempty';
+      d.textContent = I18N.t('UI/Account/Admin/IpEmpty');
+      box.appendChild(d);
+      return;
+    }
+    for (const it of list) {
+      const row = document.createElement('div');
+      row.className = 'amodal-ipitem';
+      const span = document.createElement('span');
+      span.textContent = it.ip;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'amodal-ipx';
+      btn.textContent = '×';
+      btn.title = I18N.t('UI/Account/Admin/IpUnban');
+      btn.addEventListener('click', () => this._unbanIp(inst, it.ip));
+      row.appendChild(span);
+      row.appendChild(btn);
+      box.appendChild(row);
+    }
+  },
+
+  async _banIp(inst, ip) {
+    const r = await Account.adminBanIp(ip);
+    if (!r.ok) {
+      const text = r.error === 'self_ip'
+        ? I18N.t('UI/Account/Admin/IpSelf')
+        : Account.errorText(r.error);
+      this._msg(inst, text, 'err');
+      return;
+    }
+    inst.ipList = r.ips || [];
+    inst.el.ipInput.value = '';
+    this._msg(inst, I18N.t('UI/Account/Admin/IpBanned').replace('{0}', r.ip), 'ok');
+    this._renderIpList(inst);
+  },
+
+  async _unbanIp(inst, ip) {
+    const r = await Account.adminUnbanIp(ip);
+    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
+    inst.ipList = r.ips || [];
+    this._msg(inst, I18N.t('UI/Account/Admin/IpUnbanned').replace('{0}', ip), 'ok');
+    this._renderIpList(inst);
+  },
+
+  // ---------------- 封禁 ----------------
+  // 状态行 + 表单可用性。规则：正在封禁中 -> 表单锁定、只留"解禁"；
+  // 未封禁 -> 表单可用、"解禁"禁用（没什么可解的）。
+  _renderBan(inst) {
+    const a = inst.acc || {};
+    const e = inst.el;
+    const banned = !!a.banned;
+    if (banned) {
+      e.banStatus.textContent = a.banPerm
+        ? I18N.t('UI/Account/Admin/BanStatusPerm')
+        : I18N.t('UI/Account/Admin/BanStatusUntil').replace('{0}', this._fmtTime(a.banUntil));
+      e.banStatus.className = 'amodal-banstatus on';
+    } else {
+      e.banStatus.textContent = '';
+      e.banStatus.className = 'amodal-banstatus';
+    }
+    // 封禁中：时长与"执行封禁"一律禁用 —— 用户口径是"剩余时间不可修改，
+    // 必须解禁后重新设定"，所以这里连输入框都不给改，避免误导。
+    e.banAmount.disabled = banned;
+    e.banUnit.disabled = banned;
+    e.banPerm.disabled = banned;
+    e.banApply.disabled = banned;
+    e.unban.disabled = !banned;
+    if (!banned) this._syncBanForm(inst);
+  },
+
+  // 勾了"永久"就禁用时长输入（两者互斥）
+  _syncBanForm(inst) {
+    const e = inst.el;
+    if (!e || e.banPerm.disabled) return;
+    const perm = !!e.banPerm.checked;
+    e.banAmount.disabled = perm;
+    e.banUnit.disabled = perm;
+  },
+
+  _fmtTime(sec) {
+    const n = Number(sec) || 0;
+    if (!n) return '-';
+    try { return new Date(n * 1000).toLocaleString(); } catch (e) { return String(n); }
+  },
+
+  async _applyBan(inst) {
+    const e = inst.el;
+    const perm = !!e.banPerm.checked;
+    const amount = parseInt(e.banAmount.value, 10);
+    const unit = e.banUnit.value;
+    if (!perm && (!Number.isFinite(amount) || amount <= 0)) {
+      this._msg(inst, I18N.t('UI/Account/Error/bad_n'), 'err');
+      return;
+    }
+    e.banApply.disabled = true;
+    const r = await Account.adminBan(inst.id, amount, unit, perm);
+    if (!r.ok) {
+      // already_banned 是最常见的一种：直接给"请先解禁"的明确指引
+      const text = r.error === 'already_banned'
+        ? I18N.t('UI/Account/Admin/BanLocked')
+        : Account.errorText(r.error);
+      this._msg(inst, text, 'err');
+      this._renderBan(inst);
+      return;
+    }
+    inst.acc = Object.assign({}, inst.acc, r.account);
+    this._msg(inst, I18N.t('UI/Account/Admin/Banned'), 'ok');
+    this._renderBan(inst);
+  },
+
+  async _unban(inst) {
+    const r = await Account.adminUnban(inst.id);
+    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
+    inst.acc = Object.assign({}, inst.acc, r.account);
+    this._msg(inst, I18N.t('UI/Account/Admin/Unbanned'), 'ok');
+    this._renderBan(inst);
   },
 
   _msg(inst, text, kind) {
