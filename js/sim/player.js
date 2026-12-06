@@ -163,6 +163,9 @@ class Player {
     if (this.dead || dmg <= 0) return false;
     if (this.invuln > 0 || this.hurtInvuln > 0) return false;
     this.hp -= dmg;
+    // 本帧真实受到的伤害：抖屏/反馈只认这个数，不去猜"hp 变小了没" ——
+    // 卸下 Soil 时 maxHp 变小会把 hp 钳下来，那不是挨打。
+    this.dmgTaken = (this.dmgTaken || 0) + dmg;
     EntityFX.hurt(this);                // 红闪统一走实体引擎（时长/强度只有一个来源）
     this.hurtInvuln = FLOWER_HURT_INVULN;   // 受伤无敌帧：独立计时，只挡连续扣血，不产生任何无敌特效
     if (this.hp <= 0) {
@@ -212,6 +215,7 @@ class Player {
     const dmg = rec.value * dt;
     if (!(dmg > 0)) return;
     this.hp -= dmg;
+    this.dmgTaken = (this.dmgTaken || 0) + dmg;   // 真实伤害：抖屏口径（见 game.js）
     EntityFX.hurt(this, PLAYER_POISON_HURT_T);
     if (this.hp <= 0) {
       this.hp = 0;
@@ -244,6 +248,7 @@ class Player {
     if (pos) { this.x = pos.x; this.y = pos.y; }
     this.vx = 0; this.vy = 0;
     this.hp = this.maxHp;
+    this.dmgTaken = 0;              // 复活清掉"上一世最后一击"的抖屏计数
     this.dead = false; this.corpseT = 0; this.deathRot = 0;
     this.hurtT = 0; this.killedBy = null;
     this.hurtInvuln = 0;
@@ -1127,16 +1132,13 @@ class Player {
     b.x += mx; b.y += my;
   }
 
-  // 花瓣 vs 生物【实体分离】（碰撞的"花瓣一侧"）：重叠时把花瓣推出生物轮廓。
-  //   · 反质量份额：花瓣越重，生物让得越多；被刚性粘合的链节永不让位（份额 0）；
-  //   · 保留 PETAL_CONTACT_SKIN 的穿透量 —— 推成"刚好相切"会让下一 tick 判不到接触，
-  //     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
-  //   · 法线方向的速度按 PETAL_BOUNCE 反弹：撞上去弹开再绕回来，不会被弹簧一直顶在
-  //     生物表面白嫖伤害；切向速度保留，于是沿表面"蹭"过去（揉搓感）。
-  // 客户端与服务端跑同一段代码（服务端 mobs 权威、客户端是视图，位置差 1~2px），
-  // 位移只有几像素且随即被弹簧拉回，两端不会累积偏差。
-  // 生物一侧的分离在 LocalServer._separateMobFromPetal 里做（生物只有服务端能动）。
+  // 花瓣 vs 生物【没有实体分离】：官方口径是花瓣穿过生物 —— 不推生物、也不被顶出去。
+  // 旧实现这里把花瓣推出轮廓（配合 LocalServer 那边的"生物一侧"），两股推力每 tick 对着干，
+  // 表现就是"生物被打中以后被钉在原地一卡一卡"。接触时唯一的位移是
+  // PetalFX.onHit 的"往生物中心嵌一点"（PETAL_EMBED_*），所以这里只保留
+  // 落位型实体（Wax：shape/落位障碍）的分离 —— 那块是场地物件，不是攻击判定。
   _separatePetalFromMobs(b, mobs) {
+    if (!b.shape) return;
     if (!mobs || !mobs.length) return;
     // 没有碰撞箱的实体（Web 落地后的那张网）：只是"一块场地"，不参与任何分离
     if (b.noCollide) return;

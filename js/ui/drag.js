@@ -1,7 +1,12 @@
-// ui/drag.js — 拖拽、飞卡与吸附：统一的一套幽灵元素动画
+﻿// ui/drag.js — 拖拽、飞卡与吸附：统一的一套幽灵元素动画
 'use strict';
 
 Object.assign(UI, {
+  // 【是否正在拖一张卡】：拖拽幽灵存在期间为 true（含松手后飞回卡槽/背包的那一段）。
+  // 唯一消费者是 Game._readDir —— 拖卡时人物必须停住，否则一边拖一边走，
+  // 卡槽跟着镜头跑、手感和"指针在拖东西"完全对不上。
+  isDraggingCard() { return !!this._drag; },
+
   // ---------------- 交互：点击 / 拖拽 ----------------
   // 鼠标 / 触摸 / 触控笔统一走 Pointer Events（老浏览器退回 mouse + touch 双通道）。
   // 触屏上必须声明 touch-action:none，否则浏览器会把按住拖动当成页面滚动，
@@ -57,8 +62,7 @@ Object.assign(UI, {
     const startPt = pt(ev) || { x: 0, y: 0 };
     const startX = startPt.x, startY = startPt.y;
     const startTime = ev.timeStamp || performance.now();
-    let windowsClosed = false;   // 延迟关闭窗口标志
-    const bagWasOpen = !this.refs.inv.classList.contains('hidden');   // 拖拽前背包是否开着（用于落点后自动重开）
+    let windowsClosed = false;   // 本次拖拽是否已经把窗口关掉了（只关一次）
     let dragging = false;        // 是否已进入拖拽态（已生成幽灵）
     let over = false;            // 本次交互是否已结束
     let movedMax = 0;            // 指针最大位移（判"原位松手"用）
@@ -124,6 +128,7 @@ Object.assign(UI, {
         this._removeGhost();
         this._incGallery(card);
         this._clickFly(card, from, gr, (t) => { if (onClick) onClick(card, t); });
+        this.restoreAutoClosed();
         return;
       }
       const target = this._snap
@@ -137,6 +142,7 @@ Object.assign(UI, {
         // （正常情况下会走下面的飞行分支；焊死时没有飞行过程，所以立即收尾）
         this._settleDropTarget(target);
         this._removeGhost(ghost);
+        this.restoreAutoClosed();
         return;
       }
       let tx, ty, dur, endScale;
@@ -172,11 +178,9 @@ Object.assign(UI, {
         (gh) => {
           if (dropped) this._settleDropTarget(dropped);
           this._removeGhost(gh);
-          // 拖出背包时关闭了背包窗口：装入卡槽后自动重新打开（像硬窗口一样跟手）
-          if (windowsClosed && bagWasOpen) {
-            this.refs.inv.classList.remove('hidden');
-            if (window.__game) window.__game.renderInventory();
-          }
+          // 拖拽期间关掉的窗口（背包/图鉴）在这里原样恢复：装进卡槽也好、
+          // 拖回空白处也好，用户都不该被留在"什么都没有"的界面上。
+          this.restoreAutoClosed();
         });
     };
     // 指针被系统抢走（触屏上来了电话 / 手势被系统判定为返回）：按"取消"收尾，绝不留下幽灵
@@ -191,6 +195,7 @@ Object.assign(UI, {
         this._removeGhost();
       }
       this._restoreAfterCancel(from);
+      this.restoreAutoClosed();
     };
 
     const usePtr = !!window.PointerEvent;
@@ -240,9 +245,18 @@ Object.assign(UI, {
   },
 
   // 拖拽开始：关闭所有小窗口（背包/图鉴）
+  // 拖拽开始时把窗口关掉：先让 UI 记住"关之前开着哪一个"，
+  // 之后任意一条收尾路径调 restoreAutoClosed() 就能原样恢复。
+  // 如果玩家在拖拽途中自己关了别的窗口，那份记忆会被 setWindow 撤销（见 ui.js）。
   _closeAllWindows() {
-    if (this.onCloseAll) this.onCloseAll();
-    else { this.refs.inv.classList.add('hidden'); this.refs.dex.classList.add('hidden'); }
+    this.rememberAutoClose();
+    this._autoClosing = true;
+    try {
+      if (this.onCloseAll) this.onCloseAll();
+      else { this.refs.inv.classList.add('hidden'); this.refs.dex.classList.add('hidden'); }
+    } finally {
+      this._autoClosing = false;
+    }
   },
 
   // 放下后的平滑动画：位置 / 尺寸 / 透明度一起补间（装卡槽快速变小；回退背包缩小渐隐）

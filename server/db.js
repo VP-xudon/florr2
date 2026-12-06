@@ -18,6 +18,9 @@
 //                 号段满了才覆盖【最久没上线】的那个，连同它的全部 key 一起删，
 //                 旧页面凭旧 key 就登不上新账户（key 行已不存在）。
 //   id >= 10000 : 正式账户。注册时把游客状态整体搬到新号，游客号回收。
+//   · 名字（官方口径）：游客的名字可以随时改、且【不唯一】—— 官方本来就没有账号，
+//     名字只是展示。所以游客的 name_key 是一个永不会撞的合成键（g#<id>），
+//     只有正式账户才把名字当查询键（登录要按名字找人），那里的唯一性由 UNIQUE 索引兜底。
 'use strict';
 
 const fs = require('fs');
@@ -46,13 +49,39 @@ const GUEST_MAX = 9999;
 const USER_MIN = 10000;
 const ADMIN_ID = 1;
 // 库结构版本：加列/加表时 +1，_migrate() 负责把老库补到当前版本（只加不改，不动数据）。
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 8;
 
 // 状态容量上限：与 Player 的容量一致（调试模式槽位 10），留一点余量
 const STATE_LIMITS = { slots: 10, subSlots: 10, invBar: 16, backpack: 48, inventory: 4096 };
 
 const RARITY_RE = /^[a-z]+$/;
 const CARD_KEY_RE = /^[A-Za-z0-9_]+$/;
+
+// 名字骨架：把「看起来像」的字符归一成 ASCII，用来挡仿冒（аdmin / Admіn / Ａdmin）。
+// NFKD 先把全角、带音标的拆成基字符，再丢掉组合符号，最后映射一批常见同形字（西里尔/希腊）。
+const CONFUSABLE = {
+  'а': 'a', 'в': 'b', 'е': 'e', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p',
+  'с': 'c', 'т': 't', 'у': 'y', 'х': 'x', 'ѕ': 's', 'і': 'i', 'ј': 'j', 'ԁ': 'd',
+  'ɡ': 'g', 'һ': 'h', 'ӏ': 'l', 'ԛ': 'q', 'ԝ': 'w', 'ѵ': 'v', 'ү': 'y', 'ҽ': 'e',
+  'α': 'a', 'β': 'b', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ν': 'v', 'ο': 'o', 'ρ': 'p',
+  'τ': 't', 'υ': 'u', 'χ': 'x', 'γ': 'y', 'ω': 'w', 'μ': 'u',
+};
+// 只看 [a-z0-9]：标点、空格、不可见字符全抹掉，所以 A d m i n、adm_in 也归一成 admin
+function nameSkeleton(name) {
+  let s = String(name == null ? '' : name);
+  try { s = s.normalize('NFKD'); } catch (e) { /* 老引擎没有 normalize：原样继续 */ }
+  s = s.replace(/[\u0300-\u036f]/g, '');     // 组合音标
+  let out = '';
+  for (const ch of s) {
+    const low = ch.toLowerCase();
+    const mapped = CONFUSABLE[low] || low;
+    if (/[a-z0-9]/.test(mapped)) out += mapped;
+  }
+  return out;
+}
+const RESERVED_SKELETONS = new Set(['admin', 'administrator', 'flocn', 'florrio', 'florr', 'system', 'moderator', 'staff']);
+// 游客名骨架 = guest + 数字（Guest #0042 -> guest0042）
+function looksLikeGuest(skel) { return /^guest\d*$/.test(skel) && skel.length > 5; }
 
 // ---------------- 工具 ----------------
 function nowSec() { return Math.floor(Date.now() / 1000); }
@@ -61,6 +90,7 @@ function sha256hex(s) { return crypto.createHash('sha256').update(String(s)).dig
 
 // 把文本放进系统剪贴板：首次建库时把管理员密码直接交给运维，省得手抄出错。
 // 纯尽力而为 —— 无桌面会话 / 缺 xclip 时返回 false，绝不影响启动。
+// 保留：CLI 打印一次性信息时用（例如 help 里的提示）。
 function copyToClipboard(text) {
   const tries = process.platform === 'win32'
     ? [['clip.exe', []]]
@@ -169,13 +199,23 @@ function guestName(id) { return 'Guest #' + String(id).padStart(4, '0'); }
 
 // 名字规则：2~16 个字符，不含控制字符 / '|' / ','，不以 '#' 开头，
 // 不能伪装成游客名或内置管理员名（否则聊天里无法分辨谁是谁）。
+// 玩家名校验：规则直接照官方取名画面上的四行文案，一个不差 ——
+//   1. Your name must be alphanumeric or -_, and contain 3~13 chars.
+//   2. Must have at least 3 alphanumeric chars.
+//   3. Cannot contain consecutive _- chars.
+//   4. This name is permanent and cannot be changed later.（由 rename() 上锁实现）
+// 客户端 js/ui/name-screen.js 有一份同义的前置校验（只为了即时提示，服务端这份才是权威）。
 function validateName(name) {
-  const s = String(name == null ? '' : name).trim().replace(/\s+/g, ' ');
-  if (s.length < 2 || s.length > 16) return { ok: false, error: 'name_len' };
-  if (/[\u0000-\u001f|,]/.test(s)) return { ok: false, error: 'name_chars' };
-  if (s[0] === '#') return { ok: false, error: 'name_chars' };
-  if (/^guest\s*#/i.test(s)) return { ok: false, error: 'name_reserved' };
-  if (/^admin$/i.test(s)) return { ok: false, error: 'name_reserved' };
+  const s = String(name == null ? '' : name).trim();
+  if (s.length < 3 || s.length > 13) return { ok: false, error: 'name_len' };
+  if (!/^[A-Za-z0-9_-]+$/.test(s)) return { ok: false, error: 'name_chars' };
+  if ((s.match(/[A-Za-z0-9]/g) || []).length < 3) return { ok: false, error: 'name_chars' };
+  if (/[-_]{2}/.test(s)) return { ok: false, error: 'name_chars' };
+  // 仿冒检查走【骨架】而不是原文：西里尔 аdmin、全角 Ａdmin、A d m i n 都归一成 admin。
+  const skel = nameSkeleton(s);
+  if (!skel) return { ok: false, error: 'name_chars' };
+  if (looksLikeGuest(skel) || /^guest\s*#/i.test(s)) return { ok: false, error: 'name_reserved' };
+  if (RESERVED_SKELETONS.has(skel)) return { ok: false, error: 'name_reserved' };
   return { ok: true, name: s };
 }
 
@@ -270,7 +310,7 @@ class AccountStore {
     this.db.exec('PRAGMA busy_timeout = 5000');
     this.db.exec('PRAGMA secure_delete = ON');     // 删除账户时把页清零，残片不可恢复
     this._createSchema();
-    this._seedAdmin(opts);
+    this._seedAdmin();
     try { fs.chmodSync(this.file, 0o600); } catch (e) { /* Windows 上无效，忽略 */ }
     return this;
   }
@@ -318,6 +358,19 @@ class AccountStore {
       );
       CREATE INDEX IF NOT EXISTS idx_keys_account ON auth_keys(account_id);
       CREATE INDEX IF NOT EXISTS idx_accounts_kind_seen ON accounts(kind, last_seen);
+      -- 第三方账号绑定（官方是 Discord / Apple，我们换 Microsoft）。
+      -- subject = 微软的 oid：它是唯一身份，存档跟着它走；一个账户可以将来绑多个 provider。
+      CREATE TABLE IF NOT EXISTS oauth_links (
+        provider   TEXT    NOT NULL,
+        subject    TEXT    NOT NULL,
+        account_id INTEGER NOT NULL,
+        email      TEXT    NOT NULL DEFAULT '',
+        name       TEXT    NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        last_used  INTEGER NOT NULL,
+        PRIMARY KEY (provider, subject)
+      );
+      CREATE INDEX IF NOT EXISTS idx_links_account ON oauth_links(account_id);
     `);
     this._migrate();
   }
@@ -342,6 +395,23 @@ class AccountStore {
       add('ban_at', 'ban_at INTEGER NOT NULL DEFAULT 0', '封禁时刻（审计）');
       // 最近一次访问的 IP：管理端要能"就地封禁这个 IP"，否则无从知道该封哪个。
       add('last_ip', "last_ip TEXT NOT NULL DEFAULT ''", '最近访问 IP');
+      // 谁封的：账户封禁同样要能追责（IP 封禁表一直有 by_admin，账户侧以前只有 ban_at）。
+      add('ban_by', "ban_by TEXT NOT NULL DEFAULT ''", '封禁操作人（审计）');
+      // 名字是否已定死：游客随便改；第一次绑定第三方账号之后就固定（用户口径）。
+      // 只有管理员能改名/解锁（管理端 update 的 name 分支绕开这个锁）。
+      add('name_locked', 'name_locked INTEGER NOT NULL DEFAULT 0', '绑定后名字不可改');
+      // 老库里已经有绑定的账户（正常不会有）：按已绑定处理，名字一并锁住。
+      try {
+        this.db.exec("UPDATE accounts SET name_locked = 1 WHERE id IN (SELECT account_id FROM oauth_links)");
+      } catch (e) { /* oauth_links 还不存在：忽略 */ }
+      // 游客的名字改成【不唯一】之后，name_key 不能再跟着名字走：
+      // 老库里游客的 name_key 是 guest #0042 这种骨架，会和后来的改名撞键。
+      // 一次性把它们换成合成键 g#<id>（改完游客名随便叫，只有正式账户按名字查）。
+      // v7：名字彻底不再当键用（登录已删，名字只是展示）。
+      // 所有行的 name_key 一律改成不撞的合成键 a#<id>，这样谁都能随便改名、随便重名。
+      try {
+        this.db.exec("UPDATE accounts SET name_key = 'a#' || id WHERE name_key NOT LIKE 'a#%'");
+      } catch (e) { /* 老库没有 name_key 列：忽略 */ }
     }
     this._setMeta('schema_version', String(SCHEMA_VERSION));
   }
@@ -360,52 +430,17 @@ class AccountStore {
     return s;
   }
 
-  // 打印管理员密码（只打印这一次），并尽量复制到剪贴板。
-  // 复制到剪贴板是为了让人能直接粘进登录框：随机串手抄 16 位极易出错。
-  _printAdminPass(pass, title) {
-    console.log('');
-    console.log('  ╔═══════════════════════════════════════════════════════════╗');
-    console.log('  ║  ' + title);
-    console.log('  ╚═══════════════════════════════════════════════════════════╝');
-    console.log('    玩家名 : Admin');
-    console.log('    密码   : ' + pass);
-    console.log('    ' + (copyToClipboard(pass) ? '✓ 密码已复制到剪贴板' : '（剪贴板不可用，请手动抄下）'));
-    console.log('    ↑ 这串密码只显示这一次，请立刻保存。忘了可以用：');
-    console.log('      node server.js --reset-admin-pass            （随机生成一串新的）');
-    console.log('      node server.js --reset-admin-pass \'新密码\'   （指定新密码，至少 8 位）');
-    console.log('');
-  }
-
-  // 内置管理员 id=1：只在库里没有这一行时创建。
-  // 已存在时按参数改密码：--admin-pass / --reset-admin-pass <新密码> 用给定的串；
-  // --reset-admin-pass 不带值 = 随机生成一串（忘了密码又没有安全终端的救急路径）。
-  _seedAdmin(opts) {
-    const o = opts || {};
+  // 内置管理员 id=1：不可删除、不可封禁、不可降权（最后一把钥匙）。
+  // 官方式账号体系里【没有密码】：管理员就是绑定了指定微软账号的那个账户（见 server.js 的
+  // 管理员 allowlist）。这一行先建出来占住 #1；第一次用管理员的微软账号登录时会绑到它上面。
+  _seedAdmin() {
     const exists = this._q('SELECT id FROM accounts WHERE id = ?').get(ADMIN_ID);
-    if (exists) {
-      if (o.adminPass) {
-        const v = validatePassword(o.adminPass);
-        if (!v.ok) {
-          console.log('[db] 管理员密码未修改：长度必须是 8~128 位。');
-          return;
-        }
-        this._q('UPDATE accounts SET pass_hash = ? WHERE id = ?').run(hashPassword(v.pass), ADMIN_ID);
-        this._printAdminPass(v.pass, '已按参数重置内置管理员密码');
-        return;
-      }
-      if (o.resetAdmin) {
-        const pass = crypto.randomBytes(12).toString('base64url');
-        this._q('UPDATE accounts SET pass_hash = ? WHERE id = ?').run(hashPassword(pass), ADMIN_ID);
-        this._printAdminPass(pass, '已重置内置管理员密码（随机生成）');
-      }
-      return;
-    }
-    const pass = o.adminPass || crypto.randomBytes(12).toString('base64url');
+    if (exists) return;
     const t = nowSec();
     this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(ADMIN_ID, 'Admin', 'admin', 'user', null, hashPassword(pass), 1, 1, 0, t, t, '{}');
-    this._printAdminPass(pass, '已创建内置管理员账户（id=1，不可删除）');
+      .run(ADMIN_ID, 'Admin', 'a#' + ADMIN_ID, 'bound', null, null, 1, 1, 0, t, t, '{}');
+    console.log('[db] 已创建内置管理员账户 #1（无密码；#1 恒为管理员，其他人看 config.json 的 adminIds）');
   }
 
   close() {
@@ -434,6 +469,8 @@ class AccountStore {
       banPerm,
       banUntil,
       banAt: Number(r.ban_at) || 0,
+      banBy: r.ban_by || '',
+      nameLocked: !!r.name_locked,
       lastIp: r.last_ip || '',
       // 封禁是否【此刻】生效：永久，或解禁时刻还没到。
       // 到期后不必写库，读的时候自然变成 false —— "到期自动解禁"靠这一条实现。
@@ -494,17 +531,26 @@ class AccountStore {
   // ---- 游客 ----
   // 号段 2..9999：在【空号】里随机挑一个（不按顺序发放 —— 顺序发放等于把在线人数
   // 和账号总量暴露成一个可枚举的连号）。号段真的占满才覆盖最久没上线的游客（连同它的 key）。
-  createGuest() {
+  // skip(id) = 这个号【不许被覆盖】（调用方传 isOnline：在线的人不能被一个刷号的挤掉）。
+  createGuest(skip) {
     this._evicted = 0;
     const used = new Set(this._q('SELECT id FROM accounts WHERE id BETWEEN ? AND ?').all(GUEST_MIN, GUEST_MAX)
       .map((r) => Number(r.id)));
     const free = [];
     for (let i = GUEST_MIN; i <= GUEST_MAX; i++) if (!used.has(i)) free.push(i);
-    const id = free.length ? free[crypto.randomInt(free.length)] : this._evictOldestGuest();
+    let id = 0;
+    if (free.length) id = free[crypto.randomInt(free.length)];
+    else {
+      id = this._evictOldestGuest(skip);
+      // 号段满且【所有】游客都在线/都还很新：宁可不发号，也不能把人家的存档删掉。
+      if (!id) return null;
+    }
     const t = nowSec();
+    // name_key 用合成键而不是名字骨架：游客名字不唯一、随时可改（官方口径），
+    // 拿名字当键的话第二个游客叫同一个名字就会被 UNIQUE 索引挡掉。
     this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, guestName(id), guestName(id).toLowerCase(), 'guest', null, null, 0, 1, 0, t, t, '{}');
+      .run(id, guestName(id), 'g#' + id, 'guest', null, null, 0, 1, 0, t, t, '{}');
     return this.get(id);
   }
 
@@ -512,10 +558,20 @@ class AccountStore {
   // 账户已经不存在了，继续跑只会往一个不存在的 id 写存档（UPDATE 影响 0 行，静默丢数据）。
   takeEvictedId() { const v = this._evicted || 0; this._evicted = 0; return v; }
 
-  _evictOldestGuest() {
-    const r = this._q(`SELECT id FROM accounts WHERE kind = 'guest' ORDER BY last_seen ASC LIMIT 1`).get();
-    if (!r) throw new Error('[db] 游客号段已满且没有可覆盖的游客（不该发生）');
-    const id = Number(r.id);
+  // 覆盖规则（三条都要满足，宁可发不出号也不误删真玩家）：
+  //   ① 不在线（skip 判）；② 最近 24 小时没露过面；③ 仍然是最久没上线的那个。
+  //   真到没人能满足时退一步：忽略 ②，但【绝不】越过 ① —— 在线玩家的存档永远不动。
+  //   以前只按 last_seen 排，而 last_seen 只在鉴权/写库时刷新：挂着打怪的玩家时间戳
+  //   可能是几小时前的，于是刷号的人可以精确地把真人顶掉（连带 DELETE 掉整份存档）。
+  _evictOldestGuest(skip) {
+    const isFree = (x) => !(skip && skip(Number(x.id)));
+    const now = nowSec();
+    const rows = this._q(`SELECT id, last_seen FROM accounts WHERE kind = 'guest' ORDER BY last_seen ASC`).all();
+    let pick = 0;
+    for (const x of rows) { if (isFree(x) && now - Number(x.last_seen || 0) >= 24 * 3600) { pick = Number(x.id); break; } }
+    if (!pick) for (const x of rows) { if (isFree(x)) { pick = Number(x.id); break; } }
+    if (!pick) return 0;
+    const id = pick;
     // 删账户 + 它的全部 key：旧页面拿旧 key 就查不到任何账户了
     this._q('DELETE FROM auth_keys WHERE account_id = ?').run(id);
     this._q('DELETE FROM accounts WHERE id = ?').run(id);
@@ -524,7 +580,16 @@ class AccountStore {
     return id;
   }
 
-  touch(id) { this._q('UPDATE accounts SET last_seen = ? WHERE id = ?').run(nowSec(), id); }
+  // last_seen 只在【跨过一分钟】时才写：它是审计字段，不是精确时钟，
+  // 而 synchronous=FULL 下每次写都值一次 fsync（实测 2ms 主线程）。
+  touch(id, force) {
+    const t = nowSec();
+    this._touchAt = this._touchAt || new Map();
+    const last = this._touchAt.get(id) || 0;
+    if (force !== true && t - last < 60) return;
+    this._touchAt.set(id, t);
+    this._q('UPDATE accounts SET last_seen = ? WHERE id = ?').run(t, id);
+  }
 
   // 记录最近访问 IP。管理端靠它决定"就地封哪个 IP"。
   // 传空串（拿不到 IP 的场合）时保持原值，不要把已有记录清掉。
@@ -578,67 +643,87 @@ class AccountStore {
     }));
   }
 
-  // ---- 注册（游客 -> 正式）----
-  // 把游客的等级/经验/状态整体搬到新的正式号，然后回收游客号与它的 key。
-  register(guestId, name, password, key, ua) {
-    const g = this.get(guestId);
-    if (!g) return { ok: false, error: 'no_account' };
-    if (g.kind !== 'guest') return { ok: false, error: 'already_user' };
-    if (!key) return { ok: false, error: 'no_key' };
-    const nv = validateName(name);
-    if (!nv.ok) return { ok: false, error: nv.error };
-    const pv = validatePassword(password);
-    if (!pv.ok) return { ok: false, error: pv.error };
-    if (this.getByName(nv.name)) return { ok: false, error: 'name_taken' };
-
-    const maxRow = this._q('SELECT MAX(id) AS m FROM accounts WHERE id >= ?').get(USER_MIN);
-    const id = Math.max(USER_MIN, (Number(maxRow && maxRow.m) || (USER_MIN - 1)) + 1);
-    const t = nowSec();
-    const st = this._q('SELECT data, xp, level, guild FROM accounts WHERE id = ?').get(guestId);
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,guild,created_at,last_seen,data)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id, nv.name, nv.name.toLowerCase(), 'user', null, hashPassword(pv.pass), 0,
-          Number(st.level) || 1, Number(st.xp) || 0, st.guild || '', t, t, st.data || '{}');
-      // 游客号回收：key 行随账户一起删，再把当前 key 绑到新号
-      this._q('DELETE FROM auth_keys WHERE account_id = ?').run(guestId);
-      this._q('DELETE FROM accounts WHERE id = ?').run(guestId);
-      this._q(`INSERT INTO auth_keys(key_hash, account_id, created_at, last_seen, ua) VALUES(?,?,?,?,?)`)
-        .run(sha256hex(key), id, t, t, String(ua || '').slice(0, 200));
-      this.db.exec('COMMIT');
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
-      throw e;
-    }
-    // deletedId：原游客号已被回收，它的在线会话必须被踢掉（否则会往不存在的 id 写存档）
-    return { ok: true, account: this.get(id), deletedId: guestId };
+  // ---- 微软账号绑定（官方口径：Discord / Apple -> 我们换 Microsoft）----
+  // 没有密码、没有注册名。第三方账号的唯一 subject（微软的 oid）就是身份；
+  // 绑定后换设备登录 = 把新设备的 key 接到同一份存档上。
+  accountBySubject(provider, subject) {
+    const r = this._q(`SELECT a.* FROM oauth_links l JOIN accounts a ON a.id = l.account_id
+                       WHERE l.provider = ? AND l.subject = ?`).get(String(provider), String(subject));
+    if (!r) return null;
+    this._q('UPDATE oauth_links SET last_used = ? WHERE provider = ? AND subject = ?')
+      .run(nowSec(), String(provider), String(subject));
+    return AccountStore.row(r);
   }
 
-  // ---- 登录（异地）----
-  login(name, password, key, ua) {
-    const acc = this.getByName(name);
-    // 统一错误文案 + 恒定耗时：不暴露"这个名字不存在"
-    if (!acc) { verifyPassword(password, hashPassword('dummy')); return { ok: false, error: 'bad_login' }; }
-    const row = this._q('SELECT pass_hash FROM accounts WHERE id = ?').get(acc.id);
-    if (!row || !row.pass_hash || !verifyPassword(password, row.pass_hash)) return { ok: false, error: 'bad_login' };
-    // 这枚 key 原来若绑着游客号，且该游客号没有别的 key 了，顺手回收（避免垃圾账号占号段）
+  // 这个账户绑了哪些第三方账号（给 UI 显示已绑定 Microsoft: a@b.c）
+  linksOf(accountId) {
+    return this._q('SELECT provider, subject, email, name, created_at, last_used FROM oauth_links WHERE account_id = ?')
+      .all(accountId)
+      .map((r) => ({
+        provider: r.provider, subject: r.subject, email: r.email || '', name: r.name || '',
+        createdAt: Number(r.created_at) || 0, lastUsed: Number(r.last_used) || 0,
+      }));
+  }
+
+  // 把 subject 绑到 accountId。subject 已经绑在【别的】账户上时返回那个账户（= 登录语义），
+  // 由调用方决定是切过去还是拒绝 —— 数据层不替业务做决定。
+  bindSubject(provider, subject, accountId, info) {
+    const p = String(provider), s = String(subject);
+    const own = this.accountBySubject(p, s);
+    if (own && own.id !== accountId) return { ok: true, conflict: own };
+    const t = nowSec();
+    const i = info || {};
+    this._q(`INSERT INTO oauth_links(provider, subject, account_id, email, name, created_at, last_used)
+             VALUES(?,?,?,?,?,?,?)
+             ON CONFLICT(provider, subject) DO UPDATE SET
+               account_id = excluded.account_id, email = excluded.email,
+               name = excluded.name, last_used = excluded.last_used`)
+      .run(p, s, accountId, String(i.email || '').slice(0, 200), String(i.name || '').slice(0, 64), t, t);
+    // 绑上了就不再是游客（kind 只用于 UI 文案和游客号段那类判断）。
+    // 【名字先不锁】：官方是绑完之后弹「This pretty little flower is called...」让玩家取一次名字，
+    // 取名那一刻才锁死（见 rename()）。以前在这里直接锁，玩家就被永久钉在 Guest #1234 上了。
+    this._q("UPDATE accounts SET kind = 'bound' WHERE id = ? AND kind = 'guest'").run(accountId);
+    return { ok: true, account: this.get(accountId) };
+  }
+
+  // 管理员换绑：先解掉这个账户现有的全部绑定，再绑到新的 subject/邮箱上。
+  // 目标 subject 已经绑在【另一个】账户上时直接拒绝（不做存档合并，那属于业务决定）。
+  reBind(provider, subject, accountId, info) {
+    const own = this.accountBySubject(String(provider), String(subject));
+    if (own && own.id !== accountId) return { ok: false, error: 'link_taken', account: own };
+    this._q('DELETE FROM oauth_links WHERE account_id = ?').run(accountId);
+    const r = this.bindSubject(provider, subject, accountId, info);
+    if (!r.ok) return r;
+    return { ok: true, account: this.get(accountId) };
+  }
+
+  // 管理员解锁/锁回名字（改名走 update 的 name 分支，那条路不检查这个锁）
+  setNameLocked(id, locked) {
+    const acc = this.get(id);
+    if (!acc) return { ok: false, error: 'not_found' };
+    this._q('UPDATE accounts SET name_locked = ? WHERE id = ?').run(locked ? 1 : 0, id);
+    return { ok: true, account: this.get(id) };
+  }
+
+  // 解绑（UI 上的解除绑定）：删掉这个账户的全部第三方绑定，账户变回游客。
+  // 注意：变回游客之后，这个号会重新进入游客号段满时可被覆盖的候选集。
+  unbindAll(accountId) {
+    const n = this._q('DELETE FROM oauth_links WHERE account_id = ?').run(accountId);
+    this._q("UPDATE accounts SET kind = 'guest' WHERE id = ? AND kind = 'bound'").run(accountId);
+    return { ok: true, removed: Number(n && n.changes) || 0, account: this.get(accountId) };
+  }
+
+  // 把某枚 key 接到某个账户上（登录 / 绑定时用）：原游客号没别的 key 就顺手回收。
+  attachKeyToAccount(key, accountId, ua) {
     const prev = this.accountByKey(key);
+    this.bindKey(key, accountId, ua);
+    this.touch(accountId, true);
     let deletedId = 0;
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this.bindKey(key, acc.id, ua);
-      if (prev && prev.id !== acc.id && prev.kind === 'guest' && this.keyCount(prev.id) === 0) {
-        this._q('DELETE FROM accounts WHERE id = ?').run(prev.id);
-        deletedId = prev.id;
-      }
-      this.touch(acc.id);
-      this.db.exec('COMMIT');
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
-      throw e;
+    if (prev && prev.id !== accountId && prev.kind === 'guest' && this.keyCount(prev.id) === 0) {
+      this._q('DELETE FROM accounts WHERE id = ?').run(prev.id);
+      deletedId = prev.id;
     }
-    return { ok: true, account: this.get(acc.id), deletedId };
+    return { ok: true, deletedId };
   }
 
   // ---- 退登：删掉这枚 key 的绑定（其它设备不受影响）----
@@ -653,6 +738,56 @@ class AccountStore {
       deletedId = acc.id;
     }
     return { ok: true, account: acc, deletedId };
+  }
+
+  // ---- 改名（官方口径：随时能改，不唯一） ----
+  // 名字的【唯一】设定时机（官方口径）：
+  //   · 游客改名一律拒绝（name_guest_locked）—— 游客名是系统发的 Guest #1234；
+  //   · 绑定微软账号之后可以取一次正式名字，取完立刻锁死（官方文案：permanent）；
+  //   · 锁上之后玩家自己再也改不了，只有管理端 /api/admin/update 能纠正。
+  rename(id, name) {
+    const acc = this.get(id);
+    if (!acc) return { ok: false, error: 'not_found' };
+    if (acc.nameLocked) return { ok: false, error: 'name_locked' };
+    if (!this.isBound(id)) return { ok: false, error: 'name_guest_locked' };
+    const nv = validateName(name);
+    if (!nv.ok) return { ok: false, error: nv.error };
+    // 名字只是展示（官方口径）：不唯一、也不当查询键 —— name_key 永远是合成键 a#<id>。
+    // 写名字的同时上锁：这一次取名就是永久名。
+    this._q('UPDATE accounts SET name = ?, name_locked = 1 WHERE id = ?').run(nv.name, id);
+    return { ok: true, account: this.get(id) };
+  }
+
+  // 这个账户有没有绑定过第三方账号（目前只有 microsoft）。
+  // 名字、管理员这些都按它判断，不读 kind（kind 只是文案用的粗分类）。
+  isBound(id) {
+    return !!this._q('SELECT 1 AS x FROM oauth_links WHERE account_id = ? LIMIT 1').get(id);
+  }
+
+  // 登出其它设备时用：见 killOtherKeys。
+  // 删掉这个账户上【除 keepKey 之外】的全部 key（= 登出所有其它设备）。
+  // 返回被删掉的条数与它们的 key_hash，调用方据此把那些连接踢下线。
+  killOtherKeys(accountId, keepKey) {
+    const keep = keepKey ? sha256hex(keepKey) : '';
+    const rows = this._q('SELECT key_hash FROM auth_keys WHERE account_id = ?').all(accountId);
+    const drop = [];
+    for (const r of rows) { const h = String(r.key_hash); if (h !== keep) drop.push(h); }
+    for (const h of drop) this._q('DELETE FROM auth_keys WHERE key_hash = ?').run(h);
+    return { ok: true, removed: drop.length, hashes: drop };
+  }
+
+  // 把一段写操作合并成一个事务（一次 fsync）。synchronous=FULL 下每次提交实测 2ms，
+  // 一批脏会话逐个提交就是 N×2ms 的主线程停顿。
+  tx(fn) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const out = fn();
+      this.db.exec('COMMIT');
+      return out;
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
+      throw e;
+    }
   }
 
   // ---- 状态 ----
@@ -710,7 +845,8 @@ class AccountStore {
 
   stats() {
     const g = this._q("SELECT COUNT(*) AS n FROM accounts WHERE kind='guest'").get();
-    const u = this._q("SELECT COUNT(*) AS n FROM accounts WHERE kind='user'").get();
+    // 正式账户 = 绑定了第三方账号的（kind='bound'）；老库里的 'user' 也算（历史密码账户）
+    const u = this._q("SELECT COUNT(*) AS n FROM accounts WHERE kind IN ('bound','user')").get();
     const k = this._q('SELECT COUNT(*) AS n FROM auth_keys').get();
     return { guests: Number(g.n), users: Number(u.n), keys: Number(k.n) };
   }
@@ -719,15 +855,16 @@ class AccountStore {
   // 只负责落库，不判定"是否已封禁"——那条业务规则在 AccountApi 里（要返回错误码给管理员）。
   // 参数：
   //   until = 解禁时刻（unix 秒）；perm = true 表示永久（until 会被忽略并清零）
-  setBan(id, { until, perm }) {
+  // by = 操作人名字（审计）。以前只记 ban_at，事后没人知道这刀是谁下的。
+  setBan(id, { until, perm, by }) {
     const acc = this.get(id);
     if (!acc) return { ok: false, error: 'not_found' };
     if (Number(id) === ADMIN_ID) return { ok: false, error: 'protected' };
     const p = perm ? 1 : 0;
     const u = p ? 0 : Math.max(0, Math.floor(Number(until) || 0));
     if (!p && u <= nowSec()) return { ok: false, error: 'bad_until' };
-    this._q('UPDATE accounts SET ban_until = ?, ban_perm = ?, ban_at = ? WHERE id = ?')
-      .run(u, p, nowSec(), id);
+    this._q('UPDATE accounts SET ban_until = ?, ban_perm = ?, ban_at = ?, ban_by = ? WHERE id = ?')
+      .run(u, p, nowSec(), String(by || '').slice(0, 32), id);
     return { ok: true, account: this.get(id) };
   }
 
@@ -735,7 +872,8 @@ class AccountStore {
   clearBan(id) {
     const acc = this.get(id);
     if (!acc) return { ok: false, error: 'not_found' };
-    this._q('UPDATE accounts SET ban_until = 0, ban_perm = 0, ban_at = 0 WHERE id = ?').run(id);
+    this._q('UPDATE accounts SET ban_until = 0, ban_perm = 0, ban_at = 0, ban_by = ? WHERE id = ?')
+      .run('', id);
     return { ok: true, account: this.get(id) };
   }
 
@@ -771,11 +909,15 @@ class AccountStore {
       sets.push('xp = ?'); vals.push(v);
     }
     if (p.name != null) {
+      // 管理端改名：这是【绑定后名字定死】的唯一出口（玩家自己改名会被 rename 挡住）。
+      // 只改展示名 —— name_key 永远保持合成键 a#<id>，名字不参与任何查询。
       const nv = validateName(p.name);
       if (!nv.ok) return { ok: false, error: nv.error };
-      const other = this.getByName(nv.name);
-      if (other && other.id !== acc.id) return { ok: false, error: 'name_taken' };
-      sets.push('name = ?', 'name_key = ?'); vals.push(nv.name, nv.name.toLowerCase());
+      sets.push('name = ?'); vals.push(nv.name);
+    }
+    if (p.nameLocked != null) {
+      // 管理端可以解锁名字（改错了给玩家一次机会），也可以重新锁上
+      sets.push('name_locked = ?'); vals.push(p.nameLocked ? 1 : 0);
     }
     if (p.isAdmin != null) {
       if (acc.id === ADMIN_ID && !p.isAdmin) return { ok: false, error: 'protected' };
@@ -783,11 +925,6 @@ class AccountStore {
     }
     if (p.guild != null) {
       sets.push('guild = ?'); vals.push(String(p.guild).slice(0, 32));
-    }
-    if (p.password != null) {
-      const pv = validatePassword(p.password);
-      if (!pv.ok) return { ok: false, error: pv.error };
-      sets.push('pass_hash = ?'); vals.push(hashPassword(pv.pass));
     }
     if (!sets.length) return { ok: true, account: acc };
     vals.push(acc.id);
@@ -816,6 +953,8 @@ class AccountStore {
 
 module.exports = {
   AccountStore,
+  nameSkeleton,
+  validateName,
   chooseDbPath,
   resolveDbPath,
   hashPassword,

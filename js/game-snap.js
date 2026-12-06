@@ -3,6 +3,11 @@
 // 服务端快照 -> 客户端视图：本机对账、生物/花瓣/场地/投射物/远端玩家的字段回填。
 // 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
 
+// 生物快照里【恒定】的字段：服务端只在该生物第一次进视野（或字段真的变了）时下发，
+// 其余帧省掉，客户端用上一份补齐。清单必须与 server.js 的 MOB_CONST_FIELDS 逐字一致。
+const SNAP_ENT_CONST = ['typeId', 'rarity', 'level', 'maxHp', 'artSvg',
+  'segIdx', 'plateStyle', 'hpBarTag', 'faction', 'isSummon'];
+
 const GameSnapSystem = {
 // 预测位置 -> 权威位置的软校正。
 // 客户端预测"自主移动 + 击退"（零延迟手感），接触推挤由服务端权威结算，
@@ -124,23 +129,34 @@ _applySnap(snap) {
   // 相机缩放会平滑变化，因此每份快照都重算；不能缓存未缩放时的半径。
   const nearR = this._nearR = this.viewRadius() + 300;
   const nearR2 = nearR * nearR;
-  let farN = 0;
-  let farX = this._farX, farY = this._farY;
-  this._mobTotal = snap.ents.length + ((snap.far && snap.far.length) || 0);
+  // 【远处个体的坐标服务端不再下发】（那是一份全图雷达，作弊器拿它就能蹲点）。
+  // 快照里只有 near 名单 + farTotal 一个数字，所以这里没有 far 坐标要收集。
+  this._mobTotal = snap.ents.length + (snap.farTotal || 0);
+  // 服务端把"和上一帧一样"的恒定字段省掉了（server.js 的 thinMobConst）。
+  // 这里用上一份补回：下游（建视图 / 绘制 / Boss 血条）继续按"字段永远齐全"处理，
+  // 行为与省字段之前逐字段等价。缓存只保留本帧名单里的 id，与服务端同一口径。
+  const eCst = this._entConst || (this._entConst = new Map());
+  const eIds = this._entIds || (this._entIds = new Set());
+  eIds.clear();
+  for (const e of snap.ents) {
+    eIds.add(e.id);
+    if (e.typeId !== undefined) {           // 完整记录：刷新缓存
+      let c = eCst.get(e.id);
+      if (!c) { c = {}; eCst.set(e.id, c); }
+      for (let i = 0; i < SNAP_ENT_CONST.length; i++) c[SNAP_ENT_CONST[i]] = e[SNAP_ENT_CONST[i]];
+    } else {
+      const c = eCst.get(e.id);
+      if (c) for (let i = 0; i < SNAP_ENT_CONST.length; i++) {
+        const k = SNAP_ENT_CONST[i];
+        if (e[k] === undefined) e[k] = c[k];
+      }
+    }
+  }
   for (const e of snap.ents) {
     const dx = e.x - px, dy = e.y - py;
     // Super / Eternal 永远建视图：Boss 血条要按稀有度挑它们（哪怕在视野边缘外）。
     const boss = e.rarity === 'super' || e.rarity === 'eternal';
-    if (!boss && dx * dx + dy * dy > nearR2) {
-      if (farN >= farX.length) {           // 容量不够就翻倍（远端个体可能有几千只）
-        const nx = new Float32Array(farX.length * 2);
-        const ny = new Float32Array(farY.length * 2);
-        nx.set(farX); ny.set(farY);
-        farX = this._farX = nx; farY = this._farY = ny;
-      }
-      farX[farN] = e.x; farY[farN] = e.y; farN++;
-      continue;
-    }
+    if (!boss && dx * dx + dy * dy > nearR2) continue;   // 视野外的个体：不建视图、不记坐标
     seen.add(e.id);
     let v = this.mobViews.get(e.id);
     if (!v) {
@@ -149,7 +165,8 @@ _applySnap(snap) {
       if (!type) continue;
       v = new Mob(type, e.x, e.y, e.level, e.rarity);
       v.netId = e.id;
-      v.px = e.x; v.py = e.y; v.tx = e.x; v.ty = e.y; v.blend = 1;
+      v.px = e.x; v.py = e.y; v.tx = e.x; v.ty = e.y;
+      v.bt = 1; v.bdur = SNAP_DT; v.blend = 1;
       v.gone = false;
       this.mobViews.set(e.id, v);
       this.mobs.push(v);
@@ -159,9 +176,11 @@ _applySnap(snap) {
       if (!e.dead && v.exiting) EntityFX.spawn(v, 'mob');
     }
     // 最新权威状态 -> 插值目标
-    v.px = v.x; v.py = v.y;          // 从"当前显示位置"起步，避免跳变
-    v.tx = e.x; v.ty = e.y;
-    v.blend = 0;
+    // 【起点必须是上一个权威点，不能是当前渲染位置】
+    // 用"当前显示位置"当起点会形成反馈环：插值永远差一截、每份快照都重新起跑，
+    // 快照到达的抖动直接变成画面抖动（表现就是"生物一卡一卡/一窜一窜"）。
+    // 远端玩家与投射物一直走 interpPush，这里补上，全项目只有这一份实现。
+    interpPush(v, e.x, e.y, this._snapDt || SNAP_DT);
     v.hp = e.hp; v.maxHp = e.maxHp; v.dead = e.dead;
     v.vx = e.vx || 0; v.vy = e.vy || 0;   // 只用于推挤的动能项（视图实体不积分位置）
     // 受伤齐射（Dandelion）：每颗绒球 2 bit 的状态位图（0 挂着 / 1 已发射 / 2 被打掉）
@@ -251,22 +270,13 @@ _applySnap(snap) {
   // 其它玩家（多人）：轻量视图，位置/花瓣全部来自服务端
   this._applyRemotePlayers(snap.players);
 
-  // 远处生物（服务端精简下发）：[id, typeId, rarity, level, x, y]
-  if (snap.far && snap.far.length) {
-    for (let i = 0; i < snap.far.length; i++) {
-      const f = snap.far[i];
-      if (farN >= farX.length) {
-        const nx = new Float32Array(farX.length * 2);
-        const ny = new Float32Array(farY.length * 2);
-        nx.set(farX); ny.set(farY);
-        farX = this._farX = nx; farY = this._farY = ny;
-      }
-      farX[farN] = f[4]; farY[farN] = f[5]; farN++;
-    }
-  }
-
   // 消失：服务端已回收的个体 -> 播放完退场渐隐再移除
-  this._farN = farN;
+  this._farN = 0;   // 服务端不再下发远处坐标，F3 小地图只画视野内的
+  // 恒定字段缓存同样只留本帧名单：这批 id 与服务端 conn.mobConst 的键完全一致，
+  // 两端一起忘掉同一只生物，它下次再进视野时服务端会重发完整记录。
+  if (eCst.size > eIds.size || eCst.size !== eIds.size) {
+    for (const k of eCst.keys()) if (!eIds.has(k)) eCst.delete(k);
+  }
   for (const v of this.mobs) {
     // 【退场强绑定】"从快照里消失"也必须走通用退场：不能凭空消失。
     // 服务端可能刚好在两次快照之间把生物打死并回收（那 0.1s 的死亡窗口很短），

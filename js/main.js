@@ -142,8 +142,10 @@ async function boot() {
       }
     }
   } catch (e) { console.error('[boot] 预热阶段失败：', e); }
-  // 蒙版至少展示 5s：素材命中缓存时预热会瞬间完成，不兜底就看不到蜘蛛动画。
-  const left = 5000 - (performance.now() - bootStart);
+  // 蒙版最少展示 2.5s（原来是 5s，用户口径"开屏太长"）：
+  // 素材命中缓存时预热会瞬间完成，这点时间只够看到蜘蛛动画与 Loading 文案，
+  // 不再让人干等进度条走完。
+  const left = 2500 - (performance.now() - bootStart);
   if (left > 0) await new Promise((r) => setTimeout(r, left));
   clearTimeout(slowWarn);
   if (window.GARDEN_DATA) {

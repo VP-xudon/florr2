@@ -171,12 +171,12 @@ _tickMobViews(dt) {
   }
   // 用【实际】快照间隔而不是常量 1/25：本地实现每帧都发快照，
   // 固定 1/25 会让插值每帧只走 41.7%，60Hz 下永远落后 4.7 帧、144Hz 落后 10 帧。
-  const k = dt / (this._snapDt || SNAP_DT);
+  const snapDur = this._snapDt || SNAP_DT;
   // 远处生物（不在屏幕附近）只贴位置、不做插值与动画计时：
   // 全图 4600+ 只，每帧给它们算插值/血条/轮廓纯属白做（本帧根本不会画）。
   const cx = this.camera.x, cy = this.camera.y;
   // 判定用屏幕矩形 + 200 余量（与渲染裁剪一致）。屏幕外个体只贴位置、不跑插值与动画计时；
-  // 进屏后 blend 从 1 开始，不会跳变。
+  // 进屏后从"上一个权威点"重新起跑（bt 归零），不会跳变。
   // 可见范围随相机缩放变化（Antennae 拉远镜头）：屏幕尺寸 / z 才是世界里的可见宽度，
   // 剔除矩形必须跟着放大，否则"看得更远"却只给近处的生物做动画（远处的会闪一下才出现）。
   const _vz = this.camZoom || 1;
@@ -188,15 +188,14 @@ _tickMobViews(dt) {
     const dxc = m.tx - cx, dyc = m.ty - cy;
     if (dxc > hw || dxc < -hw || dyc > hh || dyc < -hh) {
       m.blend = 1;
+      m.bt = m.bdur || snapDur;
       m.x = m.tx; m.y = m.ty;
       continue;
     }
-    if (m.blend < 1) m.blend = Math.min(1, m.blend + k);
-    const b = m.blend;
-    // 统一插值：服务端已把整条链【刚体解算】好，各节位移量一致，
-    // 25Hz -> 60fps 插值后整条平滑移动（不做逐帧硬贴，避免 25Hz 台阶抖动）。
-    m.x = m.px + (m.tx - m.px) * b;
-    m.y = m.py + (m.ty - m.py) * b;
+    // 统一插值（net/interp.js 唯一实现）：按时间从上一个权威点线性走到当前权威点。
+    // kMax = KMAX：生物走直线，允许少量外推补帧（快照迟到时不至于"停一下再窜过去"），
+    // 但上限压低 —— 从屏幕外合流回来时（bt 已被置成满值）才不会先冲出去再被拉回。
+    interpSnap(m, dt, snapDur, KMAX);
     const hm = m.hornetMissile;
     if (hm) {
       // 【统一实体引擎】挂载态尾针与飞行态是同一个实体：入场/红闪/退场只有一份计时。
@@ -209,10 +208,9 @@ _tickMobViews(dt) {
         const pt = MobFX.hornetTailPoint(m, hs);
         hm.x = pt.x; hm.y = pt.y; hm.facing = pt.a;
         hm.px = pt.x; hm.py = pt.y;
-      } else if (!hm.exiting && hm.blend < 1) {
-        hm.blend = Math.min(1, hm.blend + k);
-        hm.x = hm.px + (hm.tx - hm.px) * hm.blend;
-        hm.y = hm.py + (hm.ty - hm.py) * hm.blend;
+      } else if (!hm.exiting) {
+        // 飞行态：与投射物/远端玩家同一条插值（net/interp.js 唯一实现）
+        interpSnap(hm, dt, hm.bdur || snapDur, KMAX);
       }
     }
     // 主角血条模式（多节生物的非头节）：血条满血渐隐 / 掉血渐显 —— 视图不走 Mob.update，

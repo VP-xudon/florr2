@@ -12,16 +12,27 @@
 'use strict';
 
 // 内置管理员 id：权限规则里反复用到（#1 不可改/不可删、只有它能授管理员）
-const { ADMIN_ID } = require('./db');
+const { ADMIN_ID, nameSkeleton } = require('./db');
 
 const RATE = {
   windowMs: 5 * 60 * 1000,      // 统计窗口
-  maxAuth: 60,                  // 每 IP 每窗口的普通鉴权次数（正常页面只会调几次）
-  maxLoginFail: 5,              // 同一玩家名连续失败次数
-  maxIpLoginFail: 20,           // 同一 IP 连续失败次数（防"换名字撞库"）
-  loginLockMs: 15 * 60 * 1000,  // 锁定时长
+  // 每 IP 每窗口的 /api/* 次数。正常页面只会调几次；留出多标签页、
+  // 反代后面多人共享同一个出口 IP、以及自检脚本的余量（密码已不存在，
+  // 这条只防泛洪，不承担撞库职责 —— 建游客另有 maxNewGuestPerHour 单独限）。
+  maxAuth: 90,
+  // 撞库锁定按【(名字, IP) 配对】而不是只按名字：
+  // 只按名字锁的话，谁都能拿别人的名字输 5 次错密码把那个人锁在门外 15 分钟 ——
+  // 名字在聊天里就是公开的，这是白送的拒绝服务。
+  maxPairLoginFail: 8,          // 同一 (名字, IP) 连续失败次数
+  maxIpLoginFail: 40,           // 同一 IP 连续失败次数（防换名字撞库，同时别误伤 NAT 里的其它人）
+  loginLockMs: 5 * 60 * 1000,   // 锁定时长（配对档与 IP 档共用）
   maxNewGuestPerHour: 20,       // 每 IP 每小时最多新建游客数（防刷号段）
 };
+
+// 是否相信代理头（x-forwarded-for）。默认【不信】：直连公网时，客户端自己填一个头
+// 就能绕过 IP 封禁 / 限流 / 撞库锁。只有部署在可信反代后面时，用 --trust-proxy 打开。
+let TRUST_PROXY = false;
+function setTrustProxy(v) { TRUST_PROXY = !!v; }
 
 const KEY_RE = /^[A-Za-z0-9_-]{16,200}$/;
 const MAX_BODY = 8 * 1024;
@@ -51,7 +62,7 @@ function normIp(raw) {
 }
 
 function ipOf(req) {
-  const xf = req.headers['x-forwarded-for'];
+  const xf = TRUST_PROXY ? req.headers['x-forwarded-for'] : null;
   const v = xf ? normIp(String(xf).split(',')[0]) : normIp((req.socket && req.socket.remoteAddress) || '');
   // 拿不到 IP 时用 'unknown' 占位：限流桶需要一个稳定 key，
   // 而 'unknown' 不会出现在封禁表里（不会误伤）。
@@ -76,6 +87,40 @@ function readJson(req) {
   });
 }
 
+// 整页跳转（OAuth 用）
+function redirect(res, to) {
+  res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
+  res.end();
+}
+
+// OAuth 的出错回执：既可能被浏览器整页打开（要 HTML），也可能被脚本 fetch，两边都照顾到
+function jsonOrText(res, code, obj) {
+  if (res && res._oauthHtml) {
+    const body = '<!doctype html><meta charset=utf-8><body style="font:14px system-ui;padding:24px">'
+      + '<p>登录失败：' + String(obj.error || '') + '</p><p><a href="/">返回游戏</a></p></body>';
+    res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(body);
+    return true;
+  }
+  send(res, code, obj);
+  return true;
+}
+
+// 离线开发用的假微软授权页：填个邮箱就当作微软返回的身份（--oauth-dev）
+function mockPage(res, state) {
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const body = '<!doctype html><meta charset=utf-8><title>Mock Microsoft login</title>'
+    + '<body style="font:15px system-ui;padding:32px;max-width:520px">'
+    + '<h3>Microsoft 登录（本地模拟）</h3>'
+    + '<p>这个页面只在 <code>--oauth-dev</code> 下存在，用来离线跑通绑定/登录链路。</p>'
+    + '<form method=get action="/api/ms/callback">'
+    + '<input type=hidden name=state value="' + esc(state) + '">'
+    + '<label>邮箱 <input name=email value="player@example.com" style="width:260px"></label> '
+    + '<button>以这个身份登录</button></form></body>';
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
 function send(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, Object.assign({
@@ -91,6 +136,8 @@ function summary(a) {
   const o = {
     id: a.id, name: a.name, kind: a.kind, isAdmin: !!a.isAdmin,
     level: a.level, xp: a.xp, guild: a.guild || '',
+    // 绑定过之后名字定死：客户端据此把改名框换成一行说明
+    nameLocked: !!a.nameLocked,
   };
   // 封禁状态随摘要一起下发：客户端拿到 /api/auth 的返回就能直接决定
   // "进游戏"还是"显示封禁页"，不需要再多打一次接口。
@@ -102,6 +149,8 @@ function summary(a) {
   } else {
     o.banned = false;
   }
+  // 封禁操作人（审计）：管理端要能看到这一刀是谁下的
+  if (a.banBy) o.banBy = a.banBy;
   return o;
 }
 
@@ -123,11 +172,23 @@ class AccountApi {
     // 继续跑就是"拿着旧身份在新账户上写存档"，多窗口之间状态必然对不上。
     this.kickKey = hooks.kickKey || (() => {});
     this.flush = hooks.flush || (() => {});
+    // 改名成功后把新名字同步进在线会话（sess.name / player.name + 通知客户端重拉）
+    this.syncName = hooks.syncName || (() => {});
+    // 解绑后要把库里的状态灌回会话（kind / 绑定信息变了）
+    this.syncState = hooks.sync || (() => {});
+    // 微软 OAuth（没配 clientId 时 enabled=false，前端把绑定按钮藏掉）
+    this.ms = hooks.ms || null;
+    // 管理员判定【只有一个来源】：config.json 的 adminIds（账户号）。
+    // 传进来的不是一份数组，而是【取名单的函数】（server.js 的 createAdminIds）：
+    // 改完配置不用重启，下一次鉴权就按新名单判。
+    this.getAdminIds = hooks.adminIds || null;
+    // 与 ipOf 同一条原则：反代给的 x-forwarded-proto 默认不信
+    this.trustProxy = !!hooks.trustProxy;
     this.sync = hooks.sync || (() => {});
     this.levelMath = hooks.levelMath || null;
     this.log = hooks.log || (() => {});
     this.buckets = new Map();     // ip -> { t, n, guests }
-    this.locks = new Map();       // nameKey -> { fails, until }
+    this.locks = new Map();       // 名字键|ip -> { fails, until }（配对锁，不再按名字锁全局）
     this.ipLocks = new Map();     // ip -> { fails, until }：换名字撞库时靠它兜底
     this._sweepT = setInterval(() => this._sweep(), 60 * 1000);
     if (this._sweepT.unref) this._sweepT.unref();
@@ -158,6 +219,8 @@ class AccountApi {
   async handle(req, res, url) {
     const p = String(url || '').split('?')[0];
     if (p !== '/api' && p.indexOf('/api/') !== 0) return false;
+    // 微软登录是浏览器【整页跳转】（GET + 302），不走下面那套 JSON + Origin 校验
+    if (p.indexOf('/api/ms/') === 0) return this._oauth(req, res, p, url);
     if (req.method !== 'POST') { send(res, 405, { ok: false, error: 'method' }); return true; }
     // 只接受 JSON：跨站表单发不出 application/json（会触发预检），
     // 这条同时挡掉 text/plain 的"简单请求"绕过。
@@ -182,9 +245,9 @@ class AccountApi {
     try {
       switch (p) {
         case '/api/auth': return this._auth(res, body, ip, ua);
-        case '/api/register': return this._register(res, body, ip, ua);
-        case '/api/login': return this._login(res, body, ip, ua);
         case '/api/logout': return this._logout(res, body);
+        // 自助解绑【已删除】：绑定只能由管理端换绑/解绑（官方口径：账号绑定是长期关系）。
+        case '/api/rename': return this._rename(res, body);
         case '/api/admin/list': return this._admin(res, body, (s) => this._adminList(s, body));
         case '/api/admin/stats': return this._admin(res, body, (s) => this._adminStats(s));
         case '/api/admin/get': return this._admin(res, body, (s) => this._adminGet(s, body));
@@ -196,6 +259,8 @@ class AccountApi {
         case '/api/admin/banip': return this._admin(res, body, (s, reqIp) => this._adminBanIp(s, body, reqIp), ip);
         case '/api/admin/unbanip': return this._admin(res, body, (s, reqIp) => this._adminUnbanIp(s, body, reqIp), ip);
         case '/api/admin/iplist': return this._admin(res, body, () => this._adminIpList());
+        case '/api/admin/rebind': return this._admin(res, body, (s) => this._adminRebind(s, body));
+        case '/api/admin/unbind': return this._admin(res, body, (s) => this._adminUnbind(s, body));
         default: send(res, 404, { ok: false, error: 'no_route' }); return true;
       }
     } catch (e) {
@@ -221,7 +286,11 @@ class AccountApi {
       if (Date.now() - b.guestT > 60 * 60 * 1000) { b.guestT = Date.now(); b.guests = 0; }
       if (b.guests >= RATE.maxNewGuestPerHour) return send(res, 429, { ok: false, error: 'rate_limited' }), true;
       b.guests++;
-      acc = this.store.createGuest();
+      // 号段满时【不许】覆盖在线玩家（isOnline 作为保护条件传下去）：
+      // 以前只按 last_seen 排，而 last_seen 只在鉴权/写库时刷新 —— 挂着打怪的人
+      // 时间戳可能很旧，刷号的人就能精确地把真人顶掉，连带 DELETE 掉整份存档。
+      acc = this.store.createGuest(this.isOnline);
+      if (!acc) return send(res, 429, { ok: false, error: 'guest_full' }), true;
       // 号段满时被覆盖掉的游客：它的在线会话已经指向一个不存在的账户，必须踢掉
       const evicted = this.store.takeEvictedId();
       if (evicted) this.kick(evicted);
@@ -231,70 +300,27 @@ class AccountApi {
     }
     this.store.touch(acc.id);
     this.store.setLastIp(acc.id, ip);
-    send(res, 200, { ok: true, account: summary(acc), isNew });
+    // 每次鉴权都按 config.json 的 adminIds 校准一次权限（改配置 = 立刻生效）
+    acc = this._syncAdmin(this.store.get(acc.id) || acc);
+    // 绑定信息随摘要一起下发：前端据此决定显示「绑定 Microsoft」还是「已绑定 x@y」
+    send(res, 200, { ok: true, account: this.withLinks(acc), isNew });
     return true;
   }
 
   // 注册：游客 -> 正式号段（id >= 10000），玩家名之后不可改。
-  _register(res, body, ip, ua) {
-    const key = this._key(body);
-    if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
-    const acc = this.store.accountByKey(key);
-    if (!acc) return send(res, 409, { ok: false, error: 'no_account' }), true;
-    if (acc.kind !== 'guest') return send(res, 409, { ok: false, error: 'already_user' }), true;
-    if (body.password !== body.password2) return send(res, 400, { ok: false, error: 'pass_mismatch' }), true;
-    const r = this.store.register(acc.id, body.name, body.password, key, ua);
-    if (!r.ok) return send(res, 400, { ok: false, error: r.error }), true;
-    this.store.setLastIp(r.account.id, ip);
-    this.log('[db] 注册 ' + r.account.name + ' #' + r.account.id + '（原游客 #' + acc.id + '）');
-    // 号段变了：这枚 key 现在指向新账户，【所有】拿着它的窗口都必须重新入服 ——
-    // 否则别的窗口还挂着旧游客号（那个号已被回收），写进去的存档全部丢失。
-    this.kickKey(this.store.keyHash(key));
-    if (r.deletedId) this.kick(r.deletedId);
-    send(res, 200, { ok: true, account: summary(r.account) });
-    return true;
-  }
-
-  _login(res, body, ip, ua) {
-    const key = this._key(body);
-    if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
-    // IP 级锁定：换着名字撞库能绕过"按名字锁"，这里按 IP 再兜一层
-    const ipLock = this.ipLocks.get(ip);
-    if (ipLock && ipLock.until && Date.now() < ipLock.until) {
-      return send(res, 429, { ok: false, error: 'locked' }), true;
-    }
-    const nameKey = String(body.name || '').trim().toLowerCase();
-    const lock = this.locks.get(nameKey);
-    if (lock && lock.until && Date.now() < lock.until) {
-      return send(res, 429, { ok: false, error: 'locked' }), true;
-    }
-    const r = this.store.login(body.name, body.password, key, ua);
-    if (!r.ok) {
-      const l = this.locks.get(nameKey) || { fails: 0, until: 0 };
-      l.fails++;
-      if (l.fails >= RATE.maxLoginFail) { l.until = Date.now() + RATE.loginLockMs; l.fails = 0; }
-      this.locks.set(nameKey, l);
-      const il = this.ipLocks.get(ip) || { fails: 0, until: 0 };
-      il.fails++;
-      if (il.fails >= RATE.maxIpLoginFail) { il.until = Date.now() + RATE.loginLockMs; il.fails = 0; }
-      this.ipLocks.set(ip, il);
-      this.log('[db] 登录失败 ' + String(body.name || '').slice(0, 24) + '（IP ' + ip + '）');
-      return send(res, 401, { ok: false, error: 'bad_login' }), true;
-    }
-    this.locks.delete(nameKey);
-    this.ipLocks.delete(ip);
-    this.store.setLastIp(r.account.id, ip);
-    // 这枚 key 现在指向登录的账户：所有拿着它的窗口都要带新身份重新入服。
-    // 原来那个游客号如果被回收了，它的会话也要一并清掉。
-    this.kickKey(this.store.keyHash(key));
-    if (r.deletedId) this.kick(r.deletedId);
-    send(res, 200, { ok: true, account: summary(r.account) });
-    return true;
-  }
-
   _logout(res, body) {
     const key = this._key(body);
     if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
+    // all = 登出所有【其它】设备：删掉这个账户上除当前 key 之外的全部 key，
+    // 并把拿着它们的在线连接踢掉。key 被偷 / 借出去的机器忘了退，就靠这一条止血。
+    if (body && body.all === true) {
+      const acc = this.store.accountByKey(key);
+      if (!acc) return send(res, 401, { ok: false, error: 'no_account' }), true;
+      const k = this.store.killOtherKeys(acc.id, key);
+      for (const h of k.hashes) this.kickKey(h);
+      this.log('[db] ' + acc.name + ' 登出了其它 ' + k.removed + ' 个设备');
+      return send(res, 200, { ok: true, removed: k.removed }), true;
+    }
     const r = this.store.logout(key);
     // 退登后这枚 key 在服务端已经不代表任何账户：拿着它的窗口必须断开，
     // 否则它们会继续用旧账户身份写存档（而 key 早已解绑）。
@@ -304,13 +330,146 @@ class AccountApi {
     return true;
   }
 
+  // 摘要 + 绑定信息（前端靠它决定显示「绑定 Microsoft」还是「已绑定 x@y」）
+  withLinks(acc) {
+    if (!acc) return null;
+    const o = summary(acc);
+    o.links = this.store.linksOf(acc.id);
+    o.msEnabled = !!(this.ms && this.ms.enabled);
+    return o;
+  }
+
+  // 改名（官方口径）：随时能改，不需要密码。
+  // 游客的名字【不唯一】（官方没有账号，名字只是显示用的），正式账户之间唯一（登录按名字找人）。
+  _rename(res, body) {
+    const key = this._key(body);
+    if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
+    const acc = this.store.accountByKey(key);
+    if (!acc) return send(res, 401, { ok: false, error: 'no_account' }), true;
+    const r = this.store.rename(acc.id, body.name);
+    if (!r.ok) {
+      const code = (r.error === 'name_taken') ? 409
+        : ((r.error === 'name_locked' || r.error === 'name_guest_locked') ? 403 : 400);
+      return send(res, code, { ok: false, error: r.error }), true;
+    }
+    // 在线会话里的名字也要跟着改，否则聊天/头顶气泡还是旧名
+    if (this.syncName) this.syncName(acc.id, r.account.name);
+    this.log('[db] ' + acc.name + ' 改名为 ' + r.account.name + '（#' + acc.id + '）');
+    send(res, 200, { ok: true, account: this.withLinks(r.account) });
+    return true;
+  }
+
+  // 解除绑定：删掉这个账户的全部第三方绑定 -> 变回游客（存档还在，只是不再跟着微软账号走）。
+  // ---- 微软账号登录 / 绑定（官方：Discord / Apple -> 我们换 Microsoft）----
+  // 三种情况都走这里，语义与官方一致：
+  //   ① 这个微软账号【从没绑过】-> 把当前游客存档绑到它上面（= 绑定）；
+  //   ② 它【已经绑过】别的存档 -> 当前设备的 key 直接接过去（= 登录，切到那份存档）；
+  //   ③ 管理员 allowlist 里的账号 -> 顺手把这个账户提成管理员。
+  // 没有密码、没有注册名：账号的唯一性由微软给的 subject（oid）保证。
+  async _oauth(req, res, p, url) {
+    const ms = this.ms;
+    const q = new URL('http://x' + (url || '')).searchParams;
+    const ip = ipOf(req);
+    if (!ms || !ms.enabled) return jsonOrText(res, 404, { ok: false, error: 'oauth_off' });
+    if (this.store.isIpBanned(ip)) return jsonOrText(res, 403, { ok: false, error: 'ip_banned' });
+    if (this._tooMany(ip)) return jsonOrText(res, 429, { ok: false, error: 'rate_limited' });
+    try {
+      if (p === '/api/ms/start') {
+        const key = q.get('key');
+        if (!key || !KEY_RE.test(key)) return jsonOrText(res, 400, { ok: false, error: 'bad_key' });
+        redirect(res, ms.startUrl(key, this.publicBase(req)));
+        return true;
+      }
+      if (p === '/api/ms/mock') {
+        if (!ms.dev) return jsonOrText(res, 404, { ok: false, error: 'no_route' });
+        mockPage(res, String(q.get('state') || ''));
+        return true;
+      }
+      if (p === '/api/ms/callback') {
+        const state = String(q.get('state') || '');
+        const code = ms.dev ? ('email=' + encodeURIComponent(String(q.get('email') || ''))) : String(q.get('code') || '');
+        const info = await ms.exchange(code, state, this.publicBase(req));
+        const ua = String(req.headers['user-agent'] || '').slice(0, 200);
+        this._finishOauth(info, ua, res);
+        return true;
+      }
+      return jsonOrText(res, 404, { ok: false, error: 'no_route' });
+    } catch (e) {
+      this.log('[oauth] 失败：' + (e && e.message || e));
+      return jsonOrText(res, 400, { ok: false, error: 'oauth_failed', detail: String(e && e.message || e).slice(0, 120) });
+    }
+  }
+
+  // 本次请求对外可见的根地址（redirect_uri 用它拼）：显式配置优先，否则用 Host 头
+  publicBase(req) {
+    if (this.ms && this.ms.baseUrl) return this.ms.baseUrl;
+    const host = String((req && req.headers && req.headers.host) || ('127.0.0.1:' + 8080));
+    // 反代后面才信 x-forwarded-proto（与 IP 那条同一个原则：默认不信）
+    const proto = (this.trustProxy && req.headers['x-forwarded-proto']) ? String(req.headers['x-forwarded-proto']).split(',')[0] : 'http';
+    return proto + '://' + host;
+  }
+
+  // 拿微软身份之后的落库 + 跳回首页（页面重新 /api/auth 就会看到新身份）
+  _finishOauth(info, ua, res) {
+    const provider = 'microsoft';
+    const cur = this.store.accountByKey(info.key);
+    const linked = this.store.accountBySubject(provider, info.subject);
+    let targetId = 0;
+    let mode = 'bind';
+    if (linked) { targetId = linked.id; mode = (cur && cur.id === linked.id) ? 'bind' : 'login'; }
+    else if (cur) targetId = cur.id;
+    else {
+      const g = this.store.createGuest(this.isOnline);
+      if (!g) throw new Error('guest_full');
+      targetId = g.id;
+    }
+    const r = this.store.bindSubject(provider, info.subject, targetId, { email: info.email, name: info.name });
+    if (r.conflict) throw new Error('link_conflict');
+    // 是不是管理员只看【账户号】：绑定/登录不改变账户号，所以这里只需要同步一次标记
+    this._syncAdmin(this.store.get(targetId));
+    // 这枚 key 接到目标账户；原游客号没别的 key 会被回收，它的会话必须踢掉
+    const att = this.store.attachKeyToAccount(info.key, targetId, ua);
+    if (att.deletedId) this.kick(att.deletedId);
+    this.kickKey(this.store.keyHash(info.key));
+    // 每次都把【真实身份】打出来：想知道某人的账户号 / 邮箱时直接照这行抄。
+    const hit = this.isAdminId(targetId);
+    this.log('[db] 微软账号 ' + (info.email || '(无邮箱)') + ' oid=' + info.subject + ' '
+      + (mode === 'login' ? '登录并切到' : '绑定到') + '账户 #' + targetId
+      + (hit ? '（管理员）' : '（不是管理员：要提权就把这个账户号加进 config.json 的 adminIds）'));
+    redirect(res, '/?ms=' + mode);
+  }
+
+  // ---- 管理员判定（唯一入口）----
+  // 只看账户号：#1 永远是管理员（第一个绑定的人，防止把自己锁在门外），
+  // 其余一律看 config.json 的 adminIds。不看微软邮箱 / oid / 名字。
+  isAdminId(id) {
+    const n = parseInt(id, 10);
+    if (!isFinite(n) || n <= 0) return false;
+    if (n === ADMIN_ID) return true;
+    const fn = this.getAdminIds;
+    const set = (typeof fn === 'function') ? fn() : null;
+    return !!(set && set.has && set.has(n));
+  }
+  // 把库里的 is_admin 标记跟配置对齐（客户端摘要读的是这个字段）。
+  // 名单里删掉一个账户号 = 下次鉴权就掉权限，所以这里两个方向都要写。
+  _syncAdmin(acc) {
+    if (!acc) return acc;
+    const want = this.isAdminId(acc.id) ? 1 : 0;
+    if ((acc.isAdmin ? 1 : 0) !== want) {
+      this.store.update(acc.id, { isAdmin: !!want });
+      acc.isAdmin = !!want;
+    }
+    return acc;
+  }
+
   // ---- 管理员 ----
   // 每次调用都重新用 key 查库判定 is_admin：绝不信任客户端传来的"我是管理员"
   _admin(res, body, fn, reqIp) {
     const key = this._key(body);
     const acc = key ? this.store.accountByKey(key) : null;
     if (!acc) return send(res, 401, { ok: false, error: 'bad_key' }), true;
-    if (!acc.isAdmin) return send(res, 403, { ok: false, error: 'no_permission' }), true;
+    // 现判，不读库里的旧标记：配置里刚把这个人去掉，他下一次管理请求就该被拒
+    if (!this.isAdminId(acc.id)) return send(res, 403, { ok: false, error: 'no_permission' }), true;
     const out = fn(acc, reqIp);
     send(res, out.code || 200, out.body);
     return true;
@@ -321,7 +480,7 @@ class AccountApi {
     return {
       body: {
         ok: true, total: r.total,
-        rows: r.rows.map((a) => Object.assign(summary(a), {
+        rows: r.rows.map((a) => Object.assign(this.withLinks(a), {
           online: this.isOnline(a.id),
           lastSeen: a.lastSeen,
           createdAt: a.createdAt,
@@ -343,7 +502,7 @@ class AccountApi {
     const st = this.store.loadState(id);
     return {
       body: {
-        ok: true, account: summary(a), state: st ? st.state : null, online: this.isOnline(id),
+        ok: true, account: this.withLinks(a), state: st ? st.state : null, online: this.isOnline(id),
         // 最近访问 IP（只有管理端看得到）：用来"就地封禁这个 IP"
         lastIp: a.lastIp || '',
       },
@@ -393,13 +552,16 @@ class AccountApi {
     // 它是"最后的钥匙"：改坏了就没人能再授管理员了。
     if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
     // 授予/取消管理员：只有 #1 能做，别的管理员连碰都不许碰
-    if (patch.isAdmin != null && acc.id !== ADMIN_ID) {
-      return { code: 403, body: { ok: false, error: 'no_permission' } };
-    }
-    // 其它管理员：只能改等级 / 经验，不能改名、改公会、改权限
+    // 权限不再由库里这一列决定：管理员只看 config.json 的 adminIds（账户号）。
+    // 管理端【不允许】改 isAdmin —— 就算写进去，下一次鉴权 _syncAdmin() 也会改回去。
+    if (patch.isAdmin != null) return { code: 400, body: { ok: false, error: 'admin_from_config' } };
+    // 其它管理员：能改等级 / 经验，以及名字本身与名字锁（改名是【客服操作】：
+    // 绑定后玩家自己改不了名字，只有管理端能纠正），但不能改公会、不能动权限。
     if (acc.id !== ADMIN_ID) {
       for (const k of Object.keys(patch)) {
-        if (k !== 'level' && k !== 'xp') return { code: 403, body: { ok: false, error: 'no_permission' } };
+        if (k !== 'level' && k !== 'xp' && k !== 'name' && k !== 'nameLocked') {
+          return { code: 403, body: { ok: false, error: 'no_permission' } };
+        }
       }
     }
     // 先把在线会话的实时进度落库，否则这次修改会在下一次 flush 时被旧值覆盖
@@ -421,6 +583,11 @@ class AccountApi {
   _adminRemove(acc, body) {
     const id = parseInt(body.id, 10);
     if (id === acc.id) return { code: 400, body: { ok: false, error: 'self' } };
+    // 管理员之间不许互相删：只有 #1 能删管理员（以前任何管理员都能把别的管理员删掉）。
+    const target = this.store.get(id);
+    if (target && target.isAdmin && acc.id !== ADMIN_ID) {
+      return { code: 403, body: { ok: false, error: 'no_permission' } };
+    }
     const r = this.store.remove(id);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     if (this.isOnline(id)) this.kick(id);
@@ -466,7 +633,7 @@ class AccountApi {
       if (!s.ok) return { code: 400, body: { ok: false, error: s.error } };
       until = Math.floor(Date.now() / 1000) + s.sec;
     }
-    const r = this.store.setBan(id, { until, perm });
+    const r = this.store.setBan(id, { until, perm, by: acc.name });
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     // 在线就踢下线：封禁必须【立刻】生效，不能等他自己掉线。
     if (this.isOnline(id)) this.kick(id);
@@ -477,10 +644,55 @@ class AccountApi {
   _adminUnban(acc, body) {
     const id = parseInt(body.id, 10);
     if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
+    // 层级：非 #1 不能解 #1 下的封禁，也不能解封管理员。
+    // 以前任何管理员都能随手把别人封的号放出来，封禁形同虚设。
+    const target = this.store.get(id);
+    if (target && acc.id !== ADMIN_ID) {
+      if (target.isAdmin) return { code: 403, body: { ok: false, error: 'no_permission' } };
+      // #1 下的封禁只有 #1 能解（按 #1 当前的名字比，不写死 Admin）
+      const rootName = (this.store.get(ADMIN_ID) || {}).name || 'Admin';
+      if (target.banBy && target.banBy === rootName) {
+        return { code: 403, body: { ok: false, error: 'no_permission' } };
+      }
+    }
     const r = this.store.clearBan(id);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     this.log('[db] 管理员 ' + acc.name + ' 解禁 #' + id);
     return { body: { ok: true, account: summary(r.account) } };
+  }
+
+  // 管理员换绑 / 解绑微软账号。
+  // 用途：老库里那些只有密码、没有绑定的孤儿账户要靠它挂到某个微软账号上；
+  // 玩家换了微软账号也走这里。换绑会顺手把名字锁上（绑定过 = 名字定死）。
+  _adminRebind(acc, body) {
+    const id = parseInt(body.id, 10);
+    if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
+    const target = this.store.get(id);
+    if (!target) return { code: 404, body: { ok: false, error: 'not_found' } };
+    const raw = String(body.subject || body.email || '').trim();
+    if (!raw || raw.length > 200) return { code: 400, body: { ok: false, error: 'bad_subject' } };
+    // 填邮箱时按邮箱当 subject（本地模拟/手工运维都按这个口径）；填 oid 就原样用。
+    const isMail = /^[^@\s]+@[^@\s]+$/.test(raw);
+    const subject = isMail ? ('dev:' + raw.toLowerCase()) : raw;
+    const r = this.store.reBind('microsoft', subject, id, { email: isMail ? raw : '', name: target.name });
+    if (!r.ok) {
+      const code = (r.error === 'link_taken') ? 409 : 400;
+      return { code, body: { ok: false, error: r.error } };
+    }
+    if (this.syncName) this.syncName(id, r.account.name);
+    if (this.sync) this.sync(id);
+    this.log('[db] 管理员 ' + acc.name + ' 把 #' + id + ' 换绑到微软账号 ' + raw);
+    return { body: { ok: true, account: this.withLinks(r.account) } };
+  }
+
+  _adminUnbind(acc, body) {
+    const id = parseInt(body.id, 10);
+    if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
+    if (!this.store.get(id)) return { code: 404, body: { ok: false, error: 'not_found' } };
+    const r = this.store.unbindAll(id);
+    if (this.sync) this.sync(id);
+    this.log('[db] 管理员 ' + acc.name + ' 解除了 #' + id + ' 的账号绑定');
+    return { body: { ok: true, removed: r.removed, account: this.withLinks(r.account) } };
   }
 
   // ---- IP 封禁 ----
@@ -559,4 +771,4 @@ class AccountApi {
   }
 }
 
-module.exports = { AccountApi, KEY_RE, ipOf, normIp };
+module.exports = { AccountApi, KEY_RE, ipOf, normIp, setTrustProxy, isTrustProxy: () => TRUST_PROXY };

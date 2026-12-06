@@ -126,6 +126,21 @@ class LocalNet extends Net {
 // 协议：上行 { t:'join'|'input'|'loadout'|'chat'|'respawn'|'req', ... }
 //       下行 { t:'joined'|'snap'|'evt'|'ack', ... }（evt 可批量：{ t:'evt', evs:[...] }）
 // 连不上（python -m http.server / 纯静态托管）时自动回退 LocalNet。
+// ---------------- 二进制帧（与 server.js 的 BIN 一一对应） ----------------
+// 下行：opcode 0x2，首字节 0x01 = deflate-raw 压过的 {t:'snap', snap}。
+// 上行：opcode 0x2，首字节 0x02 = 定长 14 字节输入帧。
+// 能力协商：客户端只有自带 deflate-raw 解压能力时才在 join 里报 bin:1；
+// 服务端在 joined 里回 bin:1 之后才切二进制上行（旧服务端会把二进制上行整条丢掉）。
+const NET_BIN = { SNAP: 0x01, INPUT: 0x02, INPUT_LEN: 14 };
+const NET_INPUT_MODE_ID = { normal: 0, reach: 1, detect: 2 };
+const NET_BIN_OK = (() => {
+  try {
+    if (typeof DecompressionStream !== 'function') return false;
+    new DecompressionStream('deflate-raw');    // Safari 老版本会在这里抛
+    return true;
+  } catch (e) { return false; }
+})();
+
 class WebSocketNet extends Net {
   constructor(url) {
     super();
@@ -137,6 +152,8 @@ class WebSocketNet extends Net {
     this._opts = null;
     this._joinWaiters = null;
     this._connectWaiters = null;
+    this._bin = false;              // 服务端确认可以走二进制上行
+    this._rxQ = Promise.resolve();  // 单一收发链（见 _rxPush）
   }
 
   connect(opts) {
@@ -156,6 +173,8 @@ class WebSocketNet extends Net {
       ws.onopen = () => {
         clearTimeout(timer);
         this._ws = ws;
+        // 二进制快照要 ArrayBuffer（不然拿到的是 Blob，解压还得再等一次读盘）
+        try { ws.binaryType = 'arraybuffer'; } catch (e) { /* ignore */ }
         done(true, false);
       };
       ws.onerror = () => {
@@ -167,6 +186,7 @@ class WebSocketNet extends Net {
         const wasOpen = !!this._ws;
         this._ws = null;
         this._connected = false;
+        this._bin = false;               // 重连后由新的 joined 重新协商
         // 记住旧会话 id：重连时用它请求"接回原来的玩家"
         if (this.playerId != null) this._resumeId = this.playerId;
         if (!wasOpen) { this._fallbackToLocal(); done(true, true); }
@@ -184,13 +204,45 @@ class WebSocketNet extends Net {
     });
   }
 
+  // 单一收发链：文本帧同步解析、二进制帧异步解压，两条路共用同一条队列。
+  // 关键点是【顺序】—— 快照解压要等一个 Promise，如果不排队，
+  // 它前后的 evt / ack / joined 会插到它前面（"事件先于状态"就会用旧位置播动画）。
+  _rxPush(fn) {
+    this._rxQ = this._rxQ.then(fn).catch(() => {});
+  }
+
   _onWsMessage(e) {
-    let msg;
-    try { msg = JSON.parse(e.data); } catch (err) { return; }
-    if (!msg || typeof msg !== 'object') return;
+    const d = e.data;
+    if (typeof d === 'string') {
+      this._rxPush(() => {
+        let msg;
+        try { msg = JSON.parse(d); } catch (err) { return; }
+        if (msg && typeof msg === 'object') this._dispatchMsg(msg);
+      });
+      return;
+    }
+    const buf = (d instanceof ArrayBuffer) ? new Uint8Array(d)
+      : (d && d.buffer ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : null);
+    if (!buf || !buf.length || buf[0] !== NET_BIN.SNAP) return;
+    this._rxPush(async () => {
+      let text;
+      try {
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([buf.subarray(1)]).stream().pipeThrough(ds);
+        text = await new Response(stream).text();
+      } catch (err) { return; }                 // 损坏帧直接丢，别让链断掉
+      let msg;
+      try { msg = JSON.parse(text); } catch (err) { return; }
+      if (msg && typeof msg === 'object') this._dispatchMsg(msg);
+    });
+  }
+
+  _dispatchMsg(msg) {
     if (msg.t === 'joined') {
       this.playerId = msg.id;
       this.playerName = msg.name;
+      // 服务端确认"这个连接可以走二进制上行"。它没认（旧服务端）就一直 JSON。
+      this._bin = msg.bin === 1;
       // 服务端是否把这次 join 当成"原会话接回来"（false = 新会话，旧玩家已经没了）
       this._lastResumed = !!msg.resumed;
       this._resumeId = msg.id;
@@ -211,6 +263,15 @@ class WebSocketNet extends Net {
     }
     if (msg.t === 'evt' && Array.isArray(msg.evs)) {
       for (const ev of msg.evs) this._deliver({ t: 'evt', ev });
+      return;
+    }
+    // 快照帧里顺带带回来的事件（服务端把 evt 并进 snap 了，一 tick 只有一包）。
+    // 顺序与以前一致：先派发快照，再派发事件。
+    if (msg.t === 'snap' && msg.snap && msg.snap.evs) {
+      const evs = msg.snap.evs;
+      delete msg.snap.evs;                 // 别让它混进 Game._applySnap 的数据
+      this._deliver(msg);
+      if (Array.isArray(evs)) for (const ev of evs) this._deliver({ t: 'evt', ev });
       return;
     }
     // 服务端要求换身份（退登 / 账户被删 / 游客号被覆盖）：不能自动重连，
@@ -268,6 +329,8 @@ class WebSocketNet extends Net {
         // 断线重连：带上旧会话 id，服务端还在保留期内就原地接上（同一个玩家）
         resume: (this._resumeId != null) ? this._resumeId : undefined,
         rt: this._resumeToken || undefined,
+        // 二进制能力：声明"我能解 deflate-raw 快照"。服务端认可才回 bin:1。
+        bin: NET_BIN_OK ? 1 : undefined,
       }));
     });
   }
@@ -289,7 +352,22 @@ class WebSocketNet extends Net {
     this._ws.send(JSON.stringify(msg));
   }
 
-  sendInput(input) { this.send({ t: 'input', input }); }
+  // 输入上行：每 tick 一次、结构固定，走 14 字节二进制帧（JSON 要约 70 字节）。
+  sendInput(input) {
+    if (this._bin && !this._fallback && this._ws && this._ws.readyState === 1) {
+      const b = new ArrayBuffer(NET_BIN.INPUT_LEN);
+      const dv = new DataView(b);
+      dv.setUint8(0, NET_BIN.INPUT);
+      dv.setFloat32(1, input.dx || 0, true);
+      dv.setFloat32(5, input.dy || 0, true);
+      const mi = NET_INPUT_MODE_ID[input.mode];
+      dv.setUint8(9, mi === undefined ? 0 : mi);
+      dv.setFloat32(10, input.viewR || 0, true);
+      this._ws.send(b);
+      return;
+    }
+    this.send({ t: 'input', input });
+  }
 
   // 重连（指数退避，封顶 10s）：成功后用同一份 join 参数重新入服。
   _scheduleReconnect() {

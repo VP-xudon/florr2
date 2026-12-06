@@ -1,4 +1,4 @@
-// data.js — 游戏数据：稀有度、花瓣、生物、掉落
+﻿// data.js — 游戏数据：稀有度、花瓣、生物、掉落
 // 单一数据源 = assets/registry.js（由 scripts/build_manifest.py 从 wikimod.html / wikipetal.html 生成）。
 // 原则（按用户要求）：
 //   1) 完全忽略“二创”内容（registry 注明 花瓣 1..94 为真实，95..116 为二创；生物 1..83 为真实）。
@@ -104,7 +104,7 @@ const ENABLED_PETAL_SLUGS = new Set([
 ]);
 // 不受 reach 模式影响的花瓣（按住空格时轨道半径不放大，保持基础距离）：
 //   rose = 治疗型，延长轨道只会让回血更难命中主角，不计算延长效果。
-// reach 对它【完全无效】：轨道半径不随空格放大（Peas 另有 fixedReach：恒定 detect 距离）
+// reach 对它【完全无效】：轨道半径不随空格放大，永远保持在正常轨道半径上。
 const REACH_IMMUNE_SLUGS = new Set(['rose', 'peas', 'missile']);
 const DISABLED_PETALS = [];   // 未启用的冗余素材清单（含 id/名称，便于日后检索）
 
@@ -297,7 +297,9 @@ const PETAL_RARITY_OVERRIDES = {
     unusual:   { dmg: 30,     hp: 30,     luck: 0.2 },
     rare:      { dmg: 90,     hp: 90,     luck: 0.3 },
     epic:      { dmg: 270,    hp: 270,    luck: 0.4 },
-    legendary: { dmg: 810,    hp: 810,    luck: 0.5 },
+    // 传奇专属：1% 概率「多掷一份掉落」（官方语言包的 Petal/Attribute/ExtraDropChance）。
+    // 只有【传奇】有这一项 —— 更高档的卡面上没有这行文字（见 Wiki 幸运草页的稀有度表）。
+    legendary: { dmg: 810,    hp: 810,    luck: 0.5, extraDrop: 1 },
     mythic:    { dmg: 2430,   hp: 2430,   luck: 0.6 },
     ultra:     { dmg: 7290,   hp: 7290,   luck: 0.7 },
     super:     { dmg: 21870,  hp: 21870,  luck: 0.8 },
@@ -463,6 +465,8 @@ const PETAL_FORMATION_AUTO_ROTATE = new Set(['orange']);
 //                                             // rot = 相对"单体朝向"的额外旋转（弧度）
 // 【Ant Egg 不在这里】：它是【light 型】—— 4 个蛋各占一个轨道位、各自公转，
 // 不保持紧凑阵型（做成 Peas 那种菱形阵型是错的）。
+// 【阵型中心必须落在与其它花瓣【同一个轨道半径】上】（见 Player._syncPetals 的阵型分支）——
+// 阵型只是"把子实体锁成一坨"，位置不在花心附近。
 const PETAL_FORMATION_SLUGS = new Set(['stinger', 'peas', 'orange']);
 
 // ---------------- 一卡多体的【数值显示口径】----------------
@@ -548,10 +552,13 @@ const PETAL_TRAITS = {
   leaf: { reloadTicks: 45, healOverTime: true, sticky: false },
   orange: { reloadTicks: 38, sticky: false },
   pollen: { reloadTicks: 50, reloadText: '2.0s + 0.5s', detachAfter: 0.5, sticky: false },
-  // Peas：固定按 detect 的距离公转（不随模式伸/缩），模式只影响它的特殊效果与判定。
+  // Peas：阵型整坨【和其它花瓣站在同一个轨道半径上】（官方口径）。
+  // 它的 noReach 已经保证 reach 不会把它推远，所以这里**不要再给 fixedReach** ——
+  // 之前写死的 fixedReach:'detect' 会让整坨缩到 0.5 倍半径（贴着花心转），
+  // 表现就是"别人都在外圈，只有豌豆缩在里面"。
   peas: {
     reloadTicks: 38, detachAfter: 0.05, launch: { count: 4, speedK: 1.3, life: 2.0 },
-    sticky: false, fixedReach: 'detect'
+    sticky: false
   },
   // Missile（导弹）：常态绕玩家公转、【尖端朝外】；reach 模式加载完成即沿当前轨道角
   // 尖端朝前飞出，飞行中不旋转，2s 后消失。orbitK = 贴花系数（比普通花瓣更靠近本体）。
@@ -560,8 +567,19 @@ const PETAL_TRAITS = {
   // launchRadial 只声明"方向取轨道角"。
   missile: {
     reloadTicks: 38, launchMode: 'reach',
-    launch: { count: 1, speedK: 1.3, life: 2.0 }, launchRadial: true,
-    orientOutward: true, noReach: true, orbitK: 0.55, sticky: false
+    // 飞行距离 = speedK × PLAYER_BASE_SPEED(232px/s) × life。
+    // 原来 life=2.0s -> 约 600px（用户口径：太短），改成 3.5s -> 约 1050px。
+    launch: { count: 1, speedK: 1.3, life: 3.5 }, launchRadial: true,
+    // 轨道半径与其它花瓣相同（不做"贴花"）：导弹就是普通在轨花瓣，只是能被发射出去。
+    orientOutward: true, noReach: true, sticky: false,
+    // 【发射前自动瞄准】（官方 Wiki 的"特点"）：发射那一刻，只要方向跟目标差不多，
+    // 就自动校准到目标（发射后不追踪 —— 追踪是机导的事）。
+    // 值 = 从这一档开始生效；神话及以上才有（用户口径）。
+    autoAim: 'mythic',
+    autoAimCone: 1.309,    // 偏差锥角（弧度）：±75°，即 150° 以内都算"方向差不多"
+    // 【校准感应距离】wiki 没有给数值（"特点"只说"方向差不多就能校准"，出处在 Discord）。
+    // 用户口径：500 太短 -> 900（约一屏内都能感应）。锥角与距离都【以这一片花瓣自己的中心为圆心】量。
+    autoAimRange: 900
   },
   // 蜜会被生物吸住并贴在表面（吸血式"拉仇恨"的载体），其它花瓣保持轨道运动。
   honey: {
@@ -683,7 +701,9 @@ const PETAL_TRAITS = {
   // Heavy（重）：冷却固定 10s（官方表每档都是 10.0s），其余行为与普通花瓣完全一致。
   // 降低转速的隐藏属性不在这里 —— 它是【数值】（逐档 rotSpeed），走 PETAL_RARITY_OVERRIDES，
   // 这样 Player.recompute 的求和入口天然把它和 Faster 一起结算。
-  heavy: { reloadTicks: 250, reloadText: '10.0s', sticky: false },
+  // knockback：官方口径"东西太重了，什么都挡不住它" —— 命中有【击退】，这是全场唯一的例外
+  //（其它花瓣命中只减速，见 sim/constants.js 的 MOB_SLOW_ON_HIT_*）。
+  heavy: { reloadTicks: 250, reloadText: '10.0s', sticky: false, knockback: true },
   // Moon Rock（月石）：加载好【立刻】脱轨（autoDetach），在玩家附近随机生成；
   //   · 不绕玩家公转，自己随机游走（selfMove：每 2000 tick 换向、撞墙立刻转向）；
   //   · 卡面跟着实体走，实体死了才重新装填（holdReloadUntilDeath，100s）；
@@ -832,6 +852,14 @@ function buildPetalTypes() {
       // reach 模式下的轨道距离摆动（Wing）：{ spanK, period }
       //   区间 = [reach, reach + spanK × 天然reach]，按正弦平滑来回，period 秒一个周期
       reachWave: tr.reachWave || null,
+      // 命中的【推移】能力（Heavy）：true = 打中时把生物沿【打击方向】推出去。
+      // 其它花瓣没有这一项（默认 false）—— 它们命中只减速。
+      knockback: !!tr.knockback,
+      // 【发射前自动瞄准】（Missile mythic+）：稀有度门槛 / 允许的偏差锥角 / 找目标距离。
+      // 这三个必须在白名单里显式透传：type 是逐字段构建的，漏掉就等于 trait() 永远拿不到。
+      autoAim: tr.autoAim || null,
+      autoAimCone: (tr.autoAimCone != null) ? tr.autoAimCone : 1.309,    // ±75°，共 150°
+      autoAimRange: (tr.autoAimRange != null) ? tr.autoAimRange : 900,
       // 自转角速度（Wing = 每秒 2 圈），独立于公转
       selfSpin: tr.selfSpin || 0,
       // 自转轴心偏移（图形中心相对轴心的距离，归一化到绘制尺寸）
@@ -888,6 +916,8 @@ function petalStatsFor(type, rarity) {
     sight: o.sight || 0,
     // 环境幸运值加成（Clover）/ 两次伤害之间的间隔秒数（Glass）：0 = 没有这一项
     luck: o.luck || 0, interval: o.interval || 0,
+    // 额外掉落概率（%）：目前只有传奇幸运草有（卡面附注行 + 击杀时多掷一份掉落）
+    extraDrop: o.extraDrop || 0,
     // 回血增幅（Basil）：0 = 没有这一项（0.45 = 回血 +45%）
     healBonus: o.healBonus || 0,
     // 场地型花瓣（Web）：落地网的半径 + 存在时长（0 = 没有这一项）

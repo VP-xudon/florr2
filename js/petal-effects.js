@@ -162,6 +162,13 @@ const PetalFX = {
     const def = this._svgDef(svgId);
     return !!(def && def.artOverlay);
   },
+  // 卡面的【底层素材要不要跳过】：注册项整张接管绘制时声明 skipSprite（幸运草就是 ——
+  // 稀有度可能需要 4~6 片叶子，底图那固定三片会露出来）。
+  // 世界实体那一侧由 drawBody 负责，两边用的是同一套叶子绘制。
+  skipsSprite(svgId) {
+    const def = this._svgDef(svgId);
+    return !!(def && def.skipSprite);
+  },
   // 静态界面（卡面 / 悬浮框）复现实装观感时，统一从这里取【本地客户端】的当前朝向。
   // 状态以本地显示为准（不做任何网络同步）；拿不到（未开局/已死亡）返回 null -> 画正中。
   lookAngle() {
@@ -258,9 +265,34 @@ const PetalFX = {
       // 方向：默认按 sub 均分一圈 + 自身朝向（Peas 的四向飞溅）；
       // launchRadial = 沿【脱轨瞬间的轨道角】径向飞出（Missile：只有一个实体且尖端朝外，
       // 均分公式对 count=1 只会得到 selfRot，与它的朝向差一个素材尖端角）。
-      const dir = (this.trait(type, 'launchRadial') && orbitAngle != null)
-        ? orbitAngle
-        : (body.sub || 0) * (TAU / dirs) + (body.selfRot || 0);
+      let dir;
+      if (this.trait(type, 'launchRadial') && orbitAngle != null) {
+        dir = orbitAngle;
+      } else {
+        // 【向外 = 沿"阵型中心 → 这一片"的延长线】，不是死板的上下左右。
+        // 阵型子体自带簇内布局偏移 body.formOff；它在世界里的方向 = 整簇旋转角 R
+        //（R = 轨道角 + π/2 + 簇自转，与 _syncPetals 摆放位置用的是同一个式子）
+        // 加上 formOff 自身在簇内的方位角。于是每片沿"中点 → 自己"这条线飞出去。
+        // 不能用"当前坐标 − 主角"来算：豌豆脱轨极快（detachAfter 0.05s），
+        // 那一刻四片还挤在生成点上，算出来会是同一个方向（表现就是四瓣朝一处飞）。
+        const fo = body.formOff;
+        if (fo && (fo.x || fo.y)) {
+          dir = ((orbitAngle == null ? 0 : orbitAngle) + Math.PI / 2 + (body.formSpin || 0))
+            + Math.atan2(fo.y, fo.x);
+        } else {
+          // 没有布局偏移的（理论上只有单体花瓣）：退回"位置方位角 -> 均分"两级兜底
+          const cx0 = player ? player.x : body.x;
+          const cy0 = player ? player.y : body.y;
+          const dx0 = body.x - cx0, dy0 = body.y - cy0;
+          dir = (dx0 * dx0 + dy0 * dy0 > 1e-6)
+            ? Math.atan2(dy0, dx0)
+            : ((body.sub || 0) * (TAU / dirs) + (body.selfRot || 0));
+        }
+      }
+      // ---- 发射前自动瞄准（官方 Wiki 的"特点"）----
+      // 只要当前朝向和目标"差不多一致"，就把方向校准到目标身上；
+      // 发射出去之后不再追踪（追踪是机导的事）。门槛按稀有度声明（missile: mythic+）。
+      dir = this._autoAimDir(body, type, dir, player, mobs);
       const sp = (launch.speedK || 1.3) * PLAYER_BASE_SPEED;
       // 注册项声明了素材尖端角（artTip）的花瓣：飞行期朝向锁定为飞行方向（不旋转）；
       // 没声明的（Peas 的圆球）继续按 selfRot 自转，观感不变。
@@ -275,7 +307,40 @@ const PetalFX = {
     };
   },
 
-  // 滞留实体的飞行参数（Peas 用）：匀速直飞 + 到时移除；返回 null = 普通惯性滑行
+  // 发射前【自动瞄准】：只在发射那一刻校准，飞行期不追踪。
+  // 触发条件 = 花瓣声明了 autoAim 稀有度门槛，且当前稀有度 ≥ 它；
+  // 目标 = 以【这一片花瓣自己的中心】为圆心、距离 ≤ autoAimRange、
+  //        与当前方向夹角 ≤ autoAimCone 的【最近】生物（含召唤物）。
+  // 没有合适目标就原样返回（照旧沿轨道角飞出去）。
+  _autoAimDir(body, type, dir, player, mobs) {
+    const minR = this.trait(type, 'autoAim');
+    if (!minR || !body || !body.card) return dir;
+    const idx = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf(body.card.rarity) : -1;
+    if (idx < 0 || idx < RARITY_ORDER.indexOf(minR)) return dir;
+    const list = mobs || [];
+    if (!list.length) return dir;
+    const cone = this.trait(type, 'autoAimCone') || 1.309;
+    const range = this.trait(type, 'autoAimRange') || 500;
+    let best = null, bestD2 = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (!m || m.dead) continue;
+      // 圆心 = 花瓣中点（不是主角中心）：导弹自己是在轨道上的，感应圈跟着它走
+      const dx = m.x - body.x, dy = m.y - body.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > range * range || d2 < 1) continue;
+      // 方向差：向量夹角，跨 ±π 时先归一到 [-π, π]
+      const ang = Math.atan2(dy, dx);
+      let diff = ang - dir;
+      while (diff > Math.PI) diff -= TAU;
+      while (diff < -Math.PI) diff += TAU;
+      if (Math.abs(diff) > cone) continue;
+      if (d2 < bestD2) { bestD2 = d2; best = ang; }
+    }
+    return (best == null) ? dir : best;
+  },
+
+  // 喷射型实体的飞行参数（Peas 用）：匀速直飞 + 到时移除；返回 null = 普通惯性滑行
   flightOf(body) {
     const type = body && body.card && body.card.type;
     const def = this.defOf(type);
@@ -317,14 +382,14 @@ const PetalFX = {
     return !!def.pop(this._ctx(body, player, 0));
   },
 
-  // 花瓣 vs 生物的【接触传能】（每 tick、每次接触调一次；伤害不在这里）。
+  // 花瓣 vs 生物的【接触帧】（每 tick、每次接触调一次；伤害不在这里）。
   // contact = { dt, mob, hit:{nx,ny,depth}, approach, relN, jmass, jshare, wP, wM, shareP, shareM, kbBoost }
-  // 【所有花瓣同一套】：实体分离由 Player._separatePetalFromMobs（花瓣侧）与
-  // LocalServer._separateMobFromPetal（生物侧）完成，这里只负责手感：
-  //   ① 撞上去那一下传一次动能（kbT 冷却，同一次接触只传一次）；
-  //   ② 沿生物表面加一份切向摩擦，生物是"蹭走"而不是被钉在原地（揉搓）。
-  // 不再按 PETAL_TRAITS.solid 分叉 —— 那套"有的花瓣穿过生物、有的被挡住"正是
-  // "花瓣和生物根本不结算碰撞"的来源。注册项的 onHit 仍拥有最高优先级。
+  // 【官方口径】：花瓣就是一发攻击判定，穿过生物 —— 生物不受力（不位移、不被揉搓），
+  // 只吃【减速】；花瓣自己则往生物中心嵌进去一点。所以这里只做两件事：
+  //   ① 命中脉冲（kbT 冷却）：给生物挂 slowed；
+  //   ② 每 tick 朝生物中心挪一小步（平滑）。
+  // 位置分离两边都已经删掉（见 net/combat.js 与 Player._separatePetalFromMobs）。
+  // 注册项的 onHit 仍拥有最高优先级。
   onHit(body, player, contact) {
     const type = body && body.card && body.card.type;
     const def = this.defOf(type);
@@ -336,27 +401,53 @@ const PetalFX = {
   _contactHit(ctx, c) {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
-    const nx = c.hit.nx, ny = c.hit.ny;
-    // ① 一次接触只传一次动能。接触强度取"花瓣撞过来"与"生物撞过来"两者中更大的那个，
-    //    否则"站着不动让怪撞"永远传不出力。
+    // ① 一次接触只结算一次命中脉冲（kbT 冷却）。
     if (!(b.kbT > 0)) {
-      // 【统一击退口径】所有花瓣完全相同：按"legendary 花瓣以标准移速撞上来"给冲量。
-      //   · 花瓣一侧：质量 c.jmass 已是 Legendary 常量（见 server 组装 contact），速度不参与；
-      //   · 生物一侧：稀有度份额 c.jshare × 质量悬殊 c.kbBoost × 等级衰减 lvlK ——
-      //     所以"不管什么花瓣，生物等级越高被撞得越轻"。
-      const impact = PETAL_KB_IMPACT;
-      const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * KB_LEVEL_FALLOFF);
-      applyKnockback(m, -nx, -ny, PETAL_KB_BASE * c.jshare * c.jmass * impact * c.kbBoost * lvlK);
+      // 【官方口径：命中 = 减速，不是击退】打中一下，生物变慢一小段时间，位置不动。
+      // 所有花瓣完全相同，与稀有度 / 等级 / 花瓣血量 / 速度一律无关
+      // （旧实现在这里传一次冲量，已废弃，见 sim/constants.js 的 MOB_SLOW_ON_HIT_*）。
+      StatusFX.add(m, 'slowed', { durTicks: MOB_SLOW_ON_HIT_TICKS });
+      // 【唯一例外：Heavy】官方卡面写着"东西太重了，什么都挡不住它" —— 它会把生物推开。
+      // 【方向 = 打击方向】（花瓣这一刻的飞行方向），不是接触法线：
+      //   法线只有"从生物指向花瓣"这一种口径，绕着转时会被带偏，
+      //   表现就是"被打中的生物沿切线滑开"而不是被拍飞。
+      // 强度仍走老的击退公式（稀有度份额 × 质量悬殊 × 等级衰减）再乘 Heavy 的倍率。
+      if (this.trait(ctx.type, 'knockback') && typeof applyKnockback === 'function') {
+        let ux = b.vx || 0, uy = b.vy || 0;
+        let len = Math.hypot(ux, uy);
+        if (len < 1e-3) {
+          // 花瓣几乎是静止的（贴在表面）：退回"花瓣 -> 生物"的方向
+          ux = m.x - b.x; uy = m.y - b.y;
+          len = Math.hypot(ux, uy) || 1;
+        }
+        ux /= len; uy /= len;
+        const share = (typeof KNOCKBACK_SHARE !== 'undefined')
+          ? (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[1] : 1;
+        const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * 0.35);
+        const boost = c.kbBoost || 1;
+        applyKnockback(m, ux, uy, PETAL_KB_BASE * share * boost * lvlK * HEAVY_KB_K);
+      }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 切向摩擦（揉搓）：把生物往"花瓣相对生物"的切向速度上带
-    const tx = -ny, ty = nx;
-    const relV = ((b.vx || 0) - (m.vx || 0)) * tx + ((b.vy || 0) - (m.vy || 0)) * ty;
-    if (relV > 1 || relV < -1) {
-      const j = clamp(relV * 0.28, -PETAL_RUB_MAX, PETAL_RUB_MAX);
-      m.vx = (m.vx || 0) + tx * j;
-      m.vy = (m.vy || 0) + ty * j;
+    // ② 花瓣朝生物【碰撞箱中心】嵌进去一点：每 tick 一小步，平滑、不是脉冲。
+    //    生物一侧完全不受力（花瓣不再是实体障碍，见 net/combat.js 的接触段），
+    //    所以这里是接触期间唯一的位置变化；上限 = 生物半径 - 花瓣半径 × K。
+    {
+      const dx = b.x - m.x, dy = b.y - m.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
+      const pR = b.cr || PETAL_R || 0;
+      const want = Math.max(mR * 0.35, mR - pR * PETAL_EMBED_K);
+      const over = (d > 1e-6) ? d - want : 0;
+      if (over > 0) {
+        const step = Math.min(over, PETAL_EMBED_STEP);
+        b.x -= (dx / d) * step;
+        b.y -= (dy / d) * step;
+      }
     }
+    // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
+    //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
+
     return true;
   },
 
@@ -465,9 +556,12 @@ PetalFX.register('stinger', {});
 //       （对应卡面冷却文本 "3.5s + 1.5s" 的后半段）。
 PetalFX.register('rose', {
   detect(ctx) {
-    // 加载即结算：不等回到满圈固定位，花瓣往外弹一点(orbit 1/3)就触发，
-    // 随即被拉回主角中心回血（弃用"回固定位再吸入"的复杂做法）。
-    return ctx.popped() && (ctx.stats.heal || 0) > 0 && ctx.player.hp < ctx.player.maxHp;
+    // 【生成后先绕 0.75s 再贴上去】：花瓣长出来的那一刻就扑脸回血的话，
+    // 玩家根本看不到它在轨道上转，观感像"凭空消失"。
+    // 所以要求实体年龄 ≥ ROSE_ATTACH_DELAY_TICKS 才允许触发（时长是整数 tick）。
+    const b = ctx.petal;
+    const waited = (b.age || 0) >= ROSE_ATTACH_DELAY_TICKS * TICK_DT;
+    return waited && ctx.popped() && (ctx.stats.heal || 0) > 0 && ctx.player.hp < ctx.player.maxHp;
   },
   start(ctx) {
     // 物理施力式起飞：初速 0，update 里持续朝主角加速，飞行途中自然跟随主角本体移动
@@ -858,6 +952,119 @@ function moonBlocked(map, x, y, R) {
   return false;
 }
 
+// ---- 幸运草（Clover）：叶片数随稀有度变化 ----
+// 官方卡面：稀有度越高叶子越多（史诗及以下 3 叶 / 传奇 4 叶 / 神话 5 叶 / 究极及以上 6 叶）。
+// 叶片的【形状与颜色】直接用官方素材 assets/petals/46.svg 里的那一片叶子
+// （原样的 Path2D 路径 + 两档绿 #39b54a / #2e933c），只是绕花心复制 N 份 ——
+// 不是我另画的形状：改档位就是"多摆一片同样的叶子"。
+// 因为叶子数会超过素材画死的 3 片，卡面与世界都不再画那张固定三叶素材：
+//   · 世界：drawBody 接管（引擎看到 true 就不画素材）
+//   · 卡面：artSkipSprite 让 cards.js 跳过素材，只走 artOverlay 重画
+const CLOVER_VB = 110;                 // 素材 viewBox 边长
+const CLOVER_CX = 55;                  // 花心（素材坐标）
+const CLOVER_CY = 47.857;
+// 单叶（素材里第一片）：外层亮绿 + 内侧暗绿两段，均为官方原路径
+const CLOVER_LEAF_LIGHT = 'M55 47.857c19.296 30.053-30.053 19.297 0 0';
+const CLOVER_LEAF_DARK = 'M56.202 47.085q6.95 10.824 3.993 16.798-2.66 5.374-9.533 3.876t-7.055-7.492q-.202-6.662 10.621-13.612.119-.076.25-.127.13-.052.269-.077.138-.025.28-.022.14.002.277.032.138.03.267.086.129.057.244.137.116.08.213.182.098.1.174.22m-2.404 1.544L55 47.857l.772 1.202q-9.462 6.076-9.309 11.122.114 3.763 4.808 4.786 4.693 1.023 6.363-2.352 2.24-4.524-3.836-13.986';
+const CLOVER_LIGHT = '#39b54a';
+const CLOVER_DARK = '#2e933c';
+
+// 稀有度 -> 叶片数（用户口径）：史诗及以下 3、传奇 4、神话 5、究极及以上 6。
+// 改这一处就能调档；叶片形状永远是官方那一片。
+function cloverLeaves(rarity) {
+  const idx = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf(rarity) : 0;
+  if (idx <= 3) return 3;      // common / unusual / rare / epic
+  if (idx === 4) return 4;     // legendary
+  if (idx === 5) return 5;     // mythic
+  return 6;                    // ultra / super / eternal / unique
+}
+
+let _cloverPaths = null;
+function cloverPaths() {
+  if (_cloverPaths) return _cloverPaths;
+  if (typeof Path2D === 'undefined') return null;      // 服务端没有 canvas，不画
+  _cloverPaths = { light: new Path2D(CLOVER_LEAF_LIGHT), dark: new Path2D(CLOVER_LEAF_DARK) };
+  return _cloverPaths;
+}
+
+// 在【素材坐标系】里画 n 叶幸运草：调用方自己把素材坐标映射到画布。
+// (cx, cy) = 花心落在素材坐标的哪里（一般就是裁剪窗口的中心）。
+// 叶子路径自己的锚点是 (55, 47.857)，所以要把它搬到 (cx, cy) 再绕 (cx, cy) 旋转：
+//   不搬的话，官方那张三叶图的内容包围盒中心与锚点并不重合（下方留白多一些），
+//   照锚点摆出来的整颗会偏上 —— 表现就是"图标有点靠上"。
+// 与官方素材一样的画法：先把所有亮绿叶铺满，再叠所有暗绿细节（顺序不能反）。
+function cloverLeavesInArt(ctx2d, n, cx, cy) {
+  const P = cloverPaths();
+  if (!P) return false;
+  const ox = (cx == null) ? CLOVER_CX : cx;
+  const oy = (cy == null) ? CLOVER_CY : cy;
+  const step = TAU / Math.max(1, n);
+  const pass = (path, color) => {
+    ctx2d.fillStyle = color;
+    for (let i = 0; i < n; i++) {
+      ctx2d.save();
+      ctx2d.translate(ox, oy);
+      ctx2d.rotate(i * step);
+      ctx2d.translate(-ox, -oy);
+      ctx2d.translate(ox - CLOVER_CX, oy - CLOVER_CY);   // 锚点搬到花心
+      ctx2d.fill(path);
+      ctx2d.restore();
+    }
+  };
+  pass(P.light, CLOVER_LIGHT);
+  pass(P.dark, CLOVER_DARK);
+  return true;
+}
+
+// 把素材坐标里的幸运草画进【一个已裁好的素材窗口】：
+// box = { x, y, w, h, ux, uy, uw, uh } —— w/h 是画到的像素矩形，ux/uy/uw/uh 是它覆盖的
+// 素材坐标窗口。素材在绘制前被【裁到内容包围盒】了（卡面 / 实体都是），
+// 所以绝不能按 110 的整张 viewBox 换算，否则画出来会小一大圈。
+function cloverPaintInBox(ctx2d, box, n) {
+  const uw = (box.uw > 0) ? box.uw : CLOVER_VB;
+  const uh = (box.uh > 0) ? box.uh : CLOVER_VB;
+  const kx = box.w / uw, ky = box.h / uh;
+  // 花心 = 裁剪窗口中心：这样整颗在框里【正中对齐】，不会因为官方素材
+  // 包围盒上下不对称而偏上/偏下。
+  const cx = (box.ux || 0) + uw / 2;
+  const cy = (box.uy || 0) + uh / 2;
+  ctx2d.save();
+  ctx2d.translate(box.x, box.y);
+  ctx2d.scale(kx, ky);
+  ctx2d.translate(-(box.ux || 0), -(box.uy || 0));
+  const ok = cloverLeavesInArt(ctx2d, n, cx, cy);
+  ctx2d.restore();
+  return ok;
+}
+
+PetalFX.register('clover', {
+  // 世界实体：程序化画整颗（素材只有三叶，稀有度可能要 4~6 叶）。
+  // size = 实体的绘制直径；实体画布是【裁到内容】的正方形，所以窗口就是整张 size×size。
+  drawBody(ctx2d, body, size) {
+    if (typeof Path2D === 'undefined') return false;
+    const svg = (body && body.card && body.card.type && body.card.type.svg) || '46';
+    const win = (typeof CardRenderer !== 'undefined' && CardRenderer.entityWindow)
+      ? CardRenderer.entityWindow(svg) : null;
+    if (!win) return false;                      // 窗口没量出来：这一帧先不接管
+    const s = size || ((typeof PETAL_ENT_SIZE === 'number') ? PETAL_ENT_SIZE : CLOVER_VB);
+    const rarity = (body && body.card && body.card.rarity) || 'common';
+    return cloverPaintInBox(ctx2d,
+      { x: -s / 2, y: -s / 2, w: s, h: s, ux: win[0], uy: win[1], uw: win[2], uh: win[3] },
+      cloverLeaves(rarity));
+  },
+
+  // 卡面：素材被 skipSprite 跳过，这里用同一套换算重画（box 直接来自 cards.js）。
+  artOverlay(ctx2d, svgId, look, box, card) {
+    if (String(svgId) !== '46' || !box) return false;
+    if (typeof Path2D === 'undefined') return false;
+    const rarity = (card && card.rarity) || 'common';
+    return cloverPaintInBox(ctx2d, box, cloverLeaves(rarity));
+  },
+
+  // 卡面跳过底层素材：叶子数 > 3 时底图会露出多余的叶子，所以整张由上面重画。
+  skipSprite: true
+});
+
 PetalFX.register('moon_rock', {
   detach(ctx) {
     const b = ctx.petal, p = ctx.player;
@@ -1024,3 +1231,4 @@ PetalFX.netImage = function () {
   if (!this._netLoading) { this._netLoading = true; SpriteStore.load(WEB_NET_KEY, WEB_NET_SRC); }
   return null;
 };
+

@@ -15,6 +15,10 @@ const RECONCILE_SNAP = 120;   // 传送/长时间卡顿等极端偏差才直接�
 // 高稀有度花瓣光环的冒粒子间隔。基准 0.09s，密度倍率 1.6 -> 0.05625s（每片热花瓣）。
 const AURA_INTERVAL = 0.09 / 1.6;
 
+// 输入上行的保活间隔（秒，墙钟口径，不属于模拟时间轴）：
+// 输入意图只在"变了"时才发（见 update 的上行节），这条只是让连接保持活着的底噪。
+const INPUT_KEEPALIVE_S = 0.5;
+
 // 物理键位 -> 逻辑动作。用 e.code 而非 e.key：e.key 会被输入法吞成 'Process'、
 // 且受键盘布局影响；这里每个物理键各占一个标记，方向键之间互不干扰，
 // 按住空格/Shift 时四个方向（含右方向）依然能任意组合。
@@ -446,11 +450,16 @@ class Game {
       if (res && res.name) this.player.name = res.name;
       this._netPos = null;
       this.netLocal = !!(this.net && this.net.isLocal);
+    this._upSig = null;             // 新会话：loadout 必须重发一次（见 update 的上行节流）
+    this._upInSig = null;           // 输入同理：新连接的第一条输入不能省
+    this._upInAcc = 0;
       // 账户存档是权威的：先把服务端的完整状态拉下来覆盖本地，再允许上行 loadout。
       // 顺序反了的话，本地初始装备会在下一帧把服务端存档冲掉（重进游戏装备全没）。
       return this._pullProfile().catch(() => null);
     }).then(() => {
       this.joined = true;
+      // 退出按钮（左上角红叉）只在【真正进入游戏之后】出现：准备页上没有退出可言。
+      if (UI && typeof UI.setQuitVisible === 'function') UI.setQuitVisible(true);
       // 背包是服务端权威：入服后拉一次镜像
       if (UI && typeof UI.syncInventoryFromServer === 'function') {
         return UI.syncInventoryFromServer().catch(() => null);
@@ -460,6 +469,25 @@ class Game {
   }
 
   // 账户是否有管理员权限。静态托管（无账户系统）时视为管理员，那是开发沙盒。
+
+  // 装备签名：用来判断"要不要重发 loadout"。只拼卡的身份（key|rarity）与 hold 标记，
+  // 不拼对象引用 —— 同一个卡换了对象也算同签名，避免无意义的上行。
+  _loadoutSig(p) {
+    if (!p) return '';
+    let s = p.reloadHold ? '1' : '0';
+    const arr = p.slots || [];
+    for (let i = 0; i < arr.length; i++) {
+      const c = arr[i];
+      s += '|' + (c && c.type ? (c.type.key + ':' + c.rarity) : '');
+    }
+    s += '#';
+    const sub = p.subSlots || [];
+    for (let i = 0; i < sub.length; i++) {
+      const c = sub[i];
+      s += '|' + (c && c.type ? (c.type.key + ':' + c.rarity) : '');
+    }
+    return s;
+  }
   isAdmin() {
     if (typeof Account === 'undefined') return true;
     return Account.isAdmin();
@@ -828,6 +856,17 @@ class Game {
     const center = this._playerScreenPoint();
     this._clearNetLost();
     this.joined = false;
+    // 回到准备页 = 已经不在游戏里：退出按钮（左上角红叉）跟着隐藏
+    if (typeof UI !== 'undefined' && UI.setQuitVisible) UI.setQuitVisible(false);
+    // 死亡界面也【立刻】收掉，不等转场：退出按钮就在死亡面板底下，按了它就会
+    // 同时出现"准备页 + 你被谁干掉"两层，而且那 1s 里 Continue 还是可点的
+    //（点了会去 respawn 一个已经关掉的会话）。
+    this._deathShown = false;
+    this._aggroCleared = false;
+    if (typeof UI !== 'undefined' && UI.hideDeathScreen) UI.hideDeathScreen();
+    this._upSig = null;          // 会话结束：下次入服要重发 loadout
+    this._upInSig = null;        // 输入同理
+    this._upInAcc = 0;
     this._holdWorld = true;      // 转场期间把世界画面冻在最后一帧（render 用）
     this._kicked = false;
     this._netPos = null;
@@ -877,7 +916,8 @@ class Game {
     this.particles.length = 0;
     this.dmgTexts.length = 0;
     this.bubbles.length = 0;
-    // 死亡界面属于旧会话：重连前收掉，否则准备页背后还挂着一张"你死了"
+    // 死亡界面已经在 returnToStartScreen 开头收掉了（那里还留着这句是兜底：
+    // 死亡面板是 DOM 元素，这里再调一次是幂等的空操作）。
     this._deathShown = false;
     if (typeof UI !== 'undefined' && UI.hideDeathScreen) UI.hideDeathScreen();
     this._resetPlayer(true);
@@ -941,19 +981,49 @@ class Game {
     if (p.burrowT > 0 && !(this._burrowPrev > 0)) this._burrowFxPending = true;
     this._burrowPrev = p.burrowT;
     // 掉血就抖屏：与掉血量挂钩（比例越大抖得越狠，上限 = 一次普通受击）。
-    // 放在这里而不是只在 hurt 事件里，是为了覆盖【一切】掉血来源 ——
-    // 中毒（每帧连续扣血）、未来任何 DoT、环境伤害都不需要各自记得发抖动。
-    if (!p.dead && p.hp < hpBefore) {
-      const lost = hpBefore - p.hp;
-      const k = clamp(lost / Math.max(1, p.maxHp * 0.05), 0.25, 1);
+    // 口径 = Player 里记的【真实伤害】（hurt / 中毒两处写入 dmgTaken），
+    // 不再用"hp 比上一帧少"来判断 —— 卸下 Soil（花朵生命上限加成）会让 maxHp 变小、
+    // hp 被钳到新上限；靠 hp 差值判断就会"卸泥土抖一下屏"，而快照回填 hp 的那一帧
+    // 还可能和钳制叠在一起算出假的损失（所以只能认真实伤害这个数）。
+    const dmgTaken = p.dmgTaken || 0;
+    if (dmgTaken > 0) {
+      p.dmgTaken = 0;
+      const k = clamp(dmgTaken / Math.max(1, p.maxHp * 0.05), 0.25, 1);
       this.shake = Math.max(this.shake, HURT_SHAKE * k);
     }
 
     // —— 上行：把输入意图与最新装备交给服务端；随后推进服务端并收取快照/事件 ——
-    // subSlots 是"临时存储"，但同样是持久状态（重进游戏要原样在），必须一起上行。
-    this.net.send({ t: 'loadout', slots: p.slots, subSlots: p.subSlots, hold: p.reloadHold });
-    // viewR = 当前可视半径：服务端拿它决定哪些生物醒着跑 AI（见 LocalServer.activeR）。
-    this.net.sendInput({ dx: dir.x, dy: dir.y, mode: p.mode, viewR: this.viewRadius() });
+    // —— 上行：把输入意图与最新装备交给服务端；随后推进服务端并收取快照/事件 ——
+    // 【节流】以前这里每帧都发 loadout + input：60fps 下就是 120 条/秒上行，
+    // 网络面板看着像 DDoS（服务端令牌桶上限只有 120/s，正好顶到天花板）。
+    //   · input：固定 25Hz（= SNAP_DT，和快照同频）就够；服务端本来就按 tick 消化。
+    //   · loadout：只有装备**真的变了**才发（签名比对，10 格字符串拼接，可忽略成本）。
+    this._upAcc = (this._upAcc || 0) + dt;
+    if (this._upAcc >= SNAP_DT) {
+      this._upAcc = 0;
+      const sig = this._loadoutSig(p);
+      if (sig !== this._upSig) {
+        this._upSig = sig;
+        // subSlots 是"临时存储"，但同样是持久状态（重进游戏要原样在），必须一起上行。
+        this.net.send({ t: 'loadout', slots: p.slots, subSlots: p.subSlots, hold: p.reloadHold });
+      }
+      // viewR = 当前可视半径：服务端拿它决定哪些生物醒着跑 AI（见 LocalServer.activeR）。
+      // 【按变化发】服务端 applyInput 会把这份输入存下来、每个 tick 都用它，所以
+      // "一直按着 D" 根本不需要每 40ms 重发一遍 —— 输入没变就是纯噪音。
+      //   · 变了（方向 / 模式 / viewR）：立刻发一条；
+      //   · 没变：每 INPUT_KEEPALIVE_S 补一条保活（隧道/NAT 别把它当死连接）。
+      const inp = { dx: dir.x, dy: dir.y, mode: p.mode, viewR: this.viewRadius() };
+      const iSig = (Math.round(inp.dx * 20) + ', ' + Math.round(inp.dy * 20) + ', '
+        + inp.mode + ', ' + Math.round(inp.viewR / 32));
+      if (iSig !== this._upInSig) {
+        this._upInSig = iSig;
+        this._upInAcc = 0;
+        this.net.sendInput(inp);
+      } else {
+        this._upInAcc = (this._upInAcc || 0) + SNAP_DT;
+        if (this._upInAcc >= INPUT_KEEPALIVE_S) { this._upInAcc = 0; this.net.sendInput(inp); }
+      }
+    }
     this.net.step(dt);
     // 快照延迟：_applySnap 里清零，这里累加（本地实现每帧都有快照 -> 恒 ≈ 0）
     this.perf.snapAge += dt;
@@ -1099,6 +1169,10 @@ class Game {
   }
 
   _readDir() {
+    // 【拖卡时人物不许移动】只要拖拽幽灵还在（含松手后飞回卡槽那一段），
+    // 方向输入一律作废：人物按自然减速率停住（不是瞬停，所以不会顿一下）。
+    // 键盘移动模式也必须挡 —— 之前只有鼠标模式问了"窗口是否打开"，键盘照样走。
+    if (typeof UI !== 'undefined' && UI.isDraggingCard && UI.isDraggingCard()) return { x: 0, y: 0 };
     // 触控摇杆优先：手机上没有键盘，且摇杆是"当前手指位置"的绝对意图
     if (this.touchDir && (this.touchDir.x || this.touchDir.y)) return this.touchDir;
     if (this.moveMode === 'mouse') return this._readMouseDir();

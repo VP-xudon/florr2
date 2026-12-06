@@ -19,51 +19,86 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { AccountStore, chooseDbPath } = require('./server/db');
-const { AccountApi, ipOf, normIp } = require('./server/api');
+const { AccountApi, ipOf, normIp, setTrustProxy } = require('./server/api');
+const { MicrosoftOAuth } = require('./server/oauth');
+const { loadConfig, createAdminIds } = require('./server/config');
 const geo = require('./server/geo');
 const macaron = require('./server/macaron-page');
 
 const ROOT = __dirname;
-const SNAP_DT = 0.04;          // 25Hz 快照（与 sim/constants.js 的 SNAP_HZ 同频）
+// 快照间隔：必须与 js/sim/constants.js 的 SNAP_DT 一致（SNAP_HZ = TICK_HZ / SNAP_EVERY_TICKS）
+const SNAP_DT = 1 / (25 / 2);  // 12.5Hz
 const TICK_MS = 16;
 const MAX_PLAYERS = 32;
+// 同一个 IP 最多几条 WS 连接（防一个脚本占满全服；NAT 后面的人共用额度但 4 条够用）
+const MAX_CONN_PER_IP = 4;
 
 // ---------------- 命令行 ----------------
+// 配置文件（config.json）：微软登录的 client id / secret / 管理员名单都从这里读，
+// 代码里【不写死任何凭据】。字段说明见 server/config.js。
+// --config 要在别的地方用到之前就解析出来，所以这里先粗读一遍 argv（完整解析在 main 里）
+let config = null;
+// 配置文件路径（--config / -c）：管理员名单的热读也要用同一个路径
+function configFileArg() {
+  const i = process.argv.findIndex((a) => a === '--config' || a === '-c');
+  return (i > 0 && process.argv[i + 1] && process.argv[i + 1][0] !== '-') ? process.argv[i + 1] : '';
+}
+const configFile = configFileArg();
+function loadConfigOnce() {
+  if (config) return config;
+  config = loadConfig({ root: ROOT, file: configFile });
+  return config;
+}
+loadConfigOnce();
+
 function parseArgs(argv) {
   let port = 8080;
   let host = '0.0.0.0';
   const out = {
     port, host,
     db: null,             // --db <path>：跳过首次询问直接指定数据库
-    adminPass: null,      // --admin-pass <pass>：设置/重置内置管理员密码
+    // ---- 微软账号（官方用 Discord / Apple，这里换成 Microsoft）----
+    msClientId: '',       // --ms-client-id：Azure 应用（客户端）ID
+    msClientSecret: '',   // --ms-client-secret：Web 应用需要；公共客户端可以不给
+    msTenant: 'common',   // --ms-tenant：common / organizations / 具体租户
+    oauthDev: false,      // --oauth-dev：不联外网，走本站的模拟授权页（离线对齐用）
+    publicUrl: '',        // --public-url：反代后面的对外地址（拼 redirect_uri）
     noRestart: false,     // --no-restart：备份后不自重启（交给进程管理器）
     backupAt: '02:30',    // 每日备份 + 重启的时刻（北京时间）
     backupKeep: 14,
     unbanIps: [],         // --unban-ip <ip>：启动时解封这些 IP（可重复）
+    // --trust-proxy：相信 x-forwarded-for（只有部署在可信反代后面才该开）。
+    // 默认关：直连公网时，客户端自己填这个头就能绕过 IP 封禁 / 限流 / 撞库锁。
+    trustProxy: false,
+    // --config <path>：指定配置文件（默认读仓库根目录的 config.json）
+    config: '',
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port' || a === '-p') out.port = parseInt(argv[++i], 10);
     else if (a === '--host') out.host = argv[++i];
     else if (a === '--db') out.db = argv[++i];
-    // 密码参数的值不能以 '-' 开头：否则 `--admin-pass --port 9000` 会把下一个开关当成密码吞掉。
-    // --reset-admin-pass 允许不带值（随机生成一串）。
-    else if (a === '--admin-pass') {
+    // 账号体系已经没有密码了（官方口径），--admin-pass / --reset-admin-pass 直接忽略并提示。
+    else if (a === '--admin-pass' || a === '--reset-admin-pass') {
       const next = argv[i + 1];
-      if (next && next[0] !== '-') { out.adminPass = next; i++; }
+      if (next && next[0] !== '-') i++;
+      out.warnNoPass = true;
     }
-    else if (a === '--reset-admin-pass') {
-      const next = argv[i + 1];
-      if (next && next[0] !== '-') { out.adminPass = next; i++; }
-      out.resetAdmin = true;
-    }
+    else if (a === '--ms-client-id') out.msClientId = argv[++i] || '';
+    else if (a === '--ms-client-secret') out.msClientSecret = argv[++i] || '';
+    else if (a === '--ms-tenant') out.msTenant = argv[++i] || 'common';
+    else if (a === '--oauth-dev') out.oauthDev = true;
+    else if (a === '--public-url') out.publicUrl = (argv[++i] || '').replace(/\/+$/, '');
     else if (a === '--no-restart') out.noRestart = true;
     // 停服状态下解封 IP：被封的 IP 连不到 /api，管理端也就没法自救 —— 这是唯一的口子。
     else if (a === '--unban-ip') {
       const next = argv[i + 1];
       if (next && next[0] !== '-') { out.unbanIps.push(next); i++; }
     }
+    else if (a === '--trust-proxy') out.trustProxy = true;
+    else if (a === '--config' || a === '-c') out.config = argv[++i] || '';
     else if (a === '--backup-at') out.backupAt = argv[++i] || out.backupAt;
     else if (a === '--backup-keep') out.backupKeep = parseInt(argv[++i], 10) || out.backupKeep;
     else if (/^\d+$/.test(a)) out.port = parseInt(a, 10);
@@ -443,6 +478,41 @@ function wsAccept(key) {
   return crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
 }
 
+// ---------------- 二进制帧（能力协商后才启用） ----------------
+// 下行：opcode 0x2，首字节 0x01 表示"deflate-raw 压过的 JSON"。
+//   快照 JSON 里重复的键（"x"、"y"、"rarity"…）极多，deflate 通常压到 1/8 ~ 1/12，
+//   25Hz × N 玩家省下来的下行带宽很可观；解压前客户端只认 magic。
+// 上行：opcode 0x2，首字节 0x02 = 输入帧，定长 14 字节：
+//   [0]=0x02 [1..4]=f32 dx [5..8]=f32 dy [9]=u8 mode [10..13]=f32 viewR
+//   输入是每 tick 一次的固定结构，用 JSON 每帧发 ~70 字节纯属浪费。
+const BIN = {
+  SNAP: 0x01,
+  INPUT: 0x02,
+  INPUT_LEN: 14,
+};
+// 远处生物坐标表只拿来喂小地图的圆点：25Hz 发 2600 条坐标纯粹浪费带宽
+
+const BIN_SNAP_HEAD = Buffer.from([BIN.SNAP]);
+// 输入帧的 mode 下标（与客户端 INPUT_MODE_IDS 必须一致）
+const INPUT_MODE_IDS = ['normal', 'reach', 'detect'];
+
+function binSnapFrame(snap) {
+  // level 1（Z_BEST_SPEED）：快照每 40ms 一份，编解码耗时比压缩率更值钱
+  const packed = zlib.deflateRawSync(Buffer.from(JSON.stringify({ t: 'snap', snap }), 'utf8'), { level: 1 });
+  return Buffer.concat([BIN_SNAP_HEAD, packed]);
+}
+
+function binInputDecode(buf) {
+  if (!buf || buf.length < BIN.INPUT_LEN || buf[0] !== BIN.INPUT) return null;
+  const dx = buf.readFloatLE(1);
+  const dy = buf.readFloatLE(5);
+  const viewR = buf.readFloatLE(10);
+  const input = { dx, dy, mode: INPUT_MODE_IDS[buf[9]] || 'normal' };
+  // 非法值一律当"没上报"，绝不把 NaN 传进模拟
+  if (Number.isFinite(viewR) && viewR > 0) input.viewR = viewR;
+  return input;
+}
+
 function wsFrame(opcode, payload) {
   const len = payload.length;
   let head;
@@ -470,6 +540,8 @@ class WSConn {
     this.frag = null;
     this.fragOp = 0;
     this.closed = false;
+    // 客户端在 join 里声明 bin:1 才走二进制：老客户端 / 脚本照旧吃 JSON
+    this.bin = false;
     this.onmessage = null;
     this.onclose = null;
     socket.setNoDelay(true);
@@ -522,25 +594,30 @@ class WSConn {
         if (this.frag) this.frag = Buffer.concat([this.frag, payload]);
         if (fin && this.frag) {
           const whole = this.frag; this.frag = null;
-          if (this.fragOp === 0x1) this._emit(whole.toString('utf8'));
+          this._emit(this.fragOp === 0x2 ? whole : whole.toString('utf8'));
         }
         continue;
       }
       if (opcode === 0x1 || opcode === 0x2) {
         if (!fin) { this.frag = payload; this.fragOp = opcode; continue; }
-        if (opcode === 0x1) this._emit(payload.toString('utf8'));
+        this._emit(opcode === 0x2 ? payload : payload.toString('utf8'));
       }
     }
   }
-  _emit(text) {
+  // data: string（文本 JSON）或 Buffer（二进制帧）
+  _emit(data) {
     if (!this.onmessage) return;
-    try { this.onmessage(text); } catch (e) { console.error('[ws] 消息处理失败：', e && e.stack || e); }
+    try { this.onmessage(data); } catch (e) { console.error('[ws] 消息处理失败：', e && e.stack || e); }
   }
   _sendRaw(opcode, payload) {
     if (this.closed || this.socket.destroyed) return;
     try { this.socket.write(wsFrame(opcode, payload)); } catch (e) { /* 对端已断开 */ }
   }
   send(obj) {
+    if (this.bin && obj && obj.t === 'snap') {
+      this._sendRaw(0x2, binSnapFrame(obj.snap));
+      return;
+    }
     this._sendRaw(0x1, Buffer.from(JSON.stringify(obj), 'utf8'));
   }
   close(code, reason) {
@@ -558,6 +635,9 @@ class WSConn {
 // ---------------- 启动 ----------------
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+// 只有明确开了 --trust-proxy 才读 x-forwarded-for；否则一律用 socket 地址。
+// --trust-proxy 一旦出现就是 true；没出现再看 config.json 的 trustProxy
+setTrustProxy(args.trustProxy || config.trustProxy === true);
   const { port, host } = args;
 
   // ---- 账户数据库：必须在加载世界之前打开（路径不对要立刻失败，而不是跑起来才炸）----
@@ -571,8 +651,9 @@ async function main() {
       if (seg) DENY_DIRS.add(seg.toLowerCase());
     }
   }
-  const store = new AccountStore(dbFile).open({ adminPass: args.adminPass, resetAdmin: args.resetAdmin });
-  console.log('[db] 数据库：' + dbFile + '（' + store.stats().guests + ' 游客 / ' + store.stats().users + ' 正式账户）');
+  // 账号体系没有密码（官方口径：绑定第三方账号），open() 不再需要任何凭据
+const store = new AccountStore(dbFile).open({});
+  console.log('[db] 数据库：' + dbFile + '（' + store.stats().guests + ' 游客 / ' + store.stats().users + ' 已绑定）');
   // --unban-ip：停服状态下解封（被封 IP 连不到 /api，管理端救不了自己）
   for (const raw of args.unbanIps) {
     const ip = normIp(raw);
@@ -589,7 +670,10 @@ async function main() {
   await vm.runInContext('CRB.loadAll()', ctx);
   vm.runInContext('window.__srv = new LocalServer()', ctx);
   const srv = vm.runInContext('window.__srv', ctx);
-  srv.accountsEnabled = true;      // 接上账户库：权限只看账户上的 is_admin（单机模式没有这一行）
+  // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
+  srv.accountsEnabled = true;
+  // join 里用来判断「要不要采信客户端报的 maxHp / hp」（?hp=N 只在单机可用）
+  const accountsEnabled = true;
   // 等级<->经验换算的唯一实现（js/sim/level.js，与客户端同一份）。
   // 管理端写库必须走它，否则会出现「改了等级经验没变」这种互不一致的行。
   const LevelMath = vm.runInContext('LevelMath', ctx);
@@ -614,9 +698,26 @@ async function main() {
   };
 
   // ---- 账户 HTTP 接口 ----
-  const api = new AccountApi({
+  // 微软登录/绑定（官方是 Discord / Apple）。没给 --ms-client-id 且没开 --oauth-dev 时
+// enabled=false：前端会把绑定按钮藏起来，账号就退化成纯浏览器游客（等于官方不登录）。
+const msOauth = new MicrosoftOAuth({
+  // 优先级：命令行 > 环境变量 > config.json > 空（空 = 不启用微软登录）
+  clientId: args.msClientId || process.env.FLORR_MS_CLIENT_ID || config.ms.clientId,
+  clientSecret: args.msClientSecret || process.env.FLORR_MS_CLIENT_SECRET || config.ms.clientSecret,
+  tenant: args.msTenant || process.env.FLORR_MS_TENANT || config.ms.tenant || 'common',
+  baseUrl: args.publicUrl || process.env.FLORR_PUBLIC_URL || config.ms.publicUrl || '',
+  dev: !!args.oauthDev,
+  log: (m) => console.log(m),
+});
+// 管理员名单：只认 config.json 的 adminIds（账户号，不是邮箱/oid，也没有命令行参数）。
+// 交给 createAdminIds()：它按文件 mtime 重读，所以改完配置不用重启。
+const adminIds = createAdminIds({ root: ROOT, file: configFile });
+const api = new AccountApi({
     store,
     levelMath: LevelMath,
+    ms: msOauth,
+    adminIds,
+    trustProxy: !!args.trustProxy,
     isOnline: (id) => !!connOfAccount(id),
     // 踢下线：先发一条明确的 kick（客户端据此重新加载），再关连接，
     // 最后把这个账户的会话【移出世界】—— 只关连接会走"掉线保留"，
@@ -658,13 +759,25 @@ async function main() {
     // 库改完了：把权威状态灌回在线会话，再让客户端重拉一次。
     // 只发 profileChanged 不灌会话的话，客户端拉到的还是旧数据（会话才是权威源）。
     sync: (id) => { reloadAccountState(id, '管理端改库'); },
+    // 改名：只改名字，不动存档（不能走 reloadAccountState —— 那会整套重灌背包/槽位，
+    // 玩家正在打怪时花瓣会被重建）。
+    syncName: (id, name) => {
+      for (const sess of srv.sessions.values()) {
+        if (!sess || sess.accountId !== id) continue;
+        sess.name = name;
+        if (sess.player) sess.player.name = name;
+      }
+      const conn = connOfAccount(id);
+      if (conn) { try { conn.send({ t: 'evt', ev: { kind: 'profileChanged' } }); } catch (e) { /* ignore */ } }
+    },
     log: (m) => console.log(m),
   });
 
   // 把一个会话的当前状态写回它的账户（没有账户的匿名会话直接跳过）。
   // 带 rev 乐观锁：库里的 rev 与会话记的不一致 = 库被外部改过（管理端 / 手工 SQL /
   // 另一个进程），此时库是唯一权威 —— 丢弃会话里的旧值、用库重灌，绝不覆盖别人的修改。
-  function flushSession(sessId, accountId) {
+  // pendingConflicts：给了就只登记、不在这里 reload（调用方在事务提交后再处理）
+  function flushSession(sessId, accountId, pendingConflicts) {
     if (!accountId || sessId == null) return false;
     const s = srv.session(sessId);
     const snap = srv.serializeSession(sessId);
@@ -674,7 +787,10 @@ async function main() {
       if (s) { s.stateRev = res.rev; s.dirty = false; }
       return true;
     }
-    if (res.conflict) reloadAccountState(accountId, 'rev 冲突');
+    if (res.conflict) {
+      if (pendingConflicts) pendingConflicts.push(accountId);
+      else reloadAccountState(accountId, 'rev 冲突');
+    }
     return false;
   }
 
@@ -700,12 +816,31 @@ async function main() {
   // 写穿：markDirty 在同一个 tick 末尾调到这里。库里那份因此永远是最新的，
   // 客户端拿到（以及 profile 读回来）的就是库里的那份，不存在"内存比库新"的窗口。
   // 单条失败不能拖垮整个循环（脏标记留着，下一次再试）。
+  // 【一次 fsync 写完整批】：synchronous=FULL 下每次提交实测 2ms，逐会话提交就是
+  // N×2ms 的主线程停顿（一 tick 里 20 个玩家有脏数据 = 40ms，全世界卡一帧）。
+  // 批在一个事务里：要么全成功，要么全回滚，脏标记留着下一次再试。
   function flushDirty() {
+    const list = [];
     for (const sess of srv.sessions.values()) {
       if (!sess.dirty || !sess.accountId) continue;
-      try { flushSession(sess.id, sess.accountId); }
-      catch (e) { console.error('[db] 写穿失败 #' + sess.id + '：', e && e.stack || e); }
+      list.push(sess);
     }
+    if (!list.length) return;
+    // flushSession 里的 rev 冲突会触发 reloadAccountState（读库 + 覆盖会话），
+    // 那是「这条记录不写了」的语义，不能因为它在事务里就整体回滚 —— 所以冲突处理
+    // 推迟到提交之后再做。
+    const conflicts = [];
+    try {
+      store.tx(() => {
+        for (const sess of list) {
+          try { flushSession(sess.id, sess.accountId, conflicts); }
+          catch (e) { console.error('[db] 写穿失败 #' + sess.id + '：', e && e.stack || e); }
+        }
+      });
+    } catch (e) {
+      console.error('[db] 写穿事务失败：', e && e.stack || e);
+    }
+    for (const id of conflicts) reloadAccountState(id, 'rev 冲突');
   }
 
   function flushAll() {
@@ -797,6 +932,15 @@ async function main() {
       socket.destroy();
       return;
     }
+    // 每 IP 连接上限：一个脚本开 32 条连接就能把全服占满（MAX_PLAYERS=32），
+    // 而且每条都会顺手建一个游客号。同一 NAT 后面的人还能正常进（阈值留了余量）。
+    let sameIp = 0;
+    for (const [, st] of clients) if (st && st.ip === ip) sameIp++;
+    if (sameIp >= MAX_CONN_PER_IP) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     if (clients.size >= MAX_PLAYERS) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
@@ -852,9 +996,21 @@ async function main() {
       }
     };
 
-    conn.onmessage = (text) => {
+    conn.onmessage = (data) => {
+      // 二进制帧现在只有一种：输入意图（定长 14 字节）。
+      if (Buffer.isBuffer(data)) {
+        const input = binInputDecode(data);
+        if (!input) return;
+        if (!allow(COST.input)) {
+          if (spam > 600) conn.close(4008, 'flood');
+          return;
+        }
+        if (state.id == null) return;
+        srv.applyInput(input, state.id);
+        return;
+      }
       let msg;
-      try { msg = JSON.parse(text); } catch (e) { return; }
+      try { msg = JSON.parse(data); } catch (e) { return; }
       if (!msg || typeof msg !== 'object') return;
       const t = msg.t;
       if (!allow(COST[t] || 1)) {
@@ -864,6 +1020,10 @@ async function main() {
 
       if (t === 'join') {
         if (state.id != null) return;      // 一个连接只加入一次
+        // 二进制能力协商：客户端只有在自带 deflate-raw 解压能力时才会报 bin:1。
+        // joined 里把结果回给客户端 —— 旧服务端不认识 bin，二进制上行会被整条丢掉，
+        // 所以"用不用二进制上行"必须由服务端这句话来定，不能客户端自己猜。
+        conn.bin = msg.bin === 1;
         // 身份：浏览器本地生成的长 key（只存哈希）。没有 key 的连接照样能玩，
         // 但拿不到任何账户数据、也没有管理员权限 —— 那是给脚本/机器人用的匿名会话。
         const key = (typeof msg.key === 'string' && msg.key.length >= 16 && msg.key.length <= 200) ? msg.key : null;
@@ -881,9 +1041,17 @@ async function main() {
           name: (acc && acc.name) || name || ('Guest #' + (1000 + Math.floor(Math.random() * 9000))),
           // 血量上限不接受客户端随便报：正常值 = 基础 100 + Soil 加成（很小）。
           // 上限 1000 留足余量，同时挡掉"报到 1e7 就无敌"这种改包。
-          maxHp: Number.isFinite(msg.maxHp) ? Math.max(1, Math.min(msg.maxHp, 1000)) : undefined,
-          hp: Number.isFinite(msg.hp) ? Math.max(0, Math.min(msg.hp, 1000)) : undefined,
+          // 【血量上限由服务端算】：100 + 已装 Soil 的加成（Player.recompute 的 soilHp）。
+          // 以前这里直接采信客户端报的 maxHp（只钳到 1000）—— 改一行客户端就是十倍血，
+          // 账号体系里最值钱的那个数字其实一直是客户端说了算。
+          // 只有单机 / 静态托管（accountsEnabled=false，?hp=N 调试用）才允许客户端指定。
+          maxHp: undefined,
+          hp: undefined,
         };
+        if (!accountsEnabled) {
+          tpl.maxHp = Number.isFinite(msg.maxHp) ? Math.max(1, Math.min(msg.maxHp, 1000)) : undefined;
+          tpl.hp = Number.isFinite(msg.hp) ? Math.max(0, Math.min(msg.hp, 1000)) : undefined;
+        }
         // 同一账户已在别处登录：先把旧连接【主动踢下线】（kick + 关连接），
         // 稍后连同它的会话一起移出世界 —— 这是"主动退出"，不是掉线保留。
         // 以前这里什么都不做，旧玩家会在世界里站着直到 DETACH_GRACE 才消失。
@@ -949,6 +1117,14 @@ async function main() {
           }));
           store.touch(acc.id);
         }
+        // 【血量上限由服务端定】：基础 100 + 已装 Soil 的加成，忽略客户端报的任何值。
+        // respawn 会重新按这个口径算，所以只要在这里（入服/接回）对齐一次。
+        if (accountsEnabled && sess.player) {
+          const p = sess.player;
+          const target = (p.baseMaxHp || 100) + (p.soilHp || 0);
+          p.maxHp = target;
+          if (!(p.hp > 0) || p.hp > target) p.hp = target;
+        }
         state.id = sess.id;
         state.session = sess;
         state.accountId = acc ? acc.id : null;
@@ -961,6 +1137,7 @@ async function main() {
           id: sess.id,
           name: sess.name,
           resumed,
+          bin: conn.bin ? 1 : 0,
           rt: sess.resumeToken,
           account: acc ? { id: acc.id, name: acc.name, kind: acc.kind, isAdmin: !!acc.isAdmin } : null,
           players: srv.players.map((p) => ({ id: p.sess ? p.sess.id : null, name: p.name })),
@@ -1033,10 +1210,12 @@ async function main() {
         if (st.id == null || conn.closed) continue;
         try {
           const snap = srv.snapshot(span, st.id);
-          compactSnapshot(snap, srv, st.id);
-          conn.send({ t: 'snap', snap });
+          compactSnapshot(snap, srv, st.id, conn);
+          // 事件与快照走【同一帧】：以前是 snap + evt 两条帧，每 tick 两包，
+          // 现在合成一条（顺序不变：客户端先吃 snap 再吃 evs）。
           const evs = srv.drainEvents(st.id);
-          if (evs.length) conn.send({ t: 'evt', evs });
+          if (evs.length) snap.evs = evs;
+          conn.send({ t: 'snap', snap });
         } catch (e) {
           console.error('[server] 快照失败 #' + st.id + '：', e && e.stack || e);
         }
@@ -1134,28 +1313,83 @@ async function main() {
     console.log('[server] 每日备份时刻：北京时间 ' + args.backupAt + '（备份后自动重启'
       + (canSelfRestart ? '' : '已关闭') + '）');
     console.log('[server] 纯静态模式仍然可用： python -m http.server 8080（无账户/无数据库）');
+    if (args.warnNoPass) {
+      console.log('[server] 注意：--admin-pass / --reset-admin-pass 已废弃（账号体系不再有密码）。');
+    }
+    console.log('[server] 配置文件：' + (config.file ? config.file : '（没有 config.json —— 微软登录不会启用，只能游客玩）'));
+    if (msOauth.enabled) {
+      console.log('[server] 微软账号登录：' + (args.oauthDev ? '本地模拟（--oauth-dev）' : '已启用'));
+      // 这里读的是【实际生效】的 baseUrl（命令行 > 环境变量 > config.json 的 ms.publicUrl）。
+      // 以前只看 args.publicUrl，把地址配在 config.json 里时日志会给一个占位符，白让人怀疑没配上。
+      console.log('[server]   Azure 里登记的 Redirect URI 必须是：' + (msOauth.baseUrl
+        ? msOauth.redirectUri(msOauth.baseUrl)
+        : 'https://<你的域名>/api/ms/callback（没设 ms.publicUrl / --public-url，实际按每个请求的 Host 自动拼）'));
+      console.log('[server]   管理员（config.json 的 adminIds，账户号）：'
+        + ([...adminIds()].sort((a, b) => a - b).join(', ') || '（空：除 #1 外没有人是管理员）'));
+    } else {
+      console.log('[server] 微软账号登录未配置（--ms-client-id / --oauth-dev）：只能以游客身份玩，存档绑在这台浏览器上。');
+    }
   });
 }
 
 // 快照瘦身：近处生物发完整对象，远处只发 [id, typeId, rarity, level, x, y]。
 // 客户端 _applySnap 对远处个体本来也只用这几个字段（小地图），
 // 不压缩的话全图 2000+ 只 × 20 个键 = 每份快照 700KB+，25Hz 直接打爆带宽。
-function compactSnapshot(snap, srv, sessId) {
+function compactSnapshot(snap, srv, sessId, conn) {
   const sess = srv.session(sessId);
   const p = sess && sess.player;
   if (!p) return snap;
   const R = Math.max(1400, (sess.viewR || 2200) + 700);
   const R2 = R * R;
   const near = [];
-  const far = [];
+  let farCount = 0;
   for (const e of snap.ents) {
     const dx = e.x - p.x, dy = e.y - p.y;
     if (e.rarity === 'super' || e.rarity === 'eternal' || dx * dx + dy * dy <= R2) near.push(e);
-    else far.push([e.id, e.typeId, e.rarity, e.level, Math.round(e.x), Math.round(e.y)]);
+    // 远处的个体【只报个数，不发坐标】：以前整张远处生物表（2600 条坐标）会跟着快照下发，
+    // 客户端只有 F3 的小地图在用 —— 等于白送一份"全图生物雷达"，作弊器拿它就能蹲点。
+    else farCount++;
   }
+  for (const e of near) {
+    // ① 定点量化：JSON 里 -1768.3757404221024 这种 18 位小数要占 18 字节，
+    //    而客户端只拿它做插值/绘制，0.1px、0.01rad 的量化肉眼为零。
+    e.x = q1(e.x); e.y = q1(e.y);
+    e.vx = q1(e.vx); e.vy = q1(e.vy);
+    e.hp = q1(e.hp); e.maxHp = q1(e.maxHp);
+    e.facing = q2(e.facing);
+  }
+  thinMobConst(near, conn);
   snap.ents = near;
-  snap.far = far;
+  snap.farTotal = farCount;   // 只报总数（F3 的人口数），坐标一律不下发
   return snap;
+}
+
+const q1 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 10) / 10 : v);
+const q2 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 100) / 100 : v);
+
+// ② 恒定字段省略：typeId / rarity / level / maxHp / artSvg / segIdx / plateStyle /
+//    hpBarTag / faction / isSummon 对同一只生物基本不会变，25Hz 重发 10 个键纯属浪费。
+//    每个连接各自记一份"上次发过什么"，一样就不发；客户端用上一份补齐
+//    （见 js/game-snap.js 的 SNAP_ENT_CONST），下游代码看到的字段永远是齐的。
+//    只在【这一帧的近处名单】里留账：生物离开视野后再回来会重发一次完整记录，
+//    这样两端的缓存都天然对齐，不存在"省了字段但客户端没缓存"的窗口。
+const MOB_CONST_FIELDS = ['typeId', 'rarity', 'level', 'maxHp', 'artSvg',
+  'segIdx', 'plateStyle', 'hpBarTag', 'faction', 'isSummon'];
+function thinMobConst(near, conn) {
+  if (!conn) return;
+  const prev = conn.mobConst || (conn.mobConst = new Map());
+  const next = new Map();
+  for (const e of near) {
+    const sig = (e.typeId | 0) + '|' + e.rarity + '|' + (e.level | 0) + '|' + e.maxHp
+      + '|' + (e.artSvg || '') + '|' + (e.segIdx == null ? '' : e.segIdx)
+      + '|' + (e.plateStyle || '') + '|' + (e.hpBarTag || '')
+      + '|' + (e.faction || '') + '|' + (e.isSummon ? 1 : 0);
+    next.set(e.id, sig);
+    if (prev.get(e.id) === sig) {
+      for (const k of MOB_CONST_FIELDS) delete e[k];
+    }
+  }
+  conn.mobConst = next;
 }
 
 main().catch((e) => {

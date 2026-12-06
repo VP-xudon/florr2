@@ -1,10 +1,10 @@
-// util.js — 数学/随机/角度工具
+﻿// util.js — 数学/随机/角度工具
 'use strict';
 const TAU = Math.PI * 2;
 
 // 素材版本号：只要 assets/ 下的图片/SVG 内容变了（文件名不变），就把它 +1。
 // 浏览器会按 URL 缓存这些素材，不加版本号时改动可能不生效（表现为"还在用旧素材"）。
-const ASSET_VER = 20;  // 20: mob-shapes 增加 '5_body' / '6_body'（幼蚁/工蚁去小牙的身体碰撞轮廓）
+const ASSET_VER = 21;  // 21: 岩石（生物）艺术按官方现行七边形重生成（旧素材是六边形）
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 

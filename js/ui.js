@@ -256,8 +256,8 @@ const UI = {
         <button id="dexBtn" class="dockbtn">
           <img src="assets/ui/btn-bee.svg?v=2" alt="">
         </button>
-        <!-- 退出服务器：外观与窗口右上角的 ✕ 同款，但整颗按钮与其它顶部按钮同尺寸，
-             里面的 ✕ 图形取按钮边长的 0.5（视觉上比窗口里那颗大得多）。 -->
+        <!-- 退出服务器：外观与窗口右上角的 ✕ 同款，但整颗按钮【一半大小】、排在最右。
+             order:99 是必须的 —— 账户齿轮是 AccountUI 之后动态追加的，DOM 顺序保证不了位置。 -->
         <button id="quitBtn" class="dockbtn">
           <img src="assets/ui/btn-close.svg?v=2" alt="">
         </button>
@@ -374,7 +374,9 @@ const UI = {
           <div class="set-panel hidden" data-panel="credits">
             <div class="set-credits">
               ${I18N.t('UI/Settings/CreditsBy')}<br>
-              ${I18N.t('UI/Settings/CreditsGithub')}
+              <a href="https://sqrt404.top" target="_blank" rel="noopener noreferrer">https://sqrt404.top</a><br>
+              <a href="https://www.luogu.com.cn/user/794507" target="_blank" rel="noopener noreferrer">https://www.luogu.com.cn/user/794507</a><br>
+              <a href="https://github.com/VP-xudon/florr2" target="_blank" rel="noopener noreferrer">${I18N.t('UI/Settings/CreditsGithub')}</a>
             </div>
           </div>
         </div>
@@ -413,11 +415,20 @@ const UI = {
     this.refs.craftGo.addEventListener('click', () => this._craftStart());
     this.refs.dexBtn.addEventListener('click', () => { if (this.onDexToggle) this.onDexToggle(); });
     this.refs.setBtn.addEventListener('click', () => { if (this.onSettingsToggle) this.onSettingsToggle(); });
-    // 退出服务器：主动断开、回主界面（不是掉线，服务端会把会话直接移出世界）
-    if (this.refs.quitBtn) this.refs.quitBtn.addEventListener('click', () => { if (this.onQuitToggle) this.onQuitToggle(); });
+    // 退出服务器：主动断开、回主界面（走 Game.leaveServer 的完整流程，不是掉线）。
+    // 还没入服时点了没意义，直接忽略（准备页上这排按钮也在，别让它把人踢回自己）。
+    if (this.refs.quitBtn) {
+      this.refs.quitBtn.addEventListener('click', () => {
+        const g = window.__game;
+        if (!g || !g.joined) return;
+        if (this.onQuitToggle) this.onQuitToggle();
+        else if (typeof g.returnToStartScreen === 'function') g.returnToStartScreen();
+      });
+    }
     // 硬窗口风格：左下角按钮不接收键盘焦点，避免按空格（reach）误触发其默认 click /
     // 回车等，导致非主动的焦点交互（如空格开关 Mob Gallery）。鼠标点击不受影响。
-    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn].forEach(b => { if (b) b.tabIndex = -1; });
+    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn]
+      .forEach(b => { if (b) b.tabIndex = -1; });
     // 按钮悬浮提示：使用与卡牌同款式的 canvas 悬浮框，不用原生 title
     this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title'));
     this._bindSimpleTip(this.refs.craftBtn, () => I18N.t('UI/Craft/Title'));
@@ -488,11 +499,36 @@ const UI = {
   // 打开任意窗口时先关掉其它窗口：全游戏同一时刻只允许一个窗口。
   // 各窗口的 toggle 只需 setWindow(name, !isWindowOpen(name))，不用自己写互斥，
   // 新窗口（如账户）登记进 _windowTable 就自动获得这个行为。
+  // ---- 自动关闭 vs 玩家主动关闭 ----
+  // 唯一规则：**只要不是玩家自己关的，窗口就该回来**。
+  // · 代码为了拖拽/动画临时关窗口时，先 rememberAutoClose()（记住关之前开着哪一个），
+  //   收尾时 restoreAutoClosed() 原样恢复；
+  // · 玩家主动关闭（Z / C / Esc / 点背包按钮 / 互斥切到另一个窗口）会清掉这份记忆，
+  //   —— 靠 _autoClosing 这个临时标记区分：只有"自动关闭"通道里的 setWindow(false)
+  //   才不会撤销记忆，其它任何 false 都算玩家意图。
+  _autoClosed: null,
+  _autoClosing: false,
+  rememberAutoClose() {
+    const out = [];
+    for (const k in this._windowTable()) if (this.isWindowOpen(k)) out.push(k);
+    if (out.length) this._autoClosed = out;      // 全关着时不动记忆（别把上一份清掉）
+    return this._autoClosed;
+  },
+  restoreAutoClosed() {
+    const list = this._autoClosed;
+    this._autoClosed = null;
+    if (!list || !list.length) return;
+    for (const k of list) {
+      if (!this.isWindowOpen(k)) { this.setWindow(k, true); return; }   // 同一时刻只有一个窗口
+    }
+  },
   setWindow(name, v) {
     const t = this._windowTable();
     const w = t[name];
     const el = w && w.el();
     if (!el) return;
+    // 任何非自动关闭的关闭动作 = 玩家意图 -> 撤销"待恢复"
+    if (!v && !this._autoClosing) this._autoClosed = null;
     if (v) {
       let hid = false;
       for (const k in t) {
@@ -658,14 +694,29 @@ const UI = {
     const vig = this._deathVig;
     this._deathEl = null;
     this._deathVig = null;
-    if (wrap) { wrap.classList.remove('on'); setTimeout(() => wrap.remove(), 400); }
+    // 淡出这 0.3~0.4s 里面板还在屏幕上：必须【当场】断掉交互，
+    // 否则回到准备页的瞬间还能点到 Continue（那会去 respawn 一个已关掉的会话）。
+    if (wrap) {
+      wrap.classList.remove('on');
+      wrap.style.pointerEvents = 'none';
+      const btn = wrap.querySelector('.death-continue');
+      if (btn) { btn.disabled = true; btn.style.pointerEvents = 'none'; }
+      setTimeout(() => wrap.remove(), 400);
+    }
     if (vig) { vig.classList.remove('on'); setTimeout(() => vig.remove(), 450); }
+  },
+
+  // 退出按钮（左上角红叉）的显隐：只有【真正进入游戏后】才出现。
+  // 由 Game.joinServer() 打开、Game.returnToStartScreen() 关闭（两处各一句）。
+  setQuitVisible(v) {
+    const b = this.refs && this.refs.quitBtn;
+    if (b) b.classList.toggle('on', !!v);
   },
 
   // 加载完成后的退场序列（蒙版【先不撤】）：
   //   ① 蜘蛛动画 + Loading 文案整体渐隐；
   //   ② 播放一次映界 studio logo（适当缩放，内部关键帧随插入自动播一次）；
-  //   ③ 停留 2s；
+  //   ③ 停留 0.6s（原 2s，开屏太长）；
   //   ④ 最后才撤蒙版（蒙版自身渐隐，露出已经跑起来的游戏画面）。
   async hideLoading() {
     if (this._loadingHiding) return;
@@ -675,16 +726,25 @@ const UI = {
     if (!el) return;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const logo = this.refs.studioLogo;
+    // 从微软授权页跳回来（?ms=...）时整页会重新加载：这一次【直接进准备页】，
+    // 不再重播 5s Loading + logo 动画 —— 用户刚点过按钮，让他等半分钟不合理。
+    const fast = /[?&]ms=/.test(String((typeof location !== 'undefined' && location.search) || ''));
+    if (fast) {
+      el.classList.add('gone');
+      setTimeout(() => { el.style.display = 'none'; }, 20);
+      this._loadingHiding = true;
+      return;
+    }
     const html = await this._studioLogoSvg();
     el.classList.add('fade-out');           // 现有内容先渐隐
     await wait(450);
     if (logo && html) {
-      logo.innerHTML = html;
+      logo.innerHTML = this._studioLogoSpeed(html);   // 时长按倍速缩短（见 _studioLogoSpeed）
       logo.classList.remove('hidden');
       void logo.offsetWidth;                // 强制重排：opacity 过渡与内部动画都要从头播
       logo.classList.add('on');
       await this._studioLogoPlayed(logo);   // 等最后一笔（太阳升起）画完
-      await wait(2000);                     // 停留 2s
+      await wait(600);                      // 停留 0.6s（原 2s，开屏太长）
       logo.classList.remove('on');
     }
     el.classList.add('gone');               // 撤蒙版 = 整块渐隐后移出布局
@@ -1030,8 +1090,9 @@ const UI = {
         <div id="connectStage">
           <div id="connectText">${I18N.t('UI/Connect/Connecting')}</div>
           <div id="connectReady" class="hidden">
-            <span id="connectName"></span>
-            <button id="connectBtn" class="death-continue hidden"><span>${I18N.t('UI/Connect/Ready')}</span><i></i></button>
+            <button id="connectBtn" class="connect-btn guest"><i></i><span>${I18N.t('UI/Connect/Guest')}</span></button>
+            <button id="connectMs" class="connect-btn ms hidden"><img src="assets/ui/ms-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Ms')}</span></button>
+            <div id="connectName" class="connect-note"></div>
           </div>
         </div>
       </div>`;
@@ -1039,11 +1100,17 @@ const UI = {
     this._connectEl = el;
     this._refreshConnectName();
     this._connectBgInit(el);
+    // 取名画面可能已经先弹了（绑定回来时 AccountUI.init 早于准备页挂载）：
+    // 这里再确认一次，把准备页那层藏起来，别让「Play as guest」从后面透出来。
+    if (typeof NameScreen !== 'undefined') {
+      NameScreen.check((typeof Account !== 'undefined') ? Account.me : null);
+    }
     return el;
   },
 
-  // 准备页上的玩家名（Ready 按钮左侧）：有账户用账户名，否则用本地游客名。
-  // 换身份不刷新页面，而准备页可能已经挂着 —— showConnect 会再调一次这里。
+  // 准备页的按钮组与说明（官方口径：以游客身份游玩 / 登录选项 + 一行说明）。
+  // 绑定状态一变（登录回来 / 换身份），说明文字与「登录」按钮都要跟着变，
+  // 所以这里每次都重算，而不是只在挂载时写死。
   _refreshConnectName() {
     const el = this._connectEl;
     if (!el) return;
@@ -1051,8 +1118,31 @@ const UI = {
     const nm = (typeof Account !== 'undefined' && Account.displayName)
       ? Account.displayName()
       : ((g && g.player && g.player.name) ? g.player.name : '');
-    const nameEl = el.querySelector('#connectName');
-    if (nameEl) nameEl.textContent = nm;
+    const me = (typeof Account !== 'undefined') ? Account.me : null;
+    const ms = (typeof Account !== 'undefined' && Account.msLink) ? Account.msLink() : null;
+
+    // 只写事实，不写解释：绑定了就显示那个微软账号，没绑定就显示游客名。
+    const noteEl = el.querySelector('#connectName');
+    if (noteEl) {
+      const txt = ms ? String(ms.email || ms.name || 'Microsoft') : String(nm || '');
+      noteEl.textContent = txt;
+      noteEl.style.display = txt ? '' : 'none';
+    }
+
+    // 「Microsoft 登录」只在【服务器配了 OAuth 且本机还没绑】时出现 ——
+    // 官方也是这么做的（没登录方式就不给按钮，绝不摆一个点不动的假按钮）。
+    const msBtn = el.querySelector('#connectMs');
+    if (msBtn) {
+      const can = !!(me && me.msEnabled) && !ms;
+      msBtn.classList.toggle('hidden', !can);
+      if (can && !msBtn.dataset.bound) {
+        msBtn.dataset.bound = '1';
+        msBtn.addEventListener('click', () => {
+          msBtn.disabled = true;
+          try { location.href = Account.bindUrl(); } catch (e) { msBtn.disabled = false; }
+        });
+      }
+    }
   },
 
   // 准备页背景：瓦片滚动 + 前景花瓣。
@@ -1079,13 +1169,15 @@ const UI = {
     const SPEED_X = 26;        // px/s，瓦片左移（摄像机向右）
     const SWAY_AMP = 46;       // px，纵向正弦振幅
     const SWAY_PERIOD = 13.5;  // s，纵向周期（原 54s 的 4 倍速）
-    const PETAL_MAX_D = 48;    // 花瓣最大直径（≈ Ready 按钮高度）
-    const PETAL_MIN_D = PETAL_MAX_D * 0.2;
+    // 【统一大小】：准备页飘的花瓣全都一样大、且偏小（用户口径）。
+    // 想更大/更小只改 PETAL_D 这一个数（原来是在 9.6~48 之间随机）。
+    const PETAL_D = 20;        // px，花瓣直径
     const PETAL_GAP = 0.42;    // s，平均多久飘出一片
     const PETAL_CAP = 16;      // 同屏上限
-    const types = this._connectPetalTypes();
+    // 种类列表每秒重算：入服后拿到库存（this._gc）自动扩展成"玩家拥有的所有花瓣"。
+    let types = this._connectPetalTypes();
     const petals = [];
-    let t = 0, last = 0, spawnAcc = 0;
+    let t = 0, last = 0, spawnAcc = 0, typeAcc = 0;
 
     const tick = (now) => {
       if (!el.parentNode) { window.removeEventListener('resize', resize); return; }
@@ -1100,13 +1192,16 @@ const UI = {
 
       // 生成：素材还没解码好就跳过这一拍，下一拍再试（不占用配额）
       spawnAcc += dt;
+      // 每秒重算一次可飘的花瓣种类（入服后库存才到，准备页可能一直挂着）
+      typeAcc += dt;
+      if (typeAcc >= 1) { typeAcc = 0; types = this._connectPetalTypes(); }
       if (spawnAcc >= PETAL_GAP && petals.length < PETAL_CAP && types.length) {
         const type = types[(Math.random() * types.length) | 0];
         const img = (typeof CardRenderer !== 'undefined' && CardRenderer.artImage)
           ? CardRenderer.artImage(type.svg) : null;
         if (img) {
           spawnAcc = 0;
-          const d = PETAL_MIN_D + Math.random() * (PETAL_MAX_D - PETAL_MIN_D);
+        const d = PETAL_D;                        // 所有飘过的花瓣【统一大小】（用户口径：都小小的）
           // 上下起伏：振幅/周期/初相各自随机（周期 2.5~6s，慢到不会晃眼），
           // 与横向匀速叠加成一条随波逐流的曲线，而不是一条直线。
           const amp = 6 + Math.random() * 20;
@@ -1147,18 +1242,38 @@ const UI = {
     requestAnimationFrame(tick);
   },
 
-  // 准备页能飘的花瓣 = 这个账号背包里有的那几种。
-  // 入服之前客户端还没有会话玩家，而服务端 join 时给的初始库存是固定的
-  // （主槽 4×Basic + 1×Rose、背包 1×Basic，见 data.js 的 STARTER_*），
-  // 所以直接用这两张起始卡的素材。
+  // 准备页能飘的花瓣 = 【玩家拥有的所有花瓣种类】（不是只看初始那两张）。
+  // 来源有两处，都要算：
+  //   · 背包镜像 this._gc（服务端库存的客户端副本，key = "type.key|rarity"）；
+  //   · 当前装备 player.slots / subSlots —— 装上的卡已经从库存里扣掉了，只看 _gc 会漏。
+  // 库存还没拉到时（第一次进准备页、入服之前）退回两张起始卡的素材。
+  // 该函数会被飘花瓣的循环每秒重算一次，所以入服后拿到库存会自动扩展。
   _connectPetalTypes() {
-    const out = [];
+    const out = [], seen = new Set();
+    const pushKey = (key) => {
+      if (!key || seen.has(key) || typeof PETAL_TYPES === 'undefined') return;
+      const t = PETAL_TYPES.find((p) => p.key === key);
+      if (t && t.svg != null && !t.accessory) { seen.add(key); out.push(t); }
+    };
+    const gc = this._gc;
+    if (gc) {
+      for (const k in gc) {
+        if ((gc[k] | 0) <= 0) continue;
+        pushKey(String(k).split('|')[0]);
+      }
+    }
+    const p = window.__game && window.__game.player;
+    if (p) {
+      for (const c of (p.slots || [])) if (c && c.type) pushKey(c.type.key);
+      for (const c of (p.subSlots || [])) if (c && c.type) pushKey(c.type.key);
+    }
+    if (out.length) return out;
+    // 兜底：初始库存固定（主槽 4×Basic + 1×Rose、背包 1×Basic，见 data.js 的 STARTER_*）
     const keys = [];
     if (typeof STARTER_BASIC_KEY !== 'undefined') keys.push(STARTER_BASIC_KEY);
     if (typeof STARTER_ROSE_KEY !== 'undefined') keys.push(STARTER_ROSE_KEY);
     for (const k of keys) {
-      if (!k || typeof PETAL_TYPES === 'undefined') continue;
-      const t = PETAL_TYPES.find((p) => p.key === k);
+      const t = (typeof PETAL_TYPES !== 'undefined') ? PETAL_TYPES.find((pp) => pp.key === k) : null;
       if (t && t.svg != null && !out.includes(t)) out.push(t);
     }
     return out;
@@ -1233,6 +1348,19 @@ const UI = {
   // 等 logo 内部最长的一段动画（sunrise: delay 2.6s + 5.333s ≈ 7.93s）结束。
   // animationend 会从内部 rect 冒泡上来；prefers-reduced-motion / 动画被禁用时
   // 永远不会触发，所以再用一个略长的定时器兜底，绝不让蒙版挂死。
+  // 【提速】整段动画按 1/2.2 倍速播放（约 3.6s 放完）：只改 <style> 里的时长/延迟数字，
+  // 这样 animationend 也会相应提前触发，不用改素材本身。
+  // ⚠️ 只能动 <style> 块：SVG 的 path d 里也有 "s"（平滑三次贝塞尔命令）紧跟数字，
+  //    对整个 SVG 做正则会把路径坐标改坏 —— 表现就是"字母被拆成几段、笔画错位"。
+  _studioLogoSpeed(html) {
+    const k = 1 / 2.2;
+    const scale = (css) => css.replace(/(\d*\.?\d+)(m?s)\b/g, (m, num, unit) => {
+      const v = parseFloat(num);
+      if (unit === 'ms') return Math.max(1, Math.round(v * k)) + 'ms';
+      return (Math.round(v * k * 1000) / 1000) + 's';
+    });
+    return String(html).replace(/<style[\s\S]*?<\/style>/gi, (block) => scale(block));
+  },
   _studioLogoPlayed(el) {
     return new Promise((resolve) => {
       let done = false;
@@ -1244,7 +1372,7 @@ const UI = {
       };
       const onEnd = (e) => { if (e.animationName === 'sunrise') finish(); };
       el.addEventListener('animationend', onEnd);
-      setTimeout(finish, 8500);
+      setTimeout(finish, 4200);
     });
   },
 
@@ -1524,6 +1652,11 @@ const UI = {
           // 环境幸运加成（Clover）/ 两次伤害的间隔（Glass）：0 = 没有这一项
           luck: st.luck || 0,
           interval: st.interval || 0,
+          // 附注行（官方 Petal/Attribute/ExtraDropChance）：目前只有【传奇】幸运草有这一项。
+          // 文案与格式都取自官方语言包（含 <c> 颜色标签，I18N.t 会剥掉标签，颜色由 tooltip 定）。
+          perkText: (st.extraDrop > 0)
+            ? I18N.tf('Petal/Attribute/ExtraDropChance', { '0:perc': Math.round(st.extraDrop) })
+            : null,
           // 回血增幅（Basil）：0 = 没有这一项，整行不显示
           healBonus: st.healBonus || 0,
           // Soil（泥土）：花朵生命上限（颜色同 Health）+ 额外半径（颜色同 Max Mob Rarity）

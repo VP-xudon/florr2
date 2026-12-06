@@ -121,14 +121,19 @@ const AdminModal = {
               <label>${I18N.t('UI/Account/Admin/Xp')}<input class="amodal-xp" type="number" min="0" value="0"></label>
               <button class="acc-btn sm amodal-save" type="button">${I18N.t('UI/Account/Admin/Save')}</button>
             </div>
+            <div class="amodal-adminsrc"></div>
             <div class="acc-grid">
-              <button class="acc-btn sm amodal-toggleadmin" type="button"></button>
               <button class="acc-btn sm danger amodal-del" type="button">${I18N.t('UI/Account/Admin/Delete')}</button>
             </div>
+            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/LinkTitle')}</div>
+            <div class="amodal-linkstate"></div>
             <div class="acc-grid">
-              <input class="amodal-pass" type="password" maxlength="128"
-                     placeholder="${I18N.t('UI/Account/Admin/ResetPass')}">
-              <button class="acc-btn sm amodal-resetpass" type="button">${I18N.t('UI/Account/Admin/Reset')}</button>
+              <input class="amodal-linkinput" type="text" maxlength="200"
+                     placeholder="${I18N.t('UI/Account/Admin/LinkPlaceholder')}">
+              <button class="acc-btn sm amodal-rebind" type="button">${I18N.t('UI/Account/Admin/Rebind')}</button>
+            </div>
+            <div class="acc-grid">
+              <button class="acc-btn sm danger amodal-unbind" type="button">${I18N.t('UI/Account/Admin/Unbind')}</button>
             </div>
             <div class="amodal-colhead">${I18N.t('UI/Account/Admin/BanTitle')}</div>
             <div class="amodal-banstatus"></div>
@@ -193,8 +198,9 @@ const AdminModal = {
     inst.el = {
       name: q('.amodal-name'), id: q('.amodal-id'), kind: q('.amodal-kind'), online: q('.amodal-online'),
       lv: q('.amodal-lv'), xp: q('.amodal-xp'),
-      save: q('.amodal-save'), toggleAdmin: q('.amodal-toggleadmin'),
-      pass: q('.amodal-pass'), resetPass: q('.amodal-resetpass'), del: q('.amodal-del'),
+      save: q('.amodal-save'), adminSrc: q('.amodal-adminsrc'),
+      linkState: q('.amodal-linkstate'), linkInput: q('.amodal-linkinput'),
+      rebind: q('.amodal-rebind'), unbind: q('.amodal-unbind'), del: q('.amodal-del'),
       msg: q('.amodal-msg'),
       banStatus: q('.amodal-banstatus'),
       banAmount: q('.amodal-banamount'), banUnit: q('.amodal-banunit'),
@@ -213,8 +219,8 @@ const AdminModal = {
     // 输入时就地预览联动：改等级清零经验、改经验反推等级，保存前就能看到结果
     inst.el.lv.addEventListener('change', () => this._previewLevelXp(inst, 'lv'));
     inst.el.xp.addEventListener('change', () => this._previewLevelXp(inst, 'xp'));
-    inst.el.toggleAdmin.addEventListener('click', () => this._toggleAdmin(inst));
-    inst.el.resetPass.addEventListener('click', () => this._resetPass(inst));
+    inst.el.rebind.addEventListener('click', () => this._rebind(inst));
+    inst.el.unbind.addEventListener('click', () => this._unbind(inst));
     inst.el.del.addEventListener('click', () => this._remove(inst));
     inst.el.clearBag.addEventListener('click', () => this._clearBag(inst));
     inst.el.banApply.addEventListener('click', () => this._applyBan(inst));
@@ -261,12 +267,49 @@ const AdminModal = {
     e.online.className = 'amodal-online' + (inst.online ? ' on' : '');
     e.lv.value = a.level;
     e.xp.value = a.xp;
-    e.toggleAdmin.textContent = a.isAdmin
-      ? I18N.t('UI/Account/Admin/RevokeAdmin') : I18N.t('UI/Account/Admin/MakeAdmin');
+    // 权限只由 config.json 的 adminIds 决定，界面上不给开关，只把事实写出来
+    e.adminSrc.textContent = I18N.tf('UI/Account/Admin/AdminFromConfig',
+      { 0: (a.isAdmin ? I18N.t('UI/Account/Admin/IsAdmin') : I18N.t('UI/Account/Admin/NotAdmin')) });
     this._renderBag(inst);
     this._renderAll(inst);
+    this._renderLink(inst);
     this._renderBan(inst);
     this._renderIp(inst);
+  },
+
+  // ---------------- 微软账号绑定 ----------------
+  // 官方口径没有密码，所以这个账户归谁全靠绑定。管理端要能换绑/解绑：
+  // 老库里只有密码没有绑定的孤儿账户、以及玩家换微软账号，都走这两个按钮。
+  _renderLink(inst) {
+    const e = inst.el;
+    const links = (inst.acc && inst.acc.links) || [];
+    const ms = links.find((l) => l && l.provider === 'microsoft') || null;
+    e.linkState.textContent = ms
+      ? I18N.tf('UI/Account/Admin/LinkBound', { 0: ms.email || ms.subject })
+      : I18N.t('UI/Account/Admin/LinkNone');
+    e.linkState.className = 'amodal-linkstate' + (ms ? ' on' : '');
+    e.unbind.disabled = !ms;
+    if (ms && !e.linkInput.value) e.linkInput.value = ms.email || ms.subject || '';
+  },
+
+  async _rebind(inst) {
+    const v = (inst.el.linkInput.value || '').trim();
+    if (!v) return;
+    const r = await Account.adminRebind(inst.id, v);
+    if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
+    inst.acc = r.account || inst.acc;
+    this._fill(inst);
+    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+  },
+
+  async _unbind(inst) {
+    if (!window.confirm(I18N.tf('UI/Account/Admin/ConfirmUnbind', { 0: inst.acc.name }))) return;
+    const r = await Account.adminUnbind(inst.id);
+    if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
+    inst.acc = r.account || inst.acc;
+    inst.el.linkInput.value = '';
+    this._fill(inst);
+    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
   },
 
   // ---------------- IP 封禁 ----------------
@@ -636,24 +679,6 @@ const AdminModal = {
     inst.el.xp.value = r.account.xp;
     this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
     if (typeof AccountUI !== 'undefined') AccountUI.refreshList();
-  },
-
-  async _toggleAdmin(inst) {
-    const r = await Account.adminUpdate(inst.id, { isAdmin: !inst.acc.isAdmin });
-    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
-    inst.acc.isAdmin = r.account.isAdmin;
-    inst.el.toggleAdmin.textContent = r.account.isAdmin
-      ? I18N.t('UI/Account/Admin/RevokeAdmin') : I18N.t('UI/Account/Admin/MakeAdmin');
-    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
-    if (typeof AccountUI !== 'undefined') AccountUI.refreshList();
-  },
-
-  async _resetPass(inst) {
-    const p = inst.el.pass.value || '';
-    const r = await Account.adminUpdate(inst.id, { password: p });
-    if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
-    inst.el.pass.value = '';
-    this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
   },
 
   // 清空整个背包（不可撤销，所以先 confirm）

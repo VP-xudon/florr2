@@ -72,6 +72,11 @@ Object.assign(UI, {
             rows.push({ label: ps.label, value: ps.value, labelColor: MOB_POISON_COLOR });
           }
         } else {
+          // 【花瓣的行序 = 官方卡面】：先伤害、再耐久（幸运草官方截图：伤害 / 耐久 / 幸运值）。
+          if (t.dmg > 0) rows.push({ label: statLabel('Petal/Attribute/Damage', 'Damage:'), value: t.dmg, labelColor: STAT_LABEL_COLORS.damage });
+          if (t.maxDamage > 0) {
+            rows.push({ label: statLabel('UI/Petal/MaxDamageLabel', 'Max Damage:'), value: t.maxDamage, labelColor: STAT_LABEL_COLORS.damage });
+          }
           if (t.hp > 0) rows.push({ label: statLabel('Petal/Attribute/Health', 'Health:'), value: t.hp, labelColor: STAT_LABEL_COLORS.health });
           // Flower Health（Soil）：装备时给花朵加的生命上限；标签色【与 Health 完全相同】
           if (t.flowerHp > 0) {
@@ -80,10 +85,6 @@ Object.assign(UI, {
               value: t.flowerHp,
               labelColor: STAT_LABEL_COLORS.health
             });
-          }
-          if (t.dmg > 0) rows.push({ label: statLabel('Petal/Attribute/Damage', 'Damage:'), value: t.dmg, labelColor: STAT_LABEL_COLORS.damage });
-          if (t.maxDamage > 0) {
-            rows.push({ label: statLabel('UI/Petal/MaxDamageLabel', 'Max Damage:'), value: t.maxDamage, labelColor: STAT_LABEL_COLORS.damage });
           }
           if (t.heal > 0) rows.push({ label: statLabel('Petal/Attribute/Heal', 'Heal:'), value: t.heal + (t.healPerSec ? '/s' : ''), labelColor: STAT_LABEL_COLORS.heal });
           // Healing Bonus（Basil）：回血增幅百分比；标签色【与 Heal 属性完全相同】
@@ -230,6 +231,12 @@ Object.assign(UI, {
         const drops = (t.mob && t.drops) ? t.drops : [];
         const CS = 59.4, CGAP = 8, PCT_H = 23, DROP_GAP = 12;   // 参考空间尺寸（绘制时整体 × S）
         const lastStat = statY.length ? statY[statY.length - 1] : descBottom;
+        // ---- 附注行（官方 Petal/Attribute/ExtraDropChance）----
+        // 它不是"标签: 数值"行，而是一整句金色说明（传奇幸运草的 1% 额外掉落），
+        // 位置和数值行同一栏、贴在最后一行下面。文本由调用方按 i18n 准备好放进 t.perkText。
+        const perk = t.perkText || null;
+        const perkY = perk ? lastStat + 34 : 0;
+        const tailY = perk ? perkY : lastStat;
         const dropTop = lastStat + 32;
         const dropRowH = CS + PCT_H + DROP_GAP;
         if (drops.length) {
@@ -240,9 +247,10 @@ Object.assign(UI, {
           W = Math.max(W, PADX * 2 + wMax);
         }
         // 高度：有掉落物 -> 末尾掉落行之后；否则数值行之后
-        const H = (drops.length ? dropTop + (drops.length - 1) * dropRowH + CS + PCT_H : lastStat) + 16;
+        // 高度：有掉落物 -> 末尾掉落行之后；否则数值行（或附注行）之后
+        const H = (drops.length ? dropTop + (drops.length - 1) * dropRowH + CS + PCT_H : tailY) + 16;
         return { W, H, RH, PADX, LH, ICON, lines, titleY, reloadY, rarityY, descTop, rows, statY, W_ALL, STAT_GAP,
-          xpTxt, drops, dropTop, dropRowH, CS, CGAP, STACK_ICON,
+          xpTxt, drops, dropTop, dropRowH, CS, CGAP, STACK_ICON, perk, perkY,
           FS_TITLE, FS_RELOAD, FS_RAR, FS_DESC, FS_STAT };
       },
 
@@ -464,6 +472,11 @@ Object.assign(UI, {
           text(row.label, bx, ty, L.FS_STAT, L.W_ALL, row.labelColor || '#ffffff');
           text(typeof row.value === 'number' ? fmtNum(row.value) : String(row.value),
             bx + lw + gapPx, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffffff');
+        }
+        // 附注行（官方 Petal/Attribute/ExtraDropChance）：整句金色说明，
+        // 与数值行同栏、贴在数值行下方 —— 传奇幸运草的"1% 概率额外掉落"就是这一行。
+        if (L.perk) {
+          text(L.perk, bx, y + L.perkY * S, L.FS_STAT, L.W_ALL, '#f2c14e');
         }
         // 掉落物：每种花瓣一行（紧接在数值行下方），行内是该花瓣的各掉落稀有度；
         // 卡面 = 与背包卡完全同一条绘制管线（缩放 0.8 倍），概率标在卡面正下方。

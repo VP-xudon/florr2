@@ -256,6 +256,21 @@ StatusFX.register('poison', {
   text: (e) => (typeof fmtNum === 'function') ? fmtNum(Math.round(e.value || 0)) : String(Math.round(e.value || 0))
 });
 
+// ---- 内置效果：命中减速（所有花瓣打中生物都给这一层）----
+// 官方口径：花瓣打中生物，生物【变慢】，不被击退（见 sim/constants.js 的
+// MOB_SLOW_ON_HIT_MUL / MOB_SLOW_ON_HIT_TICKS）。数值只有一档、不可叠加，
+// 同一数值的层只刷新时长 —— 贴着一直打 = 一直保持减速，不会越叠越狠。
+StatusFX.register('slowed', {
+  nameKey: 'Status/Slowed/Name',
+  shortKey: 'Status/Slowed/Short',
+  color: '#7ec8ff',
+  bandColor: '#cfeaff',
+  glyph: '↓',
+  speedMul: MOB_SLOW_ON_HIT_MUL,
+  numeric: true,
+  text: () => '-' + Math.round((1 - MOB_SLOW_ON_HIT_MUL) * 100) + '%'
+});
+
 // ---- 内置效果：减疗（Dandelion）----
 // value = 被减少的治疗比例（0..1）；每一层独立计时 30s，聚合时【相加】并封顶 100%。
 // 图标 = unusual 淡黄底上的减号；条带略浅，右侧显示当前减免比例（-20% / -40% …）。
