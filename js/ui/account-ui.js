@@ -47,15 +47,11 @@ const AccountUI = {
         </button>
       </div>
       <div class="set-tabs" id="accTabs">
-        <button class="set-tab on" data-tab="login" id="accTabLogin">${I18N.t('UI/Account/Tab/Login')}</button>
-        <button class="set-tab" data-tab="register" id="accTabRegister">${I18N.t('UI/Account/Tab/Register')}</button>
-        <button class="set-tab hidden" data-tab="account" id="accTabAccount">${I18N.t('UI/Account/Tab/Account')}</button>
+        <button class="set-tab on" data-tab="account" id="accTabAccount">${I18N.t('UI/Account/Tab/Account')}</button>
         <button class="set-tab hidden" data-tab="admin" id="accTabAdmin">${I18N.t('UI/Account/Tab/Admin')}</button>
       </div>
       <div class="win-body">
-        <div class="set-panel" data-panel="login" id="accPanelLogin"></div>
-        <div class="set-panel hidden" data-panel="register" id="accPanelRegister"></div>
-        <div class="set-panel hidden" data-panel="account" id="accPanelAccount"></div>
+        <div class="set-panel" data-panel="account" id="accPanelAccount"></div>
         <div class="set-panel hidden" data-panel="admin" id="accPanelAdmin"></div>
       </div>`;
     root.appendChild(win);
@@ -63,9 +59,7 @@ const AccountUI = {
     const $ = (id) => win.querySelector('#' + id);
     this.refs = {
       win, tabs: $('accTabs'),
-      tabLogin: $('accTabLogin'), tabRegister: $('accTabRegister'),
       tabAccount: $('accTabAccount'), tabAdmin: $('accTabAdmin'),
-      login: $('accPanelLogin'), register: $('accPanelRegister'),
       account: $('accPanelAccount'), admin: $('accPanelAdmin'),
       close: $('accClose'),
     };
@@ -81,8 +75,14 @@ const AccountUI = {
     if (UI && UI._windowTable) {
       UI._windowTable().account = { el: () => this.refs.win, onOpen: () => this._render() };
     }
-    Account.onChange(() => { if (!this.refs.win.classList.contains('hidden')) this._render(); });
+    Account.onChange(() => {
+      // 身份一变就重新问一次"该不该取名"：绑定是整页跳转回来的，
+      // 回来后第一次 /api/auth 就带着 links，这一行就是把官方取名画面弹出来的地方。
+      if (typeof NameScreen !== 'undefined') NameScreen.check(Account.me);
+      if (!this.refs.win.classList.contains('hidden')) this._render();
+    });
     this._render();
+    if (typeof NameScreen !== 'undefined') NameScreen.check(Account.me);
   },
 
   toggle() {
@@ -108,24 +108,15 @@ const AccountUI = {
   // ---------------- 渲染 ----------------
   _render() {
     if (!this.refs) return;
-    const me = Account.me;
-    const logged = !!(me && me.kind === 'user');
     const admin = Account.isAdmin();
     const r = this.refs;
 
-    // 登录后"登录/注册"两栏直接消失；管理员多出"数据库"。
-    r.tabLogin.classList.toggle('hidden', logged);
-    r.tabRegister.classList.toggle('hidden', logged);
-    r.tabAccount.classList.toggle('hidden', !logged);
+    // 官方口径：只有一栏「账户」（游客 / 已绑定都在这），管理员多出「数据库」。
     r.tabAdmin.classList.toggle('hidden', !admin);
-    const shown = [r.tabLogin, r.tabRegister, r.tabAccount, r.tabAdmin]
-      .filter((t) => !t.classList.contains('hidden'));
-    // 只剩一栏时不画标签栏（一个孤零零的按钮没有意义）
+    const shown = [r.tabAccount, r.tabAdmin].filter((t) => !t.classList.contains('hidden'));
     r.tabs.classList.toggle('hidden', shown.length <= 1);
 
-    if (logged) this._renderAccount();
-    else { this._renderLogin(); this._renderRegister(); }
-    if (logged) r.register.innerHTML = '';
+    this._renderAccount();
     if (admin) this._renderAdmin();
     else r.admin.innerHTML = '';
 
@@ -136,23 +127,28 @@ const AccountUI = {
     }
   },
 
-  // 已登录：身份卡 + 退登。这是登录后唯一的内容，不再与登录表单并列。
+  // 账户面板（游客与已绑定共用）：身份卡 + 改名 + 微软账号绑定。
+  // 官方口径：不登录也能玩，存档跟着这台浏览器；想要跨设备才去绑一个第三方账号。
   _renderAccount() {
     const box = this.refs.account;
     const me = Account.me;
     box.textContent = '';
     if (!me) return;
+    const links = Array.isArray(me.links) ? me.links : [];
+    const ms = links.find((l) => l && l.provider === 'microsoft') || null;
+    const bound = !!ms;
 
+    // ---- 身份卡：绑定了就是绑定信息，没绑定就是游客 ----
     const card = document.createElement('div');
-    card.className = 'acc-card';
+    card.className = 'acc-card' + (bound ? '' : ' guest');
     const check = document.createElement('div');
     check.className = 'acc-check';
-    check.textContent = '✓';
+    check.textContent = bound ? '✓' : '?';
     const main = document.createElement('div');
     main.className = 'acc-main';
     const nm = document.createElement('div');
     nm.className = 'acc-name';
-    nm.textContent = me.name;
+    nm.textContent = me.name || '';
     const meta = document.createElement('div');
     meta.className = 'acc-meta';
     meta.textContent = I18N.t('UI/Account/Id') + ' ' + me.id
@@ -171,87 +167,95 @@ const AccountUI = {
 
     const note = document.createElement('div');
     note.className = 'set-note';
-    note.textContent = I18N.t('UI/Account/Logged/Note');
+    note.textContent = bound
+      ? I18N.tf('UI/Account/Bound/Note', { 0: ms.email || ms.name || ms.subject })
+      : I18N.t('UI/Account/Guest/Note');
     box.appendChild(note);
 
-    const out = document.createElement('button');
-    out.className = 'acc-btn danger';
-    out.id = 'accLogout';
-    out.textContent = I18N.t('UI/Account/Logout');
-    out.addEventListener('click', () => this._logout());
-    box.appendChild(out);
+    // ---- 改名（官方口径：随时能改，不唯一） ----
+    box.appendChild(this._renameBlock());
 
-    const note2 = document.createElement('div');
-    note2.className = 'set-note';
-    note2.textContent = I18N.t('UI/Account/LogoutNote');
-    box.appendChild(note2);
-
-    const msg = document.createElement('div');
-    msg.className = 'acc-msg';
-    msg.id = 'accLoginMsg';
-    box.appendChild(msg);
-  },
-
-  // 游客：提示 + 登录表单
-  _renderLogin() {
-    const box = this.refs.login;
-    box.textContent = '';
-
-    const g = document.createElement('div');
-    g.className = 'acc-guest';
-    g.innerHTML = '<b>' + I18N.t('UI/Account/Guest/Title') + '</b><br>'
-      + '<span>' + I18N.t('UI/Account/Guest/Note') + '</span>';
-    box.appendChild(g);
-
-    box.appendChild(this._field(I18N.t('UI/Account/Name'), 'accLoginName', 'text', 16));
-    box.appendChild(this._field(I18N.t('UI/Account/Password'), 'accLoginPass', 'password', 128));
-
-    const btn = document.createElement('button');
-    btn.className = 'acc-btn';
-    btn.id = 'accLoginBtn';
-    btn.textContent = I18N.t('UI/Account/Login/Btn');
-    btn.addEventListener('click', () => this._login());
-    box.appendChild(btn);
-
-    const msg = document.createElement('div');
-    msg.className = 'acc-msg';
-    msg.id = 'accLoginMsg';
-    box.appendChild(msg);
-
-    // 回车直接提交
-    const onKey = (e) => { if (e.key === 'Enter') { e.preventDefault(); this._login(); } };
-    box.querySelector('#accLoginName').addEventListener('keydown', onKey);
-    box.querySelector('#accLoginPass').addEventListener('keydown', onKey);
-  },
-
-  _renderRegister() {
-    const box = this.refs.register;
-    box.textContent = '';
-    // 玩家名输入框做大一号：这是"取名"这件事本身的分量
-    box.appendChild(this._field(I18N.t('UI/Account/Name'), 'accRegName', 'text', 16, true));
-    const warn = document.createElement('div');
-    warn.className = 'acc-warn';
-    warn.textContent = I18N.t('UI/Account/NameLock');
-    box.appendChild(warn);
-    box.appendChild(this._field(I18N.t('UI/Account/Password'), 'accRegPass', 'password', 128));
-    box.appendChild(this._field(I18N.t('UI/Account/Password2'), 'accRegPass2', 'password', 128));
-
-    const btn = document.createElement('button');
-    btn.className = 'acc-btn';
-    btn.id = 'accRegBtn';
-    btn.textContent = I18N.t('UI/Account/Register/Btn');
-    btn.addEventListener('click', () => this._register());
-    box.appendChild(btn);
-
-    const msg = document.createElement('div');
-    msg.className = 'acc-msg';
-    msg.id = 'accRegMsg';
-    box.appendChild(msg);
-
-    const onKey = (e) => { if (e.key === 'Enter') { e.preventDefault(); this._register(); } };
-    for (const id of ['accRegName', 'accRegPass', 'accRegPass2']) {
-      box.querySelector('#' + id).addEventListener('keydown', onKey);
+    // ---- 微软账号：未绑定 -> 绑定按钮；已绑定 -> 什么都不给（玩家不能自己解绑）----
+    // 解绑只有管理端能做（/api/admin/unbind）：绑定是长期关系，自己解绑等于随手丢存档入口。
+    const msBox = document.createElement('div');
+    msBox.className = 'acc-ms';
+    if (!bound) {
+      const b = document.createElement('button');
+      b.className = 'acc-btn ms';
+      b.id = 'accBindMs';
+      b.textContent = I18N.t('UI/Account/Ms/Bind');
+      b.disabled = !(me.msEnabled !== false);
+      b.addEventListener('click', () => this._bindMicrosoft());
+      msBox.appendChild(b);
+      // 只写事实：按钮本身就说明了要干什么，不再补一句解释（配了 OAuth 就什么都不写）
+      if (me.msEnabled === false) {
+        const n = document.createElement('div');
+        n.className = 'set-note';
+        n.textContent = I18N.t('UI/Account/Ms/Disabled');
+        msBox.appendChild(n);
+      }
     }
+    const msMsg = document.createElement('div');
+    msMsg.className = 'acc-msg';
+    msMsg.id = 'accMsMsg';
+    msBox.appendChild(msMsg);
+    box.appendChild(msBox);
+
+    // ---- 登出其它设备（键被偷 / 借出去的机器忘了退） ----
+    if (bound) {
+      const outAll = document.createElement('button');
+      outAll.className = 'acc-btn';
+      outAll.id = 'accLogoutAll';
+      outAll.textContent = I18N.t('UI/Account/LogoutOthers');
+      outAll.addEventListener('click', () => this._logoutOthers());
+      box.appendChild(outAll);
+    }
+
+    const msg = document.createElement('div');
+    msg.className = 'acc-msg';
+    msg.id = 'accLoginMsg';
+    box.appendChild(msg);
+  },
+
+  // 绑定 = 整页跳到微软授权页（回来后页面自己 /api/auth 就能看到新身份）
+  _bindMicrosoft() {
+    try { localStorage.setItem('florr_ms_pending', '1'); } catch (e) { /* 隐私模式：忽略 */ }
+    try { location.href = Account.bindUrl(); } catch (e) { this._msg('accMsMsg', String(e && e.message || e), 'err'); }
+  },
+
+  async _logoutOthers() {
+    if (this._busy) return;
+    this._busySet(true);
+    this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
+    const r = await Account.logoutOthers();
+    this._busySet(false);
+    if (!r.ok) { this._msg('accLoginMsg', Account.errorText(r.error), 'err'); return; }
+    this._msg('accLoginMsg', I18N.tf('UI/Account/LogoutOthers/Done', { 0: r.removed || 0 }), 'ok');
+  },
+
+  // 名字区块（官方口径）：
+  //   · 游客【不能改名】—— 名字是系统发的 Guest #1234，这里只放一行说明；
+  //   · 绑定之后弹官方取名画面（js/ui/name-screen.js）取一次，取完永久锁死；
+  //   · 已锁 -> 只显示一行"名字永久"。
+  _renameBlock() {
+    const me = Account.me;
+    const rn = document.createElement('div');
+    rn.className = 'acc-rename';
+    // 名字已定死：什么都不写（玩家不需要被解释，界面越干净越好）
+    if (me && me.nameLocked) return rn;
+    const bound = !!(me && me.links && me.links.length);
+    // 游客：什么都不写（连输入框都不给；服务端也会回 403 name_guest_locked）
+    if (!bound) return rn;
+    // 已绑定但还没取名：官方画面没弹出来/被关掉过，这里留一个入口
+    const btn = document.createElement('button');
+    btn.className = 'acc-btn';
+    btn.id = 'accRenameBtn';
+    btn.textContent = I18N.t('UI/Account/Rename/Btn');
+    btn.addEventListener('click', () => {
+      if (typeof NameScreen !== 'undefined') { UI.setWindow('account', false); NameScreen.show(); }
+    });
+    rn.appendChild(btn);
+    return rn;
   },
 
   _field(label, id, type, maxLen, big) {
@@ -284,46 +288,14 @@ const AccountUI = {
   },
 
   // ---------------- 动作 ----------------
-  async _login() {
-    if (this._busy) return;
-    const name = (this.refs.win.querySelector('#accLoginName').value || '').trim();
-    const pass = this.refs.win.querySelector('#accLoginPass').value || '';
-    if (!name || !pass) { this._msg('accLoginMsg', Account.errorText('bad_login'), 'err'); return; }
-    this._busySet(true);
-    this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
-    const r = await Account.login(name, pass);
-    this._busySet(false);
-    if (!r.ok) { this._msg('accLoginMsg', Account.errorText(r.error), 'err'); return; }
-    this._msg('accLoginMsg', I18N.t('UI/Account/Reconnect'), 'ok');
-    setTimeout(() => this._backToStart(), 400);
-  },
-
-  async _register() {
-    if (this._busy) return;
-    const name = (this.refs.win.querySelector('#accRegName').value || '').trim();
-    const p1 = this.refs.win.querySelector('#accRegPass').value || '';
-    const p2 = this.refs.win.querySelector('#accRegPass2').value || '';
-    if (name.length < 2 || name.length > 16) { this._msg('accRegMsg', Account.errorText('name_len'), 'err'); return; }
-    if (p1.length < 8) { this._msg('accRegMsg', Account.errorText('pass_len'), 'err'); return; }
-    if (p1 !== p2) { this._msg('accRegMsg', Account.errorText('pass_mismatch'), 'err'); return; }
-    this._busySet(true);
-    this._msg('accRegMsg', I18N.t('UI/Account/Busy'));
-    const r = await Account.register(name, p1, p2);
-    this._busySet(false);
-    if (!r.ok) { this._msg('accRegMsg', Account.errorText(r.error), 'err'); return; }
-    this._msg('accRegMsg', I18N.t('UI/Account/Reconnect'), 'ok');
-    setTimeout(() => this._backToStart(), 400);
-  },
-
-  async _logout() {
+  async _logoutOthers() {
     if (this._busy) return;
     this._busySet(true);
     this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
-    const r = await Account.logout();
+    const r = await Account.logoutOthers();
     this._busySet(false);
     if (!r.ok) { this._msg('accLoginMsg', Account.errorText(r.error), 'err'); return; }
-    this._msg('accLoginMsg', I18N.t('UI/Account/Reconnect'), 'ok');
-    setTimeout(() => this._backToStart(), 400);
+    this._msg('accLoginMsg', I18N.tf('UI/Account/LogoutOthers/Done', { 0: r.removed || 0 }), 'ok');
   },
 
   // 身份变了 -> 不刷新页面：退回准备页重新 Connecting / Ready，服务端会按新账户重建会话与背包。

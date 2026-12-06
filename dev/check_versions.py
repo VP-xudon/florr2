@@ -314,14 +314,23 @@ def check_git() -> None:
         ).stdout
     except Exception:
         return
+    # 只有【index.html 真的引用了的】js/css 才需要 bump ?v=。
+    # server.js / server/*.js 这类 Node 端文件也在仓库根下、也是 .js，但它们从不被页面加载，
+    # 以前会把它们算进来 -> 每次只改服务端都误报一条 warning。
+    html = read(ROOT / "index.html")
+    referenced = set()
+    for m in re.finditer(r'(?:src|href)="([^"]+?)(?:\?v=[^"]*)?"', html):
+        p = m.group(1)
+        if p.endswith((".js", ".css")):
+            referenced.add(p)
     changed = []
     for line in out.splitlines():
         path = line[3:].strip().strip('"')
         if path.endswith((".js", ".css")) and not path.startswith("dev/"):
-            if path != "index.html":
+            if path != "index.html" and path in referenced:
                 changed.append(path)
     if changed and "index.html" not in out:
-        warn("有 js/css 改动但 index.html 未改动，确认是否漏 bump ?v=")
+        warn("有页面引用的 js/css 改动但 index.html 未改动，确认是否漏 bump ?v=: " + ", ".join(changed))
 
 
 def main() -> int:

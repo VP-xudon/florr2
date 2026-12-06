@@ -65,8 +65,10 @@ node server.js 8080
 **这串密码只显示一次。** 忘了用：
 
 ```bash
-node server.js --reset-admin-pass                  # 随机生成一串新的（打印 + 复制剪贴板）
-node server.js --reset-admin-pass '新的强密码'      # 指定新密码（至少 8 位）
+# 微软登录的凭据放 config.json（不进 git），模板见 config.example.json：
+cp config.example.json config.json   # 然后填 ms.clientId / ms.clientSecret / adminIds
+node server.js 8090                  # 启动日志会打印读到的配置文件与 Azure 要登记的 Redirect URI
+# 账号体系没有密码；换管理员 = 改 config.json 的 adminIds（账户号，改完立刻生效，不用重启）
 ```
 
 ## 4. systemd（推荐）

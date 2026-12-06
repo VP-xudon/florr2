@@ -78,12 +78,15 @@ body {
 #dexBtn { width: 45.36px; height: 45.36px; }
 /* 设置按钮：与图鉴同级；内联 SVG 便于单独转动中间齿轮 */
 #setBtn { width: 45.36px; height: 45.36px; }
-/* 退出服务器按钮：与其它顶部按钮同尺寸同间距，里面的 ✕ 取边长的 0.5 */
+/* 退出服务器按钮：比设置/图鉴小一档（27.22 = 45.36 × 0.6），图标整颗铺满按钮 */
 #quitBtn {
-  width: 45.36px; height: 45.36px; display: flex; align-items: center; justify-content: center;
+  width: 27.22px; height: 27.22px; margin-left: 6px; display: none; align-items: center; justify-content: center;
   order: 99;      /* 账户按钮是运行时 append 进来的，靠 order 保证退出永远在最右 */
 }
-#quitBtn img { width: 50%; height: 50%; display: block; pointer-events: none; }
+/* 只在【真正进入游戏后】出现：Game.joinServer 加 .on，returnToStartScreen 去掉。 */
+#quitBtn.on { display: flex; }
+/* 图标铺满按钮：btn-close.svg 本身就是红底圆角方块加白叉，再缩到 50% 会变成一粒小点。 */
+#quitBtn img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .setbtn-svg { width: 100%; height: 100%; display: block; }
 /* 只有中间那个白色齿轮转：外框与底板保持不动 */
 #setBtn .gear { transform-box: view-box; transform-origin: 50% 50%; }
@@ -470,6 +473,14 @@ body {
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-size: 10.4px; font-weight: 700; line-height: 1.35;
   color: #fff; -webkit-text-stroke: 1.4px #000; paint-order: stroke fill;
 }
+.set-credits a {
+  color: #8ad1ff; text-decoration: none; cursor: pointer;
+  user-select: none; -webkit-user-select: none;
+  transition: color .12s ease;
+}
+.set-credits a:visited { color: #8ad1ff; }
+.set-credits a:hover { color: #c8ebff; text-decoration: underline; }
+.set-credits a:active { color: #ffffff; }
 .set-credits {
   padding: 18px 0; text-align: center;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-size: 13px; font-weight: 800; line-height: 1.9;
@@ -543,7 +554,8 @@ body {
 /* 背包内部卡牌 = 原 0.8 倍 */
 .bag-grid { display: grid; grid-template-columns: repeat(auto-fill, 44.544px); gap: 5.76px; justify-items: center; }  /* 卡牌×1.2，居中对齐 */
 .cardcell { display: flex; align-items: center; justify-content: center; }  /* 让卡牌在cell内完全居中 */
-.cardcell .card { width: 44.544px; height: 44.544px; }  /* 背包卡牌 = 37.12×1.2 */
+/* 背包卡牌尺寸交给格子（格子随窗口自适应，一行固定 5 张） */
+.cardcell .card { width: 100%; height: 100%; }
 .rar-divider { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
 .rar-line { flex: 1; height: 2.4px; border-radius: 1.5px; }   /* 分割线宽度0.6倍 = 4×0.6 */
 .rar-name {
@@ -555,15 +567,20 @@ body {
    用 flex-wrap + 容器最大宽度 = 5 张的宽度来"限行"，
    这样不足 5 张的那一行仍然是【整行居中】，不会像固定网格那样靠左对齐。
    原来 gap 7.2px + cell 55.68px（两侧各 5.57px 空白）在 272px 窗口里只能排 4 张。 */
-.rar-grid {
-  display: flex; flex-wrap: wrap; gap: 3px; justify-content: center;
-  max-width: 247px; margin-left: auto; margin-right: auto;   /* 5×47 + 4×3 = 247 */
+/* 背包格子：固定【一行 5 张】（grid 定列数，不靠 flex 换行猜宽度）。
+   格子宽度随窗口自适应，窗口又随页面尺寸走（见 #inventory.window）。 */.rar-grid {
+  display: grid; grid-template-columns: repeat(5, var(--bag-cell)); justify-content: center;   /* 一行固定 5 张，列宽 = 装备栏卡槽尺寸 */
+  gap: 2px; justify-items: stretch;   /* 卡与卡之间留 2px 缝隙（再小就糊成一片） */
+  margin-left: auto; margin-right: auto;
 }
-/* 背包窗口略加宽，5 张卡刚好放得下（内宽 248px）。 */
-#inventory.window { width: 288px; }
-/* cell 只要比卡牌大一点点即可：原来的 55.68 两侧各留 5.57px 空白，
-   再加上 7.2px 的 grid gap，一行只能排 4 张且看着很散。 */
-.cardcell { position: relative; width: 47px; height: 47px; border-radius: 10px; cursor: pointer; }
+/* 背包窗口【随页面大小自适应】：宽随视口缩放；高度最多 70vh，超出滚轮。 */
+#inventory.window {
+  --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9 */
+  width: calc(var(--bag-cell) * 5 + 8px + 40px + 10px);   /* 一行 5 张 + 4×2 缝 + 内边距 32 + 边框 8 + 滚动条 10 */
+  max-height: 70vh;
+}
+/* 格子 = grid 列宽（一行固定 5 张），卡牌再贴满格子 —— 窗口放大/缩小，卡片同比跟着变。 */
+.cardcell { position: relative; width: var(--bag-cell); height: var(--bag-cell); border-radius: 10px; cursor: pointer; }   /* 仓库格子 = 主槽尺寸，卡面贴满 */
 
 /* 拖拽幽灵 / 飞入动画 */
 .flyghost {
@@ -649,61 +666,68 @@ body {
 /* 标题：Ubuntu 800 纯白 + 纯黑描边（与卡牌/名牌同款漫画字） */
 #connectTitle {
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 66px; line-height: 1;
-  color: #fff; -webkit-text-stroke: 3px #000; paint-order: stroke fill;
-  letter-spacing: .5px;
+  color: #fff; -webkit-text-stroke: 5px #000; paint-order: stroke fill;
+  /* 字间距收紧（原 .5px） */
+  letter-spacing: -1.5px;
 }
 /* 舞台：Connecting 与「名字 + Ready」叠在同一块固定尺寸区域里，
    互相替换时整体不会跳位（两个子元素都绝对定位居中）。 */
+/* 舞台：Connecting 与按钮组叠在同一块固定区域里，互相替换时整体不跳位。
+   高度按【最大的那种状态】给（按钮 + 说明），否则展开时会往下顶标题。 */
 #connectStage {
-  position: relative; width: min(560px, 92vw); height: 88px;
+  position: relative; width: min(560px, 92vw); min-height: 88px;
   display: flex; align-items: center; justify-content: center;
 }
 #connectText {
   position: absolute; left: 50%; top: 50%;
   transform: translate(-50%, -50%);
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 52px;
-  color: #fff; -webkit-text-stroke: 2px #000; paint-order: stroke fill;
+  color: #fff; -webkit-text-stroke: 4px #000; paint-order: stroke fill;
   transition: transform .28s cubic-bezier(.5, 0, .9, .4), opacity .28s ease;
 }
 #connectText.shrink { transform: translate(-50%, -50%) scale(.15); opacity: 0; }
 #connectText.hidden, #connectBtn.hidden, #connectReady.hidden { display: none; }
+/* 按钮组：竖排、等宽、居中（官方 florr 的准备页就是这个形状）。 */
 #connectReady {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center; gap: 20px;
-}
-/* 玩家名：白色 + 黑描边，和 Ready 按钮并排（Guest #0038  Ready）
-   margin:0 + 同一行 flex 居中 = 两者文字中心线严格对齐（按钮带 margin-top 会整体下沉）。 */
-#connectName {
-  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 24px; line-height: 1;
-  color: #fff; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
-  white-space: nowrap; margin: 0;
-}
-/* Ready：小号绿钮，文字在左、右侧一个深绿右向箭头（带硬阴影）。
-   margin:0 必须写 —— .death-continue 自带 margin-top:20px，会把按钮压到玩家名下面去。 */
-#connectBtn {
-  display: inline-flex; align-items: center; gap: 8px;
-  margin: 0; padding: 6px 12px 6px 16px;
-  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800;
-  font-size: 17px; line-height: 1;
-  color: #fff; -webkit-text-stroke: 1px #06341d; paint-order: stroke fill;
-  background: #2fc47a; border: 3px solid #1a8a52; border-radius: 6px; cursor: pointer;
-  box-shadow: 0 3px 0 #14663c;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
   animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both;
-  transition: transform .15s ease, background .15s ease;
 }
-/* 右侧箭头：用纯色边框拼的三角形，深绿 + 投影，不用渐变 */
-#connectBtn i {
+.connect-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: 212px; padding: 8px 12px; white-space: nowrap;
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 15px; line-height: 1;
+  color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
+  border-radius: 4px; cursor: pointer;
+  transition: filter .12s ease, transform .12s ease;
+}
+.connect-btn:hover { filter: brightness(1.08); }
+.connect-btn:active { transform: scale(.97); }
+.connect-btn:focus { outline: none; }
+.connect-btn img { width: 16px; height: 16px; display: block; }
+/* 以游客身份游玩：绿（与游戏里的 Ready 同一族颜色），右侧一个深绿三角 */
+.connect-btn.guest { background: #2fc47a; border: 3px solid #1a8a52; box-shadow: 0 3px 0 #14663c; }
+.connect-btn.guest i {
   display: block; width: 0; height: 0;
-  border-left: 13px solid #16794a;
-  border-top: 8px solid transparent;
-  border-bottom: 8px solid transparent;
+  border-left: 11px solid #16794a;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
   filter: drop-shadow(2px 1px 0 rgba(0, 0, 0, .22));
 }
-#connectBtn:hover { background: #45d68d; transform: scale(1.06); }
-#connectBtn:active { transform: scale(.96); }
-/* 按钮由代码自动 focus（为了回车能直接点），浏览器默认的焦点环是白+黑双色描边，
-   会把参考图那种干净的绿钮糊掉一圈，这里去掉；它是页面上唯一的操作，不靠焦点环辨识。 */
-#connectBtn:focus { outline: none; }
+/* Microsoft 登录：微软品牌蓝（纯色，不用渐变） */
+.connect-btn.ms { background: #0078d4; border: 3px solid #005a9e; box-shadow: 0 3px 0 #004377; }
+.connect-btn.hidden { display: none; }
+/* 说明：把官方的两行提示压成一行（我们额外带上「当前是本机游客名」这条信息） */
+.connect-note {
+  margin-top: 6px; max-width: 260px; text-align: center;
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.45;
+  color: #fff; -webkit-text-stroke: 1.6px #000; paint-order: stroke fill;
+}
+/* 说明文字（#connectName 这个 id 沿用，内容由 _refreshConnectName 写） */
+#connectName { white-space: normal; margin: 0; }
+/* Ready / 游客按钮的样式统一在 .connect-btn 里（见上），这里只保留一个细节：
+   第一个按钮自动 focus（回车直接进游戏），浏览器默认焦点环会糊掉描边，去掉。 */
+#connectBtn { animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both; }
+/* 玩家名那个旧元素现在改成说明文字（.connect-note），排版见上 */
 @keyframes connect-btn-in {
   0% { transform: scale(.15); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
@@ -1016,6 +1040,17 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* 表单 */
 .acc-field { display: flex; flex-direction: column; gap: 4px; font: 700 12px/1.2 'Ubuntu', sans-serif; color: #fff; }
+/* 改密码区块：三行输入 + 按钮，整体与身份卡/退登按钮留出间距（.set-panel 是 flex 列） */
+.acc-pw { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
+/* 改名区块：一行输入 + 一个按钮（官方口径随时可改，所以放在身份卡下面最顺手的位置） */
+.acc-rename { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
+/* 微软账号区块：绑定/解绑按钮 + 说明，与改名区块之间留一条分隔 */
+.acc-ms { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
+.acc-btn.ms { background: #dbe9f7; }
+/* 管理端：微软账号绑定状态一行（未绑定=灰、已绑定=浅绿） */
+.amodal-linkstate { font: 700 12px/1.4 'Ubuntu', sans-serif; color: #ffd9d9; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill; }
+.amodal-linkstate.on { color: #b8f39a; }
+.acc-card.guest .acc-check { background: #6b4a4a; }
 .acc-field input {
   font: 600 14px/1.2 'Ubuntu', sans-serif; padding: 7px 9px; border-radius: 4px;
   border: 2px solid #6f2b2b; background: #fdfdfd; color: #2b2b2b;

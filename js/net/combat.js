@@ -15,27 +15,8 @@ sysCombat(dt) {
   }
 },
 
-// 花瓣 vs 生物【实体分离】的"生物一侧"：生物被推出花瓣轮廓。
-//   · 反质量份额：花瓣越重，生物让得越多（与实体推挤 physicsPush 同一套权重）；
-//   · 保留 PETAL_CONTACT_SKIN 的穿透量：推成"刚好相切"下一 tick 判不到接触，
-//     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
-//   · 单帧位移封顶 16px：一发把巨型生物"弹开半张屏"是错的，其余的下一帧继续；
-//   · 被刚性粘合的链节不动：它们的位置每步末尾由 _solveChains 按轨迹重摆，
-//     推了会被立刻覆盖，只会产生"被推开又拉回"的高频抖动。
-_separateMobFromPetal(m, b, hit) {
-  if (!m || !hit || hit.depth <= PETAL_CONTACT_SKIN) return;
-  // 没有碰撞箱的花瓣（Glass）：生物不被它推开（花瓣一侧同样跳过，见 Player._separatePetalFromMobs）
-  if (b.card && b.card.type && b.card.type.noPush) return;
-  if (m._chainLocked) return;
-  const invP = 1 / (b.weight || 1);
-  const invM = 1 / (m.weight || 1);
-  const shareM = invM / ((invP + invM) || 1);
-  // 落位型实体（Wax）是不可推动的障碍：单帧分离上限提高到 40px，
-  // 低于生物单帧位移时会靠持续挤压穿过去。
-  const cap = b.anchor ? 40 : 16;
-  const push = Math.min((hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareM, cap);
-  if (push > 0) { m.x -= hit.nx * push; m.y -= hit.ny * push; }
-},
+// 花瓣 vs 生物【不做实体分离】：花瓣穿过生物，两边都不位移（官方口径）。
+// 唯一位移在 PetalFX.onHit —— 花瓣往生物中心嵌一点；生物完全不受力，只被减速。
 
 // src = 伤害来源（缺省 = 玩家）。仇恨是按"谁打的"记账的：花瓣/花朵本体的伤害就是玩家，
 // 但召唤物打敌人时来源是那只召唤物、敌人打召唤物时来源是那只敌人 ——
@@ -130,6 +111,15 @@ _rollDrops(m, from, ownerId) {
   const mobId = (m.type.id != null ? m.type.id : m.name);
   const magician = !!(from && from.magician);
   let got = (typeof rollMobDrops === 'function') ? (rollMobDrops(mobId, m.rarity, magician) || []) : [];
+  // Clover 特殊机制：传奇及以上 1% 概率「多掷一份掉落」（官方 Wiki 的 Luck 状态）。
+  // 按同一张掉落表再掷一次，结果直接并进本次掉落 —— 玩家看到的就是"这一下掉了两份"。
+  // Clover 特殊机制：数据里的 extraDrop（%）= 多掷一份掉落的概率。
+  // 目前只有【传奇】幸运草有这一项，所以这里不写稀有度名字，只看数据。
+  const perk = this._cloverExtraDropChance ? this._cloverExtraDropChance(from) : 0;
+  if (perk > 0 && Math.random() < perk) {
+    const extra = (typeof rollMobDrops === 'function') ? (rollMobDrops(mobId, m.rarity, magician) || []) : [];
+    if (extra.length) got = got.concat(extra);
+  }
   // 超长蜈蚣的隐藏掉落：与普通掉落并存，独立掷骰
   if (m.chainLong && typeof CHAIN_LONG_DROPS !== 'undefined') {
     const art = (typeof petalArtOf === 'function') ? petalArtOf('basic') : null;
@@ -482,13 +472,12 @@ _combatTickFor(p) {
       // 【仅】作用于生物击退，钳在 [KB_DISPARITY_MIN, KB_DISPARITY_MAX]；
       // 实体之间的推动 / 位移分离不走这里，按反质量自然分配，【不设上限】。
       const kbBoost = clamp(Math.sqrt(wP / wM), KB_DISPARITY_MIN, KB_DISPARITY_MAX);
-      // ---- ① 物理分离（"生物一侧"）：生物被推出花瓣轮廓 ----
-      // 花瓣一侧的分离在 Player._separatePetalFromMobs 里做（两端同源），
-      // 这里只动生物（生物只有服务端能动）。两边加起来 = 完整的一对多体碰撞。
-      // 带 shape 的花瓣（Wax）的碰撞统一由 physicsTick 的物理段处理，
-      // 这里只分离普通花瓣（战斗系统的接触分离）—— 一个实体只进一套体系。
-      // 没有碰撞箱的花瓣（Glass）：穿透生物，不做位置分离
-      if (!pt.noPush && !b.shape) this._separateMobFromPetal(m, b, hit);
+      // ---- ① 物理分离：花瓣【穿过】生物，谁都不推 ----
+      // 官方口径：花瓣是"攻击判定"，不是实体障碍。打中生物时既不把生物推开，
+      // 花瓣也不会被顶出去。旧实现两边各推一半（生物一侧在这里、花瓣一侧在
+      // Player._separatePetalFromMobs），表现就是"生物被花瓣钉在原地一卡一卡"。
+      // 接触期间唯一位移是 PetalFX.onHit 里"花瓣往生物中心嵌一点"（PETAL_EMBED_*）。
+      // 落位型实体（Wax）的碰撞统一由 physicsTick 的物理段处理，不走这里。
       // ---- ② 接触传能（撞上去那一下的击退 / 揉搓），所有花瓣同一套 ----
       // 不传递击退的花瓣（Glass）：跳过传能
       if (!pt.noKnockback) {

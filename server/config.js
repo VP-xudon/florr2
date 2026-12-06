@@ -1,0 +1,136 @@
+// server/config.js — 本地配置文件（不放敏感值进代码、也不进 git）
+//
+// 用法：仓库根目录放一个 config.json（或 --config <path> / FLORR_CONFIG 指定）。
+//   {
+//     "ms": {
+//       "clientId":     "Azure 应用的客户端 ID",
+//       "clientSecret": "证书和密码里那个【值】",
+//       "tenant":       "common",
+//       "publicUrl":    "https://你的域名"
+//     },
+//     "adminIds": [1, 9022],
+//     "trustProxy": false
+//   }
+//
+// adminIds = 【账户号】名单（就是玩家账户面板里那个 #1234，也就是这台浏览器里的 key
+// 绑定的账户行）。管理员只认这一个来源：不看微软邮箱、也没有 --admin-subject 之类的参数。
+// 改完不用重启：createAdminIds() 每次按文件 mtime 重读（提权要能立刻生效）。
+//
+// 文件不存在不算错误（纯游客/单机照样能跑）；JSON 语法错误直接报出来，别静默降级 ——
+// 那种"我明明配了却没生效"的排查成本远高于一次启动失败。
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULT_FILE = 'config.json';
+
+function pickStr(v) {
+  return (typeof v === 'string') ? v.trim() : '';
+}
+
+function pickList(v) {
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
+  if (typeof v === 'string') return v.split(',').map((x) => x.trim()).filter(Boolean);
+  return [];
+}
+
+// 账户号名单：数组或 "1,9022" 都认；非正整数一律丢掉（拼错不会变成"人人都是管理员"）
+function pickIds(v) {
+  const list = Array.isArray(v) ? v
+    : (typeof v === 'string' || typeof v === 'number') ? String(v).split(/[,\s]+/) : [];
+  const out = [];
+  for (const x of list) {
+    const n = parseInt(String(x).trim(), 10);
+    if (isFinite(n) && n > 0 && out.indexOf(n) < 0) out.push(n);
+  }
+  return out;
+}
+
+// 真正要读的文件路径（显式 --config / FLORR_CONFIG > 根目录 config.json）
+function configPath(opts) {
+  const o = opts || {};
+  const root = o.root || path.resolve(__dirname, '..');
+  const explicit = pickStr(o.file) || pickStr(process.env.FLORR_CONFIG);
+  return explicit ? path.resolve(root, explicit) : path.join(root, DEFAULT_FILE);
+}
+
+// 读取配置。返回规范化后的对象；任何字段缺失都回退到空值（调用方再决定要不要禁用某功能）。
+function loadConfig(opts) {
+  const o = opts || {};
+  const explicit = pickStr(o.file) || pickStr(process.env.FLORR_CONFIG);
+  const file = configPath(o);
+
+  const out = {
+    file: null,            // 真正读到的路径（没读到就是 null）
+    ms: { clientId: '', clientSecret: '', tenant: '', publicUrl: '' },
+    adminIds: [],          // 管理员账户号（唯一判定来源）
+    trustProxy: null,      // null = 文件里没写，交给调用方的默认值
+  };
+
+  let raw = null;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      if (explicit) {
+        // 显式指定了却读不到：这是配置错误，不能当成"没配"
+        throw new Error('配置文件不存在：' + file);
+      }
+      return out;
+    }
+    throw e;
+  }
+
+  let cfg;
+  try {
+    cfg = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch (e) {
+    throw new Error('配置文件 JSON 解析失败：' + file + '（' + (e && e.message) + '）');
+  }
+  if (!cfg || typeof cfg !== 'object') throw new Error('配置文件顶层必须是对象：' + file);
+
+  out.file = file;
+  const ms = (cfg.ms && typeof cfg.ms === 'object') ? cfg.ms : {};
+  out.ms.clientId = pickStr(ms.clientId);
+  out.ms.clientSecret = pickStr(ms.clientSecret);
+  out.ms.tenant = pickStr(ms.tenant) || 'common';
+  // redirect_uri 用哪个根地址：ms.publicUrl 或顶层 publicUrl 都认
+  out.ms.publicUrl = pickStr(ms.publicUrl) || pickStr(cfg.publicUrl);
+  // 管理员账户号：顶层 adminIds 是正写法，ms.adminIds / admins 只是兼容旧写法
+  out.adminIds = pickIds(cfg.adminIds != null ? cfg.adminIds
+    : (ms.adminIds != null ? ms.adminIds : cfg.admins));
+  if (typeof cfg.trustProxy === 'boolean') out.trustProxy = cfg.trustProxy;
+  // 只认已知字段：多写的键忽略（防止拼错字段名却以为生效了）
+  return out;
+}
+
+// 管理员名单的活视图：返回 () => Set<账户号>，每次调用最多一次 statSync。
+// · 文件不存在 = 空名单（不抛：运行中删掉 config.json 不该炸服务）
+// · 解析失败 = 保留上一份可用名单（否则一个逗号就能把全服管理员当场摘掉）
+function createAdminIds(opts) {
+  let sig = null;
+  let set = new Set();
+  return function adminIds() {
+    const file = configPath(opts);
+    let st = null;
+    try {
+      st = fs.statSync(file);
+    } catch (e) {
+      sig = null;
+      set = new Set();
+      return set;
+    }
+    const now = st.mtimeMs + ':' + st.size;
+    if (now !== sig) {
+      try {
+        const next = new Set(loadConfig(opts).adminIds);
+        sig = now;
+        set = next;
+      } catch (e) { /* 语法错误：这份名单继续用，等文件下次变动再试 */ }
+    }
+    return set;
+  };
+}
+
+module.exports = { loadConfig, createAdminIds, DEFAULT_FILE };

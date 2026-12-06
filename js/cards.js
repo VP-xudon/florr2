@@ -217,14 +217,17 @@ const CardRenderer = (function () {
   //   5 个（Ultra+） -> 围成一圈，【尖端朝向中心】
   // 半径 r（单位 D = 单体直径）。相邻实例的中心距 = 2·r·sin(π/n)：
   //   n=3 -> 1.732r      n=5 -> 1.176r
-  // 调疏密只改这里的 r（卡面与实体共用此表，一处同时生效）：
-  //   · Mythic 3 个：三者都朝右、互相咬合较深，需要比 5 个更大的半径才看得出"空心"；
-  //     实测 0.68 仍显挤 -> 取 0.88（中心距 ≈1.52D）。
-  //   · Ultra+ 5 个：尖端向心会互相错开，0.95（中心距 ≈1.12D）为"刚好不碰"的量级。
-  //   觉得松/紧就按上面的公式反推 r 即可：想要的间距 ÷ 系数 = r。
+  // 【卡面】用 r；【实装（世界里的站位）】用 entity 里那一份 —— 用户口径：
+  // 图标保持原样，只有玩家身上那一簇要缩到原半径的一半。
+  //   卡面 3 个 0.88 / 5 个 0.95  ->  实装 0.44 / 0.475。
   const STINGER_LAYOUTS = {
     3: formRing(3, 0.88, 1, 0, false),
-    5: formRing(5, 0.95, 1, -Math.PI / 2, true)
+    5: formRing(5, 0.95, 1, -Math.PI / 2, true),
+    // entity 可以按【实例数】索引（也兼容老写法：直接给一个数组 = 3 个时的站位）
+    entity: {
+      3: formRing(3, 0.44, 1, 0, false),
+      5: formRing(5, 0.475, 1, -Math.PI / 2, true)
+    }
   };
   // Peas：4 个绿色小球（单个小球才是实体），排布是【菱形】（上/右/下/左），并非 2×2 网格。
   // 形状完全由原 44.svg 实测复现（tools/analyze_petals.py 量的原始四球素材）：
@@ -253,27 +256,71 @@ const CardRenderer = (function () {
   const ORANGE_LAYOUTS = {
     3: evenlyRotated(formRing(3, 0.58 / Math.sqrt(3), 0.72 * 1.3, -Math.PI / 2, false))
   };
-  // Dandelion：实体是【Light 型】（每体各占一个轨道位，不锁阵型），
-  // 但卡面要求"白色绒球朝里" —— 所以它的卡面布局是一个【函数】：
-  // 入参 = PetalFX.artTip 给出的头部朝向 tip（已在素材实测方位上做 +3π/4 校正），
-  // 实例 i 在环上角度 a，则 rot = a + π - tip。
-  // （实体侧是 orientOutward：白色绒球朝外，两边刚好相反，同一份 tip 驱动。）
+  // Dandelion：实体是【Light 型】（每体各占一个轨道位，不锁阵型），卡面走【官方口径】。
+  // 下面每个数都是从官方卡面逐像素量出来的（wiki 的神话/究极/超级/永恒四张 180px 卡）：
+  //   · 每颗绒球按【原大】画（k = 1）：神话卡单颗绒球直径 51px，与普通卡 53px 基本同大，
+  //     之前那种把每颗缩到 0.62 的写法是错的（用户口径：蒲公英图标不对）。
+  //   · n 颗排在同一个环上，环半径 = 0.5 × 绒球直径：2 颗时两圈正好相切，
+  //     3 颗时相邻两圈交叠 0.13D（实测圆心距 45px / 圈径 51px）。
+  //   · 方位角从【正右】起算：a = i·2π/n（不是正上）。
+  //   · 朝向 = a + π/2 - π/n —— 官方值：2 颗时等于 a（右 0°／左 180°，两条茎一上一下穿过簇心），
+  //     3 颗时等于 a + 30°（实测 -87.5°／+31.7°／+146.4°，误差 3° 以内）。
+  // 环半径的单位是「单体直径 D」，而 cards.js 里的 D = 【素材内容宽】（含茎那一段），
+  // 所以先把绒球自己的直径（#cfcfcf 包围盒）换算到同一个 D，再乘 0.5。
+  // 整簇还要对准【绒球中心】而不是素材内容中心 —— 内容中心被茎拽偏了 0.05D／0.21D。
+  const DANDELION_SVG_ID = 15;
+  // 【只用 _bbParts】每条 path 的包围盒都是【素材局部坐标】（不含外层 g 的 translate），
+  // 而 _bb 是根 svg 坐标（已含 translate）—— 两者混用会整体偏 1.175／11.76。
+  // 内容包围盒因此也由 parts 的并集现算，保证和绒球中心同一个坐标系。
+  function dandelionRing() {
+    const parts = _bbParts[DANDELION_SVG_ID];
+    let d = 0, rcx = 0, rcy = 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    if (parts) {
+      for (const p of parts) {
+        if (p.x < x0) x0 = p.x;
+        if (p.y < y0) y0 = p.y;
+        if (p.x + p.w > x1) x1 = p.x + p.w;
+        if (p.y + p.h > y1) y1 = p.y + p.h;
+        if ((p.fill || '') === '#cfcfcf') {
+          d = Math.max(d, p.w, p.h);
+          rcx = p.x + p.w / 2; rcy = p.y + p.h / 2;
+        }
+      }
+    }
+    const w = x1 - x0, h = y1 - y0;
+    // 素材还没量完（首帧）：先用实测兜底值，量完自动换成精确值
+    if (!(d > 0) || !(w > 0) || !isFinite(w)) return { r: 0.464, ox: 0.036, oy: 0.143 };
+    return {
+      r: 0.5 * d / w,
+      ox: (rcx - (x0 + w / 2)) / w,
+      oy: (rcy - (y0 + h / 2)) / w
+    };
+  }
   function dandelionCardLayout(n) {
-    return (tip) => {
-      const t0 = tip || 0;
+    return () => {
+      const g = dandelionRing();
       const step = TAU / n;
-      const r = (n === 2) ? 0.42 : 0.52;      // 环半径（单位 = 单体直径 D），紧凑略重合
       const out = [];
       for (let i = 0; i < n; i++) {
-        const a = -Math.PI / 2 + i * step;
-        out.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, k: 1, rot: a + Math.PI - t0 });
+        const a = i * step;
+        const rot = a + Math.PI / 2 - Math.PI / n;
+        // 朝向 rot 是绕【素材框中心】转的，而绒球本身在框内偏了 (ox, oy)，
+        // 所以让「转过之后的绒球」落在环上：画点 = 目标点 - R(rot)·(ox, oy)。
+        const cs = Math.cos(rot), sn = Math.sin(rot);
+        out.push({
+          x: Math.cos(a) * g.r - (g.ox * cs - g.oy * sn),
+          y: Math.sin(a) * g.r - (g.ox * sn + g.oy * cs),
+          k: 1,
+          rot
+        });
       }
       return out;
     };
   }
   const DANDELION_LAYOUTS = { 2: dandelionCardLayout(2), 3: dandelionCardLayout(3) };
   // 阵型型花瓣的布局总表：slug -> { 实体数: 布局 }。新增此类花瓣只需在这里加一项。
-  // 值可以是布局数组，也可以是 (tip) => 布局 的函数（届时按素材朝向现算）。
+  // 值可以是布局数组，也可以是 () => 布局 的函数（绘制时现算，可读素材实测尺寸）。
   const FORMATION_LAYOUTS = {
     stinger: STINGER_LAYOUTS, peas: PEAS_LAYOUTS, orange: ORANGE_LAYOUTS,
     dandelion: DANDELION_LAYOUTS
@@ -312,15 +359,28 @@ const CardRenderer = (function () {
     return LIGHT_LAYOUTS[n] || null;
   }
 
+  // 阵型表里的【实装站位】。两种写法都支持：
+  //   · 老写法（Orange）：entity 直接是数组，只在实例数 3 时生效；
+  //   · 新写法（Stinger）：entity 是按实例数索引的表 { 3: [...], 5: [...] }。
+  // 没登记 entity 的阵型 = 实装与卡面共用同一份站位（默认行为不变）。
+  function entityLayoutOf(tab, n) {
+    if (!tab) return null;
+    const e = tab.entity;
+    if (!e) return null;
+    if (Array.isArray(e)) return (n === 3) ? e : null;
+    return e[n] || null;
+  }
+
   function entityFormationLayout(svgId, rarity) {
     const type = (typeof getPetal === 'function') ? getPetal(svgId) : null;
     const n = lightSubCount(type, rarity);
     const tab = type && type.formation ? FORMATION_LAYOUTS[type.slug] : null;
+    const entLay = entityLayoutOf(tab, n);
     if (type && type.formationAutoRotate) {
-      const layout = (tab && tab.entity && n === 3) ? tab.entity : multiLayout(svgId, rarity);
+      const layout = entLay || multiLayout(svgId, rarity);
       return layout ? evenlyRotated(layout.map((part) => ({ ...part, k: 1 }))) : null;
     }
-    return tab && tab.entity && n === 3 ? tab.entity : multiLayout(svgId, rarity);
+    return entLay || multiLayout(svgId, rarity);
   }
 
   // 单个 Light 的直径占素材绘制矩形【宽】的比例：用实测 bbox / 统一窗口宽反推，
@@ -799,7 +859,11 @@ const CardRenderer = (function () {
             const D = lightDRatio(st.svg, false) * dw;    // 单个 Light 的像素直径
             drawMulti(ctx, im, dw, dh, D, ox + dw / 2, oy + dh / 2, 0, 1, null, lay, st.svg);
           } else {
-            ctx.drawImage(im, ox, oy, dw, dh);
+            // 注册项整张接管卡面时（幸运草：叶子数随稀有度变）不画底层素材，
+            // 只走下面的 artOverlay —— 否则底图那固定三片叶子会从新画的叶子缝里露出来。
+            const skipArt = (typeof PetalFX !== 'undefined' && PetalFX.skipsSprite)
+              ? PetalFX.skipsSprite(st.svg) : false;
+            if (!skipArt) ctx.drawImage(im, ox, oy, dw, dh);
             // 可动部件（如 Third Eye 的眼珠）：与世界里同一套引擎钩子。
             // box = 画出的矩形 + 它覆盖的素材窗口 —— 注册项据此把"素材坐标"精确换算成像素，
             // 所以卡面和世界（窗口比例完全不同）能画出同一个大小/位置的眼珠。

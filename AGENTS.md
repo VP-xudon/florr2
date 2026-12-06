@@ -37,7 +37,7 @@
     （例：3 秒一圈 = `PETAL_SELF_TURN_TICKS = 75`；0.5s = 13 ticks；5s = 125 ticks）。
   · 只有参与物理积分（`dt` 是秒）的那一刻才 `* TICK_DT` 换算，且必须就地注明。
   · 新增计时器请直接数 tick（每 step `+1`），不要再累加 `dt`。
-  · `SNAP_HZ` / `SNAP_DT` 是 `TICK_HZ` / `TICK_DT` 的**别名**（同一个 tick，不是第二种单位）。
+  · `SNAP_HZ` / `SNAP_DT` = 【下行快照】的节奏：`SNAP_HZ = TICK_HZ / SNAP_EVERY_TICKS`（默认 2 -> 12.5Hz）。模拟仍是 tick，快照只是每 N 个 tick 发一份；不要再单独发明第二套时间单位。
   · 唯一例外：`NET_LOST_MS` / `NET_FORCE_MS` / `NET_GIVEUP_MS` 是【墙钟】超时
     （判断"多久没收到网络包"），必须用毫秒 —— 它们不在模拟时间轴上。
 - 【硬规则：不预处理素材】运行时**直接读原始格式**，禁止再生成任何中间 `.json` / `.js`：  · 地图 = `assets/static/maps/garden.tmj`（`loadGardenData` 在浏览器/服务端各自解析，
@@ -71,11 +71,15 @@ python -m http.server 8000
 
 - **账户数据库**：首次 `node server.js` 会问数据库路径（支持相对 / 绝对 / `files://`；
   明确拒绝 `http(s)://`），自动建表并创建 id=1 的 `Admin`；密码只打印一次并复制到系统剪贴板。
-  参数：`--db <path>`、`--admin-pass <p>`、`--reset-admin-pass <p>`、`--backup-at 02:30`、
-  `--backup-keep 14`、`--no-restart`。每天北京时间 02:30 `VACUUM INTO` 备份后自重启
+  参数：`--db <path>`、`--config <path>`、`--ms-client-id` / `--ms-client-secret` / `--ms-tenant`、
+  `--oauth-dev`、`--public-url`、`--trust-proxy`、
+  `--backup-at 02:30`、`--backup-keep 14`、`--no-restart`。**账号体系没有密码**（官方口径：绑定第三方账号），
+  `--admin-pass` / `--reset-admin-pass` 已废弃（传了只打一条提示）。
+  **凭据放 `config.json`（`server/config.js` 读，已在 `.gitignore` 里）**，代码里不写死任何 secret；
+  优先级：命令行 > 环境变量 `FLORR_*` > `config.json` > 空（空 = 微软登录不启用）。模板见 `config.example.json`。每天北京时间 02:30 `VACUUM INTO` 备份后自重启
   （进程管理器下自动关闭自重启）。数据文件与备份在 `data/`（`.gitignore` 已排除）。
   纯静态托管（`python -m http.server`）没有账户体系：不出账户按钮，视为有管理员权限的测试游客。
-- **换身份不刷新页面**：登录 / 注册 / 退登成功后调 `Game.returnToStartScreen()` 退回准备页，
+- **换身份不刷新页面**：账号变化（绑定 / 解绑 / 改名 / 被踢）后调 `Game.returnToStartScreen()` 退回准备页，
   重新 Connecting → Ready 用新身份入服（`AccountUI._backToStart`）。权限与调试模式由
   `Game.applyAccountRuntime()` 当场重算（启动与换身份共用这一处）。
 
@@ -133,14 +137,17 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/net/client.js` | `Net` 接口、`LocalNet`、`WebSocketNet`（连接失败回退本地） |
 | `js/net/account.js` | `AccountSystem` mixin：账户摘要 + 存档灌入会话、`serializeSession`、脏标记、`isAdminSess` 唯一权限闸门 |
 | `js/account.js` | 浏览器端 `Account`：key 生成/持久化、`/api/*` 调用、离线判定、错误文案 |
-| `js/ui/account-ui.js` | 左上角齿轮按钮 + 账户窗口（登录/注册/身份卡/管理列表） |
+| `js/ui/account-ui.js` | 左上角齿轮按钮 + 账户窗口（身份卡 / 名字状态 / 绑定或解绑微软账号 / 管理列表） |
+| `js/ui/name-screen.js` | 官方「这朵漂亮的小花叫什么」取名整屏：绑定微软账号之后弹一次，取完永久锁死；游客不弹 |
 | `js/ui/admin-modal.js` | 管理端「玩家详情」大弹窗：账户信息 + 封禁 + 可视化背包编辑（点/Shift/拖动），独立于窗口互斥 |
 | `js/ui/ban-screen.js` | 封禁整屏提示：马卡龙红底 + Ubuntu 白字黑描边 + 年/月/天/时/分/秒倒计时，到期自动解禁 |
-| `server/db.js` | `AccountStore`（`node:sqlite`）：表结构、key 绑定、游客号段、注册/登录、存档、封禁字段、备份 |
-| `server/api.js` | `AccountApi`：`/api/auth|register|login|logout|admin/*`（含 `admin/ban|unban`），限流、锁号、管理员鉴权 |
+| `server/db.js` | `AccountStore`（`node:sqlite`）：表结构、key 绑定、游客号段、微软账号绑定（`oauth_links`）、存档、封禁字段、备份 |
+| `server/api.js` | `AccountApi`：`/api/auth|rename|unbind|logout|ms/*|admin/*`（含 `admin/ban|unban`），限流、管理员鉴权（`isAdminId`：只看账户号，来源是 config.json 的 `adminIds`） |
+| `server/oauth.js` | 微软 OAuth（授权码 + PKCE）：`startUrl` / `exchange` / id_token 校验（iss/aud/exp + JWKS）；`--oauth-dev` 走本站模拟授权页 |
+| `server/config.js` | 本机配置读取（`config.json` / `--config` / `FLORR_CONFIG`）：微软 client id、secret、tenant、publicUrl、管理员账户号 `adminIds`（`createAdminIds()` 按 mtime 热读）、trustProxy |
 | `server/geo.js` | 按请求头的国家码做访问限制（美国及其领地、巴西），命中返回 451 法律声明页 |
 | `server/macaron-page.js` | 地区限制页 / IP 封禁页共用的整页模板（马卡龙红 + 白字黑描边 + 多语言文案） |
-| `server.js` | Node 服务端：静态托管 + WebSocket + `vm` 加载同一套模拟模块，60Hz 世界 / 25Hz 快照，多会话，账户库与每日备份 |
+| `server.js` | Node 服务端：静态托管 + WebSocket + `vm` 加载同一套模拟模块，60Hz 世界 / 12.5Hz 快照，多会话，账户库与每日备份 |
 | `js/chat.js` | 聊天频道、漂浮消息、指令解析与本地实现 |
 | `js/game.js` | `Game`：主循环、输入、相机、渲染、快照镜像、事件、拾取、小地图 |
 | `dev/check_versions.py` | 静态检查：引用、重名、i18n、版本号、跨文件契约 |
@@ -169,7 +176,7 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 → sim/constants.js → sim/exit.js → mob-fx.js → render/render-util.js
 → sim/physics.js → sim/mob-shape.js → sim/player.js → sim/mob.js → sim/drops.js → render/fx.js
 → net/protocol.js → net/server.js → net/client.js
-→ chat.js → ui/touch.js → ui/debug-screen.js → ui/account-ui.js → ui/admin-modal.js
+→ chat.js → ui/touch.js → ui/debug-screen.js → ui/name-screen.js → ui/account-ui.js → ui/admin-modal.js
 → ui/bossbar.js → ui/transition.js
 → game.js → main.js
 ```
@@ -313,17 +320,25 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 
 | 面 | 规则 |
 |---|---|
-| 身份 | 浏览器 32 字节随机 key，库里只存 `sha256`；`auth_keys` 是唯一事实源 |
-| 密码 | scrypt + 独立盐 + `timingSafeEqual`，最短 8 位（只约束"设置新密码"） |
+| 身份 | 浏览器 32 字节随机 key，库里只存 `sha256`；`auth_keys` 是唯一事实源。**没有密码**：身份只有两个来源 —— 这台浏览器的 key，或绑定的微软账号（`oauth_links.subject` = 微软 `oid`） |
+| 绑定 | 绑定/登录只走 `GET /api/ms/start` → 微软授权页 → `GET /api/ms/callback`。`state` 是 HMAC 签名串（含 key，10 分钟有效），PKCE 走 S256；id_token 校验 `iss`/`aud`/`exp` 与 JWKS 签名 |
 | 会话 | 重连要过两关：账户一致 **+** `resumeToken`（`joined.rt`，每次入服轮换） |
-| 撞库 | 名字连续失败 5 次锁 15 分钟；同 IP 连续失败 20 次也锁 |
-| 洪泛 | 每连接令牌桶 120/s（突发 240）；聊天 8 条/10s、正文 ≤200 字 |
-| 改包 | 血量上限钳 1000；移动方向模长钳 1；装备必须对得上 `taken` 台账 |
+| 名字 | **官方口径：只在绑定微软账号之后取一次，取完永久**。游客改名一律 `403 name_guest_locked`（名字是系统发的 `Guest #1234`）；绑定之后 `rename` 成功即写 `name_locked=1`，之后 `403 name_locked`。规则照官方取名画面：`3~13` 字符、只允许字母数字与 `-_`、至少 3 个字母数字、不能连续 `-_`（`server/db.js` 的 `validateName`）。唯一出口是管理端 `/api/admin/update` 的 `name` / `nameLocked`（非 #1 的管理员也可以，属于客服操作） |
+| 换绑 | 管理端 `/api/admin/rebind {id, subject|邮箱}`（先解旧绑定再绑新的；目标 subject 已被别的账户占用时 `409 link_taken`，不做存档合并）、`/api/admin/unbind {id}` |
+| 管理员 | 唯一判定来源 = `config.json` 的 `adminIds`（**账户号**，就是玩家面板里的 `#1234`，也就是那台浏览器 key 绑定的账户行）。不看微软 email / oid / 名字；`#1` 恒为管理员。`createAdminIds()` 按文件 mtime 热读，改完不用重启；`_admin()` 每次现判（不读库里的旧 `is_admin`），摘要里的 `is_admin` 由 `_syncAdmin()` 双向对齐 |
+| 撞库 | **不再有密码，也就没有撞库锁**。`/api/*` 走每 IP 令牌桶（`maxAuth`/5 分钟，90 次），封禁 IP 在 OAuth 入口同样拦 |
+| 来源 | `ipOf()` **默认不信 `x-forwarded-for`**（只用 socket 地址）；部署在可信反代后面时加 `--trust-proxy` 才读 |
+| 洪泛 | 每连接令牌桶 120/s（突发 240）；聊天 8 条/10s、正文 ≤200 字；每 IP 最多 4 条 WS 连接（`MAX_CONN_PER_IP`） |
+| 改包 | **血量上限由服务端算**（`baseMaxHp + soilHp`，`?hp=N` 只在单机生效）；移动方向模长钳 1；装备必须对得上 `taken` 台账 |
 | 跨站 | `/api/*` 只收 `application/json` 且校验 `Origin`；WS 握手校验 `Origin` |
 | XSS | 聊天正文一律 `textContent`；CSP 只允许同源脚本 + Google Fonts |
 | 泄露 | 静态托管黑名单见 6.2；`securityHeaders()` 给所有静态响应加 CSP/`nosniff`/`DENY` |
 
-回归：`node dev/_test_security.js`（27 项，含"库能被下载"这类致命项）。
+回归：`node dev/_test_security.js`（71 项：静态文件黑名单、CSP、Content-Type、Origin、resume 凭证、
+凭空造卡、rev 冲突、XFF 伪造、登录/注册接口已删除、微软绑定→换设备登录→接回同一存档、
+管理员只看 config.json 的 adminIds（账户号，热读）、解绑、游客不能改名、绑定后取名一次即锁死、取名规则、管理员换绑/解绑、封禁审计）。
+测试用 `--oauth-dev` 跑本站的模拟授权页，
+不联外网。
 - **背包与合成是服务端权威**：`LocalServer.inventory`（`type.key|rarity -> 数量`）是唯一库存，
   客户端 `UI._gc` 只是回执镜像（由 `_applyInventory` 整体覆盖）。所有增减都走
   `net.request('inv', {op, key, n})` → `invRequest`，它核实数量、算完结果后回传**整份**新背包。
@@ -336,15 +351,17 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   所以背包和合成列表都不会提前显示结果；点结果卡（`takeResult`）或被下一拨/卸下"替下"时
   才真正计入 inventory。目标由 `craftTargetOf` 从材料稀有度推导，概率取 `data.js` 的 `CRAFT_CHANCE`。
   入服（`Game.joinServer`）后拉一次背包镜像；Loading 与准备页阶段不建会话。
-- 快照频率 `SNAP_HZ = 25`，`LocalNet.step` 按 `SNAP_DT` 累加并保留余量后下发。
+- 快照频率 `SNAP_HZ = 12.5`（`SNAP_EVERY_TICKS = 2`，见 `js/sim/constants.js`），`LocalNet.step` 按 `SNAP_DT` 累加并保留余量后下发。
 - 快照内容（按会话 `snapshot(dt, sessId)`）：`player`、`petals`（本会话，按 `petalNetKey` 定位）、
   `players`（其他玩家及其花瓣）、`ents`、`webs`、`projectiles`。
   `players[]` 除位置/血量/装备/花瓣外还带表现字段：`facing`、`hurtT`、`deathRot`、`invuln`、
   `mode`（眼睛形状）、`poison`（中毒脸色强度）、`burrow`（遁地开关）。
   **凡是远端要播的动画，都必须有对应的快照字段** —— 远端不走 `Player.update`，
   没有字段的计时会永远停在第一帧。
-- 远处生物瘦身：近处仍发完整对象 + `FX_FIELDS`，远处只发 `far: [id, typeId, rarity, level, x, y]`；
-  客户端 `_applySnap` 两种都吃（实测单帧约 80KB、2000+ 只生物）。
+- 远处生物瘦身：近处仍发完整对象 + `FX_FIELDS`；**远处的只发一个 `farTotal` 计数，坐标一律不下发**。
+  以前整张远处表（2600 条 `[id,typeId,rarity,level,x,y]`、每份约 31KB）跟着快照走 —— 客户端只有 F3
+  小地图在用，等于白送一份全图生物雷达（作弊器拿它蹲 rare/eternal）。现在客户端只建视野内的视图，
+  `_farN` 恒为 0；下行从 ~190KB/s 降到 ~26KB/s。
 - 事件：`dmg`、`kill`、`hurt`、`chat`、`sys`、`respawned`、`teleported`。
 - 客户端差分镜像：新 `netId` 建视图，消失的播放退场后回收；`px/tx/blend` 插值。
 - 远处生物休眠：半径**不是固定值** —— 客户端每帧把可视半径（视口半对角线 + 相机偏移，
@@ -575,7 +592,7 @@ EntityFX.hurt(ent, dur);
     `mobShapeNearest(m, x, y).dist` 是【花瓣中心】到轮廓的距离，必须再减掉花瓣自己的
     碰撞半径（`b.cr || PETAL_R`）—— 不减的话大花瓣中心永远离边缘很远，只有重合才判得到。
   · 吸住后落点 = 轮廓最近点 + 外法线×轻微嵌入，弹簧刚度 ×`PETAL_PULL_K`（吸上就难回来），
-    持续贴脸揉搓 -> 每 tick 传能击退。
+    持续贴脸 -> 每 tick 结算伤害 + 刷新 `slowed`（不产生任何位移）。
   · 脱钩只有两条：① 与【正常轨道目标】的距离 > `4 × pullRange`（弹回轨道，并进 0.5s 冷却）；
     ② 生物已死 / 已离开 `pullR` 范围。**没有"吸附超时"**（用户口径是持续吸引）。
   · 落位实体（Wax）与阵型子体（`_isFormBody`）不参与：位置被布局锁死，拉了会散架。
@@ -634,7 +651,8 @@ EntityFX.hurt(ent, dur);
   半径取 `min(r, MOB_WALK_LIMIT_R)`（未建轮廓时 r 是视觉外接半径，会大出一大截）。
   蜈蚣是**逐节判**：某一节要落的位置站不住就【就地截断】，后面的节不再生成；
   头节本身在墙里则整条不生成（`_spawnChain` 返回 0，`_spawnInZone` 返回 false）。
-- 多节生物【出生摆位】与 `_solveChain` 读同一个半径口径 `_chainRad`（`rMean`）+ `GLUE = 1.0`。
+- 多节生物【出生摆位】与 `_solveChain` 读同一个半径口径 `_chainRad`（`rMean`）+ 文件头常量
+  `CHAIN_GLUE = 0.72`（< 1：相邻两节【重叠】，整条连成一条；取 1.0 就是"一串分开的珠子"）。
   出生时素材可能还没加载（`rMean` 算不出来），间距只能退回 `r` 估（偏大 20%+）；
   `_spawnChain` 因此把链头挂进 `_chainSettle`，素材就绪后由 `_settleChains` 用同一套解算
   **重摆一次**（每步最多 6 条）。少了这一步：远处的链会一直"一节一节散着"，
@@ -642,12 +660,16 @@ EntityFX.hurt(ent, dur);
 - 物种可选手写 `MOB_TRAITS[slug].collider = { type:'circle', k }`。
 - 蜘蛛轮廓从删除 8 条腿后的身体素材提取。
 - `Mob.walkR / walkSize / walkHull` 只用于墙体与禁行地形；伤害、推挤、花瓣命中用 `r / shape / collSize`。
-- 花瓣与生物的实体碰撞由 `PETAL_TRAITS[slug].solid` 决定：
-  - `false`：穿过生物，重合瞬间传一次冲量（`PETAL_KB_CD`）；
-  - `true`：生物被推出花瓣轮廓并沿表面摩擦，花瓣不位移。
-  两种情况花瓣都不位移，伤害由 `LocalServer._combatTick` 每 tick 结算。
-- 推出时保留 `PETAL_CONTACT_SKIN` 穿透量，否则下一 tick 命中判定归零。
-- 花瓣吸附只对 `solid` 花瓣生效。
+- 花瓣与生物【没有实体碰撞】——花瓣是攻击判定，直接穿过生物。官方口径：
+  - 生物完全不受力（不位移、不被揉搓），只吃 `slowed` 状态（减速，见下）；
+  - 花瓣自己每 tick 朝生物中心嵌一小步（`PETAL_EMBED_STEP` / `PETAL_EMBED_K`），
+    打中是"打进身体里"，不是停在表面；
+  - 伤害由 `LocalServer._combatTick` 每 tick 结算。
+  旧实现（`PETAL_TRAITS[slug].solid` 分派 + 两侧各推一半 + 切向揉搓 + 击退冲量）已全部删除：
+  两股推力每 tick 对着干，表现就是"生物被打中以后被钉在原地一卡一卡"。
+- 落位型实体（Wax，有 `shape`）仍然走分离：它是场地障碍，不是攻击判定
+  （`Player._separatePetalFromMobs` 只处理这类，且保留 `PETAL_CONTACT_SKIN` 穿透量）。
+- 花瓣吸附对所有花瓣生效（不再限 `solid`）。
 - 召唤物（Ant Egg）与普通生物同一口径：生成时立刻 `_ensureShape()` 建轮廓，
   不等下一次 `sysMobs`（否则首帧只有外接圆、F3 也没有碰撞箱）。
 - 实体对撞只有一条路：`sysPush` 里玩家↔生物用 `physicsPushMob`、生物↔生物用网格里的
@@ -702,12 +724,14 @@ EntityFX.hurt(ent, dur);
 - 阵营：玩家本体 `Player.faction = 'player'`（召唤物同阵营）。`Mob.noteThreat` 用阵营判敌我，
   没有这个字段时玩家会被当成 `'enemy'`（= 与所有野生生物同阵营），于是**中立生物（工蚁 /
   Rare+ 瓢虫）挨打永远不记仇**，只有主动敌对型才会追 —— 这是"工蚁像是被动"的根因。
-- 花瓣 → 生物的击退是**统一口径**：所有花瓣都按"legendary 花瓣以标准移速撞上来"算
-  （`PETAL_KB_MASS_LEGENDARY` = 1.8，速度不参与），生物一侧按稀有度份额 `KNOCKBACK_SHARE`
-  × 质量悬殊 `kbBoost` × 等级衰减 `1/(1+(level-1)×KB_LEVEL_FALLOFF)` 递减。
-  花瓣自身的稀有度/等级/血量/速度一律不得进入击退公式。
-  【生物击退硬上限】`MOB_KB_MAX = 22.4`（px 总位移）= 当前花瓣对 common 生物击退的 1/4，
-  在 `applyKnockback` 里对有 `type.slug` 的生物统一钳制，不随稀有度/等级/装备变化；
+- 花瓣 → 生物**【没有击退】**：官方的命中是减速。所有花瓣同一口径、与稀有度/等级/血量/速度无关：
+  挂 `slowed` 状态（`MOB_SLOW_ON_HIT_MUL` = 0.5x、`MOB_SLOW_ON_HIT_TICKS` = 15 = 0.6s，命中即刷新），
+  生物的移速只由 AI + `StatusFX.speedMul` 决定，位置一个像素都不许被花瓣推动。
+  · 旧口径（撞击质量 `PETAL_KB_MASS_LEGENDARY` × 稀有度份额 `KNOCKBACK_SHARE` × `kbBoost`
+    × 等级衰减 `KB_LEVEL_FALLOFF` + `MOB_KB_MAX` 钳制）已作废，常量只留在 `sim/constants.js`
+    里给注释用，`PetalFX.onHit` 不再算位移。
+  【生物击退硬上限】`MOB_KB_MAX = 22.4`（px 总位移）仍生效，但只约束**生物 vs 玩家本体**的互撞
+  （`combat.js` 的那一对 `applyKnockback`），不随稀有度/等级/装备变化；
   玩家本体不吃这个上限。低等级生物不再被一撞飞出好几个身位。
 - 脱战只有一条规则：`Mob.canChase(ent)` = 距离 ≤ `sightR × MOB_DEAGGRO_K`（=2）且视线不被墙挡；
   `topThreat()` 用它逐条筛仇恨表。超范围的目标【只在本帧失效】，仇恨记录永不抹除 ——
@@ -777,7 +801,7 @@ EntityFX.hurt(ent, dur);
 - 伤害唯一入口 `LocalServer._dmg(atk, armor) = max(atk - armor, 0)`，四个方向共用。
 - 接触伤害每 tick 一次、一次为完整面板值，无伤害冷却与单次上限；
   只有花朵本体有 `FLOWER_HURT_INVULN` 受伤无敌帧。
-- 击退是离散事件（`kbT` + `PetalFX.onHit`），一次接触传一次动能。
+- 花瓣命中生物没有位移事件（`kbT` 只是"这次接触已结算减速"的脉冲冷却）。
 - 飘字按 0.12s 聚合，数值为窗口内累计。
 
 ### 7.4 其它玩家（多人）
@@ -1013,8 +1037,14 @@ EntityFX.hurt(ent, dur);
   **不写死角度**，而是由 `CardRenderer.partCenter(15, '#cfcfcf')`（离屏 getBBox 按 fill 分组）
   实测白色绒球相对图形中心的方位，再统一 **+3π/4 校正**后作为 artTip（素材里 `#cfcfcf` 的
   实测侧是根部一侧，先 +π；实机又向左偏 45°，再减 π/4 —— 绘制角 = 轨道角 − tip，
-  向左偏就减 tip）。于是实体上绒球朝外，卡面排布（`DANDELION_LAYOUTS`，值为 `(tip) => 布局` 的函数）
-  把每个实例转到「绒球朝里」；卡面与实体共用这一份 tip。
+  向左偏就减 tip）。于是实体上绒球朝外。
+  **卡面多体排布走官方口径**（`DANDELION_LAYOUTS`，值为 `() => 布局` 的函数，逐像素量自 wiki 的
+  神话/究极/超级/永恒四张 180px 卡）：每颗绒球按【原大】画（`k = 1`，不再缩到 0.62），n 颗排在
+  半径 = 0.5 × 绒球直径 的环上，方位角 `a = i·2π/n` 从【正右】起算，朝向 `rot = a + π/2 − π/n`
+  （2 颗时 = 0° / 180°，两条茎一上一下穿过簇心；3 颗时 = a + 30°）。环半径的单位是「单体直径 D」
+  而 `cards.js` 的 D = 素材内容宽（含茎），所以 `dandelionRing()` 先把 `#cfcfcf` 包围盒换算到同一个 D；
+  朝向绕【素材框中心】转，绒球在框内偏了 (ox, oy)，所以画点 = 目标点 − R(rot)·(ox, oy)。
+  实体侧的 tip 与卡面布局【已解耦】（卡面不再读 tip）。
 - 状态【分层】模型（`js/sim/status.js`）：`ent.status` 每次施加都是独立一层
   `{ id, dur, value, src }`，各层并行计时；`StatusFX.list/get` 返回每个 id 的聚合记录。
   · **可叠加**（`def.stack === 'add'`，中毒 / 减疗）：聚合值 = 所有未过期层的总和

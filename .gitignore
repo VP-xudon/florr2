@@ -12,10 +12,21 @@ node_modules/
 .DS_Store
 Thumbs.db
 *.log
+# 本机配置：里面有微软 client secret，绝不入库（模板见 config.example.json）
+config.json
+
+# 开发期临时脚本/产物（临时数据库、无头 Chrome 的 profile、一次性抓取/分析脚本）
+# dev/_xxx.js 这类下划线开头的一律当临时脚本：本地留着用，但不进 git（回归工具另行登记）。
+dev/_test/
+dev/_*
+!dev/_test_security.js
+
+# 服务器跑起来在仓库根目录生成的库（正常应在 data/，兜底防手滑）
+*.db
+*.db-wal
+*.db-shm
+
 # 账户数据库与备份（服务端本地数据，绝不入库）
 data/
-
-# 开发期测试产物（临时数据库、无头 Chrome 的 profile）
-dev/_test/
 # 截图脚本的产物（同样含浏览器 profile，体积大且随时可重生成）
 dev/_shots/

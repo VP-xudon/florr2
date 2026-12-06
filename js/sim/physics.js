@@ -18,7 +18,34 @@
 //   ③ 圆 vs 圆（兜底）
 // 位置修正与冲量对【所有实体对】同一套反质量公式；static 方 inv=0，对方承担全部修正
 // —— "硬碰撞"由此而来，不需要任何调用方写特判。
-//
+// 实体几何的【外接半径】（世界像素）：它的所有命中判定都必然落在这个圆内。
+// 用它做 _pairHit 的第一道排除 —— 轮廓求交是 O(顶点数)，而生物互相推挤是
+// "每步 × 每对近邻"的热点，绝大多数配对其实隔着好几条身位（实测占了 sysPush 的一大半）。
+// 口径与各判定分支一致：
+//   · 生物轮廓 = poly.r（顶点外接半径）× collSize
+//   · 落位多边形 = cr × 顶点最大模长
+//   · 其余（花瓣 / 玩家）= r / cr
+function _pairBoundR(e) {
+  if (!e) return 0;
+  if (e.shape && e.shape.r > 0 && e.collSize > 0) return e.shape.r * e.collSize;
+  if (e.shapePoly && e.shapePoly.length >= 3) {
+    let m = e.shapePoly._maxR;
+    if (m == null) {
+      let d2 = 0;
+      for (let i = 0; i < e.shapePoly.length; i++) {
+        const vx = e.shapePoly[i][0], vy = e.shapePoly[i][1];
+        const d = vx * vx + vy * vy;
+        if (d > d2) d2 = d;
+      }
+      m = Math.sqrt(d2);
+      e.shapePoly._maxR = m;
+    }
+    return m * (e.cr || e.r || 1);
+  }
+  const r1 = e.r || 0, r2 = e.cr || 0;
+  return r1 > r2 ? r1 : r2;
+}
+
 // pad = 接触皮肤（px，默认 0）：把双方的等效半径都撑大 pad 来判"是否接触"。
 // 【伤害判定必须带皮肤】：physicsPush 会把重叠【完全】消掉（pa+pb = depth），
 // 紧接着的伤害判定若还用 pad=0，看到的永远是"刚好相切 → depth 0 → 不相交"，
@@ -26,6 +53,13 @@
 // 表现就是"要贴到召唤物中心才掉血"。物理推挤本身仍然 pad=0（推到相切为止）。
 function _pairHit(a, b, pad) {
   const k = pad || 0;
+  // 快速排除：双方【外接圆 + 皮肤】都不相交 -> 不可能有几何重叠。
+  // 轮廓求交是 O(顶点数)，而生物互相推挤是"每步 × 每对近邻"的热点。
+  {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const rr = _pairBoundR(a) + _pairBoundR(b) + k * 2;
+    if (dx * dx + dy * dy > rr * rr) return null;
+  }
   // 判定优先级（一旦选定就返回该结果，绝不 fall through 到更粗的圆）：
   //   ① 静态多边形（shapePoly，Wax 这类落位实体）优先 —— 它的形状是"墙"，
   //     对方（玩家/生物）必须被这个真实多边形挡住；

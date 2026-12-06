@@ -217,14 +217,28 @@ sysPush(dt) {
     if (p && !p.dead) alive.push(p);
   }
   const awake = this._awake || this.ents;
+  // 【每步一次：醒着个体的几何外接半径】
+  // 推挤是"每步 × 每对近邻"的热点，而绝大多数配对其实隔着好几条身位。
+  // 把外接半径预先算一遍，后面的两道距离早退就只是一次乘加，
+  // 省掉的是 _passThrough / physicsPush / _pairHit 的整条调用链（含轮廓求交）。
+  for (let i = 0; i < awake.length; i++) {
+    const m = awake[i];
+    if (!m) continue;
+    m._pbR = (m.dead || m.noPush) ? 0 : _pairBoundR(m);
+  }
   // 3) 玩家 vs 生物：按重量 + 动能推挤（physicsPush）。重的一方几乎不动、轻的被推飞；
   //    很快的玩家能推动"更大一点"重量的生物；小生物再也推不动大生物。
   //    遁地（Shovel）期间玩家没有碰撞箱：整段跳过。
   for (const p of alive) {
     if (p.burrowT > 0) continue;
+    const pR = p.r || 0;
     for (let i = 0; i < awake.length; i++) {
       const m = awake[i];
       if (m.dead) continue;                    // 休眠生物离玩家很远，不可能接触
+      // 距离早退（外接圆都不相交就绝不可能接触）
+      const ddx = m.x - p.x, ddy = m.y - p.y;
+      const rSum = pR + (m._pbR || 0);
+      if (ddx * ddx + ddy * ddy > rSum * rSum) continue;
       // 大招期间"定在原地"的生物（蜘蛛自转）：不参与推挤 —— 推了它也推不动，
       // 反过来还会把它的锚点拉偏（它必须严格原地自转）。
       if (m.ultHold) continue;
@@ -272,6 +286,10 @@ sysPush(dt) {
         for (let i = 0; i < arr.length; i++) {
           const b = arr[i];
           if (b._pseq <= a._pseq) continue;         // 同一对只算一次
+          // 距离早退：外接圆不相交就不可能接触（放在最前面，省掉下面每一条判断与调用）
+          const ddx = b.x - a.x, ddy = b.y - a.y;
+          const rSum = a._pbR + b._pbR;
+          if (ddx * ddx + ddy * ddy > rSum * rSum) continue;
           // 大招期间定在原地的生物不参与推挤（见上面玩家 vs 生物那段）
           if (a.ultHold || b.ultHold) continue;
           // 多节生物【直接相连的两节】之间不做推挤：

@@ -100,8 +100,11 @@ const Account = {
   // 身份指纹：id / 类型 / 权限 / 封禁 / 名字，任一变化都算"变了"
   _identity(me) {
     if (!me) return 'none';
+    // 绑定信息也算身份的一部分：别的窗口绑定了微软账号，这里要跟着刷新
+    const ms = this.msLink ? this.msLink() : null;
     return [me.id, me.kind || '', me.isAdmin ? 1 : 0,
-      me.banned ? 1 : 0, me.banPerm ? 1 : 0, me.banUntil || 0, me.name || ''].join('|');
+      me.banned ? 1 : 0, me.banPerm ? 1 : 0, me.banUntil || 0, me.name || '',
+      ms ? ('ms:' + (ms.email || ms.subject)) : 'ms:-'].join('|');
   },
 
   _applyExternal(prev) {
@@ -168,6 +171,11 @@ const Account = {
       this.me = null;
       this.offline = true;
     }
+    // 从微软授权页跳回来时会带 ?ms=bind|login：只用于提示，别留在地址栏里
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.has('ms')) { u.searchParams.delete('ms'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+    } catch (e) { /* 老浏览器没有 URL/History API：忽略 */ }
     this.ready = true;
     this._emit();
     return this.me;
@@ -192,28 +200,41 @@ const Account = {
     return t || code;
   },
 
-  // ---- 注册 / 登录 / 退登 ----
-  // 三者成功都会改变身份 -> 本窗口重新入服（调用方 _backToStart），
-  // 其它窗口靠 _publish 收到通知后各自重新鉴权。
-  async register(name, pass, pass2) {
+  // ---- 微软账号（官方口径：Discord / Apple -> 我们换 Microsoft）----
+  // 绑定/登录是【整页跳转】：浏览器去微软授权，回来时 URL 带 ?ms=bind|login，
+  // 页面重新启动后 /api/auth 拿到的就是新身份。所以这里只提供跳转地址与解绑。
+  bindUrl() {
+    return '/api/ms/start?key=' + encodeURIComponent(this.key());
+  },
+
+  // 解绑 = 这个账户不再跟微软账号走（存档还在，只是变回「只在这台浏览器上」）
+  // 改名（官方口径）：随时能改、不需要密码、也不唯一。
+  async rename(name) {
     if (this.offline) return { ok: false, error: 'offline' };
-    const r = await this._post('/api/register', { key: this.key(), name, password: pass, password2: pass2 });
-    if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); this._publish(); return { ok: true }; }
+    if (this.me && this.me.nameLocked) return { ok: false, error: 'name_locked' };
+    const r = await this._post('/api/rename', { key: this.key(), name });
+    if (r.body && r.body.ok) {
+      this.me = r.body.account;
+      this._emit();
+      this._publish();
+      return { ok: true };
+    }
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
-  async login(name, pass) {
+  // 登出【所有其它设备】：服务端删掉这个账户上除当前 key 之外的全部 key，
+  // 并把那些连接踢下线。key 被偷 / 借出去的机器忘了退，就靠这一条止血。
+  async logoutOthers() {
     if (this.offline) return { ok: false, error: 'offline' };
-    const r = await this._post('/api/login', { key: this.key(), name, password: pass });
-    if (r.body && r.body.ok) { this.me = r.body.account; this._emit(); this._publish(); return { ok: true }; }
+    const r = await this._post('/api/logout', { key: this.key(), all: true });
+    if (r.body && r.body.ok) return { ok: true, removed: r.body.removed || 0 };
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
-  async logout() {
-    if (this.offline) return { ok: false, error: 'offline' };
-    const r = await this._post('/api/logout', { key: this.key() });
-    if (r.body && r.body.ok) { this.me = null; this._emit(); this._publish(); return { ok: true }; }
-    return { ok: false, error: (r.body && r.body.error) || 'network' };
+  // 这个账户绑定的第三方账号里有没有微软（用于 UI 与跨窗口指纹）
+  msLink() {
+    const ls = (this.me && this.me.links) || [];
+    return ls.find((l) => l && l.provider === 'microsoft') || null;
   },
 
   // 重新拉一次账户摘要（被管理员改过等级/权限/封禁后用）。
@@ -257,4 +278,7 @@ const Account = {
   adminBanIp(ip) { return this._admin('banip', { ip }); },
   adminUnbanIp(ip) { return this._admin('unbanip', { ip }); },
   adminIpList() { return this._admin('iplist', {}); },
+  // 管理员换绑 / 解绑微软账号（老库里只有密码、没有绑定的孤儿账户靠这个救回来）
+  adminRebind(id, subject) { return this._admin('rebind', { id, subject }); },
+  adminUnbind(id) { return this._admin('unbind', { id }); },
 };

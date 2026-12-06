@@ -3,6 +3,11 @@
 // 实体登记与 id 分配、多节生物的刚性粘合与顶出、场地实体（网）推进、Hornet 导弹推进、幸运值汇总。
 // 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
 
+// 多节生物相邻两节的间距系数（【唯一口径】，出生摆位与解算都读它）。
+// 1.0 = 两节刚好相切：画面上是"一串分开的珠子"，节与节之间一条缝，
+// 弯曲时内弯一侧还会露出锯齿。官方是【重叠连成一条】，取 0.72（重叠约 28%）。
+const CHAIN_GLUE = 0.72;
+
 const WorldSystem = {
 // 线段到圆心的最近距离：高速投射物一个 tick 能走十几像素（绒球 ~12px/25Hz），
 // 只判"当前位置是否重叠"会直接穿过去（表现就是"没有碰撞箱、不结算伤害"）。
@@ -48,17 +53,35 @@ _addEnt(m) {
   return m;
 },
 
-// 某个玩家的幸运加成：他所有【活着】的 Clover 花瓣实体各给一份（可叠加）。
+// 某个玩家的幸运加成：他所有【活着】的 Clover 花瓣里取【最高】那一份。
+// 官方口径（Wiki "Clover/Usage"）：只有稀有度最高的那一片 Clover 生效，
+// 额外的 Clover 不装填、也不叠加 —— 所以这里是 max 而不是 sum。
 // 只在生成生物时读一次，不进每帧循环。
 _playerLuck(p) {
   if (!p || !p.petals) return 0;
-  let sum = 0;
+  let best = 0;
   for (const b of p.petals) {
     if (!b || b.dead || !b.card) continue;
     const st = petalStatsFor(b.card.type, b.card.rarity);
-    if (st.luck) sum += st.luck;
+    if (st.luck && st.luck > best) best = st.luck;
   }
-  return sum;
+  return best;
+},
+
+// Clover 的特殊机制（官方 Wiki）：传奇幸运草给一个 1% 的"额外掉落"概率 ——
+// 击杀时按同一张掉落表再掷一次，把结果并进本次掉落。
+// 概率本身写在数据表里（PETAL_RARITY_OVERRIDES.clover.legendary.extraDrop = 1，单位 %），
+// 所以"只有传奇有"是数据决定的，引擎不认稀有度名字。
+// 同样按"最高那片生效"：取所有活着的 Clover 里 extraDrop 最大的那一份。
+_cloverExtraDropChance(p) {
+  if (!p || !p.petals) return 0;
+  let best = 0;
+  for (const b of p.petals) {
+    if (!b || b.dead || !b.card) continue;
+    const st = petalStatsFor(b.card.type, b.card.rarity);
+    if (st.extraDrop && st.extraDrop > best) best = st.extraDrop;
+  }
+  return best > 0 ? best / 100 : 0;
 },
 
 // 某点的环境幸运值 = 基准 LUCK_BASE，任一玩家 CLOVER_LUCK_R 内叠加他的 Clover 加成，上限 LUCK_MAX。
@@ -95,8 +118,8 @@ _chainRad(e) {
   return (e.drawSize || 24) * 0.35;
 },
 
-// 相邻两节的标称间距 = 两节半径之和（GLUE = 1.0：刚好相接，不留缝也不重叠）
-_chainGap(a, b) { return this._chainRad(a) + this._chainRad(b); },
+// 相邻两节的标称间距 = 两节半径之和 × CHAIN_GLUE（< 1 = 重叠，连成一条）
+_chainGap(a, b) { return (this._chainRad(a) + this._chainRad(b)) * CHAIN_GLUE; },
 
 // 一条链从链头到尾节的总长（= 各相邻节标称间距之和）：
 // 醒/睡判定拿它当余量 —— 链尾进视野时链头也必须醒，否则 _solveChains 没有头可解。
@@ -156,11 +179,8 @@ _settleChains() {
 // 单条链的刚性解算：头节位置 + 历史轨迹 -> 逐节摆位 / 挤压松弛 / 裁剪。
 // 只有这一份实现：醒着的链每步走它，首次摆位（_settleChains）也走它。
 _solveChain(m) {
-  // 相邻两节的标称间距系数：1.0 => 两节【刚好相接】（不留缝、也不重叠）。
-  // 之前是 1.002（留 0.2% 的缝）配合"等面积半径"，两者都偏小一点点，
-  // 叠起来就是一道随体型放大的细缝 —— 高等级蜈蚣一眼能看出来。
-  // 现在半径改用 rMean（顶点平均半径，见 Mob._ensureShape），系数取 1.0。
-  const GLUE = 1.0;
+  // 相邻两节的标称间距系数见文件头的 CHAIN_GLUE（< 1：重叠连成一条）。
+  const GLUE = CHAIN_GLUE;
   // 轨迹采样间距(px)：4px 已经足够平滑，点数只有 1px 时的四分之一。
   // 1px 采样在 45~60 节的超长个体上会产生上千个采样点，再叠加"每节从头查找"
   // 的 O(节数 × 点数) —— 这是帧率被打爆的主因之一。

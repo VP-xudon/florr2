@@ -58,20 +58,20 @@ const HPBAR_H = 6.6 * 0.8;
 
 // 生物轮廓几何核心：本地坐标下求"最近点 + 是否在内"。
 // 圆-多边形求交、花瓣吸附落点都复用这一份几何。
+// 【一趟循环】内外判定与最近点在同一次遍历里算完（原来是两趟，等于顶点扫描成本翻倍）。
+// 花瓣每 tick 对每只近邻生物都要问一次，生物一多就是可见的掉帧。
 function _mobLocalNearest(poly, D, lx, ly) {
   const pts = poly.pts;
-  // 内外判定用射线法（与绕向无关，轮廓提取不保证绕向）
+  const n = pts.length;
+  // 内外判定 = 射线法（与绕向无关，轮廓提取不保证绕向）；最近点 = 逐边投影
   let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const ax = pts[j][0] * D, ay = pts[j][1] * D;
-    const bx = pts[i][0] * D, by = pts[i][1] * D;
-    if ((ay > ly) !== (by > ly) && lx < (bx - ax) * (ly - ay) / (by - ay) + ax) inside = !inside;
-  }
-  // 逐边求最近点
   let bx = 0, by = 0, bd2 = Infinity;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+  for (let i = 0, j = n - 1; i < n; j = i++) {
     const ax = pts[j][0] * D, ay = pts[j][1] * D;
     const ex = pts[i][0] * D - ax, ey = pts[i][1] * D - ay;
+    // 内外：只看边 j->i 的纵向跨越
+    if ((ay > ly) !== (ay + ey > ly) && lx < (ex) * (ly - ay) / (ey) + ax) inside = !inside;
+    // 最近点：同一条边 j->i
     const len2 = ex * ex + ey * ey || 1e-9;
     let t = ((lx - ax) * ex + (ly - ay) * ey) / len2;
     t = t < 0 ? 0 : (t > 1 ? 1 : t);
@@ -83,10 +83,21 @@ function _mobLocalNearest(poly, D, lx, ly) {
   return { px: bx, py: by, dist: Math.sqrt(bd2), inside };
 }
 
-// 贴图旋转（facing + artRot），与 draw 完全一致
+// 贴图旋转（facing + artRot），与 draw 完全一致。
+// 【每步只算一次】：cos/sin 是全进程最热的三角函数（花瓣×生物×每 tick 命中判定都问它），
+// 但同一只生物在同一步里 facing/artRot 不会变 —— 按 (facing + artRot) 缓存即可。
+// 返回值是模块内复用的暂存对象（调用方一律立刻解构出 c/s，不要长期持有）。
+const _MOB_ROT = { c: 1, s: 0 };
 function _mobRot(m) {
   const rot = m.facing + (m.artRot || 0);
-  return { c: Math.cos(rot), s: Math.sin(rot) };
+  if (m._rotKey !== rot) {
+    m._rotKey = rot;
+    m._rotC = Math.cos(rot);
+    m._rotS = Math.sin(rot);
+  }
+  _MOB_ROT.c = m._rotC;
+  _MOB_ROT.s = m._rotS;
+  return _MOB_ROT;
 }
 
 // 圆 vs 生物轮廓多边形。命中返回 { nx, ny, depth }（世界空间法线，指向生物外），否则 null。

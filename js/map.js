@@ -286,6 +286,10 @@ function createGardenMap(data) {
   // Tiled 瓦片对象组被栅格化为细碰撞网格；移动时用扫掠圆检测并沿墙面滑动。
   let grid = null, GW = 0, GH = 0, ss = 0;   // 细网格（GW×GH，单位 ss 世界像素）
   let collisionTiles = null;
+  // 与 collisionTiles 同构的【每个多边形的局部 AABB】（瓦片内 0..1 坐标）。
+  // 这是 circleContact 的第一道廉价排除：没有它时，每只生物每步都要对整格多边形
+  // 做"全边最近点 + 点在多边形内"，实测占服务端 step 的 40%（生物一多就掉帧）。
+  let collisionBoxes = null;
   const SUB = 48;                            // 碰撞对象的逐瓦片采样分辨率
   const _mmCache = new Map();                 // 小地图位图缓存（px -> canvas，多级尺寸）
 
@@ -316,8 +320,21 @@ function createGardenMap(data) {
     for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
       const polygons = collisionTiles && collisionTiles[gy * W + gx];
       if (!polygons) continue;
+      const boxes = collisionBoxes && collisionBoxes[gy * W + gx];
       const offsetX = gx * tile - half, offsetY = gy * tile - half;
-      for (const polygon of polygons) {
+      // 圆在【瓦片局部 0..1 坐标】下的中心与半径：AABB 排除与点在多边形内共用同一套坐标，
+      // 不再每次现算 (x - offsetX) / tile。
+      const lx = (x - offsetX) / tile, ly = (y - offsetY) / tile, lr = r / tile;
+      for (let k = 0; k < polygons.length; k++) {
+        const polygon = polygons[k];
+        const box = boxes && boxes[k];
+        // AABB 排除：整格多边形里绝大多数离这个圆很远，连边循环都不用进。
+        if (box && (lx + lr < box[0] || lx - lr > box[2] || ly + lr < box[1] || ly - lr > box[3])) continue;
+        // 【先判内外，再算最近边】
+        // 半径为 0（shapeContact 逐顶点测试）且点不在墙内时，最近边算出来也没用
+        // —— 旧代码照样把整圈边跑一遍才 continue，这是生物移动掉帧的主因。
+        const inside = pointInPolygon(lx, ly, polygon);
+        if (!inside && r <= 0) continue;
         let nearestX = 0, nearestY = 0, minDistanceSquared = Infinity;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
           const ax = offsetX + polygon[j][0] * tile, ay = offsetY + polygon[j][1] * tile;
@@ -333,7 +350,6 @@ function createGardenMap(data) {
           }
         }
 
-        const inside = pointInPolygon((x - offsetX) / tile, (y - offsetY) / tile, polygon);
         if (!inside && minDistanceSquared >= r * r) continue;
         let nx = x - nearestX, ny = y - nearestY;
         const distance = Math.sqrt(minDistanceSquared);
@@ -432,7 +448,29 @@ function createGardenMap(data) {
   // poly 为归一化到 [-0.5,0.5] 的顶点表，scale = 碰撞外形的直径（世界像素）。
   // 复用 circleContact(px,py,0)：半径为 0 时它只在"点落在墙内"时返回，并给出
   // 指向墙外法线 + 到最近边的穿透深度 —— 正好就是逐顶点推出所需要的。
+  // 多边形顶点表的外接半径（归一化坐标下），按数组缓存：
+  // 同一份 hull / shapePoly 每步被问很多次，逐顶点扫一遍太亏。
+  function _polyBoundR(poly) {
+    let m = poly._boundR;
+    if (m == null) {
+      let d2 = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const x = poly[i][0], y = poly[i][1];
+        const d = x * x + y * y;
+        if (d > d2) d2 = d;
+      }
+      m = Math.sqrt(d2);
+      poly._boundR = m;
+    }
+    return m;
+  }
+
   function shapeContact(poly, ox, oy, scale) {
+    // 【快速排除】所有顶点都在"中心 + 半径 boundR×scale"的圆内：
+    // 这个包围圆都碰不到墙 -> 不可能有顶点落在墙里，直接返回。
+    // 没有这一步，每只生物每步要把几十个顶点逐个丢进 circleContact（生物移动掉帧的主因）。
+    const guard = _polyBoundR(poly) * scale;
+    if (guard > 0 && !circleContact(ox, oy, guard)) return null;
     let deepest = null;
     for (const [nx, ny] of poly) {
       const c = circleContact(ox + nx * scale, oy + ny * scale, 0);
@@ -551,6 +589,26 @@ function createGardenMap(data) {
       solid[ty * W + tx] = occupied ? 1 : 0;
     }
     grid = g; GW = gw; GH = gh; ss = s; collisionTiles = exactTiles;
+    // 与 collisionTiles 同构的 AABB 表（一次建好，之后只读）。
+    collisionBoxes = new Array(W * H);
+    for (let i = 0; i < exactTiles.length; i++) {
+      const polys = exactTiles[i];
+      if (!polys || !polys.length) continue;
+      const boxes = new Array(polys.length);
+      for (let k = 0; k < polys.length; k++) {
+        const p = polys[k];
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let v = 0; v < p.length; v++) {
+          const px = p[v][0], py = p[v][1];
+          if (px < x0) x0 = px;
+          if (px > x1) x1 = px;
+          if (py < y0) y0 = py;
+          if (py > y1) y1 = py;
+        }
+        boxes[k] = [x0, y0, x1, y1];
+      }
+      collisionBoxes[i] = boxes;
+    }
     _mmCache.clear();                         // 碰撞体重建后小地图缓存失效
   }
 

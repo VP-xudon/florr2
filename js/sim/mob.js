@@ -1,4 +1,4 @@
-// sim/mob.js — 生物实体：AI 驱动、血量、表现计时
+﻿// sim/mob.js — 生物实体：AI 驱动、血量、表现计时
 'use strict';
 
 class Mob {
@@ -479,29 +479,35 @@ class Mob {
   //   · faction = 'player'（召唤物）：目标 = 最近的敌对生物（不打玩家、不互殴）
   _pickTarget(player, others) {
     const mine = this.faction || 'enemy';
-    let best = null, bestD = Infinity;
+    let best = null, bestD2 = Infinity;
     // 遁地（Shovel）中的玩家：隐身，不能被任何生物选为目标（仇恨记录保留）
     const pVisible = player && !player.dead && !player.stealth;
     if (mine !== 'player') {
       if (pVisible) {
         best = player;
-        bestD = Math.hypot(player.x - this.x, player.y - this.y);
+        const pdx = player.x - this.x, pdy = player.y - this.y;
+        bestD2 = pdx * pdx + pdy * pdy;
       }
     }
-    // 【候选表的半径上限】：候选表现在是"本帧全部醒着的实体"（不再受遍历顺序影响），
-    // 但选目标仍必须有距离上限 —— 否则 1200px 外的敌人也会被锁成目标，召唤物会
-    // 直接弃守玩家位置往地图另一头跑。上限 = 自己的脱战范围（canChase 同一口径）。
+    // 比较用【平方距离】：这是"每只生物每步 × 全部醒着生物"的 O(n²) 热点，
+    // 平方根在这里没有任何用处（实测 Math.hypot 比手写乘法慢一个数量级）。
+    // 【候选表的半径上限】（另一侧改动）：候选表是本帧全部醒着的实体，但选目标必须有
+    // 距离上限 —— 否则 1200px 外的敌人也会被锁成目标，召唤物会弃守玩家跑去地图另一头。
+    // 上限 = 自己的脱战范围（与 canChase 同一口径）。
     const lim = (this.sightR || MOB_SIGHT_R) * MOB_DEAGGRO_K;
     const lim2 = lim * lim;
-    for (const m of others || []) {
-      if (!m || m === this || m.dead) continue;
-      if ((m.faction || 'enemy') === mine) continue;      // 同阵营不互打
-      const dx = m.x - this.x, dy = m.y - this.y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 > lim2) continue;
-      if (d2 < bestD * bestD) { best = m; bestD = Math.sqrt(d2); }
+    const list = others;
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (!m || m === this || m.dead) continue;
+        if ((m.faction || 'enemy') === mine) continue;      // 同阵营不互打
+        const dx = m.x - this.x, dy = m.y - this.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > lim2) continue;
+        if (d2 < bestD2) { best = m; bestD2 = d2; }
+      }
     }
-    // 玩家阵营（召唤物）绝不把玩家当目标：没有敌人就原地待命。
     if (mine === 'player') return best || null;
     return best || (pVisible ? player : null);
   }
@@ -865,4 +871,3 @@ class Mob {
     }
   }
 }
-
