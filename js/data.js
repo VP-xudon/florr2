@@ -577,16 +577,23 @@ const PETAL_TRAITS = {
   //   · 同种不可堆叠：装备多个时只有最左边那格生效，其余强制为暗灰未装填态；
   //   · 效果 = reach 模式下把花瓣再向外伸 attackRange 像素（见 PETAL_RARITY_OVERRIDES）。
   // sticky 必须显式声明（特性表完整性断言要求每张启用花瓣都有 boolean）
-  third_eye: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0 },
+  third_eye: { accessory: true, stackable: false, noDamage: true, noHealth: true, sticky: false, reloadTicks: 0 },
   // Antennae（触角）：装备型饰品（同 Third Eye 的形态：不进轨道、无战斗、固定在人物身上）。
   //   效果 = 视野扩大：bonus.sight（0.10 = 看得远 10%），由相机缩放实现（平滑过渡）。
   //   同种不可堆叠：视野是全局能力，重复装备没有意义（只有最左边那格生效）。
-  antennae: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0, hudHide: true },
+  antennae: {
+    accessory: true, stackable: false, noDamage: true, noHealth: true,
+    sticky: false, reloadTicks: 0, hudHide: true
+  },
   // starowo：饰品花瓣，无任何战斗/数值效果（各稀有度完全一样）。
   //   bodySkin = 它换的是【主人物本体】而不是额头上的挂件：
   //   装备后本体内部变成贴图的最大内接圆、描边转粉（见 Player.drawFace）。
   //   正因如此它不参与 _drawAccessories 的"贴额头"默认绘制，也不进左上角头像的挂件层。
-  starowo: { accessory: true, stackable: false, noDamage: true, sticky: false, reloadTicks: 0, bodySkin: true },
+  // 【noHealth 必须显式写】：饰品没有 rarityStats，petalStatsFor 会返回 hp: 0，
+  // 而所有战斗结算都有 "b.hp == null -> b.hp = b.maxHp = (stats.hp || 30)" 的兜底。
+  // 一旦漏了 noHealth，装饰品就会凭空长出 30 点耐久参与实体结算（被尾针扫、被召唤物撞）。
+  // 这条对 accessory 是引擎级要求，见 buildPetalTypes 里的强制补齐。
+  starowo: { accessory: true, stackable: false, noDamage: true, noHealth: true, sticky: false, reloadTicks: 0, bodySkin: true },
   // Web：reach 模式下脱轨、顺惯性飞出，0.5s 后自毁并原地张开一张网（由 PetalFX 接管）。
   //   web.duration = 网的存在时长（秒）；web.radius 按稀有度在 PETAL_RARITY_OVERRIDES 里。
   //   装填立刻开始（不像 Honey 那样等实体消失），与 Pollen 同款"放下就走"。
@@ -775,7 +782,7 @@ function buildPetalTypes() {
       // 穿透型（Glass）：没有碰撞箱、不传击退、没有血量（永远打不碎）
       noPush: !!tr.noPush,
       noKnockback: !!tr.noKnockback,
-      noHealth: !!tr.noHealth,
+      noHealth: !!tr.noHealth || !!tr.accessory,
       // 图层高于生物（Glass）：Player.draw 跳过，由 game.render 在生物之后补画
       overMobs: !!tr.overMobs,
       // 场地型（Web）：{ duration } —— 落地那张网的存在时长（半径按稀有度，在 rarityStats 里）
