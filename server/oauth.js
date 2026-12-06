@@ -187,4 +187,101 @@ class MicrosoftOAuth {
   }
 }
 
-module.exports = { MicrosoftOAuth, verifyJwt, signState, readState };
+// ---- GitHub OAuth ----
+// 与微软那套【对外接口完全一致】（enabled / startUrl / exchange），所以 api.js 里
+// 两个 provider 走同一段落库逻辑，只是 subject 前缀不同（github:<id> / 微软的 oid）。
+//
+// 与微软的三点差异（都是 GitHub 的规矩，不是我们的选择）：
+//   1) 没有 id_token，也就没有 JWT 校验；身份靠 "拿 access_token 调 /user" 反查。
+//   2) 不支持 PKCE，必须带 client_secret（GitHub 的 Web 应用流程）。
+//   3) 用户可能隐藏公开邮箱 -> email 允许为空，UI 用 login（用户名）兜底显示。
+//
+// 回调地址由用户在 GitHub 后台填死，必须是
+//   <站点根>/api/auth/callback/github
+// 所以 redirectUri 不用 /api/ms/callback 那套命名，照抄用户配的那个路径。
+const GH_AUTH = 'https://github.com/login/oauth/authorize';
+const GH_TOKEN = 'https://github.com/login/oauth/access_token';
+const GH_USER = 'https://api.github.com/user';
+const GH_REDIRECT_PATH = '/api/auth/callback/github';
+
+class GitHubOAuth {
+  // opts: { clientId, clientSecret, baseUrl, dev, log }
+  constructor(opts) {
+    const o = opts || {};
+    this.clientId = o.clientId || '';
+    this.clientSecret = o.clientSecret || '';
+    this.baseUrl = String(o.baseUrl || '').replace(/\/+$/, '');
+    this.dev = !!o.dev;
+    this.log = o.log || (() => {});
+    this.secret = crypto.randomBytes(32);
+  }
+
+  // 没有 clientId 或 secret 就没法完成流程（GitHub 换 token 必须要 secret）
+  get enabled() { return (!!this.clientId && !!this.clientSecret) || this.dev; }
+
+  redirectUri(base) { return String(base || this.baseUrl).replace(/\/+$/, '') + GH_REDIRECT_PATH; }
+
+  startUrl(key, base) {
+    const state = signState(this.secret, key);
+    if (this.dev) return '/api/gh/mock?state=' + encodeURIComponent(state);
+    const q = new URLSearchParams({
+      client_id: this.clientId,
+      redirect_uri: this.redirectUri(base),
+      scope: 'read:user',
+      state,
+      allow_signup: 'true',
+    });
+    return GH_AUTH + '?' + q.toString();
+  }
+
+  // 用 code 换身份。返回 { key, subject, email, name }。
+  async exchange(code, state, base) {
+    const st = readState(this.secret, state);
+    if (!st) throw new Error('bad state');
+    if (this.dev) {
+      // mock 分支：code 本身就是 "login=<用户名>"，不联外网（离线跑通整条链路）
+      const login = decodeURIComponent(String(code || '').replace(/^login=/, '')).trim();
+      if (!login || !/^[A-Za-z0-9_-]{1,39}$/.test(login)) throw new Error('bad mock login');
+      return { key: st.key, subject: 'github:dev:' + login.toLowerCase(), email: '', name: login };
+    }
+    const body = new URLSearchParams({
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      code: String(code || ''),
+      redirect_uri: this.redirectUri(base),
+    });
+    const r = await fetch(GH_TOKEN, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: body.toString(),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error('token http ' + r.status + ' ' + text.slice(0, 200));
+    let tok;
+    try { tok = JSON.parse(text); } catch (e) { throw new Error('token json'); }
+    if (tok && tok.error) throw new Error('token ' + tok.error + (tok.error_description ? (': ' + tok.error_description) : ''));
+    const at = String((tok && tok.access_token) || '');
+    if (!at) throw new Error('no access_token');
+    const ur = await fetch(GH_USER, {
+      headers: {
+        authorization: 'Bearer ' + at,
+        accept: 'application/vnd.github+json',
+        'user-agent': 'florr2-oauth',
+      },
+    });
+    if (!ur.ok) throw new Error('user http ' + ur.status);
+    let u;
+    try { u = await ur.json(); } catch (e) { throw new Error('user json'); }
+    const id = (u && u.id != null) ? String(u.id) : '';
+    if (!id) throw new Error('no user id');
+    return {
+      key: st.key,
+      // 前缀区分 provider：同一个数字 id 在微软和 GitHub 上是两个人
+      subject: 'github:' + id,
+      email: String(u.email || ''),
+      name: String(u.name || u.login || ''),
+    };
+  }
+}
+
+module.exports = { MicrosoftOAuth, GitHubOAuth, verifyJwt, signState, readState };

@@ -2119,6 +2119,10 @@ const starterKeyOf = (slug, fallback) => {
 };
 const STARTER_BASIC_KEY = starterKeyOf('basic', PETAL_TYPES[0] ? PETAL_TYPES[0].key : 'p1');
 const STARTER_ROSE_KEY = starterKeyOf('rose', null);
+// 起手装备：槽里 4 张 Basic + 1 张 Rose（装满 5 格），第 5 张 Basic 在背包里
+//（= STARTER_INV_KEY，见下）。【唯一口径】：客户端 Game._resetPlayer 与服务端
+// LocalServer._starterSlots 都读它，以前两处各写一个 4，改数量必须记得改两边。
+const STARTER_BASIC_N = 4;
 // 背包初始库存的唯一一张卡（键 = type.key|rarity，与 ui.js 的 _gc 一致）
 const STARTER_INV_KEY = STARTER_BASIC_KEY + '|common';
 

@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { AccountStore, chooseDbPath } = require('./server/db');
 const { AccountApi, ipOf, normIp, setTrustProxy } = require('./server/api');
-const { MicrosoftOAuth } = require('./server/oauth');
+const { MicrosoftOAuth, GitHubOAuth } = require('./server/oauth');
 const { loadConfig, createAdminIds } = require('./server/config');
 const geo = require('./server/geo');
 const macaron = require('./server/macaron-page');
@@ -63,6 +63,9 @@ function parseArgs(argv) {
     msClientId: '',       // --ms-client-id：Azure 应用（客户端）ID
     msClientSecret: '',   // --ms-client-secret：Web 应用需要；公共客户端可以不给
     msTenant: 'common',   // --ms-tenant：common / organizations / 具体租户
+    // ---- GitHub 账号（与微软并列，两个 provider 相互独立）----
+    ghClientId: '',       // --gh-client-id：GitHub OAuth App 的 Client ID
+    ghClientSecret: '',   // --gh-client-secret：换 access_token 必须要它
     oauthDev: false,      // --oauth-dev：不联外网，走本站的模拟授权页（离线对齐用）
     publicUrl: '',        // --public-url：反代后面的对外地址（拼 redirect_uri）
     noRestart: false,     // --no-restart：备份后不自重启（交给进程管理器）
@@ -89,6 +92,8 @@ function parseArgs(argv) {
     else if (a === '--ms-client-id') out.msClientId = argv[++i] || '';
     else if (a === '--ms-client-secret') out.msClientSecret = argv[++i] || '';
     else if (a === '--ms-tenant') out.msTenant = argv[++i] || 'common';
+    else if (a === '--gh-client-id') out.ghClientId = argv[++i] || '';
+    else if (a === '--gh-client-secret') out.ghClientSecret = argv[++i] || '';
     else if (a === '--oauth-dev') out.oauthDev = true;
     else if (a === '--public-url') out.publicUrl = (argv[++i] || '').replace(/\/+$/, '');
     else if (a === '--no-restart') out.noRestart = true;
@@ -709,6 +714,15 @@ const msOauth = new MicrosoftOAuth({
   dev: !!args.oauthDev,
   log: (m) => console.log(m),
 });
+// GitHub 登录/绑定：与微软并列、完全独立。两个都没配时账号退化成纯浏览器游客。
+// GitHub 换 access_token 必须要 client_secret，所以缺一个就视为未启用。
+const ghOauth = new GitHubOAuth({
+  clientId: args.ghClientId || process.env.FLORR_GH_CLIENT_ID || config.github.clientId,
+  clientSecret: args.ghClientSecret || process.env.FLORR_GH_CLIENT_SECRET || config.github.clientSecret,
+  baseUrl: args.publicUrl || process.env.FLORR_PUBLIC_URL || config.github.publicUrl || '',
+  dev: !!args.oauthDev,
+  log: (m) => console.log(m),
+});
 // 管理员名单：只认 config.json 的 adminIds（账户号，不是邮箱/oid，也没有命令行参数）。
 // 交给 createAdminIds()：它按文件 mtime 重读，所以改完配置不用重启。
 const adminIds = createAdminIds({ root: ROOT, file: configFile });
@@ -716,6 +730,9 @@ const api = new AccountApi({
     store,
     levelMath: LevelMath,
     ms: msOauth,
+    gh: ghOauth,
+    // 合法花瓣 key：管理端改槽位时校验（PETAL_TYPES 只在 vm 里，Node 侧拿不到）
+    petalKeys: new Set(vm.runInContext('PETAL_TYPES', ctx).map((t) => t.key)),
     adminIds,
     trustProxy: !!args.trustProxy,
     isOnline: (id) => !!connOfAccount(id),
@@ -1172,6 +1189,15 @@ const api = new AccountApi({
         case 'respawn':
           srv.requestRespawn(sid);
           break;
+        // 主动退出（点了退出 / 回主界面）：立刻移出世界，不走"掉线保留"。
+        // 少了这条，玩家退出后身体还会在世界上站 DETACH_GRACE 秒，别人看得见。
+        case 'leave':
+          if (state.id != null) {
+            flushSession(state.id, state.accountId);
+            try { srv.removeSession(state.id); } catch (e) { /* ignore */ }
+            state.id = null; state.session = null;
+          }
+          break;
         case 'req': {
           let ok = true, value = null, error = null;
           try { value = srv.handleRequest(msg.kind, msg.payload, sid); }
@@ -1316,7 +1342,7 @@ const api = new AccountApi({
     if (args.warnNoPass) {
       console.log('[server] 注意：--admin-pass / --reset-admin-pass 已废弃（账号体系不再有密码）。');
     }
-    console.log('[server] 配置文件：' + (config.file ? config.file : '（没有 config.json —— 微软登录不会启用，只能游客玩）'));
+    console.log('[server] 配置文件：' + (config.file ? config.file : '（没有 config.json —— 第三方登录不会启用，只能游客玩）'));
     if (msOauth.enabled) {
       console.log('[server] 微软账号登录：' + (args.oauthDev ? '本地模拟（--oauth-dev）' : '已启用'));
       // 这里读的是【实际生效】的 baseUrl（命令行 > 环境变量 > config.json 的 ms.publicUrl）。
@@ -1324,10 +1350,20 @@ const api = new AccountApi({
       console.log('[server]   Azure 里登记的 Redirect URI 必须是：' + (msOauth.baseUrl
         ? msOauth.redirectUri(msOauth.baseUrl)
         : 'https://<你的域名>/api/ms/callback（没设 ms.publicUrl / --public-url，实际按每个请求的 Host 自动拼）'));
-      console.log('[server]   管理员（config.json 的 adminIds，账户号）：'
-        + ([...adminIds()].sort((a, b) => a - b).join(', ') || '（空：除 #1 外没有人是管理员）'));
     } else {
       console.log('[server] 微软账号登录未配置（--ms-client-id / --oauth-dev）：只能以游客身份玩，存档绑在这台浏览器上。');
+    }
+    if (ghOauth.enabled) {
+      console.log('[server] GitHub 账号登录：' + (args.oauthDev ? '本地模拟（--oauth-dev）' : '已启用'));
+      console.log('[server]   GitHub OAuth App 里登记的 Authorization callback URL 必须是：' + (ghOauth.baseUrl
+        ? ghOauth.redirectUri(ghOauth.baseUrl)
+        : 'https://<你的域名>/api/auth/callback/github（没设 github.publicUrl / --public-url，实际按每个请求的 Host 自动拼）'));
+    } else {
+      console.log('[server] GitHub 账号登录未配置（--gh-client-id + --gh-client-secret）：按钮不会出现。');
+    }
+    if (msOauth.enabled || ghOauth.enabled) {
+      console.log('[server]   管理员（config.json 的 adminIds，账户号）：'
+        + ([...adminIds()].sort((a, b) => a - b).join(', ') || '（空：除 #1 外没有人是管理员）'));
     }
   });
 }

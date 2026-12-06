@@ -106,16 +106,20 @@ function jsonOrText(res, code, obj) {
   return true;
 }
 
-// 离线开发用的假微软授权页：填个邮箱就当作微软返回的身份（--oauth-dev）
-function mockPage(res, state) {
+// 离线开发用的假授权页：填个身份就当作第三方返回（--oauth-dev）。
+// provider 决定填什么：微软填邮箱、GitHub 填用户名（两者的 subject 口径不同）。
+function mockPage(res, state, provider) {
+  const gh = provider === 'github';
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const body = '<!doctype html><meta charset=utf-8><title>Mock Microsoft login</title>'
+  const body = '<!doctype html><meta charset=utf-8><title>Mock ' + (gh ? 'GitHub' : 'Microsoft') + ' login</title>'
     + '<body style="font:15px system-ui;padding:32px;max-width:520px">'
-    + '<h3>Microsoft 登录（本地模拟）</h3>'
+    + '<h3>' + (gh ? 'GitHub' : 'Microsoft') + ' 登录（本地模拟）</h3>'
     + '<p>这个页面只在 <code>--oauth-dev</code> 下存在，用来离线跑通绑定/登录链路。</p>'
-    + '<form method=get action="/api/ms/callback">'
+    + '<form method=get action="' + (gh ? '/api/auth/callback/github' : '/api/ms/callback') + '">'
     + '<input type=hidden name=state value="' + esc(state) + '">'
-    + '<label>邮箱 <input name=email value="player@example.com" style="width:260px"></label> '
+    + (gh
+      ? '<label>用户名 <input name=login value="octocat" style="width:260px"></label> '
+      : '<label>邮箱 <input name=email value="player@example.com" style="width:260px"></label> ')
     + '<button>以这个身份登录</button></form></body>';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(body);
@@ -178,6 +182,10 @@ class AccountApi {
     this.syncState = hooks.sync || (() => {});
     // 微软 OAuth（没配 clientId 时 enabled=false，前端把绑定按钮藏掉）
     this.ms = hooks.ms || null;
+    // GitHub OAuth（与微软并列，独立启用；两个都关 = 纯浏览器游客）
+    this.gh = hooks.gh || null;
+    // 合法花瓣 key 集合（PETAL_TYPES 在 vm 里，Node 侧看不到）：管理端改槽位时校验用
+    this.petalKeys = hooks.petalKeys || null;
     // 管理员判定【只有一个来源】：config.json 的 adminIds（账户号）。
     // 传进来的不是一份数组，而是【取名单的函数】（server.js 的 createAdminIds）：
     // 改完配置不用重启，下一次鉴权就按新名单判。
@@ -219,8 +227,13 @@ class AccountApi {
   async handle(req, res, url) {
     const p = String(url || '').split('?')[0];
     if (p !== '/api' && p.indexOf('/api/') !== 0) return false;
-    // 微软登录是浏览器【整页跳转】（GET + 302），不走下面那套 JSON + Origin 校验
-    if (p.indexOf('/api/ms/') === 0) return this._oauth(req, res, p, url);
+    // 第三方登录是浏览器【整页跳转】（GET + 302），不走下面那套 JSON + Origin 校验。
+    // 两个 provider 共用 _oauth，靠路径里的 provider 名区分；GitHub 的回调路径
+    // 必须与 GitHub 后台登记的 Authorization callback URL 完全一致，所以是
+    // /api/auth/callback/github（不是 /api/gh/callback）。
+    if (p.indexOf('/api/ms/') === 0) return this._oauth(req, res, p, url, 'microsoft');
+    if (p.indexOf('/api/gh/') === 0) return this._oauth(req, res, p, url, 'github');
+    if (p === '/api/auth/callback/github') return this._oauth(req, res, p, url, 'github');
     if (req.method !== 'POST') { send(res, 405, { ok: false, error: 'method' }); return true; }
     // 只接受 JSON：跨站表单发不出 application/json（会触发预检），
     // 这条同时挡掉 text/plain 的"简单请求"绕过。
@@ -254,6 +267,7 @@ class AccountApi {
         case '/api/admin/update': return this._admin(res, body, (s) => this._adminUpdate(s, body));
         case '/api/admin/remove': return this._admin(res, body, (s) => this._adminRemove(s, body));
         case '/api/admin/inventory': return this._admin(res, body, (s) => this._adminInventory(s, body));
+        case '/api/admin/slots': return this._admin(res, body, (s) => this._adminSlots(s, body));
         case '/api/admin/ban': return this._admin(res, body, (s) => this._adminBan(s, body));
         case '/api/admin/unban': return this._admin(res, body, (s) => this._adminUnban(s, body));
         case '/api/admin/banip': return this._admin(res, body, (s, reqIp) => this._adminBanIp(s, body, reqIp), ip);
@@ -330,12 +344,14 @@ class AccountApi {
     return true;
   }
 
-  // 摘要 + 绑定信息（前端靠它决定显示「绑定 Microsoft」还是「已绑定 x@y」）
+  // 摘要 + 绑定信息（前端靠它决定显示「绑定 GitHub」还是「已绑定 @user」）
   withLinks(acc) {
     if (!acc) return null;
     const o = summary(acc);
     o.links = this.store.linksOf(acc.id);
     o.msEnabled = !!(this.ms && this.ms.enabled);
+    // GitHub 单独一个开关：前端据此决定按钮出不出现（两个 provider 互不影响）
+    o.ghEnabled = !!(this.gh && this.gh.enabled);
     return o;
   }
 
@@ -365,37 +381,49 @@ class AccountApi {
   //   ① 这个微软账号【从没绑过】-> 把当前游客存档绑到它上面（= 绑定）；
   //   ② 它【已经绑过】别的存档 -> 当前设备的 key 直接接过去（= 登录，切到那份存档）；
   //   ③ 管理员 allowlist 里的账号 -> 顺手把这个账户提成管理员。
-  // 没有密码、没有注册名：账号的唯一性由微软给的 subject（oid）保证。
-  async _oauth(req, res, p, url) {
-    const ms = this.ms;
+  // 没有密码、没有注册名：账号的唯一性由第三方给的 subject 保证
+  //（微软 oid / GitHub 的 "github:<id>"，见 server/oauth.js）。
+  // provider = 'microsoft' | 'github'，两者的 subject 前缀不同，绝不会串号。
+  async _oauth(req, res, p, url, provider) {
+    const gh = provider === 'github';
+    const oa = gh ? this.gh : this.ms;
     const q = new URL('http://x' + (url || '')).searchParams;
     const ip = ipOf(req);
-    if (!ms || !ms.enabled) return jsonOrText(res, 404, { ok: false, error: 'oauth_off' });
+    if (!oa || !oa.enabled) return jsonOrText(res, 404, { ok: false, error: 'oauth_off' });
     if (this.store.isIpBanned(ip)) return jsonOrText(res, 403, { ok: false, error: 'ip_banned' });
     if (this._tooMany(ip)) return jsonOrText(res, 429, { ok: false, error: 'rate_limited' });
+    const base = gh ? '/api/gh' : '/api/ms';
     try {
-      if (p === '/api/ms/start') {
+      if (p === base + '/start') {
         const key = q.get('key');
         if (!key || !KEY_RE.test(key)) return jsonOrText(res, 400, { ok: false, error: 'bad_key' });
-        redirect(res, ms.startUrl(key, this.publicBase(req)));
+        redirect(res, oa.startUrl(key, this.publicBase(req)));
         return true;
       }
-      if (p === '/api/ms/mock') {
-        if (!ms.dev) return jsonOrText(res, 404, { ok: false, error: 'no_route' });
-        mockPage(res, String(q.get('state') || ''));
+      if (p === base + '/mock') {
+        if (!oa.dev) return jsonOrText(res, 404, { ok: false, error: 'no_route' });
+        mockPage(res, String(q.get('state') || ''), provider);
         return true;
       }
-      if (p === '/api/ms/callback') {
+      // 回调：微软在 /api/ms/callback，GitHub 在 /api/auth/callback/github
+      const isCb = gh ? (p === '/api/auth/callback/github' || p === '/api/gh/callback')
+        : (p === '/api/ms/callback');
+      if (isCb) {
         const state = String(q.get('state') || '');
-        const code = ms.dev ? ('email=' + encodeURIComponent(String(q.get('email') || ''))) : String(q.get('code') || '');
-        const info = await ms.exchange(code, state, this.publicBase(req));
+        // dev 模式：code 由本站的模拟页填进来（微软填邮箱、GitHub 填用户名）
+        const code = oa.dev
+          ? ((gh ? 'login=' : 'email=') + encodeURIComponent(String(q.get(gh ? 'login' : 'email') || '')))
+          : String(q.get('code') || '');
+        // GitHub 用户拒绝授权时会带 ?error=access_denied，此时没有 code
+        if (!oa.dev && q.get('error')) throw new Error('denied ' + q.get('error'));
+        const info = await oa.exchange(code, state, this.publicBase(req));
         const ua = String(req.headers['user-agent'] || '').slice(0, 200);
-        this._finishOauth(info, ua, res);
+        this._finishOauth(info, ua, res, provider);
         return true;
       }
       return jsonOrText(res, 404, { ok: false, error: 'no_route' });
     } catch (e) {
-      this.log('[oauth] 失败：' + (e && e.message || e));
+      this.log('[oauth] ' + provider + ' 失败：' + (e && e.message || e));
       return jsonOrText(res, 400, { ok: false, error: 'oauth_failed', detail: String(e && e.message || e).slice(0, 120) });
     }
   }
@@ -409,11 +437,11 @@ class AccountApi {
     return proto + '://' + host;
   }
 
-  // 拿微软身份之后的落库 + 跳回首页（页面重新 /api/auth 就会看到新身份）
-  _finishOauth(info, ua, res) {
-    const provider = 'microsoft';
+  // 拿第三方身份之后的落库 + 跳回首页（页面重新 /api/auth 就会看到新身份）
+  _finishOauth(info, ua, res, provider) {
+    const prov = (provider === 'github') ? 'github' : 'microsoft';
     const cur = this.store.accountByKey(info.key);
-    const linked = this.store.accountBySubject(provider, info.subject);
+    const linked = this.store.accountBySubject(prov, info.subject);
     let targetId = 0;
     let mode = 'bind';
     if (linked) { targetId = linked.id; mode = (cur && cur.id === linked.id) ? 'bind' : 'login'; }
@@ -423,7 +451,7 @@ class AccountApi {
       if (!g) throw new Error('guest_full');
       targetId = g.id;
     }
-    const r = this.store.bindSubject(provider, info.subject, targetId, { email: info.email, name: info.name });
+    const r = this.store.bindSubject(prov, info.subject, targetId, { email: info.email, name: info.name });
     if (r.conflict) throw new Error('link_conflict');
     // 是不是管理员只看【账户号】：绑定/登录不改变账户号，所以这里只需要同步一次标记
     this._syncAdmin(this.store.get(targetId));
@@ -433,10 +461,11 @@ class AccountApi {
     this.kickKey(this.store.keyHash(info.key));
     // 每次都把【真实身份】打出来：想知道某人的账户号 / 邮箱时直接照这行抄。
     const hit = this.isAdminId(targetId);
-    this.log('[db] 微软账号 ' + (info.email || '(无邮箱)') + ' oid=' + info.subject + ' '
+    const who = info.email || info.name || info.subject;
+    this.log('[db] ' + (prov === 'github' ? 'GitHub' : '微软') + '账号 ' + who + ' subject=' + info.subject + ' '
       + (mode === 'login' ? '登录并切到' : '绑定到') + '账户 #' + targetId
       + (hit ? '（管理员）' : '（不是管理员：要提权就把这个账户号加进 config.json 的 adminIds）'));
-    redirect(res, '/?ms=' + mode);
+    redirect(res, '/?' + (prov === 'github' ? 'gh=' : 'ms=') + mode);
   }
 
   // ---- 管理员判定（唯一入口）----
@@ -614,6 +643,49 @@ class AccountApi {
   //   · 已经在封禁中的账户【不允许改剩余时间】—— 必须先用 /unban 解禁再重新封。
   //     这条不是防呆，是审计要求：一次封禁对应一次管理操作，时间不可被"微调"。
   //   · perm = true 为无期封禁（不参与倒计时）。
+  // 改【已装上槽位】的花瓣：管理端直接编辑主槽数组。
+  //   op='set'   { slot, petal, rarity } -> 该槽换成这张卡
+  //   op='clear' { slot }                -> 该槽清空
+  // 只动主槽（subSlots / 物品栏由玩家自己管；管理员要清背包用 inventory 接口）。
+  // 与 inventory 一样：先 flush 把在线会话的实时进度写回库，改完再 sync 灌回会话。
+  _adminSlots(acc, body) {
+    const id = parseInt(body.id, 10);
+    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
+    const a = this.store.get(id);
+    if (!a) return { code: 404, body: { ok: false, error: 'not_found' } };
+    if (this.isOnline(id)) this.flush(id);
+    const st = this.store.loadState(id);
+    if (!st) return { code: 404, body: { ok: false, error: 'not_found' } };
+    const slots = Array.isArray(st.state.slots) ? st.state.slots.slice() : [];
+    const op = String(body.op || 'set');
+    const slot = parseInt(body.slot, 10);
+    if (!Number.isFinite(slot) || slot < 0 || slot > 31) {
+      return { code: 400, body: { ok: false, error: 'bad_slot' } };
+    }
+    while (slots.length <= slot) slots.push(null);
+    if (op === 'clear') {
+      slots[slot] = null;
+    } else {
+      const petal = String(body.petal || '');
+      const rarity = String(body.rarity || '');
+      if (!/^[A-Za-z0-9_]+$/.test(petal) || !/^[a-z]+$/.test(rarity)) {
+        return { code: 400, body: { ok: false, error: 'bad_petal' } };
+      }
+      // 校验这张卡在数据表里真实存在：写一个不存在的 key 进存档，
+      // 客户端还原时 makePetal 会返回 null，槽位就变成一个"看不见的空槽"。
+      if (this.petalKeys && !this.petalKeys.has(petal)) {
+        return { code: 400, body: { ok: false, error: 'bad_petal' } };
+      }
+      slots[slot] = { key: petal, rarity };
+    }
+    st.state.slots = slots;
+    this.store.saveState(id, st.state, st.level, st.xp);
+    if (this.isOnline(id)) this.sync(id);
+    this.log('[db] 管理员 ' + acc.name + ' 修改 #' + id + ' 的槽位 ' + slot
+      + (op === 'clear' ? '（清空）' : (' -> ' + body.petal + '|' + body.rarity)));
+    return { body: { ok: true, slots } };
+  }
+
   _adminBan(acc, body) {
     const id = parseInt(body.id, 10);
     if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
@@ -661,27 +733,40 @@ class AccountApi {
     return { body: { ok: true, account: summary(r.account) } };
   }
 
-  // 管理员换绑 / 解绑微软账号。
-  // 用途：老库里那些只有密码、没有绑定的孤儿账户要靠它挂到某个微软账号上；
-  // 玩家换了微软账号也走这里。换绑会顺手把名字锁上（绑定过 = 名字定死）。
+  // 管理员换绑 / 解绑第三方账号。
+  // 用途：老库里那些只有密码、没有绑定的孤儿账户要靠它挂到某个账号上；
+  // 玩家换了账号也走这里。换绑会顺手把名字锁上（绑定过 = 名字定死）。
+  // provider：'microsoft'（默认，兼容老前端）| 'github'。
   _adminRebind(acc, body) {
     const id = parseInt(body.id, 10);
     if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
     const target = this.store.get(id);
     if (!target) return { code: 404, body: { ok: false, error: 'not_found' } };
+    const provider = (body.provider === 'github') ? 'github' : 'microsoft';
     const raw = String(body.subject || body.email || '').trim();
     if (!raw || raw.length > 200) return { code: 400, body: { ok: false, error: 'bad_subject' } };
-    // 填邮箱时按邮箱当 subject（本地模拟/手工运维都按这个口径）；填 oid 就原样用。
+    // subject 口径（与 server/oauth.js 产出的完全一致）：
+    //   微软：邮箱 -> dev:<mail>；其它（oid）原样。
+    //   GitHub：纯数字 -> github:<id>；已带 github: 前缀原样；用户名 -> github:dev:<lower>。
     const isMail = /^[^@\s]+@[^@\s]+$/.test(raw);
-    const subject = isMail ? ('dev:' + raw.toLowerCase()) : raw;
-    const r = this.store.reBind('microsoft', subject, id, { email: isMail ? raw : '', name: target.name });
+    let subject = raw;
+    if (provider === 'github') {
+      if (/^github:/.test(raw)) subject = raw;
+      else if (/^\d+$/.test(raw)) subject = 'github:' + raw;
+      else subject = 'github:dev:' + raw.toLowerCase();
+    } else if (isMail) {
+      subject = 'dev:' + raw.toLowerCase();
+    }
+    const r = this.store.reBind(provider, subject, id,
+      { email: isMail ? raw : '', name: target.name });
     if (!r.ok) {
       const code = (r.error === 'link_taken') ? 409 : 400;
       return { code, body: { ok: false, error: r.error } };
     }
     if (this.syncName) this.syncName(id, r.account.name);
     if (this.sync) this.sync(id);
-    this.log('[db] 管理员 ' + acc.name + ' 把 #' + id + ' 换绑到微软账号 ' + raw);
+    this.log('[db] 管理员 ' + acc.name + ' 把 #' + id + ' 换绑到'
+      + (provider === 'github' ? ' GitHub ' : '微软') + '账号 ' + raw);
     return { body: { ok: true, account: this.withLinks(r.account) } };
   }
 

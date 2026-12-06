@@ -1,15 +1,23 @@
 {
   "_README": [
     "把这个文件复制成 config.json 再填值（config.json 在 .gitignore 里，不会被提交）。",
-    "字段为空 = 该功能不启用；没有 config.json 也能跑，只是微软登录会关闭、只能游客玩。",
+    "字段为空 = 该功能不启用；没有 config.json 也能跑，只是第三方登录会关闭、只能游客玩。",
     "优先级：命令行参数 > 环境变量 FLORR_* > 这个文件。",
-    "clientSecret 在 Azure「证书和密码」里拿【值】那一列（不是机密 ID）；离开页面就看不到，丢了只能重建。",
-    "adminIds = 管理员账户号（玩家账户面板里的 #1234，就是那台浏览器里的 key 绑定的账户行）。不看微软邮箱、不看名字；改完不用重启。"
+    "ms.clientSecret 在 Azure「证书和密码」里拿【值】那一列（不是机密 ID）；离开页面就看不到，丢了只能重建。",
+    "github 的回调地址在 GitHub OAuth App 里填死，必须是 <站点根>/api/auth/callback/github（例如 http://flocn.cn/api/auth/callback/github）。",
+    "github.clientSecret 是 OAuth App 的 Client secret；GitHub 换 access_token 必须要它，缺一个就当作未启用。",
+    "ms 与 github 相互独立：只配一个也能跑，另一个的按钮会自动藏掉。",
+    "adminIds = 管理员账户号（玩家账户面板里的 #1234，就是那台浏览器里的 key 绑定的账户行）。不看第三方邮箱、不看名字；改完不用重启。"
   ],
   "ms": {
     "clientId": "",
     "clientSecret": "",
     "tenant": "common",
+    "publicUrl": ""
+  },
+  "github": {
+    "clientId": "",
+    "clientSecret": "",
     "publicUrl": ""
   },
   "adminIds": [],

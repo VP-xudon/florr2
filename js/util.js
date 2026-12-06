@@ -86,6 +86,8 @@ function fmtNum(n) {
 
 // ---------------- 卡槽数量 ----------------
 // 调试模式(?mode=debug) 每行 10 个，否则 5 个；两行数量始终保持一致。
+// 5 是官方口径，别改：起手是 4 张 Basic + 1 张 Rose 装满这 5 格，
+// 第 5 张 Basic 放在背包里（见 STARTER_BASIC_N / STARTER_INV_KEY）。
 function slotCount() {
   return (typeof window !== 'undefined' && window.__debug) ? 10 : 5;
 }

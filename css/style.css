@@ -715,6 +715,9 @@ body {
 }
 /* Microsoft 登录：微软品牌蓝（纯色，不用渐变） */
 .connect-btn.ms { background: #0078d4; border: 3px solid #005a9e; box-shadow: 0 3px 0 #004377; }
+/* GitHub 登录：黑底 + 白色 mark（GitHub 官方就是黑白，不用渐变） */
+.connect-btn.gh { background: #24292f; border: 3px solid #000; box-shadow: 0 3px 0 #000; }
+.connect-btn.gh img { width: 18px; height: 18px; }
 .connect-btn.hidden { display: none; }
 /* 说明：把官方的两行提示压成一行（我们额外带上「当前是本机游客名」这条信息） */
 .connect-note {
@@ -1044,9 +1047,17 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .acc-pw { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
 /* 改名区块：一行输入 + 一个按钮（官方口径随时可改，所以放在身份卡下面最顺手的位置） */
 .acc-rename { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
-/* 微软账号区块：绑定/解绑按钮 + 说明，与改名区块之间留一条分隔 */
+/* 第三方账号区块：绑定按钮 + 说明，与改名区块之间留一条分隔 */
 .acc-ms { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
-.acc-btn.ms { background: #dbe9f7; }
+/* 与开始界面【同一套外观】：深底 + 白字 + 品牌图标，只差尺寸。
+   以前这里是浅蓝底无图标，两个界面的"登录"长得完全不一样。 */
+.acc-btn.oauth {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  color: #fff; border: 2px solid #000; box-shadow: 0 2px 0 #000;
+}
+.acc-btn.oauth img { width: 17px; height: 17px; display: block; }
+.acc-btn.ms { background: #0078d4; border-color: #005a9e; box-shadow: 0 2px 0 #004377; }
+.acc-btn.gh { background: #24292f; border-color: #000; box-shadow: 0 2px 0 #000; }
 /* 管理端：微软账号绑定状态一行（未绑定=灰、已绑定=浅绿） */
 .amodal-linkstate { font: 700 12px/1.4 'Ubuntu', sans-serif; color: #ffd9d9; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill; }
 .amodal-linkstate.on { color: #b8f39a; }
@@ -1183,6 +1194,24 @@ body.touch-ui .chat-float { max-width: 46vw; }
   -webkit-text-stroke: 1.3px #000; paint-order: stroke fill;
 }
 .amodal-bagcount { font: 600 11px/1.2 'Ubuntu', sans-serif; opacity: .8; -webkit-text-stroke: 0; }
+/* 装备槽（已装上的花瓣）：一行 5 格，点格子选卡、点 × 清空 */
+.amodal-slots { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.amodal-slot {
+  position: relative; flex: 0 0 auto; min-width: 62px; height: 26px;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 0 6px; box-sizing: border-box; cursor: pointer;
+  border: 2px solid #6f2b2b; border-radius: 4px;
+  background: rgba(0, 0, 0, .22); color: #fff;
+  font: 700 10px/1 'Ubuntu', sans-serif;
+}
+.amodal-slot.on { background: #2f6b3a; border-color: #1a8a52; }
+.amodal-slotname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
+.amodal-slotx {
+  flex: 0 0 auto; width: 14px; height: 14px; line-height: 1; padding: 0;
+  border: 0; border-radius: 3px; cursor: pointer;
+  background: #b3352f; color: #fff; font: 700 11px/1 'Ubuntu', sans-serif;
+}
+.amodal-slotsel { max-width: 96px; font: 700 10px/1 'Ubuntu', sans-serif; }
 .amodal-grid {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
   display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px;

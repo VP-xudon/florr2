@@ -60,6 +60,8 @@ const AdminModal = {
     inst.online = !!res.online;
     inst.lastIp = res.lastIp || '';
     inst.inv = (res.state && res.state.inventory) || {};
+    // 主槽（已装上的花瓣）：管理端可以直接改，见 _renderSlots
+    inst.slots = (res.state && Array.isArray(res.state.slots)) ? res.state.slots : [];
     // IP 封禁表是全局的（不按账户），每次打开详情都拉一次最新
     try {
       const ips = await Account.adminIpList();
@@ -174,6 +176,10 @@ const AdminModal = {
 
           <div class="amodal-col amodal-bagpane" data-pane="bag">
             <div class="amodal-colhead">
+              <b>${I18N.t('UI/Account/Admin/SlotsTitle')}</b>
+            </div>
+            <div class="amodal-slots"></div>
+            <div class="amodal-colhead">
               <b>${I18N.t('UI/Account/Admin/BagTitle')}</b>
               <span class="amodal-bagcount"></span>
               <button class="acc-btn sm danger amodal-clearbag" type="button">${I18N.t('UI/Account/Admin/ClearBag')}</button>
@@ -208,6 +214,7 @@ const AdminModal = {
       lastIp: q('.amodal-lastip'), banLastIp: q('.amodal-banlastip'),
       ipInput: q('.amodal-ipinput'), banIp: q('.amodal-banip'), ipList: q('.amodal-iplist'),
       bag: q('.amodal-bag'), bagCount: q('.amodal-bagcount'), clearBag: q('.amodal-clearbag'),
+      slots: q('.amodal-slots'),
       rars: q('.amodal-rars'), all: q('.amodal-all'), search: q('.amodal-search'),
       x: q('.amodal-x'),
     };
@@ -270,11 +277,82 @@ const AdminModal = {
     // 权限只由 config.json 的 adminIds 决定，界面上不给开关，只把事实写出来
     e.adminSrc.textContent = I18N.tf('UI/Account/Admin/AdminFromConfig',
       { 0: (a.isAdmin ? I18N.t('UI/Account/Admin/IsAdmin') : I18N.t('UI/Account/Admin/NotAdmin')) });
+    this._renderSlots(inst);
     this._renderBag(inst);
     this._renderAll(inst);
     this._renderLink(inst);
     this._renderBan(inst);
     this._renderIp(inst);
+  },
+
+  // ---------------- 装备槽（已装上的花瓣）----------------
+  // 玩家装上槽的花瓣以前管理端完全改不了（只能改背包库存），这里补上：
+  // 每格点一下弹出该玩家【当前拥有的卡】列表，选中即换上；格子上还有 × 直接清空。
+  _renderSlots(inst) {
+    const box = inst.el.slots;
+    if (!box) return;
+    box.textContent = '';
+    const slots = inst.slots || [];
+    const n = Math.max(5, slots.length);
+    for (let i = 0; i < n; i++) {
+      const c = slots[i];
+      const cell = document.createElement('div');
+      cell.className = 'amodal-slot' + (c ? ' on' : '');
+      cell.title = c ? (c.key + '|' + c.rarity) : I18N.t('UI/Account/Admin/SlotEmpty');
+      const label = document.createElement('span');
+      label.className = 'amodal-slotname';
+      label.textContent = c ? (c.key + ' · ' + c.rarity) : String(i + 1);
+      cell.appendChild(label);
+      if (c) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'amodal-slotx';
+        x.textContent = '×';
+        x.addEventListener('click', (ev) => { ev.stopPropagation(); this._slotOp(inst, 'clear', i); });
+        cell.appendChild(x);
+      }
+      cell.addEventListener('click', () => this._pickSlot(inst, i, cell));
+      box.appendChild(cell);
+    }
+  },
+
+  // 点槽位：就地插入一个 <select>，选项 = 该玩家背包里的卡（key|rarity）
+  _pickSlot(inst, idx, cell) {
+    if (cell.querySelector('select')) return;
+    const keys = Object.keys(inst.inv || {}).filter((k) => (inst.inv[k] || 0) > 0);
+    const sel = document.createElement('select');
+    sel.className = 'amodal-slotsel';
+    const ph = document.createElement('option');
+    ph.value = ''; ph.textContent = I18N.t('UI/Account/Admin/SlotPick');
+    sel.appendChild(ph);
+    for (const k of keys.sort()) {
+      const o = document.createElement('option');
+      o.value = k; o.textContent = k + ' ×' + inst.inv[k];
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      if (!v) { sel.remove(); return; }
+      const parts = v.split('|');
+      this._slotOp(inst, 'set', idx, parts[0], parts[1]);
+    });
+    sel.addEventListener('blur', () => { if (!sel.value) sel.remove(); });
+    cell.textContent = '';
+    cell.appendChild(sel);
+    sel.focus();
+  },
+
+  _slotOp(inst, op, slot, petal, rarity) {
+    inst._queue = inst._queue.then(async () => {
+      if (inst._closed) return;
+      const r = await Account.adminSlots(inst.id, op, slot, petal, rarity);
+      if (inst._closed) return;
+      if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
+      inst.slots = r.slots || [];
+      this._renderSlots(inst);
+      this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
+    });
+    return inst._queue;
   },
 
   // ---------------- 微软账号绑定 ----------------

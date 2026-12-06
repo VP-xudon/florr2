@@ -1091,6 +1091,7 @@ const UI = {
           <div id="connectText">${I18N.t('UI/Connect/Connecting')}</div>
           <div id="connectReady" class="hidden">
             <button id="connectBtn" class="connect-btn guest"><i></i><span>${I18N.t('UI/Connect/Guest')}</span></button>
+            <button id="connectGh" class="connect-btn gh hidden"><img src="assets/ui/gh-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Gh')}</span></button>
             <button id="connectMs" class="connect-btn ms hidden"><img src="assets/ui/ms-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Ms')}</span></button>
             <div id="connectName" class="connect-note"></div>
           </div>
@@ -1120,29 +1121,51 @@ const UI = {
       : ((g && g.player && g.player.name) ? g.player.name : '');
     const me = (typeof Account !== 'undefined') ? Account.me : null;
     const ms = (typeof Account !== 'undefined' && Account.msLink) ? Account.msLink() : null;
+    const gh = (typeof Account !== 'undefined' && Account.ghLink) ? Account.ghLink() : null;
 
-    // 只写事实，不写解释：绑定了就显示那个微软账号，没绑定就显示游客名。
+    // 主按钮文案：游客阶段是「以游客身份游玩」；绑定过账号之后就是【这个人的名字】，
+    // 点它 = 用这个身份进游戏（官方也是这么显示的，不会再写着"游客"）。
+    // 名字缺失（极早期、账户还没拉回来）时退回游客文案，避免出现空按钮。
+    const mainBtn = el.querySelector('#connectBtn');
+    if (mainBtn) {
+      const label = mainBtn.querySelector('span');
+      if (label) {
+        const boundName = (me && (me.kind === 'bound' || (me.links && me.links.length)))
+          ? String(nm || '').trim() : '';
+        label.textContent = boundName || I18N.t('UI/Connect/Guest');
+      }
+    }
+
+    // 只写事实，不写解释：绑定了就显示那个账号，没绑定就显示游客名。
+    // 两个 provider 都可能绑定（一个账户可以同时绑 GitHub 和微软），优先显示 GitHub。
     const noteEl = el.querySelector('#connectName');
     if (noteEl) {
-      const txt = ms ? String(ms.email || ms.name || 'Microsoft') : String(nm || '');
+      const linked = gh || ms;
+      const txt = linked
+        ? String(linked.email || linked.name || linked.subject || '')
+        : String(nm || '');
       noteEl.textContent = txt;
       noteEl.style.display = txt ? '' : 'none';
     }
 
-    // 「Microsoft 登录」只在【服务器配了 OAuth 且本机还没绑】时出现 ——
+    // 登录按钮只在【服务器配了这个 provider 且本机还没绑】时出现 ——
     // 官方也是这么做的（没登录方式就不给按钮，绝不摆一个点不动的假按钮）。
-    const msBtn = el.querySelector('#connectMs');
-    if (msBtn) {
-      const can = !!(me && me.msEnabled) && !ms;
-      msBtn.classList.toggle('hidden', !can);
-      if (can && !msBtn.dataset.bound) {
-        msBtn.dataset.bound = '1';
-        msBtn.addEventListener('click', () => {
-          msBtn.disabled = true;
-          try { location.href = Account.bindUrl(); } catch (e) { msBtn.disabled = false; }
+    // 已经绑了一个 provider 时另一个仍然可以绑（一个账户可以挂多个第三方身份）。
+    const wire = (sel, enabled, link, url) => {
+      const btn = el.querySelector(sel);
+      if (!btn) return;
+      const can = !!enabled && !link;
+      btn.classList.toggle('hidden', !can);
+      if (can && !btn.dataset.bound) {
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', () => {
+          btn.disabled = true;
+          try { location.href = url(); } catch (e) { btn.disabled = false; }
         });
       }
-    }
+    };
+    wire('#connectGh', me && me.ghEnabled, gh, () => Account.bindUrl('github'));
+    wire('#connectMs', me && me.msEnabled, ms, () => Account.bindUrl('microsoft'));
   },
 
   // 准备页背景：瓦片滚动 + 前景花瓣。

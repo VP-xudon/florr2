@@ -101,14 +101,27 @@ const TILED_FLIP_D = 0x20000000;
 
 async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
   const mapUrl = new URL(url, document.baseURI);
-  const mapResponse = await fetch(mapUrl);
-  if (!mapResponse.ok) throw new Error(`Failed to load ${mapUrl}: ${mapResponse.status}`);
-  const tmj = await mapResponse.json();
+  // 【重试】：开服瞬间服务端还在同步生成世界（1650 只生物），静态请求会排队。
+  // 只打一次的话，先上线的玩家会直接看到 "Failed to load garden.tmj"。
+  // 地图是必须成功的资源，这里失败要重试而不是让玩家重开页面。
+  const fetchJson = async (u, what) => {
+    let lastErr = null;
+    for (let i = 0; i < 5; i++) {
+      try {
+        const r = await fetch(u, { cache: 'no-cache' });
+        if (r.ok) return await r.json();
+        lastErr = new Error(`Failed to load ${u}: ${r.status}`);
+        // 404/403 是配置问题，重试没用
+        if (r.status === 404 || r.status === 403) break;
+      } catch (e) { lastErr = e; }
+      await new Promise((res) => setTimeout(res, 300 * (i + 1)));
+    }
+    throw lastErr || new Error(`Failed to load ${what}`);
+  };
+  const tmj = await fetchJson(mapUrl, 'garden.tmj');
   const tilesets = await Promise.all((tmj.tilesets || []).map(async (ref) => {
     const tsjUrl = new URL(ref.source, mapUrl);
-    const response = await fetch(tsjUrl);
-    if (!response.ok) throw new Error(`Failed to load ${tsjUrl}: ${response.status}`);
-    return { firstgid: ref.firstgid, url: tsjUrl, data: await response.json() };
+    return { firstgid: ref.firstgid, url: tsjUrl, data: await fetchJson(tsjUrl, 'tileset') };
   }));
   tilesets.sort((a, b) => a.firstgid - b.firstgid);
 

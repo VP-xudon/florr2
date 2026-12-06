@@ -8,9 +8,17 @@
 //       "tenant":       "common",
 //       "publicUrl":    "https://你的域名"
 //     },
+//     "github": {
+//       "clientId":     "GitHub OAuth App 的 Client ID",
+//       "clientSecret": "GitHub OAuth App 的 Client Secret",
+//       "publicUrl":    "https://你的域名"
+//     },
 //     "adminIds": [1, 9022],
 //     "trustProxy": false
 //   }
+//
+// github 的回调地址在 GitHub 后台填死，必须是 <站点根>/api/auth/callback/github。
+// 两个 provider 相互独立：只配一个也能跑，另一个的按钮会自动藏掉。
 //
 // adminIds = 【账户号】名单（就是玩家账户面板里那个 #1234，也就是这台浏览器里的 key
 // 绑定的账户行）。管理员只认这一个来源：不看微软邮箱、也没有 --admin-subject 之类的参数。
@@ -64,6 +72,7 @@ function loadConfig(opts) {
   const out = {
     file: null,            // 真正读到的路径（没读到就是 null）
     ms: { clientId: '', clientSecret: '', tenant: '', publicUrl: '' },
+    github: { clientId: '', clientSecret: '', publicUrl: '' },
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
   };
@@ -97,6 +106,12 @@ function loadConfig(opts) {
   out.ms.tenant = pickStr(ms.tenant) || 'common';
   // redirect_uri 用哪个根地址：ms.publicUrl 或顶层 publicUrl 都认
   out.ms.publicUrl = pickStr(ms.publicUrl) || pickStr(cfg.publicUrl);
+  // GitHub：字段名与微软对齐（clientId / clientSecret / publicUrl），
+  // 没写 publicUrl 时同样回退顶层 publicUrl —— 两个 provider 在同一个域名下。
+  const gh = (cfg.github && typeof cfg.github === 'object') ? cfg.github : {};
+  out.github.clientId = pickStr(gh.clientId);
+  out.github.clientSecret = pickStr(gh.clientSecret);
+  out.github.publicUrl = pickStr(gh.publicUrl) || pickStr(cfg.publicUrl);
   // 管理员账户号：顶层 adminIds 是正写法，ms.adminIds / admins 只是兼容旧写法
   out.adminIds = pickIds(cfg.adminIds != null ? cfg.adminIds
     : (ms.adminIds != null ? ms.adminIds : cfg.admins));

@@ -100,11 +100,14 @@ const Account = {
   // 身份指纹：id / 类型 / 权限 / 封禁 / 名字，任一变化都算"变了"
   _identity(me) {
     if (!me) return 'none';
-    // 绑定信息也算身份的一部分：别的窗口绑定了微软账号，这里要跟着刷新
+    // 绑定信息也算身份的一部分：别的窗口绑定了 GitHub / 微软账号，这里要跟着刷新。
+    // 两个 provider 都进指纹：只绑 GitHub 的窗口不能被判成"没变"。
     const ms = this.msLink ? this.msLink() : null;
+    const gh = this.ghLink ? this.ghLink() : null;
     return [me.id, me.kind || '', me.isAdmin ? 1 : 0,
       me.banned ? 1 : 0, me.banPerm ? 1 : 0, me.banUntil || 0, me.name || '',
-      ms ? ('ms:' + (ms.email || ms.subject)) : 'ms:-'].join('|');
+      ms ? ('ms:' + (ms.email || ms.subject)) : 'ms:-',
+      gh ? ('gh:' + (gh.email || gh.name || gh.subject)) : 'gh:-'].join('|');
   },
 
   _applyExternal(prev) {
@@ -171,10 +174,14 @@ const Account = {
       this.me = null;
       this.offline = true;
     }
-    // 从微软授权页跳回来时会带 ?ms=bind|login：只用于提示，别留在地址栏里
+    // 从第三方授权页跳回来时会带 ?ms=bind|login 或 ?gh=bind|login：
+    // 只用于提示，别留在地址栏里（两个 provider 都要清）。
     try {
       const u = new URL(location.href);
-      if (u.searchParams.has('ms')) { u.searchParams.delete('ms'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+      let dirty = false;
+      if (u.searchParams.has('ms')) { u.searchParams.delete('ms'); dirty = true; }
+      if (u.searchParams.has('gh')) { u.searchParams.delete('gh'); dirty = true; }
+      if (dirty) history.replaceState(null, '', u.pathname + u.search + u.hash);
     } catch (e) { /* 老浏览器没有 URL/History API：忽略 */ }
     this.ready = true;
     this._emit();
@@ -200,11 +207,14 @@ const Account = {
     return t || code;
   },
 
-  // ---- 微软账号（官方口径：Discord / Apple -> 我们换 Microsoft）----
-  // 绑定/登录是【整页跳转】：浏览器去微软授权，回来时 URL 带 ?ms=bind|login，
-  // 页面重新启动后 /api/auth 拿到的就是新身份。所以这里只提供跳转地址与解绑。
-  bindUrl() {
-    return '/api/ms/start?key=' + encodeURIComponent(this.key());
+  // ---- 第三方账号（官方口径：Discord / Apple -> 我们换 Microsoft / GitHub）----
+  // 绑定/登录是【整页跳转】：浏览器去第三方授权，回来时 URL 带 ?ms=bind|login
+  // 或 ?gh=bind|login，页面重新启动后 /api/auth 拿到的就是新身份。
+  // 所以这里只提供跳转地址与解绑。
+  // provider 省略 = microsoft（兼容旧调用点）。
+  bindUrl(provider) {
+    const p = (provider === 'github') ? '/api/gh/start' : '/api/ms/start';
+    return p + '?key=' + encodeURIComponent(this.key());
   },
 
   // 解绑 = 这个账户不再跟微软账号走（存档还在，只是变回「只在这台浏览器上」）
@@ -231,10 +241,15 @@ const Account = {
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
-  // 这个账户绑定的第三方账号里有没有微软（用于 UI 与跨窗口指纹）
+  // 这个账户绑定的第三方账号里有没有微软 / GitHub（用于 UI 与跨窗口指纹）
   msLink() {
     const ls = (this.me && this.me.links) || [];
     return ls.find((l) => l && l.provider === 'microsoft') || null;
+  },
+
+  ghLink() {
+    const ls = (this.me && this.me.links) || [];
+    return ls.find((l) => l && l.provider === 'github') || null;
   },
 
   // 重新拉一次账户摘要（被管理员改过等级/权限/封禁后用）。
@@ -270,6 +285,8 @@ const Account = {
   adminUpdate(id, patch) { return this._admin('update', { id, patch }); },
   adminRemove(id) { return this._admin('remove', { id }); },
   adminInventory(id, op, petal, rarity, n) { return this._admin('inventory', { id, op, petal, rarity, n }); },
+  // 改【已装上槽位】的花瓣：op='set' 换卡 / op='clear' 清空
+  adminSlots(id, op, slot, petal, rarity) { return this._admin('slots', { id, op, slot, petal, rarity }); },
   // 封禁 / 解禁。封禁时长用 (amount, unit) 表达，unit = minute|hour|day|month|year；
   // perm = true 为无期封禁（此时忽略 amount/unit）。
   adminBan(id, amount, unit, perm) { return this._admin('ban', { id, amount, unit, perm: !!perm }); },

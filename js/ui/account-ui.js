@@ -127,7 +127,7 @@ const AccountUI = {
     }
   },
 
-  // 账户面板（游客与已绑定共用）：身份卡 + 改名 + 微软账号绑定。
+  // 账户面板（游客与已绑定共用）：身份卡 + 改名 + 第三方账号绑定。
   // 官方口径：不登录也能玩，存档跟着这台浏览器；想要跨设备才去绑一个第三方账号。
   _renderAccount() {
     const box = this.refs.account;
@@ -136,7 +136,9 @@ const AccountUI = {
     if (!me) return;
     const links = Array.isArray(me.links) ? me.links : [];
     const ms = links.find((l) => l && l.provider === 'microsoft') || null;
-    const bound = !!ms;
+    const gh = links.find((l) => l && l.provider === 'github') || null;
+    // 任意一个 provider 绑上就算"正式账户"（名字才会定死、才有跨设备存档）
+    const bound = !!(ms || gh);
 
     // ---- 身份卡：绑定了就是绑定信息，没绑定就是游客 ----
     const card = document.createElement('div');
@@ -167,33 +169,47 @@ const AccountUI = {
 
     const note = document.createElement('div');
     note.className = 'set-note';
+    // 绑了多个 provider 时都列出来（一行一个，用 · 分隔），不静默丢掉其中一个
+    const ids = [];
+    if (gh) ids.push('GitHub: ' + (gh.name || gh.email || gh.subject));
+    if (ms) ids.push('Microsoft: ' + (ms.email || ms.name || ms.subject));
     note.textContent = bound
-      ? I18N.tf('UI/Account/Bound/Note', { 0: ms.email || ms.name || ms.subject })
+      ? I18N.tf('UI/Account/Bound/Note', { 0: ids.join(' · ') })
       : I18N.t('UI/Account/Guest/Note');
     box.appendChild(note);
 
     // ---- 改名（官方口径：随时能改，不唯一） ----
     box.appendChild(this._renameBlock());
 
-    // ---- 微软账号：未绑定 -> 绑定按钮；已绑定 -> 什么都不给（玩家不能自己解绑）----
+    // ---- 第三方账号：未绑定 -> 绑定按钮；已绑定 -> 什么都不给（玩家不能自己解绑）----
     // 解绑只有管理端能做（/api/admin/unbind）：绑定是长期关系，自己解绑等于随手丢存档入口。
+    // GitHub 与微软【格式完全一致】（深底 + 白图标 + 白字，见 css 的 .acc-btn.oauth），
+    // 与开始界面的 .connect-btn 同一套外观 —— 两个界面的"登录"不该长得不一样。
     const msBox = document.createElement('div');
     msBox.className = 'acc-ms';
-    if (!bound) {
+    const bindBtn = (provider, label, enabled, logo) => {
       const b = document.createElement('button');
-      b.className = 'acc-btn ms';
-      b.id = 'accBindMs';
-      b.textContent = I18N.t('UI/Account/Ms/Bind');
-      b.disabled = !(me.msEnabled !== false);
-      b.addEventListener('click', () => this._bindMicrosoft());
-      msBox.appendChild(b);
-      // 只写事实：按钮本身就说明了要干什么，不再补一句解释（配了 OAuth 就什么都不写）
-      if (me.msEnabled === false) {
-        const n = document.createElement('div');
-        n.className = 'set-note';
-        n.textContent = I18N.t('UI/Account/Ms/Disabled');
-        msBox.appendChild(n);
-      }
+      b.className = 'acc-btn oauth ' + (provider === 'github' ? 'gh' : 'ms');
+      b.id = provider === 'github' ? 'accBindGh' : 'accBindMs';
+      const img = document.createElement('img');
+      img.src = 'assets/ui/' + logo + '?v=' + ASSET_VER;
+      img.alt = '';
+      const span = document.createElement('span');
+      span.textContent = label;
+      b.appendChild(img);
+      b.appendChild(span);
+      b.disabled = !(enabled !== false);
+      b.addEventListener('click', () => this._bindOauth(provider));
+      return b;
+    };
+    if (!gh) msBox.appendChild(bindBtn('github', I18N.t('UI/Account/Gh/Bind'), me.ghEnabled, 'gh-logo.svg'));
+    if (!ms) msBox.appendChild(bindBtn('microsoft', I18N.t('UI/Account/Ms/Bind'), me.msEnabled, 'ms-logo.svg'));
+    // 两个都没配置：只留一行说明，不摆点不动的假按钮
+    if (!gh && !ms && me.ghEnabled === false && me.msEnabled === false) {
+      const n = document.createElement('div');
+      n.className = 'set-note';
+      n.textContent = I18N.t('UI/Account/Oauth/Disabled');
+      msBox.appendChild(n);
     }
     const msMsg = document.createElement('div');
     msMsg.className = 'acc-msg';
@@ -217,10 +233,11 @@ const AccountUI = {
     box.appendChild(msg);
   },
 
-  // 绑定 = 整页跳到微软授权页（回来后页面自己 /api/auth 就能看到新身份）
-  _bindMicrosoft() {
-    try { localStorage.setItem('florr_ms_pending', '1'); } catch (e) { /* 隐私模式：忽略 */ }
-    try { location.href = Account.bindUrl(); } catch (e) { this._msg('accMsMsg', String(e && e.message || e), 'err'); }
+  // 绑定 = 整页跳到第三方授权页（回来后页面自己 /api/auth 就能看到新身份）
+  _bindOauth(provider) {
+    const p = (provider === 'github') ? 'github' : 'microsoft';
+    try { localStorage.setItem('florr_oauth_pending', p); } catch (e) { /* 隐私模式：忽略 */ }
+    try { location.href = Account.bindUrl(p); } catch (e) { this._msg('accMsMsg', String(e && e.message || e), 'err'); }
   },
 
   async _logoutOthers() {

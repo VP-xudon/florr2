@@ -68,6 +68,10 @@ addSession(id, playerTemplate) {
   if (!this.player) this.player = p;
   this.spawnT = 0;
   this._autoInit();
+  // 【新会话立刻标脏落库】：起手装备只存在于内存里，而客户端入服后第一件事就是
+  // /api/profile（读的是库）。库里还是空的 -> 客户端被一份"空 slots"覆盖 -> 起手花瓣消失。
+  // 标脏会在本 tick 末尾写穿，所以第一次 profile 一定读得到真实装备。
+  this.markDirty(id);
   return sess;
 },
 
@@ -116,14 +120,16 @@ removeSession(id) {
   }
 },
 
-// 服务端初始装备：与客户端 _resetPlayer 完全同源（4 common Basic + 1 common Rose）。
+// 服务端初始装备：与客户端 _resetPlayer 完全同源（槽里 4 Basic + 1 Rose，第 5 张 Basic 在背包）。
+// 【数量只有这一处口径】：两边都读 STARTER_BASIC_N，改数量不用改两处。
 _starterSlots() {
   const slots = emptySlots();
   const basic = (typeof STARTER_BASIC_KEY !== 'undefined')
     ? PETAL_TYPES.find((t) => t.key === STARTER_BASIC_KEY) : null;
   const rose = (typeof STARTER_ROSE_KEY !== 'undefined')
     ? PETAL_TYPES.find((t) => t.key === STARTER_ROSE_KEY) : null;
-  const nBasic = Math.min(4, slots.length);
+  const want = (typeof STARTER_BASIC_N === 'number') ? STARTER_BASIC_N : 4;
+  const nBasic = Math.min(want, slots.length);
   for (let i = 0; i < nBasic; i++) if (basic) slots[i] = { type: basic, rarity: 'common', lunge: 0 };
   if (rose && nBasic < slots.length) slots[nBasic] = { type: rose, rarity: 'common', lunge: 0 };
   return slots;

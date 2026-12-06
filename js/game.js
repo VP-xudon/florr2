@@ -547,22 +547,41 @@ class Game {
     // 服务端存档是权威的，包括"空"：玩家把花瓣全卸了也要照空着还原。
     // 不能因为"全是 null 就跳过"，否则每次重新入服都会白送一套初始花瓣。
     // 新账户不用担心：服务端建会话时用的是客户端上行的那份模板，本来就有初始花瓣。
-    if (Array.isArray(st.slots)) {
+    //
+    // 【必须区分"从没存过"和"存成了空"】：
+    //   从没存过 = 空数组 []（库里的 data 还是 '{}'），此时**不能覆盖**本地起手装备，
+    //   否则新玩家一入服就被清成 5 个空槽（这就是"槽位没保存"的真身）。
+    //   存成了空 = 长度够的数组里全是 null（玩家自己卸光的），照原样还原。
+    if (Array.isArray(st.slots) && st.slots.length > 0) {
       const arr = st.slots.map(card);
       // 槽位数量随调试模式变化：以本地当前长度为准，缺的补 null、多的截掉
       while (arr.length < pl.slots.length) arr.push(null);
       pl.slots = arr.slice(0, pl.slots.length);
     }
-    if (Array.isArray(st.subSlots)) {
+    if (Array.isArray(st.subSlots) && st.subSlots.length > 0) {
       const arr = st.subSlots.map(card);
       while (arr.length < pl.subSlots.length) arr.push(null);
       pl.subSlots = arr.slice(0, pl.subSlots.length);
     }
-    if (Array.isArray(st.invBar)) pl.invBar = st.invBar.map(card).filter(Boolean);
-    if (Array.isArray(st.backpack)) pl.backpack = st.backpack.map(card).filter(Boolean);
+    if (Array.isArray(st.invBar) && st.invBar.length > 0) pl.invBar = st.invBar.map(card).filter(Boolean);
+    if (Array.isArray(st.backpack) && st.backpack.length > 0) pl.backpack = st.backpack.map(card).filter(Boolean);
+    // 合成槽（pendingCraft = 已装进合成台的那几张、pendingResult = 已出但没拿走的结果）
+    // 同样是持久状态：管理端改库 / 换设备后必须跟着变，否则窗口里还挂着上一份的花瓣，
+    // 点 Craft 会按旧数量扣库存 —— 库存明明被改过，却按改之前的花瓣数结算。
+    // 存到 player 上只做"事实镜像"，真正的装载 UI 状态由 craft-ui 自己按库存重建。
+    if (st.pendingCraft && st.pendingCraft.key) {
+      pl.pendingCraft = { key: String(st.pendingCraft.key), n: Math.max(1, Math.floor(Number(st.pendingCraft.n) || 1)) };
+    } else pl.pendingCraft = null;
+    if (st.pendingResult && st.pendingResult.key) {
+      pl.pendingResult = { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) };
+    } else pl.pendingResult = null;
     pl.recompute();
-    // 装备/物品栏被服务端改写后（管理员改档、作弊上行被拒），界面要跟着回到权威状态
-    if (typeof UI !== 'undefined' && UI.renderInventory) UI.renderInventory();
+    // 装备/物品栏被服务端改写后（管理员改档、作弊上行被拒），界面要跟着回到权威状态。
+    // 物品栏与合成窗口都要刷：合成列表读的是背包镜像，不刷就会留着已不存在的卡。
+    if (typeof UI !== 'undefined') {
+      if (UI.renderInventory) UI.renderInventory();
+      if (UI.renderCraft && UI.isCraftVisible && UI.isCraftVisible()) UI.renderCraft();
+    }
   }
 
   // 服务端要求换身份（退登 / 账户被删 / 游客号被覆盖）：旧会话里的玩家实体已经不属于我们了。
@@ -570,6 +589,10 @@ class Game {
   // 主动退出服务器：断开连接、清掉本地预测状态、回主界面。
   // 与"掉线"不同：服务端会立刻 removeSession，世界里不会再留下这具身体。
   leaveServer() {
+    // 【先发一条明确的 leave 再断线】：直接 close 会走服务端的"掉线保留"（DETACH_GRACE），
+    // 身体会在世界里再站 30 秒 —— 别人看到的就是"他明明退出了还站在那"。
+    // leave = 主动退出，服务端立刻 removeSession，世界里不留这具身体。
+    try { if (this.net && this.net.send) this.net.send({ t: 'leave' }); } catch (e) { /* ignore */ }
     try { if (this.net && this.net.close) this.net.close(); } catch (e) { /* ignore */ }
     this.net = null;
     this.joined = false;
@@ -636,9 +659,11 @@ class Game {
     p.subSlots = emptySlots();
     p.invBar = full ? [] : p.invBar;
     p.backpack = full ? [] : p.backpack;
-    // 初始花瓣（非调试模式）：4 张 common Basic + 1 张 common Rose，全部装在主槽。
+    // 初始花瓣（非调试模式）：槽里 4 张 common Basic + 1 张 common Rose（装满 5 格），
+    // 第 5 张 Basic 在背包里（服务端库存 STARTER_INV_KEY 那张）。
     // 调试模式仍给同样的起手（想看全量卡牌请用 /give 或背包调试开关）。
-    const nBasic = Math.min(4, p.slots.length);
+    const wantBasic = (typeof STARTER_BASIC_N === 'number') ? STARTER_BASIC_N : 4;
+    const nBasic = Math.min(wantBasic, p.slots.length);
     for (let i = 0; i < nBasic; i++) p.slots[i] = makePetal(STARTER_BASIC_KEY, 'common');
     if (STARTER_ROSE_KEY && nBasic < p.slots.length) {
       p.slots[nBasic] = makePetal(STARTER_ROSE_KEY, 'common');
