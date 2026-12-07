@@ -107,6 +107,13 @@ snapshot(dt, sessId) {
   return {
     t: this.t,
     dt: dt || SNAP_DT,
+    // 我当前在哪张地图：客户端据此校验"本地这张图"是不是服务端认为的那张
+    //（传送门换图时先收到 warp 事件，但快照是权威 —— 两边不一致就以服务端为准重载）。
+    map: this.name || null,
+    // 服务端已实装的地图名。客户端拿它决定"哪几道门是通的"（见 game-map.js 的
+    // _portalOpen）：地图上画着、但目标图还没实装的门不该吸人。
+    // 同一份数组引用，序列化出来就是几个字符串，12.5Hz 的代价可忽略。
+    maps: (this.bus && this.bus.worldNames) ? this.bus.worldNames() : null,
     player: p ? {
       x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, dead: p.dead,
       invuln: p.invuln, killedBy: p.killedBy, bodyDmg: p.bodyDmg,

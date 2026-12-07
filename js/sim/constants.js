@@ -488,3 +488,26 @@ const BUBBLE_IN = 0.2;
 const BUBBLE_OUT = 0.7;
 const BUBBLE_MAX_W = 210;    // 单行最大宽度（px，世界坐标）；超出按字符折行
 const BUBBLE_MAX_LINES = 4;  // 最多几行，多的用省略号
+
+// ---------------- 传送门（地图 warp 对象） ----------------
+// 传送门是【地图数据】而不是某个物种的特性：tmj 的 warps 对象组里每个 warp 点
+// 就是一个门，两端（客户端预测 / 服务端权威）读同一份 map.portals。
+//
+// 口径：
+//   · CORE_R  内环半径：站进这个圈里才开始读条（圈就是画面上那个固定内环）
+//   · PULL_R  引力半径：外侧那个"呼吸"的环，进圈就有吸力（环半径取它的均值）
+//   · 引力是【恒定加速度场】，稳态速度 = PULL_ACC / MOVE_DRAG_ACTIVE
+//     取 0.756×玩家最高移速（= 0.42 × 1.8）：全速朝外跑得掉（净剩 0.244×232 ≈ 57px/s），
+//     站着不动或者只是慢慢挪，就一定会被卷进去。
+//   · 读条 = CORE_TICKS 个 tick（2s）待在核心圈内；离开核心圈按 2 倍速回退。
+//
+// 尺寸：两个环都按"一眼能看清是个门、但不占掉半个屏幕"来定。
+// 原来的 52 / 172 画在屏幕上直径 344px，比玩家大十几倍，太抢眼了 —— 统一缩到 0.5x。
+const PORTAL_CORE_R = 26;
+const PORTAL_PULL_R = 86;
+// 引力强度：稳态漂移速度 = PULL_SPEED（0.42 → 0.756 = ×1.8，用户要求"吸力再大一些"）
+const PORTAL_PULL_SPEED = PLAYER_BASE_SPEED * 0.756;
+const PORTAL_PULL_ACC = PORTAL_PULL_SPEED * MOVE_DRAG_ACTIVE;   // 稳态 v = a/drag
+const PORTAL_CORE_TICKS = 50;          // 2s @ 25Hz
+// 到达新地图时落点离门心的距离（× PULL_R）：必须 > 1，否则一落地就被同一个门吸回去
+const PORTAL_ARRIVE_K = 1.45;

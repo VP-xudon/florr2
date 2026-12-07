@@ -66,13 +66,35 @@ _pickSpawnType(zone) {
     const t = mobTypeOf(DEFAULT_SPAWN_SLUG) || MOB_TYPES[0] || null;
     return t ? { type: t, weight: 1 } : null;
   }
-  // 全图附加权重（蚁穴 / 蒲公英）：见 data.js 的 SPAWN_GLOBAL_BONUS
-  if (typeof applySpawnBonus === 'function') applySpawnBonus(list);
+  // 全图附加权重（蚁穴 / 蒲公英）+ 按地图的权重缩放（蚁后）：见 data.js。
+  // 两者都【按地图】生效 —— 蒲公英只属于 garden，蚁丘里不该出现。
+  const mapName = (this.map && this.map.name) || '';
+  if (typeof applySpawnBonus === 'function') applySpawnBonus(list, mapName);
+  if (typeof applySpawnScale === 'function') applySpawnScale(list, mapName);
   let total = 0;
   for (const it of list) total += it.weight;
   let r = Math.random() * total;
-  for (const it of list) { if ((r -= it.weight) <= 0) return it; }
-  return list[list.length - 1];
+  let picked = list[list.length - 1];
+  for (const it of list) { if ((r -= it.weight) <= 0) { picked = it; break; } }
+  // 存活上限：这张图上这个物种已经够多了 —— 本轮不补。
+  // 返回 null 的调用方（_spawnInZone）会给这个区记一个冷却，否则它会以
+  // "缺口最大"的身份一直霸占生成预算，把别的区饿死。
+  if (picked && picked.type && this._spawnCapped(picked.type.slug)) return null;
+  return picked;
+},
+
+// 这张图上某个物种是否已经到存活上限（见 data.js 的 SPAWN_ALIVE_CAP）。
+// 没有配置上限的物种直接 false，不扫 ents。
+_spawnCapped(slug) {
+  const t = SPAWN_ALIVE_CAP[this.map && this.map.name];
+  const cap = t && t[slug];
+  if (!cap) return false;
+  let n = 0;
+  for (const m of this.ents) {
+    if (!m.dead && m.type && m.type.slug === slug) n++;
+    if (n >= cap) return true;
+  }
+  return false;
 },
 
 // 在指定区里取一个生成点（全区随机；不落在任何玩家 180px 内，避免刷脸）
@@ -126,7 +148,13 @@ _canSpawnAt(x, y, r) {
 // 在某个区里生成一只（内部用）。forcedType = 结构型保底时强制指定物种。
 _spawnInZone(zone, forcedType) {
   const pick = forcedType ? { type: forcedType, weight: 1 } : this._pickSpawnType(zone);
-  if (!pick || !pick.type) return false;
+  if (!pick || !pick.type) {
+    // 抽不出物种 = 这个区全是没实装的物种，或者命中的物种已经到存活上限。
+    // 两种都给它一个冷却：zoneTargets 的 want 不会因为上限而变小，不给冷却的话
+    // 它会一直以"缺口最大"的身份被 spawnOne 选中，白吃生成预算、把别的区饿死。
+    if (zone && !forcedType) zone.nextTry = (this.t || 0) + 3;
+    return false;
+  }
   // 落点重试（最多 4 次）：单点失败就换点。
   // 只失败一次就给整区记 2s 冷却，会让"大半径生物 + 窄区"永远刷不满（密度极小的根因）。
   let gotPoint = false;
@@ -361,6 +389,36 @@ _ensureStructureSpawns() {
       if (alive >= min) break;
     }
   }
+},
+
+// 分帧铺满：每次最多补 budget 只；全部区都达标（或连续空转）返回 true。
+// 与 initMap 同一套目标/选点/贴墙判定，只是把 for 循环拆到多个 tick 里。
+// 【为什么需要】：一次 initMap 会同步刷 1600 只生物，把整个进程卡住 1~2s。
+// 多地图之后那不是"开服慢一点"，而是"所有地图上的人一起掉帧"。
+bootFill(budget) {
+  if (!this.map) return true;
+  const { map: targets } = this.zoneTargets();
+  if (!targets.size) return true;
+  let alive = this.aliveMobs();
+  if (alive >= GLOBAL_MAX_MOBS) return true;
+  const counts = new Map();
+  for (const m of this.ents) {
+    if (m.dead || !m.spawnZone) continue;
+    counts.set(m.spawnZone, (counts.get(m.spawnZone) || 0) + 1);
+  }
+  let n = 0, full = true;
+  for (const [zone, want] of targets) {
+    const have = counts.get(zone) || 0;
+    if (have >= want) continue;
+    full = false;
+    if (n >= budget) continue;
+    if (zone.nextTry && zone.nextTry > (this.t || 0)) continue;
+    if (this._spawnInZone(zone)) { n++; alive++; }
+  }
+  if (full) { this._ensureStructureSpawns(); return true; }
+  // 空转兜底：整张图取不到落点（全墙 / 素材还没就绪）时别无限空转
+  this._bootIdle = n > 0 ? 0 : (this._bootIdle || 0) + 1;
+  return this._bootIdle > 400;
 },
 
 // 维持：每秒若干次，挑"缺口最大"的区补 1 只（全图轮转，不偏袒玩家附近）

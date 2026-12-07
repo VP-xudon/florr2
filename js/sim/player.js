@@ -274,6 +274,24 @@ class Player {
     return this;
   }
 
+  // 传送（换地图）的唯一入口：只搬位置 + 清花瓣实体/世代号 + 重新装填。
+  // 【刻意不复用 resetForSpawn】：传送不是重生 —— 不能回血、不能清中毒、不能给出生无敌，
+  // 否则"穿一道门"就成了免费治疗。走路进新地图和走路进隔壁房间应当完全等价。
+  warpTo(pos) {
+    if (pos) { this.x = pos.x; this.y = pos.y; }
+    this.vx = 0; this.vy = 0;
+    // 花瓣实体属于上一张地图：直接丢弃（新地图从待加载开始，与"换装"同一观感）
+    this.petals = []; this._petalGen = [];
+    this.netPetals = null;                 // 旧快照键映射作废
+    this.portalSpin = 0; this.portalPull = 0;
+    this.reload = this.slots.map((c) => c ? {
+      card: c, age: 0,
+      dur: petalReloadOf(c)
+    } : null);
+    this.reloadHold = this.slots.map(() => false);
+    return this;
+  }
+
   // 血条平滑管线（黑框内的填充部分，与黑框无关）：
   //   hpBarA  = 显隐包络（非满血 0.3s 渐显 / 满血 0.3s 渐隐）；
   //   dispHp  = 绿色主条，指数阻尼【快速】跟随真实血量；
@@ -308,6 +326,19 @@ class Player {
     // 模式过渡（reach / detect 的眼睛形状）：与 update 里同一套 0.15s 过渡
     const targetT = (this.mode === 'normal') ? 0 : 1;
     this.modeT = damp(this.modeT || 0, targetT, 1 / 0.15, dt);
+    // 传送门自转：远端玩家不走 update()，但他们的"被卷住"必须看得见。
+    // 强度由服务端已同步的坐标推出（同一个纯函数），不需要额外的网络字段。
+    const mp = this._mapRef;
+    const pt = (mp && mp.portals && mp.portals.length) ? portalNearest(mp, this.x, this.y) : null;
+    this.portalPull = pt ? portalPull01(pt.portal, pt.dist) : 0;
+    if (this.portalPull > 0) {
+      this.portalSpin = (this.portalSpin || 0) + dt * (2.4 + 9 * this.portalPull);
+      if (Math.abs(this.portalSpin) > 64 * TAU) this.portalSpin %= TAU;
+    } else if (this.portalSpin) {
+      const tgt = Math.round(this.portalSpin / TAU) * TAU;
+      this.portalSpin = damp(this.portalSpin, tgt, 6, dt);
+      if (Math.abs(this.portalSpin - tgt) < 0.004) this.portalSpin = 0;
+    }
   }
 
   update(dt, dir, map, mobs) {
@@ -363,6 +394,16 @@ class Player {
     // 速度 = 旧速度按阻尼保留 + 本帧加速度增量（物理惯性，不再直接把速度设为目标值）。
     const drag = len > 0 ? MOVE_DRAG_ACTIVE : MOVE_DRAG_IDLE;
     const keep = Math.exp(-drag * dt);
+    // 传送门引力：外部场力，与输入加速度走【同一套积分】—— 稳态速度 = 加速度 / 阻尼。
+    // 只作用于玩家（生物不受影响）。两端（本地预测 / 服务端权威）读同一份 map.portals，
+    // 所以不会出现"客户端觉得被吸、服务端觉得没有"的拉扯。
+    const pt = (map && map.portals && map.portals.length)
+      ? portalNearest(map, this.x, this.y) : null;
+    if (pt) {
+      const f = portalAccel(pt.portal, this.x, this.y);
+      ax += f.x; ay += f.y;
+    }
+    this.portalPull = pt ? portalPull01(pt.portal, pt.dist) : 0;
     this.vx = this.vx * keep + ax * dt;
     this.vy = this.vy * keep + ay * dt;
     tickKnockback(this, dt);          // 反弹冲量衰减（必须在 moveEntity 之前：本帧的位移要带上它）
@@ -374,6 +415,20 @@ class Player {
       this.facing = wrapAngle(lerpAngle(this.facing, ta, clamp(dt * 12, 0, 1)));
     }
     this.breath += dt;
+    // 传送门自转（纯表现，不影响任何判定）：
+    //   · 在引力圈里越靠内转得越快（外圈 2.4 rad/s、门心约 11 rad/s）；
+    //   · 离开后回正到【最近的整圈】—— 旋转是周期的，回到整圈在画面上就等于"回正"，
+    //     而且不会为了回正突然反向甩一大圈。
+    const pull01 = this.portalPull || 0;
+    if (pull01 > 0) {
+      this.portalSpin = (this.portalSpin || 0) + dt * (2.4 + 9 * pull01);
+      // 长时间卡在门外圈时别让角度无限累加（周期量，取模后画面完全一致）
+      if (Math.abs(this.portalSpin) > 64 * TAU) this.portalSpin %= TAU;
+    } else if (this.portalSpin) {
+      const tgt = Math.round(this.portalSpin / TAU) * TAU;
+      this.portalSpin = damp(this.portalSpin, tgt, 6, dt);
+      if (Math.abs(this.portalSpin - tgt) < 0.004) this.portalSpin = 0;
+    }
     InvulnFX.tick(this, dt);            // 无敌时间推进（多来源，取最晚到期）
     if (typeof StatusFX !== 'undefined') {
       StatusFX.tick(this, dt);      // 状态效果时长
@@ -1886,7 +1941,21 @@ class Player {
     const R = this.r * 1.2 * EntityFX.pop(this.age);   // 脸部半径
     // 【与左上角状态框头像共用同一份绘制代码】：drawFace 只看 this 的实时状态
     //（mode/modeT/poisonFx/facing/dead），所以头像永远是"这张脸的放大版"，不会走样。
-    this.drawFace(ctx, this.x, this.y, R);
+    if (this.portalSpin) {
+      // 被传送门卷住：整张脸绕本体中心打转（"凹槽里滚进去的球"）。
+      // 摄像头与花瓣都不跟着转 —— 只转这一个本体，观感才是"人在转"而不是"世界在转"。
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.portalSpin);
+      // Q 弹：越靠近门心挤压越明显，沿旋转方向的正弦往复（体积感不变，只是软）
+      const sq = 1 + 0.09 * (this.portalPull || 0) * Math.sin(this.portalSpin * 2);
+      ctx.scale(1 / sq, sq);
+      ctx.translate(-this.x, -this.y);
+      this.drawFace(ctx, this.x, this.y, R);
+      ctx.restore();
+    } else {
+      this.drawFace(ctx, this.x, this.y, R);
+    }
 
     // 装备型饰品（Third Eye 等）：贴在【朝向那侧的额头】上，随朝向绕本体移动并自转。
     this._drawAccessories(ctx, R);

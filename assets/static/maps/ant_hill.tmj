@@ -21721,7 +21721,7 @@
                         {
                          "name":"warp_point",
                          "type":"string",
-                         "value":"to_ant_hell"
+                         "value":"to_ant_hill"
                         }],
                  "rotation":0,
                  "type":"warp",
@@ -21744,7 +21744,7 @@
                         {
                          "name":"warp_point",
                          "type":"string",
-                         "value":"to_ant_hell"
+                         "value":"to_ant_hill"
                         }],
                  "rotation":0,
                  "type":"warp",
@@ -21767,7 +21767,7 @@
                         {
                          "name":"warp_point",
                          "type":"string",
-                         "value":"to_ant_hell"
+                         "value":"to_ant_hill"
                         }],
                  "rotation":0,
                  "type":"warp",

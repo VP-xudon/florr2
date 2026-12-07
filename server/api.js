@@ -107,33 +107,69 @@ function jsonOrText(res, code, obj) {
 }
 
 // 离线开发用的假授权页：填个身份就当作第三方返回（--oauth-dev）。
-// provider 决定填什么：微软填邮箱、GitHub 填用户名（两者的 subject 口径不同）。
+// 每个 provider 填的字段不同（微软邮箱 / GitHub 用户名 / CP 账号），由 OAUTH_PROVIDERS.field 定。
 function mockPage(res, state, provider) {
-  const gh = provider === 'github';
+  const def = OAUTH_PROVIDERS[provider] || OAUTH_PROVIDERS.microsoft;
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const body = '<!doctype html><meta charset=utf-8><title>Mock ' + (gh ? 'GitHub' : 'Microsoft') + ' login</title>'
+  const action = def.cb[0];
+  const body = '<!doctype html><meta charset=utf-8><title>Mock ' + esc(def.label) + ' login</title>'
     + '<body style="font:15px system-ui;padding:32px;max-width:520px">'
-    + '<h3>' + (gh ? 'GitHub' : 'Microsoft') + ' 登录（本地模拟）</h3>'
+    + '<h3>' + esc(def.label) + ' 登录（本地模拟）</h3>'
     + '<p>这个页面只在 <code>--oauth-dev</code> 下存在，用来离线跑通绑定/登录链路。</p>'
-    + '<form method=get action="' + (gh ? '/api/auth/callback/github' : '/api/ms/callback') + '">'
+    + '<form method=get action="' + esc(action) + '">'
     + '<input type=hidden name=state value="' + esc(state) + '">'
-    + (gh
-      ? '<label>用户名 <input name=login value="octocat" style="width:260px"></label> '
-      : '<label>邮箱 <input name=email value="player@example.com" style="width:260px"></label> ')
+    + '<label>' + esc(def.field) + ' <input name="' + esc(def.field) + '" value="'
+    + (def.field === 'email' ? 'player@example.com' : (def.field === 'login' ? 'octocat' : 'cpuser'))
+    + '" style="width:260px"></label> '
     + '<button>以这个身份登录</button></form></body>';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(body);
 }
 
-function send(res, code, obj) {
+function send(res, code, obj, extra) {
   const body = JSON.stringify(obj);
   res.writeHead(code, Object.assign({
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
-  }, API_HEADERS));
+  }, API_HEADERS, extra || {}));
   res.end(body);
 }
+
+// 设备 key 的 cookie 兜底（客户端 js/account.js 也会写同一枚，这里是服务端再补一刀）。
+//
+// 为什么服务端也要写：身份 key 只有 localStorage 一处时，一旦被清（清站点数据 / 隐私模式 /
+// 策略清理）就会生成新 key，而 /api/auth 对未知 key 的处理是"开一个新游客号" —— 老号从此
+// 静默失联。cookie 与 localStorage 在浏览器的"清理浏览数据"里是两个独立勾选项，双份才有冗余。
+//
+// 不能加 HttpOnly：客户端要靠 document.cookie 把它读回来。
+// SameSite=Lax：OAuth 回跳是顶层导航，Lax 足够；Secure 只在 https 下加（本地 http 调试
+// 带 Secure 会被浏览器整条丢弃）。
+function keyCookie(res, key, req) {
+  const https = req && (req.socket && req.socket.encrypted
+    || String(req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https');
+  const v = 'florr_key=' + encodeURIComponent(key)
+    + '; Path=/; Max-Age=' + (400 * 24 * 3600) + '; SameSite=Lax'
+    + (https ? '; Secure' : '');
+  return { 'Set-Cookie': v };
+}
+
+// 第三方登录 provider 登记表 —— 【加一个平台 = 只在这里加一行】。
+// 三个平台（微软 / GitHub / CP）的对外接口完全一致（enabled / startUrl / exchange），
+// 所以 start / mock / callback 三条路由、落库、踢人、跳回首页全都是同一段代码。
+// 以前那串 `provider === 'github' ? ... : ...` 的三元分支就是加平台时最容易漏改的地方。
+//
+//   inst   本类上挂的实例字段名（this.ms / this.gh / this.cp）
+//   path   跳转入口前缀（GET <path>/start?key=...）
+//   cb     回调路径（必须与第三方后台登记的一字不差；允许登记多个别名）
+//   qs     跳回首页时带的查询参数（?ms=bind / ?gh=bind / ?cp=bind）
+//   label  日志里的人话名字
+//   field  --oauth-dev 模拟页上要填的字段（同时决定 mock 的 code 前缀）
+const OAUTH_PROVIDERS = {
+  microsoft: { inst: 'ms', path: '/api/ms', cb: ['/api/ms/callback'], qs: 'ms', label: '微软', field: 'email' },
+  github: { inst: 'gh', path: '/api/gh', cb: ['/api/auth/callback/github', '/api/gh/callback'], qs: 'gh', label: 'GitHub', field: 'login' },
+  cpoauth: { inst: 'cp', path: '/api/cp', cb: ['/api/auth/callback/cpoauth'], qs: 'cp', label: 'CP', field: 'account' },
+};
 
 function summary(a) {
   if (!a) return null;
@@ -182,8 +218,10 @@ class AccountApi {
     this.syncState = hooks.sync || (() => {});
     // 微软 OAuth（没配 clientId 时 enabled=false，前端把绑定按钮藏掉）
     this.ms = hooks.ms || null;
-    // GitHub OAuth（与微软并列，独立启用；两个都关 = 纯浏览器游客）
+    // GitHub OAuth（与微软并列，独立启用；全都关 = 纯浏览器游客）
     this.gh = hooks.gh || null;
+    // CP OAuth（cpoauth.com，同上）
+    this.cp = hooks.cp || null;
     // 合法花瓣 key 集合（PETAL_TYPES 在 vm 里，Node 侧看不到）：管理端改槽位时校验用
     this.petalKeys = hooks.petalKeys || null;
     // 管理员判定【只有一个来源】：config.json 的 adminIds（账户号）。
@@ -233,7 +271,10 @@ class AccountApi {
     // /api/auth/callback/github（不是 /api/gh/callback）。
     if (p.indexOf('/api/ms/') === 0) return this._oauth(req, res, p, url, 'microsoft');
     if (p.indexOf('/api/gh/') === 0) return this._oauth(req, res, p, url, 'github');
+    if (p.indexOf('/api/cp/') === 0) return this._oauth(req, res, p, url, 'cpoauth');
     if (p === '/api/auth/callback/github') return this._oauth(req, res, p, url, 'github');
+    // CP 的授权后台登记的回调就是这一条，一字不差
+    if (p === '/api/auth/callback/cpoauth') return this._oauth(req, res, p, url, 'cpoauth');
     if (req.method !== 'POST') { send(res, 405, { ok: false, error: 'method' }); return true; }
     // 只接受 JSON：跨站表单发不出 application/json（会触发预检），
     // 这条同时挡掉 text/plain 的"简单请求"绕过。
@@ -257,7 +298,7 @@ class AccountApi {
 
     try {
       switch (p) {
-        case '/api/auth': return this._auth(res, body, ip, ua);
+        case '/api/auth': return this._auth(res, body, ip, ua, req);
         case '/api/logout': return this._logout(res, body);
         // 自助解绑【已删除】：绑定只能由管理端换绑/解绑（官方口径：账号绑定是长期关系）。
         case '/api/rename': return this._rename(res, body);
@@ -290,7 +331,7 @@ class AccountApi {
   }
 
   // 首次访问 / 刷新：用 key 找账户，找不到就开一个游客号并绑定这枚 key。
-  _auth(res, body, ip, ua) {
+  _auth(res, body, ip, ua, req) {
     const key = this._key(body);
     if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
     let acc = this.store.accountByKey(key);
@@ -317,7 +358,8 @@ class AccountApi {
     // 每次鉴权都按 config.json 的 adminIds 校准一次权限（改配置 = 立刻生效）
     acc = this._syncAdmin(this.store.get(acc.id) || acc);
     // 绑定信息随摘要一起下发：前端据此决定显示「绑定 Microsoft」还是「已绑定 x@y」
-    send(res, 200, { ok: true, account: this.withLinks(acc), isNew });
+    // 同时把这枚 key 由 HTTP 头写进 cookie（客户端的 localStorage 一旦被清，靠它找回同一个账户）
+    send(res, 200, { ok: true, account: this.withLinks(acc), isNew }, keyCookie(res, key, req));
     return true;
   }
 
@@ -350,8 +392,9 @@ class AccountApi {
     const o = summary(acc);
     o.links = this.store.linksOf(acc.id);
     o.msEnabled = !!(this.ms && this.ms.enabled);
-    // GitHub 单独一个开关：前端据此决定按钮出不出现（两个 provider 互不影响）
+    // GitHub / CP 各一个开关：前端据此决定按钮出不出现（三个 provider 互不影响）
     o.ghEnabled = !!(this.gh && this.gh.enabled);
+    o.cpEnabled = !!(this.cp && this.cp.enabled);
     return o;
   }
 
@@ -375,48 +418,45 @@ class AccountApi {
     return true;
   }
 
-  // 解除绑定：删掉这个账户的全部第三方绑定 -> 变回游客（存档还在，只是不再跟着微软账号走）。
-  // ---- 微软账号登录 / 绑定（官方：Discord / Apple -> 我们换 Microsoft）----
+  // ---- 第三方账号（官方口径：Discord / Apple -> 我们换 Microsoft / GitHub / CP）----
   // 三种情况都走这里，语义与官方一致：
-  //   ① 这个微软账号【从没绑过】-> 把当前游客存档绑到它上面（= 绑定）；
+  //   ① 这个第三方账号【从没绑过】-> 把当前存档绑到它上面（= 绑定）；
   //   ② 它【已经绑过】别的存档 -> 当前设备的 key 直接接过去（= 登录，切到那份存档）；
   //   ③ 管理员 allowlist 里的账号 -> 顺手把这个账户提成管理员。
   // 没有密码、没有注册名：账号的唯一性由第三方给的 subject 保证
-  //（微软 oid / GitHub 的 "github:<id>"，见 server/oauth.js）。
-  // provider = 'microsoft' | 'github'，两者的 subject 前缀不同，绝不会串号。
+  //（微软 oid / GitHub "github:<id>" / CP "cp:<sub>"，见 server/oauth.js）。
+  // 【一个账户可以绑多个平台】：同一个账户再绑第二个平台时，cur 命中、linked 为空，
+  // 于是 bindSubject 直接往同一个 account_id 上再插一行 —— 存档不会分裂。
+  // 平台差异（路径 / 回调 / 参数名）全部来自 OAUTH_PROVIDERS 那张表，这里不写死任何一家。
   async _oauth(req, res, p, url, provider) {
-    const gh = provider === 'github';
-    const oa = gh ? this.gh : this.ms;
+    const def = OAUTH_PROVIDERS[provider];
+    const oa = def ? this[def.inst] : null;
     const q = new URL('http://x' + (url || '')).searchParams;
     const ip = ipOf(req);
-    if (!oa || !oa.enabled) return jsonOrText(res, 404, { ok: false, error: 'oauth_off' });
+    if (!def || !oa || !oa.enabled) return jsonOrText(res, 404, { ok: false, error: 'oauth_off' });
     if (this.store.isIpBanned(ip)) return jsonOrText(res, 403, { ok: false, error: 'ip_banned' });
     if (this._tooMany(ip)) return jsonOrText(res, 429, { ok: false, error: 'rate_limited' });
-    const base = gh ? '/api/gh' : '/api/ms';
     try {
-      if (p === base + '/start') {
+      if (p === def.path + '/start') {
         const key = q.get('key');
         if (!key || !KEY_RE.test(key)) return jsonOrText(res, 400, { ok: false, error: 'bad_key' });
-        redirect(res, oa.startUrl(key, this.publicBase(req)));
+        redirect(res, oa.startUrl(key, this.publicBase(req, provider)));
         return true;
       }
-      if (p === base + '/mock') {
+      if (p === def.path + '/mock') {
         if (!oa.dev) return jsonOrText(res, 404, { ok: false, error: 'no_route' });
         mockPage(res, String(q.get('state') || ''), provider);
         return true;
       }
-      // 回调：微软在 /api/ms/callback，GitHub 在 /api/auth/callback/github
-      const isCb = gh ? (p === '/api/auth/callback/github' || p === '/api/gh/callback')
-        : (p === '/api/ms/callback');
-      if (isCb) {
+      if (def.cb.indexOf(p) >= 0) {
         const state = String(q.get('state') || '');
-        // dev 模式：code 由本站的模拟页填进来（微软填邮箱、GitHub 填用户名）
+        // dev 模式：code 由本站的模拟页填进来（微软填邮箱、GitHub 填用户名、CP 填账号）
         const code = oa.dev
-          ? ((gh ? 'login=' : 'email=') + encodeURIComponent(String(q.get(gh ? 'login' : 'email') || '')))
+          ? (def.field + '=' + encodeURIComponent(String(q.get(def.field) || '')))
           : String(q.get('code') || '');
-        // GitHub 用户拒绝授权时会带 ?error=access_denied，此时没有 code
+        // 用户拒绝授权时会带 ?error=access_denied，此时没有 code
         if (!oa.dev && q.get('error')) throw new Error('denied ' + q.get('error'));
-        const info = await oa.exchange(code, state, this.publicBase(req));
+        const info = await oa.exchange(code, state, this.publicBase(req, provider));
         const ua = String(req.headers['user-agent'] || '').slice(0, 200);
         this._finishOauth(info, ua, res, provider);
         return true;
@@ -428,9 +468,14 @@ class AccountApi {
     }
   }
 
-  // 本次请求对外可见的根地址（redirect_uri 用它拼）：显式配置优先，否则用 Host 头
-  publicBase(req) {
-    if (this.ms && this.ms.baseUrl) return this.ms.baseUrl;
+  // 本次请求对外可见的根地址（redirect_uri 用它拼）：显式配置优先，否则用 Host 头。
+  // 【按 provider 取各自的 publicUrl】：以前只读 this.ms.baseUrl，于是只配了 CP / GitHub
+  // 而没配微软时，回调地址会退回按 Host 拼（反代后面就是错的协议/域名）。
+  publicBase(req, provider) {
+    const def = provider ? OAUTH_PROVIDERS[provider] : null;
+    const oa = def ? this[def.inst] : null;
+    if (oa && oa.baseUrl) return oa.baseUrl;
+    if (!def && this.ms && this.ms.baseUrl) return this.ms.baseUrl;
     const host = String((req && req.headers && req.headers.host) || ('127.0.0.1:' + 8080));
     // 反代后面才信 x-forwarded-proto（与 IP 那条同一个原则：默认不信）
     const proto = (this.trustProxy && req.headers['x-forwarded-proto']) ? String(req.headers['x-forwarded-proto']).split(',')[0] : 'http';
@@ -439,7 +484,8 @@ class AccountApi {
 
   // 拿第三方身份之后的落库 + 跳回首页（页面重新 /api/auth 就会看到新身份）
   _finishOauth(info, ua, res, provider) {
-    const prov = (provider === 'github') ? 'github' : 'microsoft';
+    const def = OAUTH_PROVIDERS[provider] || OAUTH_PROVIDERS.microsoft;
+    const prov = provider;              // 落库的 provider 就是表里的键（microsoft / github / cpoauth）
     const cur = this.store.accountByKey(info.key);
     const linked = this.store.accountBySubject(prov, info.subject);
     let targetId = 0;
@@ -462,10 +508,13 @@ class AccountApi {
     // 每次都把【真实身份】打出来：想知道某人的账户号 / 邮箱时直接照这行抄。
     const hit = this.isAdminId(targetId);
     const who = info.email || info.name || info.subject;
-    this.log('[db] ' + (prov === 'github' ? 'GitHub' : '微软') + '账号 ' + who + ' subject=' + info.subject + ' '
+    // 已经绑了几个平台也打出来 —— 排查"为什么另一个按钮还在"时一眼就够
+    const nLinks = (this.store.linksOf(targetId) || []).length;
+    this.log('[db] ' + def.label + '账号 ' + who + ' subject=' + info.subject + ' '
       + (mode === 'login' ? '登录并切到' : '绑定到') + '账户 #' + targetId
+      + '（该账户现绑 ' + nLinks + ' 个平台）'
       + (hit ? '（管理员）' : '（不是管理员：要提权就把这个账户号加进 config.json 的 adminIds）'));
-    redirect(res, '/?' + (prov === 'github' ? 'gh=' : 'ms=') + mode);
+    redirect(res, '/?' + def.qs + '=' + mode);
   }
 
   // ---- 管理员判定（唯一入口）----

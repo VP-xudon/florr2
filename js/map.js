@@ -227,6 +227,29 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
     }
   }
 
+  // ---- 传送门（地图自带）----
+  // objectgroup 里 type=warp 的对象就是一个门（官方导出里是 point 对象）：
+  //   · name         这个门在【本图】里的名字（如 to_ant_hill）
+  //   · map          目标地图名（如 ant_hill）
+  //   · warp_point   目标地图里【对应的那个门】的名字（如 to_garden）—— 我们从那里出来
+  // 多地图之间只靠这张表连接，代码里不写死任何一对地图。
+  const warps = [];
+  for (const layer of tmj.layers || []) {
+    if (layer.type !== 'objectgroup' || !layer.visible) continue;
+    for (const obj of layer.objects || []) {
+      if (obj.type !== 'warp') continue;
+      const props = Object.fromEntries((obj.properties || []).map((p) => [p.name, p.value]));
+      const to = String(props.map || '').trim().toLowerCase();
+      if (!to) continue;
+      warps.push({
+        name: obj.name || '',
+        to,
+        toPoint: props.warp_point ? String(props.warp_point) : null,
+        raw: [obj.x, obj.y]
+      });
+    }
+  }
+
   // ---- 复活区域（地图自带）----
   // objectgroup 里 type=checkpoint 的对象是【矩形区域】（不是点），带 level 属性；
   // 顺序 = (level 升序, 距原点升序)，也就是玩家由近及远的推进顺序。
@@ -256,6 +279,7 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
     collisionShapes,
     spawnZones,
     checkpoints,
+    warps,
     assets: [...usedAssets].map(([name, src]) => ['tile' + name, src])
   };
 }
@@ -776,6 +800,28 @@ function createGardenMap(data) {
     return null;
   }
 
+  // ---- 传送门（世界坐标）----
+  // 门的坐标就是 tmj 对象坐标（官方导出里正好落在蚁穴瓦片正中间），
+  // 换算口径与生成区/复活区完全一致：× OBJ_SCALE、再平移 -half。
+  // 半径用 sim/constants.js 的 PORTAL_* —— 判定只有这一份，视觉上的"呼吸"不改判定。
+  const portals = (data.warps || []).map((w, i) => ({
+    id: i,
+    name: w.name,
+    to: w.to,
+    toPoint: w.toPoint,
+    x: w.raw[0] * OBJ_SCALE - half,
+    y: w.raw[1] * OBJ_SCALE - half,
+    coreR: PORTAL_CORE_R,
+    pullR: PORTAL_PULL_R,
+    phase: (i * 2.1) % TAU          // 外环呼吸的相位：每道门错开，不会整齐划一
+  }));
+  // 按名字找门（"从哪道门出来"只看目标地图里那道门的名字）
+  function portalNamed(name) {
+    if (!name) return null;
+    for (const pt of portals) if (pt.name === name) return pt;
+    return null;
+  }
+
   // ---- 复活区域（世界坐标）----
   // 顺序 = (level 升序, 距原点升序)：服务端用这个顺序判断"下一个/上一个"复活点。
   const checkpoints = (data.checkpoints || []).map((c) => {
@@ -984,6 +1030,7 @@ function createGardenMap(data) {
     name: data.name || 'map',
     slowAt, mobBlockedAt, lineBlocked,
     spawnZones, zoneAt, randomPointInZone,
+    portals, portalNamed,
     checkpoints, checkpointAt, checkpointSpawnPoint, spawnCheckpointPoint, canStandAt,
     buildCollision
     };

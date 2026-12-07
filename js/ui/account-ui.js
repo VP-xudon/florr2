@@ -137,8 +137,14 @@ const AccountUI = {
     const links = Array.isArray(me.links) ? me.links : [];
     const ms = links.find((l) => l && l.provider === 'microsoft') || null;
     const gh = links.find((l) => l && l.provider === 'github') || null;
+    const cp = links.find((l) => l && l.provider === 'cpoauth') || null;
     // 任意一个 provider 绑上就算"正式账户"（名字才会定死、才有跨设备存档）
-    const bound = !!(ms || gh);
+    const bound = !!(ms || gh || cp);
+    // 绑定完成了但名字还没取（NameScreen 那一屏还挂着）：账户处于 Pending。
+    // 这时候不能摆改名框 / 绑定按钮 —— 顺序会乱（改名接口会先拒 name_guest_locked 之类），
+    // 玩家也看不懂"为什么所有按钮都点不动"。只显示一行"正在完成"。
+    const pending = (typeof NameScreen !== 'undefined' && NameScreen.needsName)
+      ? NameScreen.needsName(me) : false;
 
     // ---- 身份卡：绑定了就是绑定信息，没绑定就是游客 ----
     const card = document.createElement('div');
@@ -173,24 +179,66 @@ const AccountUI = {
     const ids = [];
     if (gh) ids.push('GitHub: ' + (gh.name || gh.email || gh.subject));
     if (ms) ids.push('Microsoft: ' + (ms.email || ms.name || ms.subject));
+    if (cp) ids.push('CP: ' + (cp.name || cp.email || cp.subject));
     note.textContent = bound
       ? I18N.tf('UI/Account/Bound/Note', { 0: ids.join(' · ') })
       : I18N.t('UI/Account/Guest/Note');
     box.appendChild(note);
 
+    // ---- Pending：绑定完成、但还没取正式名字 ----
+    // 这一屏的"唯一剩余步骤"就是取名（NameScreen 已经整屏盖在上面了）。
+    // 账户窗口这时只报状态、不给任何可点的动作，避免玩家在两条流程之间来回踩。
+    if (pending) {
+      const pend = document.createElement('div');
+      pend.className = 'acc-recover acc-pending';
+      const pt = document.createElement('div');
+      pt.className = 'acc-recover-t';
+      pt.textContent = I18N.t('UI/Account/Pending/Title');
+      const pd = document.createElement('div');
+      pd.className = 'acc-recover-d';
+      pd.textContent = I18N.t('UI/Account/Pending/Note');
+      pend.appendChild(pt);
+      pend.appendChild(pd);
+      box.appendChild(pend);
+      return;                    // 改名 / 绑定 / 登出 全部先不摆
+    }
+
     // ---- 改名（官方口径：随时能改，不唯一） ----
     box.appendChild(this._renameBlock());
 
-    // ---- 第三方账号：未绑定 -> 绑定按钮；已绑定 -> 什么都不给（玩家不能自己解绑）----
+    // ---- 第三方账号 ----
+    // 【一个账户可以绑多个平台】：这里只给"还没绑的那几个"出按钮，已绑的列在上面那行
+    // 身份说明里（Microsoft: x@y · GitHub: octocat · CP: cpuser），不会再出现"登录"按钮。
+    // 已经绑过任意一个平台时，剩下按钮的文案从"用 X 登录"改成"绑定 X"——
+    // 玩家这时候点它是【再加一个平台】，不是再登录一次，文案必须说清楚，
+    // 否则看起来就像"我明明登录了，怎么还有登录按钮"。
     // 解绑只有管理端能做（/api/admin/unbind）：绑定是长期关系，自己解绑等于随手丢存档入口。
-    // GitHub 与微软【格式完全一致】（深底 + 白图标 + 白字，见 css 的 .acc-btn.oauth），
-    // 与开始界面的 .connect-btn 同一套外观 —— 两个界面的"登录"不该长得不一样。
+    // 三个平台【格式完全一致】（深底 + 白图标 + 白字，见 css 的 .acc-btn.oauth），
+    // 与开始界面的 .connect-btn 同一套外观。
     const msBox = document.createElement('div');
     msBox.className = 'acc-ms';
+    // ---- 身份断链提示 ----
+    // 服务端刚为这枚 key 现开了一个游客号（Account.isNew），说明本机没找到旧的身份 key。
+    // 老账号并没有消失：它身上还挂着第三方绑定，下面那些按钮就是找回入口
+    // （/api/ms/start -> accountBySubject 命中老账户 -> 把这枚新 key 接过去，mode='login'）。
+    // 没有这行提示时，用户只会看到"突然变成游客号"，根本不知道该点哪里。
+    if (Account.isNew && !bound) {
+      const rec = document.createElement('div');
+      rec.className = 'acc-recover';
+      const rt = document.createElement('div');
+      rt.className = 'acc-recover-t';
+      rt.textContent = I18N.t('UI/Account/Recover/Title');
+      const rd = document.createElement('div');
+      rd.className = 'acc-recover-d';
+      rd.textContent = I18N.t('UI/Account/Recover/Note');
+      rec.appendChild(rt);
+      rec.appendChild(rd);
+      msBox.appendChild(rec);
+    }
     const bindBtn = (provider, label, enabled, logo) => {
       const b = document.createElement('button');
-      b.className = 'acc-btn oauth ' + (provider === 'github' ? 'gh' : 'ms');
-      b.id = provider === 'github' ? 'accBindGh' : 'accBindMs';
+      b.className = 'acc-btn oauth ' + (provider === 'github' ? 'gh' : (provider === 'cpoauth' ? 'cp' : 'ms'));
+      b.id = provider === 'github' ? 'accBindGh' : (provider === 'cpoauth' ? 'accBindCp' : 'accBindMs');
       const img = document.createElement('img');
       img.src = 'assets/ui/' + logo + '?v=' + ASSET_VER;
       img.alt = '';
@@ -202,10 +250,16 @@ const AccountUI = {
       b.addEventListener('click', () => this._bindOauth(provider));
       return b;
     };
-    if (!gh) msBox.appendChild(bindBtn('github', I18N.t('UI/Account/Gh/Bind'), me.ghEnabled, 'gh-logo.svg'));
-    if (!ms) msBox.appendChild(bindBtn('microsoft', I18N.t('UI/Account/Ms/Bind'), me.msEnabled, 'ms-logo.svg'));
-    // 两个都没配置：只留一行说明，不摆点不动的假按钮
-    if (!gh && !ms && me.ghEnabled === false && me.msEnabled === false) {
+    // 已经绑过任意平台 -> 文案走 "Add"（绑定）；一个都没绑 -> 走 "Bind"（登录）
+    const pickLabel = (suffix, addSuffix) => I18N.t(bound ? addSuffix : suffix);
+    if (!gh) msBox.appendChild(bindBtn('github',
+      pickLabel('UI/Account/Gh/Bind', 'UI/Account/Gh/Add'), me.ghEnabled, 'gh-logo.svg'));
+    if (!ms) msBox.appendChild(bindBtn('microsoft',
+      pickLabel('UI/Account/Ms/Bind', 'UI/Account/Ms/Add'), me.msEnabled, 'ms-logo.svg'));
+    if (!cp) msBox.appendChild(bindBtn('cpoauth',
+      pickLabel('UI/Account/Cp/Bind', 'UI/Account/Cp/Add'), me.cpEnabled, 'cp-logo.svg'));
+    // 一个都没配置：只留一行说明，不摆点不动的假按钮
+    if (!gh && !ms && !cp && me.ghEnabled === false && me.msEnabled === false && me.cpEnabled === false) {
       const n = document.createElement('div');
       n.className = 'set-note';
       n.textContent = I18N.t('UI/Account/Oauth/Disabled');
@@ -235,7 +289,7 @@ const AccountUI = {
 
   // 绑定 = 整页跳到第三方授权页（回来后页面自己 /api/auth 就能看到新身份）
   _bindOauth(provider) {
-    const p = (provider === 'github') ? 'github' : 'microsoft';
+    const p = (provider === 'github') ? 'github' : ((provider === 'cpoauth' || provider === 'cp') ? 'cpoauth' : 'microsoft');
     try { localStorage.setItem('florr_oauth_pending', p); } catch (e) { /* 隐私模式：忽略 */ }
     try { location.href = Account.bindUrl(p); } catch (e) { this._msg('accMsMsg', String(e && e.message || e), 'err'); }
   },

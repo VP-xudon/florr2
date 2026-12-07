@@ -1,0 +1,222 @@
+// net/worlds.js — 多地图管理器：一张地图 = 一个 LocalServer 世界
+//
+// 【为什么是"每图一个世界"而不是"一个世界换地图"】
+// 生物、掉落、生成区、碰撞体全都属于某一张地图；两个玩家同时待在两张图上时，
+// 一个 `this.map` 根本不够用。每个世界自己持有一份 `map` 与自己的实体表，
+// 世界之间唯一的通道就是【传送门】（js/net/portals.js）。
+//
+// 本类对外【镜像 LocalServer 的接口】：server.js / LocalNet 里的 `srv.xxx`
+// 一行都不用改（step / snapshot / addSession / removeSession / applyInput …），
+// 只是每个调用会先按 sessId 找到"这个人在哪个世界"，再转发过去。
+// 这样"多地图"就不会在调用方分叉出第二套代码。
+'use strict';
+
+class WorldSet {
+  constructor() {
+    this.worlds = new Map();      // 地图名 -> LocalServer（每张图一个权威世界）
+    this.sessions = new Map();    // 会话 id -> 会话（【跨世界唯一索引】，server.js 只认这一份）
+    this.defaultWorld = 'garden';
+    this.mapResolver = null;      // (name) => map | null：本地单机懒加载用（真服务端自己读盘）
+    this.accountsEnabled = false;
+    this.loadAccountState = null;
+    this.flushDirty = null;
+  }
+
+  // ---------------- 世界登记 ----------------
+  addWorld(name, map) {
+    const w = new LocalServer();
+    w.name = name;
+    w.bus = this;                     // 广播/传送门靠它跨世界
+    w.accountsEnabled = this.accountsEnabled;
+    w.loadAccountState = this.loadAccountState;
+    w.flushDirty = this.flushDirty;
+    w.attach(map, null);              // 真服务端不建会话；LocalNet 走 addSession
+    // 这道门通不通 = 目标地图有没有对应的世界。谓词读的是【实时】的 worlds，
+    // 所以后加的图会自动把前面那张图上的门点亮，不需要回填一遍。
+    // 少了它，地图上画着但还没实装的门会照样把人吸进去、读条读满、然后什么也不发生。
+    if (map) map.portalOff = (pt) => !this.worlds.has(pt.to);
+    this.worlds.set(name, w);
+    this._names = null;               // 快照头用的名字表缓存失效
+    return w;
+  }
+
+  // 取一个世界；没有就尝试用 mapResolver 现场建（本地单机的地图是懒加载的）。
+  ensureWorld(name) {
+    let w = this.worlds.get(name);
+    if (w) return w;
+    const map = (typeof this.mapResolver === 'function') ? this.mapResolver(name) : null;
+    if (!map) return null;
+    return this.addWorld(name, map);
+  }
+
+  // 客户端把一张新地图交给本地服务端（本地单机在转场加载完成后调用）
+  registerMap(name, map) {
+    if (!name || !map || this.worlds.has(name)) return this.worlds.get(name) || null;
+    return this.addWorld(name, map);
+  }
+
+  // LocalNet 兼容：客户端只交一张地图（开局那张）。其余地图走 mapResolver / registerMap。
+  attach(map, playerTemplate) {
+    if (map) {
+      const name = (map.name && map.name !== 'map') ? map.name : this.defaultWorld;
+      if (!this.worlds.has(name)) this.addWorld(name, map);
+    }
+    if (playerTemplate && !this.sessions.size) this.addSession(0, playerTemplate);
+    return this;
+  }
+
+  // LocalServer.start() 的对位：让已经有人的世界按生成表初始化
+  start() {
+    for (const w of this.worlds.values()) w._autoInit();
+  }
+
+  // 已实装的地图名（快照头下发给客户端，用来决定"哪几道门是通的"）。
+  // 缓存一份：快照 12.5Hz × N 人，每次都新建数组纯属浪费。
+  worldNames() {
+    if (!this._names) this._names = Array.from(this.worlds.keys());
+    return this._names;
+  }
+
+  // sessId 为空时退回"唯一/第一个会话"—— 本地单机（LocalNet）从不传 sessId，
+  // 与 LocalServer.session(null) 的口径必须一致，否则单机下所有转发都会找不到世界。
+  worldOf(sessId) {
+    const s = this.session(sessId);
+    if (!s) return null;
+    return this.worlds.get(s.world) || null;
+  }
+
+  get players() {
+    const out = [];
+    for (const s of this.sessions.values()) if (s.player) out.push(s.player);
+    return out;
+  }
+
+  // ---------------- 会话 ----------------
+  session(sessId) {
+    if (sessId != null) return this.sessions.get(sessId) || null;
+    const it = this.sessions.values().next();
+    return it.done ? null : it.value;
+  }
+
+  // 新会话默认进 defaultWorld；tpl.map 可以指定（重连/传送落点用）。
+  addSession(id, tpl) {
+    const want = (tpl && tpl.map) ? String(tpl.map) : this.defaultWorld;
+    const w = this.ensureWorld(want) || this.ensureWorld(this.defaultWorld) ||
+      this.worlds.values().next().value;
+    if (!w) return null;
+    const sess = w.addSession(id, tpl);
+    if (!sess) return null;
+    sess.world = w.name;
+    this.sessions.set(sess.id, sess);
+    return sess;
+  }
+
+  removeSession(id) {
+    const sess = this.sessions.get(id);
+    if (!sess) return;
+    const w = this.worlds.get(sess.world);
+    this.sessions.delete(id);
+    if (w) w.removeSession(id);
+  }
+
+  detachSession(id) {
+    const w = this.worldOf(id);
+    return w ? w.detachSession(id) : false;
+  }
+
+  reattachSession(id) {
+    const w = this.worldOf(id);
+    return w ? w.reattachSession(id) : null;
+  }
+
+  // ---------------- 模拟 ----------------
+  // 每张图各自推进；没人待的世界仍然 step 一次（内部第一行就 return，代价可忽略），
+  // 这样"世界里没人时生物冻结、有人立刻恢复"是同一个实现。
+  step(dt) {
+    for (const w of this.worlds.values()) w.step(dt);
+  }
+
+  snapshot(dt, sessId) {
+    const w = this.worldOf(sessId);
+    return w ? w.snapshot(dt, sessId) : null;
+  }
+
+  drainEvents(sessId) {
+    const w = this.worldOf(sessId);
+    return w ? w.drainEvents(sessId) : [];
+  }
+
+  // 跨世界广播：全局聊天 / 击杀播报 / 合成公告要让所有地图的人都看到。
+  // 只投给"有人"的世界 —— 空世界的 _events 没有 _fanoutEvents 去清，会一直涨。
+  broadcast(ev) {
+    if (!ev) return;
+    for (const w of this.worlds.values()) {
+      if (w.sessions.size) w._events.push(ev);
+    }
+  }
+
+  // ---------------- 业务转发（按会话所在世界） ----------------
+  applyInput(input, sessId) { const w = this.worldOf(sessId); if (w) w.applyInput(input, sessId); }
+  syncLoadout(slots, hold, sessId, sub) { const w = this.worldOf(sessId); if (w) w.syncLoadout(slots, hold, sessId, sub); }
+  requestRespawn(sessId) { const w = this.worldOf(sessId); return w ? w.requestRespawn(sessId) : null; }
+  sendChat(channel, text, sessId, target) { const w = this.worldOf(sessId); if (w) w.sendChat(channel, text, sessId, target); }
+  handleRequest(kind, payload, sessId) { const w = this.worldOf(sessId); return w ? w.handleRequest(kind, payload, sessId) : null; }
+  applyAccount(sessId, acc) { const w = this.worldOf(sessId); return w ? w.applyAccount(sessId, acc) : null; }
+  serializeSession(sessId) { const w = this.worldOf(sessId); return w ? w.serializeSession(sessId) : null; }
+  isAdminSess(sessId) { const w = this.worldOf(sessId); return w ? w.isAdminSess(sessId) : false; }
+  markDirty(sessId) { const w = this.worldOf(sessId); if (w) w.markDirty(sessId); }
+
+  // ---------------- 传送门：会话在两个世界之间搬家 ----------------
+  // 【唯一入口】。旧世界把玩家实体整个拿掉（不是死亡：不留尸体、不掉花瓣），
+  // 新世界把同一个会话接进来，落点是目标地图里对应那道门的外侧。
+  transfer(sess, pt) {
+    if (!sess || !pt || !sess.player) return false;
+    const from = this.worlds.get(sess.world);
+    const to = this.ensureWorld(pt.to);
+    if (!from || !to || from === to) return false;
+    const p = sess.player;
+
+    // ---- 落点：目标地图里【对应那道门】的外推点 ----
+    const dest = to.map && to.map.portalNamed ? to.map.portalNamed(pt.toPoint) : null;
+    const pos = dest
+      ? portalArrival(to.map, dest, p.r || 22)
+      : ((to.map && to.map.spawnCheckpointPoint && to.map.spawnCheckpointPoint(p.r || 22))
+        || { x: 0, y: 0 });
+
+    // ---- 旧世界：把这个人整个摘掉 ----
+    from.sessions.delete(sess.id);
+    const pi = from.players.indexOf(p);
+    if (pi >= 0) from.players.splice(pi, 1);
+    if (from.player === p) from.player = from.players[0] || null;
+    // 召唤物属于旧地图的实体表：跟着人跑过去会变成"新世界里的一只野怪"，
+    // 直接在原地退场（花瓣重新装填后会在新地图里再召唤一只）。
+    for (const m of from.ents) {
+      if (!m || m.dead || !m.isSummon) continue;
+      if (m.followEnt !== p) continue;
+      m.dead = true;
+      EntityFX.despawn(m);
+    }
+    // 他在地上的网属于旧地图：留着自然到期，不搬。
+
+    // ---- 新世界：接进同一个会话 ----
+    to.sessions.set(sess.id, sess);
+    to.players.push(p);
+    if (!to.player) to.player = p;
+    p.sess = sess;
+    p.webSink = to.fields;             // 网要落在【新地图】的场级实体表里
+    p.warpTo(pos);                     // 搬位置 + 清花瓣 + 重新装填（不回血、不清状态）
+    sess.world = to.name;
+    sess.portalT = 0;
+    sess.portalFree = dest || null;    // 走出引力圈之前不再被这道门吸（否则落地就弹回去）
+    // 复活点按新地图重算（检查点是每张图自己的）
+    sess.cpOf = null; sess.cpMax = -1; sess.cpIdx = 0;
+    sess.cpStays = (typeof CP_RESPAWN_STAYS === 'number') ? CP_RESPAWN_STAYS : 3;
+    sess.cpAcc = 0;
+    // 新地图第一次有人：开始按生成表补人口（分帧补，不卡 tick）
+    to._autoInit();
+    // 通知客户端：这里只给"目标"，转场动画与地图加载都在客户端（见 game.js）
+    to._event(sess, { kind: 'warp', map: to.name, x: pos.x, y: pos.y, from: from.name });
+    console.info('[warp] ' + (sess.name || ('#' + sess.id)) + '：' + from.name + ' -> ' + to.name);
+    return true;
+  }
+}

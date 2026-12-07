@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=138" />
+  <link rel="stylesheet" href="css/style.css?v=141" />
   <!-- 语言不再由 URL 决定：所有语言包都在下方【同步】加载，具体用哪个由
        用户设置（Cookie，见 util.js -> window.Settings）在 lang.js 里选定。
        语言包必须在 data.js 之前注册（RARITIES/花瓣名在加载时就要取到译文）。 -->
@@ -32,26 +32,28 @@
   <script src="js/lang.js?v=15"></script>
   <!-- 项目自建文案必须在 data.js 之前注册：花瓣/生物名称在 data.js 构建类型表时就会取译文，
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
-  <script src="js/i18n-extra.js?v=50"></script>
-  <script src="js/account.js?v=11"></script>
+  <script src="js/i18n-extra.js?v=54"></script>
+  <script src="js/account.js?v=13"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=17"></script>
-  <script src="js/sim/constants.js?v=59"></script>
+  <script src="js/sim/constants.js?v=61"></script>
+  <!-- 传送门的纯数学：player.js 的场力、map.js 的门表都读它 -->
+  <script src="js/sim/portals.js?v=1"></script>
   <script src="js/sim/scheduler.js?v=3"></script>
-  <script src="js/data.js?v=141"></script>
+  <script src="js/data.js?v=142"></script>
   <!-- 等级<->经验换算：依赖 data.js 的 LEVEL_XP / xpForLevel，必须在其后加载 -->
   <script src="js/sim/level.js?v=1"></script>
   <script src="assets/petal-metrics.js?v=5"></script>
-  <script src="js/cards.js?v=106"></script>
-  <script src="js/ui.js?v=195"></script>
+  <script src="js/cards.js?v=107"></script>
+  <script src="js/ui.js?v=197"></script>
   <script src="js/ui/craft-ui.js?v=1"></script>
   <script src="js/ui/dex-ui.js?v=1"></script>
   <script src="js/ui/status-ui.js?v=1"></script>
-  <script src="js/ui/inventory-ui.js?v=2"></script>
+  <script src="js/ui/inventory-ui.js?v=3"></script>
   <script src="js/ui/tooltip.js?v=26"></script>
   <script src="js/ui/drag.js?v=8"></script>
-  <script src="js/ui/minimap.js?v=34"></script>
-  <script src="js/map.js?v=33"></script>
+  <script src="js/ui/minimap.js?v=35"></script>
+  <script src="js/map.js?v=34"></script>
   <script src="js/ai.js?v=46"></script>
   <script src="js/petal-effects.js?v=76"></script>
   <!-- 实体层已按"纯模拟 / 渲染"分层：sim/* 无 DOM 依赖，可在 Node 中 require -->
@@ -68,43 +70,47 @@
   <script src="js/sim/physics.js?v=20"></script>
   <script src="js/sim/crb.js?v=6"></script>
   <script src="js/sim/mob-shape.js?v=15"></script>
-  <script src="js/sim/player.js?v=101"></script>
+  <script src="js/sim/player.js?v=102"></script>
   <script src="js/sim/mob.js?v=93"></script>
   <script src="js/sim/drops.js?v=6"></script>
   <script src="js/render/fx.js?v=4"></script>
   <!-- 网络层：协议 / 权威服务端 / 客户端传输 三层分离 -->
   <script src="js/net/protocol.js?v=11"></script>
   <script src="js/net/interp.js?v=1"></script>
-  <script src="js/net/server.js?v=112"></script>
+  <script src="js/net/server.js?v=114"></script>
   <script src="js/net/inventory.js?v=3"></script>
-  <script src="js/net/spawn.js?v=1"></script>
+  <script src="js/net/spawn.js?v=3"></script>
   <script src="js/net/combat.js?v=8"></script>
   <script src="js/net/ant.js?v=1"></script>
-  <script src="js/net/session.js?v=6"></script>
+  <script src="js/net/session.js?v=7"></script>
   <script src="js/net/account.js?v=3"></script>
-  <script src="js/net/snapshot.js?v=4"></script>
+  <script src="js/net/snapshot.js?v=5"></script>
   <script src="js/net/world.js?v=4"></script>
   <script src="js/net/sys.js?v=3"></script>
-  <script src="js/net/chat-server.js?v=4"></script>
-  <script src="js/net/client.js?v=29"></script>
+  <script src="js/net/chat-server.js?v=5"></script>
+  <!-- 多地图：每张图一个 LocalServer 世界 + 传送门读条 -->
+  <script src="js/net/worlds.js?v=1"></script>
+  <script src="js/net/portals.js?v=1"></script>
+  <script src="js/net/client.js?v=30"></script>
   <script src="js/chat.js?v=34"></script>
   <!-- 移动端触控：自缩放摇杆 + A(reach)/B(detect) -->
   <script src="js/ui/touch.js?v=5"></script>
   <!-- F3 调试屏幕：取代原 /pending crash、/show-coord 指令 -->
   <script src="js/ui/debug-screen.js?v=8"></script>
-  <script src="js/ui/name-screen.js?v=4"></script>
-  <script src="js/ui/account-ui.js?v=18"></script>
+  <script src="js/ui/name-screen.js?v=5"></script>
+  <script src="js/ui/account-ui.js?v=20"></script>
   <!-- 管理端「玩家详情」大弹窗（独立于窗口互斥体系，遮罩独占鼠标） -->
   <script src="js/ui/admin-modal.js?v=5"></script>
   <!-- 屏幕顶部 Boss 血条（Super 生物） -->
   <script src="js/ui/bossbar.js?v=18"></script>
   <!-- 准备页 <-> 主游戏 的圆形转场 -->
-  <script src="js/ui/transition.js?v=14"></script>
+  <script src="js/ui/transition.js?v=15"></script>
   <!-- 封禁整屏提示（盖在一切之上，含 Loading 蒙版） -->
   <script src="js/ui/ban-screen.js?v=2"></script>
-  <script src="js/game.js?v=202"></script>
+  <script src="js/game.js?v=204"></script>
   <script src="js/game-net.js?v=4"></script>
-  <script src="js/game-snap.js?v=7"></script>
+  <script src="js/game-snap.js?v=8"></script>
+  <script src="js/game-map.js?v=1"></script>
   <script src="js/main.js?v=65"></script>
 </body>
 </html>

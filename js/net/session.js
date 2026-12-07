@@ -109,6 +109,8 @@ removeSession(id) {
   const sess = this.sessions.get(id);
   if (!sess) return;
   this.sessions.delete(id);
+  // 多地图：会话索引在 WorldSet 上，世界这边删掉时必须同步（否则它永远查得到人）
+  if (this.bus && this.bus.sessions.get(id) === sess) this.bus.sessions.delete(id);
   const p = sess.player;
   if (p) {
     p.dead = true;
@@ -339,7 +341,13 @@ _event(sess, ev) {
 },
 
 // 广播事件：所有会话都能收到（聊天、全场飘字、系统公告、击杀）。
-_broadcast(ev) { if (ev) this._events.push(ev); },
+// 多地图：交给 WorldSet 跨世界投递（全局聊天要让别的图上的玩家也看到）；
+// 单图（没有 bus）时退回本世界的 _events。
+_broadcast(ev) {
+  if (!ev) return;
+  if (this.bus) { this.bus.broadcast(ev); return; }
+  this._events.push(ev);
+},
 
 _fanoutEvents() {
   if (!this._events.length) return;

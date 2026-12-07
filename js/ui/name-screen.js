@@ -20,11 +20,17 @@
 'use strict';
 
 const NameScreen = {
-  Z: 950,              // 高于转场(700)与加载蒙版(900)，低于封禁整屏(1000)
+  // 【层级】必须低于所有 .window(100)：取名这一屏虽然盖满全屏，但不能把账户窗口压死 ——
+  // 玩家在取名时点左上角齿轮仍然要能打开账户窗口看状态（那里会显示"正在完成"）。
+  // 同时要高于准备页(#connect 48) 与左上角按钮(49)，否则会被准备页盖住。
+  Z: 99,
   MAX: 13,
   MIN: 3,
   _el: null,
   _busy: false,
+  // 输入合法时 OK 按钮的底色（纯色，项目禁止渐变）；不合法 / 提交中回到灰色
+  OK_ON: '#3fbf5a',
+  OK_OFF: '#8d8d8d',
 
   _t(key, fallback) {
     return (typeof I18N !== 'undefined') ? I18N.t(key, fallback) : fallback;
@@ -53,10 +59,14 @@ const NameScreen = {
   _build() {
     const d = document.createElement('div');
     d.id = 'nameScreen';
+    // 【pointer-events:none】：这一层只是"视觉上的整屏"，不该把整个界面锁死。
+    // 以前它是 auto，于是取名期间连左上角的设置 / 账户齿轮都点不动，玩家只能干等。
+    // 现在只有输入框和 OK 按钮自己收事件（见下面 inp/ok 的 pointerEvents），
+    // 其余区域把点击放行给底下的 UI 按钮。
     d.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;' +
       'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
       'gap:10px;padding:4vw;box-sizing:border-box;' +
-      'background:transparent;pointer-events:auto;user-select:none;' +
+      'background:transparent;pointer-events:none;user-select:none;' +
       "font-family:Ubuntu,'Ubuntu',system-ui,-apple-system,sans-serif;" +
       'z-index:' + this.Z;
 
@@ -87,17 +97,19 @@ const NameScreen = {
     inp.style.cssText = 'flex:1 1 auto;min-width:0;height:clamp(26px,3.2vw,42px);' +
       'border:3px solid #000;border-radius:2px;background:#f2f2f2;color:#1b1b1b;' +
       "font-family:inherit;font-weight:700;font-size:clamp(13px,1.7vw,22px);" +
-      'padding:0 9px;box-sizing:border-box;outline:none;';
+      'padding:0 9px;box-sizing:border-box;outline:none;pointer-events:auto;';
 
     const ok = document.createElement('button');
     ok.className = 'ns-ok';
     ok.type = 'button';
     ok.textContent = this._t('UI/Name/Ok', 'OK');
+    // 默认灰（还没输入 / 不合法），输入合法之后由 _syncOk() 变绿
     ok.style.cssText = 'flex:0 0 auto;cursor:pointer;border:0;border-radius:6px;' +
-      'background:#8d8d8d;color:#fff;font-weight:700;' +
+      'background:' + this.OK_OFF + ';color:#fff;font-weight:700;' +
       "font-family:inherit;font-size:clamp(13px,1.7vw,22px);" +
       'padding:0 clamp(10px,1.5vw,20px);height:clamp(26px,3.2vw,42px);' +
-      'display:flex;align-items:center;gap:6px;box-shadow:0 2px 0 #000;';
+      'display:flex;align-items:center;gap:6px;box-shadow:0 2px 0 #000;' +
+      'pointer-events:auto;transition:background .12s linear;';
     const arrow = document.createElement('span');
     arrow.textContent = '\u25B6';
     arrow.style.cssText = 'font-size:0.8em;color:#2b2b2b;';
@@ -140,6 +152,9 @@ const NameScreen = {
 
     const submit = () => this._submit();
     ok.addEventListener('click', submit);
+    // 边打边判：满足四条规则就立刻变绿（不满足保持灰）。纯视觉反馈，
+    // 真正能不能提交仍以 _submit() 的 validate 为准 —— 服务端才是最终权威。
+    inp.addEventListener('input', () => this._syncOk());
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); submit(); }
       // 这层是模态：别让 WASD / Z / C 之类的热键穿到游戏里去
@@ -155,10 +170,19 @@ const NameScreen = {
     if (this._msg) this._msg.textContent = text || '';
   },
 
+  // OK 按钮的颜色：满足规则 = 绿，不满足 / 提交中 = 灰。
+  // 用户口径："满足之后就该变绿"，所以这里只判 validate()，不判输入框是否为空之类的额外条件。
+  _syncOk() {
+    if (!this._ok) return;
+    const good = !this._busy && this.validate((this._inp && this._inp.value) || '').ok;
+    this._ok.style.background = good ? this.OK_ON : this.OK_OFF;
+  },
+
   _setBusy(v) {
     this._busy = v;
     if (this._ok) this._ok.disabled = v;
     if (this._inp) this._inp.disabled = v;
+    this._syncOk();          // 提交中一律变灰，别让人以为还能再点
   },
 
   async _submit() {
@@ -211,6 +235,8 @@ const NameScreen = {
     if (this._brand) this._brand.textContent = (t && t.textContent.trim()) || 'Flocn.cn';
     if (this._inp) { this._inp.value = ''; this._inp.focus(); }
     this._setMsg('');
+    this._setBusy(false);          // 重新弹出来时保证是可输入状态，并把 OK 复位成灰色
+    this._syncOk();
   },
 
   hide() {

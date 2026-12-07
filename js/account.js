@@ -1,6 +1,6 @@
 // account.js — 客户端账户状态（全局 Account）
 //
-// 身份 = 一枚【浏览器本地生成的长 key】，存在 localStorage：
+// 身份 = 一枚【浏览器本地生成的长 key】，同时存在 localStorage 与 cookie（双份，见 key()）：
 //   · 32 字节 crypto 随机数 -> base64url（43 字符）。256 位熵，两台设备撞车概率可以忽略。
 //   · key 只用于"证明我是上次那个浏览器"；真正的身份在服务端（账户表），
 //     服务端只存 key 的 sha256 —— 库里即使泄漏也拿不到能登录的 key。
@@ -13,20 +13,63 @@
 
 const Account = {
   me: null,          // { id, name, kind, isAdmin, level, xp } —— 已登录账户摘要
+  isNew: false,      // 上次鉴权时服务端是否为这枚 key 现开了新游客号（身份断链信号）
   offline: false,    // true = 这个服务器没有账户系统（静态托管 / 连不上）
   ready: false,      // init() 是否已完成
   _key: null,
   _listeners: [],
 
   // ---- 设备 key ----
+  //
+  // 这枚 key 必须"丢不掉"。它一旦丢，/api/auth 就查不到账户，服务端只好给你开一个新的游客号，
+  // 原来的号从此失联（实测症状：重启浏览器后每次进游戏都是不同的游客号，最早那个再也回不来）。
+  //
+  // 所以同一枚 key 存【两份】：
+  //   · localStorage['florr_key']：主存储，读写快、容量大；
+  //   · cookie['florr_key']：兜底。浏览器的"清理浏览数据"里 cookie 与 localStorage 是两个
+  //     独立的勾选项，隐私模式/策略清理/换 profile 也常常只清掉其中一个，双份才有冗余。
+  // 两份不一致时以 localStorage 为准并回填 cookie —— 老用户的既有身份不能被改写。
+  // 两份都没有才生成新的（真·新设备），生成后同时写入两份。
+  _COOKIE: 'florr_key',
+  _KEY_RE: /^[A-Za-z0-9_-]{16,200}$/,
+
+  _readCookie() {
+    try {
+      const all = String(document.cookie || '').split(';');
+      for (let i = 0; i < all.length; i++) {
+        const part = all[i];
+        const eq = part.indexOf('=');
+        if (eq < 0) continue;
+        if (part.slice(0, eq).trim() !== this._COOKIE) continue;
+        let v = part.slice(eq + 1).trim();
+        try { v = decodeURIComponent(v); } catch (e) { /* 保持原样 */ }
+        return this._KEY_RE.test(v) ? v : '';
+      }
+    } catch (e) { /* 没有 document（node 侧测试）*/ }
+    return '';
+  },
+
+  _writeCookie(k) {
+    try {
+      // Max-Age 400 天 = Chrome 对 Set-Cookie 的封顶值。
+      // Secure 只在 https 下加：本地 http 调试时带上 Secure 会被浏览器整条丢弃。
+      const sec = (location.protocol === 'https:') ? '; Secure' : '';
+      document.cookie = this._COOKIE + '=' + encodeURIComponent(k) +
+        '; Path=/; Max-Age=' + (400 * 24 * 3600) + '; SameSite=Lax' + sec;
+    } catch (e) { /* ignore */ }
+  },
+
   key() {
     if (this._key) return this._key;
-    let k = '';
-    try { k = localStorage.getItem('florr_key') || ''; } catch (e) { k = ''; }
-    if (!/^[A-Za-z0-9_-]{16,200}$/.test(k)) {
-      k = Account.randomKey();
-      try { localStorage.setItem('florr_key', k); } catch (e) { /* 隐私模式：本次会话内仍然可用 */ }
-    }
+    let ls = '';
+    try { ls = localStorage.getItem('florr_key') || ''; } catch (e) { ls = ''; }
+    if (!this._KEY_RE.test(ls)) ls = '';
+    const ck = this._readCookie();
+    let k = ls || ck;
+    if (!k) k = Account.randomKey();
+    // 哪一份缺就补哪一份（顺带修掉被写坏的那份）
+    if (k !== ls) { try { localStorage.setItem('florr_key', k); } catch (e) { /* 隐私模式 */ } }
+    if (k !== ck) this._writeCookie(k);
     this._key = k;
     return k;
   },
@@ -104,10 +147,12 @@ const Account = {
     // 两个 provider 都进指纹：只绑 GitHub 的窗口不能被判成"没变"。
     const ms = this.msLink ? this.msLink() : null;
     const gh = this.ghLink ? this.ghLink() : null;
+    const cp = this.cpLink ? this.cpLink() : null;
     return [me.id, me.kind || '', me.isAdmin ? 1 : 0,
       me.banned ? 1 : 0, me.banPerm ? 1 : 0, me.banUntil || 0, me.name || '',
       ms ? ('ms:' + (ms.email || ms.subject)) : 'ms:-',
-      gh ? ('gh:' + (gh.email || gh.name || gh.subject)) : 'gh:-'].join('|');
+      gh ? ('gh:' + (gh.email || gh.name || gh.subject)) : 'gh:-',
+      cp ? ('cp:' + (cp.email || cp.name || cp.subject)) : 'cp:-'].join('|');
   },
 
   _applyExternal(prev) {
@@ -163,6 +208,10 @@ const Account = {
     }
     if (res && res.status === 200 && res.body && res.body.ok) {
       this.me = res.body.account;
+      // isNew = 服务端因为"没见过这枚 key"而现开了一个游客号。
+      // 这是身份断链的唯一可靠信号（界面据此提示"可以找回原账号"），
+      // 平时 /api/auth 命中已有账户时它一直是 false。
+      this.isNew = !!res.body.isNew;
       this.offline = false;
     } else if (res && res.body && res.body.error && res.status !== 404) {
       // 服务器在，但拒绝了（限流等）：不当作离线，界面照常显示错误
@@ -174,13 +223,14 @@ const Account = {
       this.me = null;
       this.offline = true;
     }
-    // 从第三方授权页跳回来时会带 ?ms=bind|login 或 ?gh=bind|login：
-    // 只用于提示，别留在地址栏里（两个 provider 都要清）。
+    // 从第三方授权页跳回来时会带 ?ms=bind|login / ?gh=... / ?cp=...：
+    // 只用于提示，别留在地址栏里（三个 provider 都要清）。
     try {
       const u = new URL(location.href);
       let dirty = false;
       if (u.searchParams.has('ms')) { u.searchParams.delete('ms'); dirty = true; }
       if (u.searchParams.has('gh')) { u.searchParams.delete('gh'); dirty = true; }
+      if (u.searchParams.has('cp')) { u.searchParams.delete('cp'); dirty = true; }
       if (dirty) history.replaceState(null, '', u.pathname + u.search + u.hash);
     } catch (e) { /* 老浏览器没有 URL/History API：忽略 */ }
     this.ready = true;
@@ -207,14 +257,15 @@ const Account = {
     return t || code;
   },
 
-  // ---- 第三方账号（官方口径：Discord / Apple -> 我们换 Microsoft / GitHub）----
+  // ---- 第三方账号（官方口径：Discord / Apple -> 我们换 Microsoft / GitHub / CP）----
   // 绑定/登录是【整页跳转】：浏览器去第三方授权，回来时 URL 带 ?ms=bind|login
-  // 或 ?gh=bind|login，页面重新启动后 /api/auth 拿到的就是新身份。
+  // / ?gh=bind|login / ?cp=bind|login，页面重新启动后 /api/auth 拿到的就是新身份。
   // 所以这里只提供跳转地址与解绑。
-  // provider 省略 = microsoft（兼容旧调用点）。
+  // provider 省略 = microsoft（兼容旧调用点）；三个 provider 的接口形状完全一致，
+  // 差别只在入口路径（/api/ms|gh|cp/start），由服务端那张 OAUTH_PROVIDERS 表说了算。
   bindUrl(provider) {
-    const p = (provider === 'github') ? '/api/gh/start' : '/api/ms/start';
-    return p + '?key=' + encodeURIComponent(this.key());
+    const p = (provider === 'github') ? 'gh' : ((provider === 'cp' || provider === 'cpoauth') ? 'cp' : 'ms');
+    return '/api/' + p + '/start?key=' + encodeURIComponent(this.key());
   },
 
   // 解绑 = 这个账户不再跟微软账号走（存档还在，只是变回「只在这台浏览器上」）
@@ -252,6 +303,13 @@ const Account = {
     return ls.find((l) => l && l.provider === 'github') || null;
   },
 
+  // CP（cpoauth.com）。一个账户可以同时绑多个平台，所以这三个查询彼此独立、
+  // 谁都不排除谁 —— UI 按"已经绑了哪些"决定还剩哪几个按钮要显示。
+  cpLink() {
+    const ls = (this.me && this.me.links) || [];
+    return ls.find((l) => l && l.provider === 'cpoauth') || null;
+  },
+
   // 重新拉一次账户摘要（被管理员改过等级/权限/封禁后用）。
   // opts.silent = 不广播（接收别的窗口的通知时用，避免来回弹）。
   async refresh(opts) {
@@ -259,7 +317,7 @@ const Account = {
     const prev = this._identity(this.me);
     try {
       const r = await this._post('/api/auth', { key: this.key() });
-      if (r.body && r.body.ok) { this.me = r.body.account; this._lastError = null; this._emit(); }
+      if (r.body && r.body.ok) { this.me = r.body.account; if (r.body.isNew) this.isNew = true; this._lastError = null; this._emit(); }
       // 失败时记下原因（例如 ip_banned）：调用方据此决定要不要铺封禁整屏
       else if (r.body && r.body.error) this._lastError = r.body.error;
     } catch (e) { /* ignore */ }

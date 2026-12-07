@@ -102,9 +102,10 @@ const Transition = {
     this._veil = d;
     return d;
   },
-  _showVeil() {
+  _showVeil(color) {
     const el = this._veilEl();
     el.style.display = 'block';
+    el.style.background = color || this.VEIL;
     el.style.zIndex = String(this.Z);
     el.style.clipPath = 'url(#irisHole)';
     el.style.webkitClipPath = 'url(#irisHole)';
@@ -149,8 +150,10 @@ const Transition = {
 
   // 统一的动画骨架：r 从 r0 变到 r1，每帧同步写洞与黑边。
   // onDone 在最后一帧之后调用（撤遮罩 / 黑边 / 恢复准备页）。
-  _run(W, H, cx, cy, r0, r1, dur, onDone) {
+  // opts.keep = true：结束时【保留】遮罩（传送门的"黑屏加载"要它一直在）。
+  _run(W, H, cx, cy, r0, r1, dur, onDone, opts) {
     this._clipSvg();
+    const keep = !!(opts && opts.keep);
     // 序号：遮罩与黑边是【全局单例】。旧动画晚到时不能把它们藏掉 ——
     // 那会把正在跑的新动画的底板一起抹掉（表现为转场突然变成纯画面切换）。
     const mySeq = (this._seq = (this._seq || 0) + 1);
@@ -166,7 +169,7 @@ const Transition = {
         const r = r0 + (r1 - r0) * this._ease(k);
         paint(r);
         if (k < 1) { requestAnimationFrame(frame); return; }
-        if (this._seq === mySeq) { this._hideVeil(); this._hideRing(); }
+        if (!keep && this._seq === mySeq) { this._hideVeil(); this._hideRing(); }
         onDone();
         resolve();
       };
@@ -205,5 +208,29 @@ const Transition = {
       // 收到 0：整屏都是准备页，恢复成普通全屏元素
       this._restorePage(el);
     });
+  },
+
+  // ---------------- 传送门：黑屏换图 ----------------
+  // 与准备页转场共用同一套圆孔/遮罩，只有两处不同：
+  //   ① 遮罩是【纯黑】，圆外是黑的（准备页那边是草地绿）；
+  //   ② 圆内没有任何"页面"，直接露出正在跑的游戏画面。
+  // 分两段：beginWarp 收圆到主角身上（屏幕全黑，保持黑）→ 加载新地图 →
+  //        endWarp 从主角在新地图里的位置把黑幕散开。
+  WARP_VEIL: '#000',
+  DUR_WARP_IN: 460,
+  DUR_WARP_OUT: 520,
+
+  beginWarp(cx, cy) {
+    const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
+    const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
+    this._showVeil(this.WARP_VEIL);
+    return this._run(W, H, cx, cy, maxR, 0.01, this.DUR_WARP_IN, () => {}, { keep: true });
+  },
+
+  endWarp(cx, cy) {
+    const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
+    const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
+    this._showVeil(this.WARP_VEIL);
+    return this._run(W, H, cx, cy, 0.01, maxR, this.DUR_WARP_OUT, () => {});
   },
 };

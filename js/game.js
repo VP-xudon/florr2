@@ -141,6 +141,12 @@ const EVT_HANDLERS = {
     this._netPos = null;
     this.camera.x = ev.x; this.camera.y = ev.y;
     this.tpTarget = null;
+  },
+  warp(ev) {
+    // 传送门换图：服务端已经把这个会话搬到另一张地图了，客户端只负责表现
+    //（黑屏收圆 -> 加载目标地图 -> 换图 -> 黑屏散开，见 js/game-map.js）。
+    if (!ev || !ev.map) return;
+    this.warpTo(ev.map, ev.x, ev.y);
   }
 };
 
@@ -196,6 +202,8 @@ class Game {
     this.gardenData = window.GARDEN_DATA || null;
     this.map = (this.gardenData && this.gardenData.layers.length)
       ? createGardenMap(this.gardenData) : createMap(WORLD_R);
+    // 多地图：登记"当前地图"并建缓存（见 js/game-map.js）
+    this._initMaps();
   }
 
   init() {
@@ -781,9 +789,17 @@ class Game {
       if (!this._running) return;               // stop() 之后不再自调度（回放/外部驱动会接管推进）
       this._lastRaf = performance.now();        // 后台兜底据此判断"rAF 还活着"
       const t0 = performance.now();
-      const n = this._pump(ts, false);
+      // 【循环绝不能因为一次异常而死掉】
+      // 以前这里是裸调用：render() 里任何一处抛错（掉落卡 / 死亡粒子 / 某个特效画到
+      // 一半拿到非法值）都会把异常抛到 rAF 回调外，于是下面那句 requestAnimationFrame
+      // 永远不执行 —— 游戏循环永久停摆，画面冻结在"画了一半"的那一帧上。
+      // 表现就是用户报的："击杀生物后地图瓦片 / 小地图突然全都不显示"，而且是概率性的
+      // （取决于哪一只、哪一帧的新对象触发了异常）。
+      // 现在：推进与绘制各自兜住异常，下面这句 requestAnimationFrame 无论怎样都会执行到。
+      let n = 0;
+      try { n = this._pump(ts, false); } catch (e) { this._loopError('step', e); }
       const t1 = performance.now();
-      this.render();
+      try { this.render(); } catch (e) { this._loopError('render', e); }
       const t2 = performance.now();
       const pf = this.perf;
       pf.updateMs = (t1 - t0) / Math.max(1, n);
@@ -805,6 +821,17 @@ class Game {
     };
     requestAnimationFrame(loop);
     this._startBgPump();
+  }
+
+  // 主循环里的异常处理：不重抛、不重试风暴，只把【第一次】的完整堆栈打出来。
+  // 同一个位置反复出错时静默计数（避免每帧 console.error 把控制台打爆、本身又拖慢帧率），
+  // 累计次数记在 game._loopErrors 上，排查时在控制台看一眼就知道有没有在持续出错。
+  _loopError(where, e) {
+    this._loopErrors = (this._loopErrors || 0) + 1;
+    this._loopErrorOnce = this._loopErrorOnce || {};
+    if (this._loopErrorOnce[where]) return;
+    this._loopErrorOnce[where] = 1;
+    console.error('[loop/' + where + '] 已兜住异常（循环继续）：', e);
   }
 
   // 停止 rAF 主循环。世界状态不变，可随时用 stepFrames 继续推进（回放/性能采样用）。
@@ -954,6 +981,8 @@ class Game {
     // 准备页（Connecting / Ready）阶段不跑任何模拟：点击 Ready 才算真正入服。
     if (!this.joined || !this.net) return;
     this._tickNetHealth(dt);
+    // 传送门本地读条（只驱动门上那个黄色进度环；真正的开门判定在服务端）
+    this._tickPortalLocal(dt);
     const dir = this._readDir();
     // 模式控制：空格 = mode1 -> reach（花瓣距离×2 + 生气眼），Shift = mode2 -> detect（距离×0.3 + 伤心眼）
     p.mode = (this.keys['mode1'] || this.keys['mouse1']) ? 'reach'
@@ -1147,6 +1176,23 @@ class Game {
     for (const d of this.dmgTexts) d.update(dt);
     this.dmgTexts = this.dmgTexts.filter(d => d.life > 0);
 
+    // 【玩家坐标 NaN 兜底】：一次异常位移（0/0、未初始化的击退向量、某个特效把
+    // 坐标写成 NaN）就足以让 p.x 变成 NaN，而 NaN 会顺着速度/位置/相机一路传染下去，
+    // 永远算不回来 —— 相机每帧都从 p 重算，于是画面永久消失。
+    // 这里在算相机【之前】就把它按回上一个已知合法位置，等于"这一帧被弹回原处"，
+    // 比整屏黑掉好得多。上一个位置只在这个检查通过后才更新，所以不会被 NaN 污染。
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      const g = this._lastGoodPos || { x: 0, y: 0 };
+      p.x = g.x; p.y = g.y;
+      p.vx = 0; p.vy = 0;
+      if (!this._nanWarned) {
+        this._nanWarned = 1;
+        console.warn('[update] 玩家坐标不是有限值，已复位到上一个合法位置', g);
+      }
+    } else {
+      this._lastGoodPos = { x: p.x, y: p.y };
+    }
+
     // 相机：默认锁定玩家（主角固定在屏幕中心）。
     // 但走到地图边缘时【不再让视角越界】，而是把相机夹住 —— 环境停住、人物继续走动，
     // 这样屏幕上永远不会出现地图之外的部分（与一档小地图贴边时的行为一致）。
@@ -1266,6 +1312,31 @@ class Game {
     return '#1ea761';
   }
 
+  // 掉落物的落点必须"站得住"。
+  // 生物经常死在贴着墙的地方（击退、挤位、或者半截身子本来就压在墙边上），
+  // 落点 = 死亡点 + 排布偏移，算出来就可能正好落在墙里 —— 那张卡从此永远捡不到。
+  // 这里把偏移校回可站立位置：先试原位，不行就沿着"朝死亡点收缩"的比例试，
+  // 死亡点自己也在墙里（嵌墙击杀）时，再绕它扫两圈找最近的空地。
+  // 半径取卡片的一半：卡是平铺在地上的，只要卡心周围半张卡是空地就不会被墙吃掉。
+  _dropSpot(x, y, off) {
+    const m = this.map;
+    const r = DROP_SIZE * 0.5;
+    const free = (px, py) => (!m || typeof m.canStandAt !== 'function') ? true : m.canStandAt(px, py, r);
+    const ox = off ? off.x : 0, oy = off ? off.y : 0;
+    if (free(x + ox, y + oy)) return off;          // 常规情况：一次就中
+    for (let k = 0.75; k > 0; k -= 0.25) {         // ① 朝死亡点收缩
+      if (free(x + ox * k, y + oy * k)) return { x: ox * k, y: oy * k };
+    }
+    for (const rad of [DROP_SIZE * 1.2, DROP_SIZE * 2.4, DROP_SIZE * 4]) {   // ② 绕死亡点扫
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+        if (free(px, py)) return { x: px - x, y: py - y };
+      }
+    }
+    return off;   // 整片都是墙（理论上不会）：保持原样，宁可视觉上贴墙也不静默丢卡
+  }
+
   // ---------- 地面掉落物 ----------
   // 生物死亡：掉落【已由服务端掷好】（ev.drops，每件带 id），这里只建视图。
   //   · 1 件：正中央；2 件：水平并排；3~6 件：环形
@@ -1294,7 +1365,7 @@ class Game {
     for (let i = 0; i < n; i++) {
       const it = fresh[i];
       const type = (typeof getPetal === 'function') ? getPetal(it.svg) : null;
-      const off = dropLayoutOffset(i, n, gap);
+      const off = this._dropSpot(x, y, dropLayoutOffset(i, n, gap));
       // 出生在死亡点，由 DropCard 自己"弹"到目标位置（见 DROP_POP_T）
       const d = new DropCard(it.slug, it.svg, it.rarity, type ? type.name : (it.slug || ''),
         x, y, off, it.chance);
@@ -1539,6 +1610,20 @@ class Game {
     }
     ctx.clearRect(0, 0, this.W, this.H);
 
+    // 相机 / 缩放一旦变成 NaN（某个特效算出 0/0、某个实体的坐标被写成 NaN），
+    // ctx.translate(NaN) 会让【整个画面】永久消失 —— 看起来就是"地图瓦片和小地图
+    // 突然全都不显示了"。而且 NaN 会传染：相机每帧都从玩家位置重算，玩家是 NaN
+    // 就永远是 NaN。这里就地复位，宁可这一帧视角跳一下，也不能整屏黑掉。
+    if (!Number.isFinite(this.camera.x) || !Number.isFinite(this.camera.y)) {
+      const _p = this.player;
+      this.camera.x = (_p && Number.isFinite(_p.x)) ? _p.x : 0;
+      this.camera.y = (_p && Number.isFinite(_p.y)) ? _p.y : 0;
+      if (!this._nanWarned) {
+        this._nanWarned = 1;
+        console.warn('[render] 相机坐标不是有限值，已复位（player=', _p && _p.x, _p && _p.y, '）');
+      }
+    }
+    if (!Number.isFinite(this.camZoom) || this.camZoom <= 0) this.camZoom = 1;
     const camX = this.camera.x, camY = this.camera.y;
     // 【相机缩放】z = 1 正常；z < 1 = 镜头拉远 = 能看到的世界范围变大（Antennae 的视野扩大）。
     // 世界 -> 屏幕：sx = (wx - camX) * z + W/2  ⇒  translate 要乘 z，再整体 scale(z)。
@@ -1562,6 +1647,11 @@ class Game {
       try { drawGardenTiles(ctx, this.gardenData, camX, camY, vw, vh); }
       catch (e) { console.error('[drawGardenTiles]', e); }
     }
+
+    // 传送门：画在【瓦片之上、实体之下】—— 它是地面上的东西，人和怪都从上面走过去
+    // 时间基准用墙钟：外环呼吸是纯装饰，不该跟着模拟步长跳。
+    try { this.drawPortals(ctx, (performance.now ? performance.now() : Date.now()) / 1000); }
+    catch (e) { console.error('[drawPortals]', e); }
 
     // 遁地（Shovel）：阴影铺在【所有实体之下】（地面上方、网与掉落物之下）；
     // 起土粒子在这里生成 —— 此刻画布上只有背景与瓦片，取到的就是脚下瓦片的实际颜色。
@@ -1589,15 +1679,19 @@ class Game {
     } catch (e) { console.error('[draw webs]', e); }
     // 地面层：掉落物粒子 -> 生物掉落物
     // （粒子在掉落卡【之下】，掉落卡整体又在实体与玩家尸体之下）
-    for (const s of this.dropFx) s.draw(ctx);
+    // 逐个兜异常：这些对象是【击杀瞬间才新建】的，也是最容易带着非法数值的一批。
+    // 一个坏粒子不该把这一帧剩下的东西（含下一帧的循环）一起带走。
+    for (const s of this.dropFx) { try { s.draw(ctx); } catch (e) { console.error('[draw dropFx]', e); } }
     for (const d of this.drops) { try { d.draw(ctx); } catch (e) { console.error('[draw drop]', e); } }
     for (const projectile of this.hornetProjectiles.values()) {
       // 挂载态的绒球（还长在蒲公英上）由本体自己画（见 MobFX 的 dandelion.drawBody），
       // 这里只画飞出去的，避免同一颗画两遍。
       if (projectile.flight === false) continue;
       // 种类分派：Dandelion 绒球是圆形（程序化），Hornet 尾针走贴图
-      if (projectile.kind === 'puff') MobFX.drawPuff(ctx, projectile, projectile.drawSize || 12, 1);
-      else MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
+      try {
+        if (projectile.kind === 'puff') MobFX.drawPuff(ctx, projectile, projectile.drawSize || 12, 1);
+        else MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
+      } catch (e) { console.error('[draw projectile]', e); }
     }
 
     // /tp 的目标标记（地面红点 + 脉冲圈，在实体之下，不影响读图）
@@ -1659,10 +1753,10 @@ class Game {
     // 头顶说话气泡：画在所有实体之上（它是 UI 性质的信息层）
     try { this._drawBubbles(ctx); } catch (e) { console.error('[draw bubbles]', e); }
 
-    for (const pt of this.particles) pt.draw(ctx);
+    for (const pt of this.particles) { try { pt.draw(ctx); } catch (e) { console.error('[draw particle]', e); } }
     // 反馈数值关掉时连已生成的飘字也不画，切换开关立即清屏。
     if (typeof Settings === 'undefined' || Settings.get('showFeedback') !== false) {
-      for (const d of this.dmgTexts) d.draw(ctx);
+      for (const d of this.dmgTexts) { try { d.draw(ctx); } catch (e) { console.error('[draw dmgText]', e); } }
     }
 
     // /pending crash 1：碰撞箱叠加层（世界坐标系，画在实体之上，不影响任何判定）

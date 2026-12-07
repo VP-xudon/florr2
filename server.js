@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { AccountStore, chooseDbPath } = require('./server/db');
 const { AccountApi, ipOf, normIp, setTrustProxy } = require('./server/api');
-const { MicrosoftOAuth, GitHubOAuth } = require('./server/oauth');
+const { MicrosoftOAuth, GitHubOAuth, CpOAuth } = require('./server/oauth');
 const { loadConfig, createAdminIds } = require('./server/config');
 const geo = require('./server/geo');
 const macaron = require('./server/macaron-page');
@@ -63,9 +63,12 @@ function parseArgs(argv) {
     msClientId: '',       // --ms-client-id：Azure 应用（客户端）ID
     msClientSecret: '',   // --ms-client-secret：Web 应用需要；公共客户端可以不给
     msTenant: 'common',   // --ms-tenant：common / organizations / 具体租户
-    // ---- GitHub 账号（与微软并列，两个 provider 相互独立）----
+    // ---- GitHub 账号（与微软并列，provider 相互独立）----
     ghClientId: '',       // --gh-client-id：GitHub OAuth App 的 Client ID
     ghClientSecret: '',   // --gh-client-secret：换 access_token 必须要它
+    // ---- CP 账号（cpoauth.com，与上面两个并列、独立）----
+    cpClientId: '',       // --cp-client-id：CP OAuth 应用的 Client ID
+    cpClientSecret: '',   // --cp-client-secret：public client + PKCE 时可以不给
     oauthDev: false,      // --oauth-dev：不联外网，走本站的模拟授权页（离线对齐用）
     publicUrl: '',        // --public-url：反代后面的对外地址（拼 redirect_uri）
     noRestart: false,     // --no-restart：备份后不自重启（交给进程管理器）
@@ -94,6 +97,8 @@ function parseArgs(argv) {
     else if (a === '--ms-tenant') out.msTenant = argv[++i] || 'common';
     else if (a === '--gh-client-id') out.ghClientId = argv[++i] || '';
     else if (a === '--gh-client-secret') out.ghClientSecret = argv[++i] || '';
+    else if (a === '--cp-client-id') out.cpClientId = argv[++i] || '';
+    else if (a === '--cp-client-secret') out.cpClientSecret = argv[++i] || '';
     else if (a === '--oauth-dev') out.oauthDev = true;
     else if (a === '--public-url') out.publicUrl = (argv[++i] || '').replace(/\/+$/, '');
     else if (a === '--no-restart') out.noRestart = true;
@@ -403,6 +408,8 @@ const WORLD_SCRIPTS = [
   'assets/mob-shapes.js',
   'js/map.js',
   'js/sim/constants.js',
+  // 传送门的纯数学：player.js 的场力与 map.js 的门表都要读它，必须在两者之前。
+  'js/sim/portals.js',
   'js/sim/scheduler.js',
   'js/data.js',
   // 等级<->经验换算：全工程唯一实现，依赖 data.js 的 LEVEL_XP / xpForLevel。
@@ -434,6 +441,10 @@ const WORLD_SCRIPTS = [
   'js/net/world.js',
   'js/net/sys.js',
   'js/net/chat-server.js',
+  // 多地图：WorldSet（每图一个 LocalServer）+ 传送门读条系统。
+  // 必须排在 net/server.js 之后（要给 LocalServer.prototype 挂 sysPortals）。
+  'js/net/worlds.js',
+  'js/net/portals.js',
 ];
 
 // 语言包：直接读官方 assets/i18n/<code>/*.txt（与浏览器端 js/i18n-load.js 同一套规则）。
@@ -669,28 +680,43 @@ const store = new AccountStore(dbFile).open({});
 
   console.log('[server] 加载世界模块…');
   const { ctx, sandbox } = loadWorld();
-  const garden = await vm.runInContext('loadGardenData()', ctx);
-  sandbox.__garden = garden;
-  const map = vm.runInContext('createGardenMap(__garden)', ctx);
   await vm.runInContext('CRB.loadAll()', ctx);
-  vm.runInContext('window.__srv = new LocalServer()', ctx);
+  // 多地图：一张地图 = 一个 LocalServer 世界，统一由 WorldSet 管理。
+  // 启动时只【解析】所有传送门可达的地图（碰撞体 + 生成区 + 门表），不铺怪 ——
+  // 新地图的人口在第一个玩家进入时按 tick 分批铺满（见 LocalServer._autoInit）。
+  vm.runInContext('window.__srv = new WorldSet()', ctx);
   const srv = vm.runInContext('window.__srv', ctx);
   // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
   srv.accountsEnabled = true;
-  // join 里用来判断「要不要采信客户端报的 maxHp / hp」（?hp=N 只在单机可用）
+  srv.defaultWorld = 'garden';
+  // 库 -> 世界：profile 请求要能读到库里的权威状态；markDirty 要能立刻写穿。
+  // 【必须在 addWorld 之前设】：世界创建时会把这两个回调复制到自己身上。
+  srv.loadAccountState = (id) => store.loadState(id);
+  srv.flushDirty = flushDirty;
+  const MAP_NAMES = ['garden', 'ant_hill'];
+  for (const name of MAP_NAMES) {
+    const t0 = Date.now();
+    sandbox.__mapData = await vm.runInContext(
+      "loadGardenData('assets/static/maps/" + name + ".tmj')", ctx);
+    const m = vm.runInContext('createGardenMap(__mapData)', ctx);
+    srv.addWorld(name, m);
+    console.log('[server] 地图 ' + name + ' 就绪：' + m.width + '×' + m.height + ' 格，'
+      + (m.spawnZones || []).length + ' 个生成区，' + (m.portals || []).length + ' 道门（'
+      + (Date.now() - t0) + 'ms）');
+  }
+  const map = srv.worlds.get(srv.defaultWorld).map;
+  // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
   const accountsEnabled = true;
   // 等级<->经验换算的唯一实现（js/sim/level.js，与客户端同一份）。
   // 管理端写库必须走它，否则会出现「改了等级经验没变」这种互不一致的行。
   const LevelMath = vm.runInContext('LevelMath', ctx);
-  // 库 -> 世界：profile 请求要能读到库里的权威状态；markDirty 要能立刻写穿。
-  srv.loadAccountState = (id) => store.loadState(id);
-  srv.flushDirty = flushDirty;
-  srv.attach(map, null);
-  // 预生成世界：首次入服会同步铺满全图（1~2s+），放在启动阶段做，
+  // 预生成起始地图：首次入服会同步铺满全图（1~2s+），放在启动阶段做，
   // 否则第一个玩家会卡在“Connecting”上，甚至被客户端 4s 握手超时误判成连不上。
+  // 其它地图不预生成：第一次有人走进传送门时按 tick 分批铺（不会卡住所有人）。
   srv.addSession(0, { name: 'world-init' });
   srv.removeSession(0);
-  console.log('[server] 世界就绪：' + (map.name || 'map') + '，' + (map.spawnZones || []).length + ' 个生成区');
+  console.log('[server] 世界就绪：' + (map.name || 'map') + '，' + (map.spawnZones || []).length + ' 个生成区'
+    + '，共 ' + srv.worlds.size + ' 张地图');
 
   // 每个 WebSocket 连接 = 一个会话（一个玩家）
   const clients = new Map();      // conn -> { id, session, accountId }
@@ -723,6 +749,16 @@ const ghOauth = new GitHubOAuth({
   dev: !!args.oauthDev,
   log: (m) => console.log(m),
 });
+// CP 登录/绑定（cpoauth.com）：与上面两个并列、完全独立，接口形状一模一样。
+// 优先级同样：命令行 > 环境变量 > config.json > 空（空 = 不启用，按钮自动藏掉）。
+const cpOauth = new CpOAuth({
+  clientId: args.cpClientId || process.env.FLORR_CP_CLIENT_ID || config.cp.clientId,
+  clientSecret: args.cpClientSecret || process.env.FLORR_CP_CLIENT_SECRET || config.cp.clientSecret,
+  baseUrl: args.publicUrl || process.env.FLORR_PUBLIC_URL || config.cp.publicUrl || '',
+  scope: process.env.FLORR_CP_SCOPE || config.cp.scope || '',
+  dev: !!args.oauthDev,
+  log: (m) => console.log(m),
+});
 // 管理员名单：只认 config.json 的 adminIds（账户号，不是邮箱/oid，也没有命令行参数）。
 // 交给 createAdminIds()：它按文件 mtime 重读，所以改完配置不用重启。
 const adminIds = createAdminIds({ root: ROOT, file: configFile });
@@ -731,6 +767,7 @@ const api = new AccountApi({
     levelMath: LevelMath,
     ms: msOauth,
     gh: ghOauth,
+    cp: cpOauth,
     // 合法花瓣 key：管理端改槽位时校验（PETAL_TYPES 只在 vm 里，Node 侧拿不到）
     petalKeys: new Set(vm.runInContext('PETAL_TYPES', ctx).map((t) => t.key)),
     adminIds,
@@ -1361,7 +1398,15 @@ const api = new AccountApi({
     } else {
       console.log('[server] GitHub 账号登录未配置（--gh-client-id + --gh-client-secret）：按钮不会出现。');
     }
-    if (msOauth.enabled || ghOauth.enabled) {
+    if (cpOauth.enabled) {
+      console.log('[server] CP 账号登录：' + (args.oauthDev ? '本地模拟（--oauth-dev）' : '已启用'));
+      console.log('[server]   CP 后台登记的回调地址必须是：' + (cpOauth.baseUrl
+        ? cpOauth.redirectUri(cpOauth.baseUrl)
+        : 'https://<你的域名>/api/auth/callback/cpoauth（没设 cp.publicUrl / --public-url，实际按每个请求的 Host 自动拼）'));
+    } else {
+      console.log('[server] CP 账号登录未配置（--cp-client-id / config.json 的 cp.clientId）：按钮不会出现。');
+    }
+    if (msOauth.enabled || ghOauth.enabled || cpOauth.enabled) {
       console.log('[server]   管理员（config.json 的 adminIds，账户号）：'
         + ([...adminIds()].sort((a, b) => a - b).join(', ') || '（空：除 #1 外没有人是管理员）'));
     }
@@ -1428,7 +1473,13 @@ function thinMobConst(near, conn) {
   conn.mobConst = next;
 }
 
-main().catch((e) => {
-  console.error('[server] 启动失败：', e && e.stack || e);
-  process.exit(1);
-});
+// 直接 `node server.js` 才启动；被 require 时只导出内部件（供 dev/ 的离线测试复用
+// 完全一致的沙箱环境 —— 测试里重建一份 STUB_SRC 迟早会和线上跑偏）。
+if (require.main === module) {
+  main().catch((e) => {
+    console.error('[server] 启动失败：', e && e.stack || e);
+    process.exit(1);
+  });
+}
+
+module.exports = { loadWorld, buildSandbox, loadI18nPack, WORLD_SCRIPTS, I18N_FILES, ROOT };

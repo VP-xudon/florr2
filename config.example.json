@@ -6,7 +6,10 @@
     "ms.clientSecret 在 Azure「证书和密码」里拿【值】那一列（不是机密 ID）；离开页面就看不到，丢了只能重建。",
     "github 的回调地址在 GitHub OAuth App 里填死，必须是 <站点根>/api/auth/callback/github（例如 http://flocn.cn/api/auth/callback/github）。",
     "github.clientSecret 是 OAuth App 的 Client secret；GitHub 换 access_token 必须要它，缺一个就当作未启用。",
-    "ms 与 github 相互独立：只配一个也能跑，另一个的按钮会自动藏掉。",
+    "cp 是 CP OAuth（cpoauth.com）：回调地址在 CP 后台填死，必须是 <站点根>/api/auth/callback/cpoauth（例如 https://flocn.cn/api/auth/callback/cpoauth）。",
+    "cp.clientSecret 允许留空（public client + PKCE），但 clientId 必填；缺 clientId 就当作未启用。",
+    "cp.scope 留空 = 默认 'openid profile'（与官方给本 client 的示例一致）；要邮箱就写 'openid profile email'，要竞赛数据再加 cp:summary / cp:details / link:luogu。",
+    "ms / github / cp 三者相互独立：只配一个也能跑，其余的按钮会自动藏掉；同一个账户可以同时绑多个平台。",
     "adminIds = 管理员账户号（玩家账户面板里的 #1234，就是那台浏览器里的 key 绑定的账户行）。不看第三方邮箱、不看名字；改完不用重启。"
   ],
   "ms": {
@@ -19,6 +22,12 @@
     "clientId": "",
     "clientSecret": "",
     "publicUrl": ""
+  },
+  "cp": {
+    "clientId": "",
+    "clientSecret": "",
+    "publicUrl": "",
+    "scope": ""
   },
   "adminIds": [],
   "trustProxy": false

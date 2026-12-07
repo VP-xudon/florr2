@@ -161,14 +161,14 @@ March 2nd 2023
 	- Added a new section to Centralia Fields.
 
 February 27th 2023
-	- Added a new section to Ant Hell.
+	- Added a new section to Ant Hill.
 
 February 22nd 2023
 	- Drops are no longer the same for every player that contributes to destroying a mob. They're now randomly rolled for each player.
 	- We noticed an issue where the payment system was misidentifying the player's country, leading to failure to process some payments. We've enabled an option to select the payment country. We're working with our payment processor to fix it so it should identify it automatically soon.
 
 February 20th 2023
-	- Added a new section to Ant Hell.
+	- Added a new section to Ant Hill.
 
 February 19th 2023
 	- Added two mobs to Centralia Sewers.

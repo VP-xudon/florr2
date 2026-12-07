@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- CP（cpoauth.com）标记：纯色白，放在深底按钮上；无渐变。
+       C 用描边圆弧（开口朝右），P 用实心路径 + evenodd 挖出内孔。 -->
+  <path d="M6.46 5.55A3.2 3.2 0 1 0 6.46 10.45" fill="none" stroke="#ffffff"
+        stroke-width="1.9" stroke-linecap="round"/>
+  <path fill="#ffffff" fill-rule="evenodd"
+        d="M9.1 4.4h3.05a2.95 2.95 0 0 1 0 5.9h-1.4v1.7H9.1V4.4Zm1.65 1.6v2.7h1.4a1.35 1.35 0 0 0 0-2.7h-1.4Z"/>
+</svg>

@@ -31,6 +31,13 @@ _reconcile(dt) {
 _applySnap(snap) {
   const p = this.player;
   if (!snap) return;
+  // 地图校验：服务端认为我在另一张图（换图事件丢了 / 客户端落后一拍）时直接对齐。
+  // 正常路径永远走 warp 事件的转场动画，这里只是"画面与权威不一致"的兜底。
+  if (snap.map && snap.map !== this.mapName && snap.player) {
+    this.syncMapFromServer(snap.map, snap.player.x, snap.player.y);
+  }
+  // 服务端已实装的地图名单：决定哪几道门是通的（见 game-map.js 的 _portalOpen）
+  if (snap.maps) this._applyKnownMaps(snap.maps);
   // 记录本快照覆盖的模拟时长：插值步长按它算，而不是硬编码 1/25
   if (snap.dt > 0) this._snapDt = snap.dt;
   // 收到快照 = 与服务端连通：刷新健康度，脱节悬浮框立刻消失

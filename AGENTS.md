@@ -72,11 +72,17 @@ python -m http.server 8000
 - **账户数据库**：首次 `node server.js` 会问数据库路径（支持相对 / 绝对 / `files://`；
   明确拒绝 `http(s)://`），自动建表并创建 id=1 的 `Admin`；密码只打印一次并复制到系统剪贴板。
   参数：`--db <path>`、`--config <path>`、`--ms-client-id` / `--ms-client-secret` / `--ms-tenant`、
+  `--gh-client-id` / `--gh-client-secret`、`--cp-client-id` / `--cp-client-secret`、
   `--oauth-dev`、`--public-url`、`--trust-proxy`、
   `--backup-at 02:30`、`--backup-keep 14`、`--no-restart`。**账号体系没有密码**（官方口径：绑定第三方账号），
   `--admin-pass` / `--reset-admin-pass` 已废弃（传了只打一条提示）。
   **凭据放 `config.json`（`server/config.js` 读，已在 `.gitignore` 里）**，代码里不写死任何 secret；
-  优先级：命令行 > 环境变量 `FLORR_*` > `config.json` > 空（空 = 微软登录不启用）。模板见 `config.example.json`。每天北京时间 02:30 `VACUUM INTO` 备份后自重启
+  优先级：命令行 > 环境变量 `FLORR_*` > `config.json` > 空（空 = 该 provider 不启用）。模板见 `config.example.json`。
+  **三个 provider 的回调地址都必须在各自后台登记死**，且与本服务拼出来的 `redirect_uri` 逐字节一致：
+  `<站点根>/api/ms/callback`、`<站点根>/api/auth/callback/github`、`<站点根>/api/auth/callback/cpoauth`
+  （站点根取 `config.json` 里该 provider 的 `publicUrl`，没配才退回按 Host 头拼 —— 反代后面经常是错的）。
+  `python dev/_test_cpoauth.js` 可离线+联网核验 CP 的端点、PKCE 长度与参数拼装。
+  每天北京时间 02:30 `VACUUM INTO` 备份后自重启
   （进程管理器下自动关闭自重启）。数据文件与备份在 `data/`（`.gitignore` 已排除）。
   纯静态托管（`python -m http.server`）没有账户体系：不出账户按钮，视为有管理员权限的测试游客。
 - **换身份不刷新页面**：账号变化（绑定 / 解绑 / 改名 / 被踢）后调 `Game.returnToStartScreen()` 退回准备页，

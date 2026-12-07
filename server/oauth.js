@@ -284,4 +284,128 @@ class GitHubOAuth {
   }
 }
 
-module.exports = { MicrosoftOAuth, GitHubOAuth, verifyJwt, signState, readState };
+// ---- CP OAuth（cpoauth.com）----
+// 与微软 / GitHub 【对外接口完全一致】（enabled / startUrl / exchange），所以 api.js 里
+// 三个 provider 走同一段落库逻辑，只有 subject 前缀不同（cp:<sub>）。
+//
+// 协议：标准 OAuth 2.0 授权码 + PKCE(S256) + client_secret_post（可选），身份从 Userinfo 端点反查。
+// 以下端点取自官方 discovery 文档 https://www.cpoauth.com/.well-known/openid-configuration
+// （2026-12 实测核对过，与官网 Integration reference 一致）：
+//   issuer         https://www.cpoauth.com
+//   Authorization  https://www.cpoauth.com/oauth/authorize
+//   Token          https://www.cpoauth.com/api/oauth/token
+//   Userinfo       https://www.cpoauth.com/api/oauth/userinfo
+//   JWKS           https://www.cpoauth.com/.well-known/jwks.json
+//   Revocation     https://www.cpoauth.com/api/oauth/revoke   （这里用不到：不存 refresh token）
+//   回调地址       <站点根>/api/auth/callback/cpoauth
+//   response_type  只支持 code；response_mode 只支持 query
+//   PKCE           S256 / plain（我们用 S256）
+//   client auth    client_secret_post 或 none（= public client，只靠 PKCE）
+//   有效期         code 10 分钟 · access token 1 小时 · refresh token 30 天
+//   支持的 claim   sub / preferred_username / username / name / nickname / picture / email
+//
+// 【scope】默认只取 openid + profile。
+//   · 官方给 Flocn.cn 那个 client 生成的示例 URL 就是 `scope=openid+profile`，
+//     而 `email` 虽然在整个平台支持（scopes_supported 里有），是否对这个 client 放行
+//     在未登录状态下无法验证（authorize 一律先 302 到 /login，不看 scope）。
+//   · 风险不对称：多要一个 email 若被拒 = invalid_scope，整条登录链路直接废掉；
+//     少要 email 的代价只是展示名从邮箱换成 CP 用户名 —— 所以默认少要。
+//   · 真要 email / 竞赛数据（cp:summary、cp:details、link:luogu…），
+//     在 config.json 的 cp.scope 里加，不用改代码。
+const CP_AUTH = 'https://www.cpoauth.com/oauth/authorize';
+const CP_TOKEN = 'https://www.cpoauth.com/api/oauth/token';
+const CP_USER = 'https://www.cpoauth.com/api/oauth/userinfo';
+const CP_REDIRECT_PATH = '/api/auth/callback/cpoauth';
+const CP_SCOPE = 'openid profile';
+
+class CpOAuth {
+  // opts: { clientId, clientSecret, baseUrl, scope, dev, log }
+  constructor(opts) {
+    const o = opts || {};
+    this.clientId = o.clientId || '';
+    this.clientSecret = o.clientSecret || '';
+    this.baseUrl = String(o.baseUrl || '').replace(/\/+$/, '');
+    // scope 可配（config.json 的 cp.scope）：默认 'openid profile'
+    this.scope = String(o.scope || '').trim() || CP_SCOPE;
+    this.dev = !!o.dev;
+    this.log = o.log || (() => {});
+    this.secret = crypto.randomBytes(32);
+  }
+
+  // 没有 clientId 就没法用（client_secret 允许为空：CP 支持 public client + PKCE）
+  get enabled() { return !!this.clientId || this.dev; }
+
+  redirectUri(base) { return String(base || this.baseUrl).replace(/\/+$/, '') + CP_REDIRECT_PATH; }
+
+  startUrl(key, base) {
+    const pk = newPkce();
+    const state = signState(this.secret, key) + '~' + pk.verifier;
+    if (this.dev) return '/api/cp/mock?state=' + encodeURIComponent(state);
+    const q = new URLSearchParams({
+      client_id: this.clientId,
+      response_type: 'code',
+      redirect_uri: this.redirectUri(base),
+      scope: this.scope,
+      state,
+      code_challenge: pk.challenge,
+      code_challenge_method: 'S256',
+    });
+    return CP_AUTH + '?' + q.toString();
+  }
+
+  // 用 code 换身份。返回 { key, subject, email, name }。
+  async exchange(code, state, base) {
+    const s = String(state || '');
+    const cut = s.lastIndexOf('~');
+    const signed = cut > 0 ? s.slice(0, cut) : s;
+    const verifier = cut > 0 ? s.slice(cut + 1) : '';
+    const st = readState(this.secret, signed);
+    if (!st) throw new Error('bad state');
+    if (this.dev) {
+      // mock 分支：code 本身就是 "account=<账号>"，不联外网（离线跑通整条链路）
+      const acc = decodeURIComponent(String(code || '').replace(/^account=/, '')).trim();
+      if (!acc || !/^[A-Za-z0-9_-]{1,40}$/.test(acc)) throw new Error('bad mock account');
+      return { key: st.key, subject: 'cp:dev:' + acc.toLowerCase(), email: acc + '@example.com', name: acc };
+    }
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: String(code || ''),
+      redirect_uri: this.redirectUri(base),
+      client_id: this.clientId,
+      code_verifier: verifier,
+    });
+    // client_secret_post：有 secret 就一起发（public client 可以不配）
+    if (this.clientSecret) body.set('client_secret', this.clientSecret);
+    const r = await fetch(CP_TOKEN, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: body.toString(),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error('token http ' + r.status + ' ' + text.slice(0, 200));
+    let tok;
+    try { tok = JSON.parse(text); } catch (e) { throw new Error('token json'); }
+    if (tok && tok.error) throw new Error('token ' + tok.error + (tok.error_description ? (': ' + tok.error_description) : ''));
+    const at = String((tok && tok.access_token) || '');
+    if (!at) throw new Error('no access_token');
+    const ur = await fetch(CP_USER, {
+      headers: { authorization: 'Bearer ' + at, accept: 'application/json' },
+    });
+    if (!ur.ok) throw new Error('user http ' + ur.status);
+    let u;
+    try { u = await ur.json(); } catch (e) { throw new Error('user json'); }
+    // sub 是 CP 的账户 ID（scope=openid 保证一定有）；不同 provider 之间不能串号，加前缀
+    const sub = (u && (u.sub || u.id || u.account_id)) ? String(u.sub || u.id || u.account_id) : '';
+    if (!sub) throw new Error('no account id');
+    return {
+      key: st.key,
+      subject: 'cp:' + sub,
+      email: String(u.email || ''),
+      // 名字兜底顺序按 discovery 里 claims_supported 的顺序排：
+      // display_name(自定义) -> name -> preferred_username -> username -> nickname
+      name: String(u.display_name || u.name || u.preferred_username || u.username || u.nickname || ''),
+    };
+  }
+}
+
+module.exports = { MicrosoftOAuth, GitHubOAuth, CpOAuth, verifyJwt, signState, readState };

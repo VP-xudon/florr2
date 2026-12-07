@@ -77,16 +77,24 @@ _sendWhisper(sess, name, target, text) {
 },
 
 // 某个玩家权威副本所属的会话（密语投递用）
+// 多地图：密语要能跨地图发，所以扫的是 WorldSet 的全局会话索引。
 _sessionOfPlayer(p) {
   if (!p) return null;
-  for (const s of this.sessions.values()) if (s.player === p) return s;
+  const list = this.bus ? this.bus.sessions.values() : this.sessions.values();
+  for (const s of list) if (s.player === p) return s;
   return null;
+},
+
+// 全部世界里的玩家（跨地图的密语 / 指令目标 / 频道人数判定都用它）
+_allPlayers() {
+  return this.bus ? this.bus.players : this.players;
 },
 
 // 该频道里除发送者以外的接收者（多人会话 = 其它玩家）。
 _recipients(channel, from) {
   const out = [];
-  for (const s of this.sessions.values()) {
+  const list = this.bus ? this.bus.sessions.values() : this.sessions.values();
+  for (const s of list) {
     const p = s.player;
     if (p && p !== from) out.push(p);
   }
@@ -98,7 +106,7 @@ _matchPlayer(input) {
   if (!input) return null;
   const cands = [];
   if (this.player) cands.push(this.player);
-  if (Array.isArray(this.players)) for (const pl of this.players) cands.push(pl);
+  for (const pl of this._allPlayers()) cands.push(pl);
   const q = String(input).trim(), ql = q.toLowerCase();
   for (const pl of cands) {
     const pn = pl && pl.name;

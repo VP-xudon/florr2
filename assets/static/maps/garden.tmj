@@ -7962,13 +7962,13 @@
                 {
                  "height":0,
                  "id":115,
-                 "name":"to_ant_hell",
+                 "name":"to_ant_hill",
                  "point":true,
                  "properties":[
                         {
                          "name":"map",
                          "type":"string",
-                         "value":"ant_hell"
+                         "value":"ant_hill"
                         }, 
                         {
                          "name":"warp_point",

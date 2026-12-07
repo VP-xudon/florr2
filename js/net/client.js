@@ -46,9 +46,22 @@ class Net {
 class LocalNet extends Net {
   constructor() {
     super();
-    this._server = new LocalServer();
+    // 多地图：进程内服务端也是一个 WorldSet（每张图一个 LocalServer），
+    // 与真服务端跑的是同一份代码；区别只是地图从哪来 ——
+    // 浏览器里没有 fs，所以新地图由客户端解析好后喂进来（provideMap）。
+    this._server = new WorldSet();
+    this._server.mapResolver = (name) => {
+      const g = (typeof window !== 'undefined') ? window.__game : null;
+      const rec = g && g.mapCache ? g.mapCache.get(name) : null;
+      return rec ? rec.map : null;
+    };
     this._opts = null;
     this.isLocal = true;
+  }
+
+  // 客户端加载完一张新地图（换图转场里）之后交给本地服务端登记
+  provideMap(name, map) {
+    if (this._server && this._server.registerMap) this._server.registerMap(name, map);
   }
 
   connect(opts) {
@@ -76,7 +89,8 @@ class LocalNet extends Net {
   // 上行：输入意图（每帧调用，内容为纯数据，可 JSON 序列化）
   // 装备变化也走这条路（消息类型 'loadout'）：客户端从不直接改服务端的 slots
   send(msg) {
-    if (!this._server || !this._server.map) return;
+    // WorldSet 没有 .map（每张图各有一个世界），就位判据是"有没有会话"。
+    if (!this._server || !this._server.sessions.size) return;
     if (msg && msg.t === 'input') this._server.applyInput(msg.input);
     else if (msg && msg.t === 'loadout') this._server.syncLoadout(msg.slots, msg.hold, undefined, msg.subSlots);
     else if (msg && msg.t === 'chat') this._server.sendChat(msg.channel, msg.text, null, msg.target);
@@ -105,7 +119,7 @@ class LocalNet extends Net {
   // 快照按 SNAP_HZ 下发而不是每个模拟步都发：一帧最多补 3 步，
   // 逐步发全量快照会造成大量对象分配。客户端用插值缓冲（_snapDt / px->tx blend）补齐间隔。
   step(dt) {
-    if (!this._connected || !this._server.map) return;
+    if (!this._connected || !this._server.sessions.size) return;
     this._server.step(dt);
     this._snapAcc = (this._snapAcc || 0) + dt;
     this._simClock = (this._simClock || 0) + dt;
@@ -423,6 +437,12 @@ class WebSocketNet extends Net {
   }
 
   step(dt) { if (this._fallback) this._fallback.step(dt); }
+
+  // 多地图的"客户端喂地图"与调试读状态都要落到兜底的 LocalNet 上。
+  // 静态托管模式（连不上 WS）下 Game.setMap 会调 provideMap —— 少了这两个转发，
+  // 进程内服务端就永远拿不到新地图，传送门会因为"目标地图不存在"而失败。
+  provideMap(name, map) { if (this._fallback) this._fallback.provideMap(name, map); }
+  get debugServer() { return this._fallback ? this._fallback.debugServer : null; }
 
   close() {
     this._closedByUs = true;                 // 主动关闭：不要再自动重连

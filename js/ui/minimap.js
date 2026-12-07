@@ -21,7 +21,10 @@ Object.assign(UI, {
     // 地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方
     const nm = document.createElement('div');
     nm.id = 'mmName';
-    nm.textContent = I18N.t('Maps/garden/Name');
+    // 名字跟着【当前地图】走（换图后由 _mmTick 更新，见下）
+    const g0 = window.__game;
+    nm._mapKey = 'Maps/' + ((g0 && g0.mapName) || 'garden') + '/Name';
+    nm.textContent = I18N.t(nm._mapKey, (g0 && g0.mapName) || 'garden');
     document.body.appendChild(nm);
     this.refs.mmName = nm;
     // 悬浮进入二档：按指针位置每帧做矩形判定，不用 mouseenter。
@@ -50,6 +53,16 @@ Object.assign(UI, {
     const g = window.__game;
     const player = g && g.player, map = g && g.map;
     if (!player || !map) return;
+    // 地图名：换图后立刻跟上（名字只在地图变化时改一次 DOM）
+    const nmEl = this.refs.mmName;
+    if (nmEl) {
+      const name = map.name || (g && g.mapName) || 'garden';
+      const key = 'Maps/' + name + '/Name';
+      if (nmEl._mapKey !== key) {
+        nmEl._mapKey = key;
+        nmEl.textContent = I18N.t(key, name);
+      }
+    }
     const half = map.R || (map.width * (map.tile || 1)) / 2;
     if (!(half > 0)) return;
     const W = window.innerWidth, H = window.innerHeight;

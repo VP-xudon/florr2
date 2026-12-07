@@ -13,12 +13,18 @@
 //       "clientSecret": "GitHub OAuth App 的 Client Secret",
 //       "publicUrl":    "https://你的域名"
 //     },
+//     "cp": {
+//       "clientId":     "CP OAuth 应用的 Client ID",
+//       "clientSecret": "CP OAuth 应用的 Client Secret（public client 可以留空）",
+//       "publicUrl":    "https://你的域名"
+//     },
 //     "adminIds": [1, 9022],
 //     "trustProxy": false
 //   }
 //
 // github 的回调地址在 GitHub 后台填死，必须是 <站点根>/api/auth/callback/github。
-// 两个 provider 相互独立：只配一个也能跑，另一个的按钮会自动藏掉。
+// cp 的回调地址在 CP 后台填死，必须是 <站点根>/api/auth/callback/cpoauth。
+// 三个 provider 相互独立：只配一个也能跑，其余的按钮会自动藏掉；同一个账户可以绑多个。
 //
 // adminIds = 【账户号】名单（就是玩家账户面板里那个 #1234，也就是这台浏览器里的 key
 // 绑定的账户行）。管理员只认这一个来源：不看微软邮箱、也没有 --admin-subject 之类的参数。
@@ -73,6 +79,7 @@ function loadConfig(opts) {
     file: null,            // 真正读到的路径（没读到就是 null）
     ms: { clientId: '', clientSecret: '', tenant: '', publicUrl: '' },
     github: { clientId: '', clientSecret: '', publicUrl: '' },
+    cp: { clientId: '', clientSecret: '', publicUrl: '', scope: '' },
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
   };
@@ -112,6 +119,14 @@ function loadConfig(opts) {
   out.github.clientId = pickStr(gh.clientId);
   out.github.clientSecret = pickStr(gh.clientSecret);
   out.github.publicUrl = pickStr(gh.publicUrl) || pickStr(cfg.publicUrl);
+  // CP（cpoauth.com）：字段名与前两个完全一致，写法也就完全一致 —— 少一个心智负担。
+  const cp = (cfg.cp && typeof cfg.cp === 'object') ? cfg.cp : {};
+  out.cp.clientId = pickStr(cp.clientId);
+  out.cp.clientSecret = pickStr(cp.clientSecret);
+  out.cp.publicUrl = pickStr(cp.publicUrl) || pickStr(cfg.publicUrl);
+  // scope 留空 = 代码里的默认值 'openid profile'（与官方给本 client 的示例一致）。
+  // 想要邮箱 / 竞赛数据就写成 "openid profile email" 或加 cp:summary、cp:details、link:luogu…
+  out.cp.scope = pickStr(cp.scope);
   // 管理员账户号：顶层 adminIds 是正写法，ms.adminIds / admins 只是兼容旧写法
   out.adminIds = pickIds(cfg.adminIds != null ? cfg.adminIds
     : (ms.adminIds != null ? ms.adminIds : cfg.admins));

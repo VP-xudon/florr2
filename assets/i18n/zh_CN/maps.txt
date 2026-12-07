@@ -1,4 +1,4 @@
-Maps/ant_hell/Name=蚂蚁地狱
+Maps/ant_hill/Name=蚁丘
 
 Maps/ant_hole1/Name=白蚁丘
 Maps/ant_hole2/Name=白蚁丘
@@ -7,7 +7,7 @@ Maps/ant_hole4/Name=白蚁丘
 Maps/ant_hole5/Name=白蚁丘
 
 Maps/br/main/Name=裂隙
-Maps/br/ant_hell/Name=裂隙
+Maps/br/ant_hill/Name=裂隙
 Maps/br/factory/Name=裂隙
 Maps/br/hel/Name=裂隙
 Maps/br/ocean/Name=裂隙

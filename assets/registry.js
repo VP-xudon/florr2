@@ -10813,8 +10813,8 @@ window.REGISTRY = {
    "file": "assets/static/tiles/a.tmj"
   },
   {
-   "name": "ant_hell",
-   "file": "assets/static/tiles/ant_hell.tmj"
+   "name": "ant_hill",
+   "file": "assets/static/maps/ant_hill.tmj"
   },
   {
    "name": "ant_hole1",

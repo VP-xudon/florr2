@@ -2146,27 +2146,65 @@ const MOB_GROUPS = {
 };
 
 // 全图附加权重：不管区里写了什么物种，轮盘上都【再加】这一份。
+// 【按地图分表】：以前这里是一张全局表，结果蚁丘（ant_hill）也长出了蒲公英和额外的蚁穴 ——
+// 蒲公英只属于 garden，蚁丘里出现它是数据错误（用户实测反馈）。以后新地图想加什么，
+// 就在自己那一栏里写，不许影响别人。
+//
 // 数值口径 = 石头（rock）在 garden 组里的基准权重 0.5：
 //   · ant_hole  += 0.4 × 0.5 = 0.2   （蚁穴）
 //   · dandelion += 1.0 × 0.5 = 0.5   （蒲公英，与石头等权）
 // 只作用于"确实会刷怪的区"（_noSpawn 区仍然不刷）。
 const SPAWN_ROCK_WEIGHT = 0.5;
 const SPAWN_GLOBAL_BONUS = {
-  ant_hole: SPAWN_ROCK_WEIGHT * 0.4,
-  dandelion: SPAWN_ROCK_WEIGHT * 1.0
+  garden: {
+    ant_hole: SPAWN_ROCK_WEIGHT * 0.4,
+    dandelion: SPAWN_ROCK_WEIGHT * 1.0
+  }
+};
+
+// 按地图的【权重缩放】：在挑选物种时乘上去，不碰地图数据本身。
+// tmj 是 Tiled 导出的资产，重新导出会把改动覆盖掉；而"某张图里某个物种
+// 刷得太多"是纯数值调整，放这里一处就能看全，也不用去改 16 个生成区。
+//   · ant_hill 的蚁后在 16 个区里写着 ant_queen:1（同区 worm 只有 0.3），
+//     实测全图刷出 35~57 只蚁后 —— 蚁后是精英单位，不该满地爬。
+//   注意键必须是【正式 slug】(queen_ant)，不是生成表里的写法(ant_queen)：
+//   解析时会经 MOB_SPAWN_ALIASES 归一。
+const SPAWN_WEIGHT_SCALE = {
+  ant_hill: { queen_ant: 0.1 }
+};
+
+// 按地图的【存活上限】：某些区里蚁后是唯一【已实装】的物种（worm 还没做），
+// 轮盘退化成 100% 蚁后 —— 这时"权重 ×0.1"根本不起作用（只有一个候选，缩多少都还是它），
+// 只能靠硬上限来压。上限按"这张图上这个物种总共允许多少只"算。
+const SPAWN_ALIVE_CAP = {
+  ant_hill: { queen_ant: 4 }
 };
 
 // 把全图附加权重并进某个区的物种表（已有该物种就加权重，没有就追加一条）。
-function applySpawnBonus(list) {
+function applySpawnBonus(list, mapName) {
   if (!list) return list;
-  for (const slug in SPAWN_GLOBAL_BONUS) {
-    const add = SPAWN_GLOBAL_BONUS[slug];
+  const table = SPAWN_GLOBAL_BONUS[mapName];
+  if (!table) return list;                    // 这张图没有附加物种
+  for (const slug in table) {
+    const add = table[slug];
     if (!(add > 0)) continue;
     const t = MOB_TYPES.find((m) => m.slug === slug);
     if (!t) continue;
     const it = list.find((x) => x.type === t);
     if (it) it.weight += add;
     else list.push({ type: t, weight: add });
+  }
+  return list;
+}
+
+// 按地图缩放某些物种的权重（乘，不是加；缩到 0 就等于这张图不刷它）
+function applySpawnScale(list, mapName) {
+  if (!list) return list;
+  const table = SPAWN_WEIGHT_SCALE[mapName];
+  if (!table) return list;
+  for (const it of list) {
+    const k = it && it.type && table[it.type.slug];
+    if (k > 0 && k !== 1) it.weight *= k;
   }
   return list;
 }

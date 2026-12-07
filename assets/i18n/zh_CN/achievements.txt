@@ -140,7 +140,7 @@ Achievements/32/Name=欢迎来到丛林
 Achievements/32/Description=访问丛林。
 Achievements/32/Py=huanyinglaidaoconglin
 
-Achievements/33/Name=蚂蚁地狱
+Achievements/33/Name=蚁丘
 Achievements/33/Description=查明这些讨厌的蚂蚁都来自哪里。
 Achievements/33/Py=mayidiyu
 

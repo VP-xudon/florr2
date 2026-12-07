@@ -173,6 +173,28 @@ _syncInventoryCounts() {
     const cur = grp.style.display !== 'none';
     if (cur !== show) grp.style.display = show ? '' : 'none';
   }
+  // 显隐变了 -> 每行的张数也变了，末行居中要重算
+  if (this._invGroups) for (const [, grp] of this._invGroups) {
+    const grid = grp.querySelector('.rar-grid');
+    if (grid && grp.style.display !== 'none') this._centerLastRow(grid);
+  }
+},
+
+// 末行不足 5 张时【整行居中】而不是靠左。
+// 网格是固定 5 列（grid-template-columns: repeat(5, ...)），自动排布永远从第 1 列开始，
+// 所以只能显式给"末行第一张"指定起始列 —— 后面的卡会自动接着排。
+// display:none 的格子不参与网格排布，所以这里只数可见的。
+// 列数写死 5，与 css 的 .rar-grid（repeat(5, var(--bag-cell))）保持一致。
+_centerLastRow(grid) {
+  const COLS = 5;
+  const cells = [];
+  for (const c of grid.children) if (c.style.display !== 'none') cells.push(c);
+  for (const c of cells) c.style.gridColumnStart = '';
+  const n = cells.length;
+  const last = n % COLS;                 // 0 = 正好满行（不用动）
+  if (!last) return;
+  const start = Math.floor((COLS - last) / 2) + 1;   // 2 张 -> 第 2 列起；1 张 -> 第 3 列（正中）
+  cells[n - last].style.gridColumnStart = String(start);
 },
 
 // 客户端背包 = 服务端库存的【只读镜像】。这里只渲染，不作为权威。

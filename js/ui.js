@@ -1093,6 +1093,7 @@ const UI = {
             <button id="connectBtn" class="connect-btn guest"><i></i><span>${I18N.t('UI/Connect/Guest')}</span></button>
             <button id="connectGh" class="connect-btn gh hidden"><img src="assets/ui/gh-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Gh')}</span></button>
             <button id="connectMs" class="connect-btn ms hidden"><img src="assets/ui/ms-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Ms')}</span></button>
+            <button id="connectCp" class="connect-btn cp hidden"><img src="assets/ui/cp-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Cp')}</span></button>
             <div id="connectName" class="connect-note"></div>
           </div>
         </div>
@@ -1122,6 +1123,7 @@ const UI = {
     const me = (typeof Account !== 'undefined') ? Account.me : null;
     const ms = (typeof Account !== 'undefined' && Account.msLink) ? Account.msLink() : null;
     const gh = (typeof Account !== 'undefined' && Account.ghLink) ? Account.ghLink() : null;
+    const cp = (typeof Account !== 'undefined' && Account.cpLink) ? Account.cpLink() : null;
 
     // 主按钮文案：游客阶段是「以游客身份游玩」；绑定过账号之后就是【这个人的名字】，
     // 点它 = 用这个身份进游戏（官方也是这么显示的，不会再写着"游客"）。
@@ -1137,10 +1139,10 @@ const UI = {
     }
 
     // 只写事实，不写解释：绑定了就显示那个账号，没绑定就显示游客名。
-    // 两个 provider 都可能绑定（一个账户可以同时绑 GitHub 和微软），优先显示 GitHub。
+    // 三个 provider 都可能绑定（一个账户可以同时绑多个平台），按 GitHub -> 微软 -> CP 取第一个。
     const noteEl = el.querySelector('#connectName');
     if (noteEl) {
-      const linked = gh || ms;
+      const linked = gh || ms || cp;
       const txt = linked
         ? String(linked.email || linked.name || linked.subject || '')
         : String(nm || '');
@@ -1151,11 +1153,20 @@ const UI = {
     // 登录按钮只在【服务器配了这个 provider 且本机还没绑】时出现 ——
     // 官方也是这么做的（没登录方式就不给按钮，绝不摆一个点不动的假按钮）。
     // 已经绑了一个 provider 时另一个仍然可以绑（一个账户可以挂多个第三方身份）。
-    const wire = (sel, enabled, link, url) => {
+    // 文案跟着状态走：还没绑过任何平台 -> "Sign in with X"；已经绑了别的平台 ->
+    // "Add X"（这时点它是【再加一个平台】，不是再登录一次）。
+    // 账户窗口里的按钮用的是同一套口径（UI/Account/*/Bind vs */Add），
+    // 两处文案必须一致，否则玩家会以为"我明明登录了，怎么还有登录按钮"。
+    const anyBound = !!(ms || gh || cp);
+    const wire = (sel, enabled, link, url, labelKey, addKey) => {
       const btn = el.querySelector(sel);
       if (!btn) return;
       const can = !!enabled && !link;
       btn.classList.toggle('hidden', !can);
+      if (can) {
+        const sp = btn.querySelector('span');
+        if (sp && labelKey) sp.textContent = I18N.t(anyBound ? addKey : labelKey);
+      }
       if (can && !btn.dataset.bound) {
         btn.dataset.bound = '1';
         btn.addEventListener('click', () => {
@@ -1164,8 +1175,12 @@ const UI = {
         });
       }
     };
-    wire('#connectGh', me && me.ghEnabled, gh, () => Account.bindUrl('github'));
-    wire('#connectMs', me && me.msEnabled, ms, () => Account.bindUrl('microsoft'));
+    wire('#connectGh', me && me.ghEnabled, gh, () => Account.bindUrl('github'),
+      'UI/Connect/Gh', 'UI/Connect/Gh/Add');
+    wire('#connectMs', me && me.msEnabled, ms, () => Account.bindUrl('microsoft'),
+      'UI/Connect/Ms', 'UI/Connect/Ms/Add');
+    wire('#connectCp', me && me.cpEnabled, cp, () => Account.bindUrl('cpoauth'),
+      'UI/Connect/Cp', 'UI/Connect/Cp/Add');
   },
 
   // 准备页背景：瓦片滚动 + 前景花瓣。

@@ -473,6 +473,21 @@ body {
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-size: 10.4px; font-weight: 700; line-height: 1.35;
   color: #fff; -webkit-text-stroke: 1.4px #000; paint-order: stroke fill;
 }
+/* 身份断链提示（账户窗口里）：暖色描边框，压在"绑定第三方账号"按钮上方 */
+.acc-recover {
+  margin: 8px 0 4px; padding: 7px 9px;
+  border: 2px solid rgba(255, 196, 92, .85); border-radius: 8px;
+  background: rgba(72, 46, 0, .45);
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif; line-height: 1.35;
+}
+.acc-recover-t {
+  font-size: 11.5px; font-weight: 800; color: #ffd88a;
+  -webkit-text-stroke: 1.4px #000; paint-order: stroke fill;
+}
+.acc-recover-d {
+  margin-top: 3px; font-size: 10.2px; font-weight: 700; color: #fff;
+  -webkit-text-stroke: 1.3px #000; paint-order: stroke fill;
+}
 .set-credits a {
   color: #8ad1ff; text-decoration: none; cursor: pointer;
   user-select: none; -webkit-user-select: none;
@@ -554,8 +569,17 @@ body {
 /* 背包内部卡牌 = 原 0.8 倍 */
 .bag-grid { display: grid; grid-template-columns: repeat(auto-fill, 44.544px); gap: 5.76px; justify-items: center; }  /* 卡牌×1.2，居中对齐 */
 .cardcell { display: flex; align-items: center; justify-content: center; }  /* 让卡牌在cell内完全居中 */
-/* 背包卡牌尺寸交给格子（格子随窗口自适应，一行固定 5 张） */
-.cardcell .card { width: 100%; height: 100%; }
+/* 背包卡牌 = 格子 × 0.9（用户要求：直径缩到 0.9x，格子位置不动 —— 于是卡与卡之间
+   的视觉缝隙变大，不再糊成一片）。卡片在格子内居中，所以四周各留 5% 的空。 */
+.cardcell .card { width: var(--bag-card, 90%); height: var(--bag-card, 90%); }
+/* 数量角标是 canvas 的【兄弟节点】（canvas 不能有子元素），只能相对 .cardcell 定位；
+   卡面缩到 0.9 之后必须把锚点跟着收进去，否则角标会飘到卡面外面去。
+   卡面右上角相对格子：right = 50% - 0.42×卡面（= 卡右沿 - 8% 卡宽），
+                       top   = 50% - 0.30×卡面（= 卡上沿 + 20% 卡高）。 */
+.cardcell .card-count {
+  right: calc(50% - var(--bag-card, 90%) * 0.42);
+  top: calc(50% - var(--bag-card, 90%) * 0.30);
+}
 .rar-divider { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
 .rar-line { flex: 1; height: 2.4px; border-radius: 1.5px; }   /* 分割线宽度0.6倍 = 4×0.6 */
 .rar-name {
@@ -576,6 +600,7 @@ body {
 /* 背包窗口【随页面大小自适应】：宽随视口缩放；高度最多 70vh，超出滚轮。 */
 #inventory.window {
   --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9 */
+  --bag-card: calc(var(--bag-cell) * 0.9);                        /* 卡面直径 = 格子 × 0.9（格子位置不动，缝隙变大） */
   width: calc(var(--bag-cell) * 5 + 8px + 40px + 10px);   /* 一行 5 张 + 4×2 缝 + 内边距 32 + 边框 8 + 滚动条 10 */
   max-height: 70vh;
 }
@@ -718,6 +743,8 @@ body {
 /* GitHub 登录：黑底 + 白色 mark（GitHub 官方就是黑白，不用渐变） */
 .connect-btn.gh { background: #24292f; border: 3px solid #000; box-shadow: 0 3px 0 #000; }
 .connect-btn.gh img { width: 18px; height: 18px; }
+/* CP 登录：与账户窗口里的 .acc-btn.cp 同一主色（深靛蓝，纯色无渐变） */
+.connect-btn.cp { background: #3a2f6b; border: 3px solid #241d47; box-shadow: 0 3px 0 #191335; }
 .connect-btn.hidden { display: none; }
 /* 说明：把官方的两行提示压成一行（我们额外带上「当前是本机游客名」这条信息） */
 .connect-note {
@@ -1058,6 +1085,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .acc-btn.oauth img { width: 17px; height: 17px; display: block; }
 .acc-btn.ms { background: #0078d4; border-color: #005a9e; box-shadow: 0 2px 0 #004377; }
 .acc-btn.gh { background: #24292f; border-color: #000; box-shadow: 0 2px 0 #000; }
+/* CP（cpoauth.com）：与另外两个同一套外观，只换主色（深靛蓝，纯色无渐变） */
+.acc-btn.cp { background: #3a2f6b; border-color: #241d47; box-shadow: 0 2px 0 #191335; }
 /* 管理端：微软账号绑定状态一行（未绑定=灰、已绑定=浅绿） */
 .amodal-linkstate { font: 700 12px/1.4 'Ubuntu', sans-serif; color: #ffd9d9; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill; }
 .amodal-linkstate.on { color: #b8f39a; }

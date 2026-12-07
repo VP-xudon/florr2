@@ -107,7 +107,7 @@ Achievements/31/Description=Visit the ocean.
 Achievements/32/Name=Welcome to the Jungle
 Achievements/32/Description=Visit the jungle.
 
-Achievements/33/Name=Ant Hell
+Achievements/33/Name=Ant Hill
 Achievements/33/Description=Find out where all these pesky ants keep coming from.
 
 Achievements/34/Name=Sewers
