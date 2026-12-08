@@ -686,6 +686,49 @@ class AccountStore {
     return { ok: true, account: this.get(accountId) };
   }
 
+  // 账号合并：把 dropId 整个并进 keepId，然后删掉 dropId。
+  // 场景（用户口径）：A 账户已绑 GitHub，B 账户已绑 CP；在 A 上点「Add CP」
+  // 并登录到那个已经属于 B 的 CP 账号 —— 这时候不是"再登录一次"，而是两个账户撞了。
+  // 由玩家在合并弹窗里选留哪个，这里只负责执行，不替业务做决定。
+  //
+  // 搬什么：
+  //   · oauth_links  全部搬到保留账户（主键是 (provider,subject)，不会冲突）
+  //   · auth_keys    全部搬过去 —— 否则被移除那个账户上的浏览器下次打开会各自变成新游客
+  //                  （玩家看到的就是"我另一个号没了"），搬过去之后它们直接变成保留账户
+  //   · 名字 / 存档 / 等级   一律保留 keepId 的（被移除账户的那份随账户一起消失）
+  //   · 管理员标记   keepId 不动；如果 dropId 是管理员而 keepId 不是，【不提权】
+  //                  （管理员只认 config.json 的 adminIds，见 api.js 的 _syncAdmin）
+  mergeAccounts(keepId, dropId, provider, subject, info) {
+    const keep = this.get(keepId), drop = this.get(dropId);
+    if (!keep || !drop) return { ok: false, error: 'no_account' };
+    if (keepId === dropId) return { ok: false, error: 'same_account' };
+    const t = nowSec();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this._q('UPDATE oauth_links SET account_id = ? WHERE account_id = ?').run(keepId, dropId);
+      this._q('UPDATE auth_keys SET account_id = ? WHERE account_id = ?').run(keepId, dropId);
+      // 触发这次合并的那个第三方身份：确保它确实落在保留账户上
+      //（正常情况下上面的 UPDATE 已经带过来了，这里兜一次"绑定还没落库"的边界）
+      if (provider && subject) {
+        const i = info || {};
+        this._q(`INSERT INTO oauth_links(provider, subject, account_id, email, name, created_at, last_used)
+                 VALUES(?,?,?,?,?,?,?)
+                 ON CONFLICT(provider, subject) DO UPDATE SET
+                   account_id = excluded.account_id, last_used = excluded.last_used`)
+          .run(String(provider), String(subject), keepId,
+            String(i.email || '').slice(0, 200), String(i.name || '').slice(0, 64), t, t);
+      }
+      this._q('DELETE FROM accounts WHERE id = ?').run(dropId);
+      // 有绑定就不再是游客（与 bindSubject 同一口径）；名字仍然先不锁，交给取名画面
+      this._q("UPDATE accounts SET kind = 'bound' WHERE id = ? AND kind = 'guest'").run(keepId);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (e2) { /* 已经回滚过 */ }
+      throw e;
+    }
+    return { ok: true, account: this.get(keepId), removed: dropId };
+  }
+
   // 管理员换绑：先解掉这个账户现有的全部绑定，再绑到新的 subject/邮箱上。
   // 目标 subject 已经绑在【另一个】账户上时直接拒绝（不做存档合并，那属于业务决定）。
   reBind(provider, subject, accountId, info) {

@@ -58,7 +58,7 @@ _rebuildSummonCache() {
   const c = this._summonCache || (this._summonCache = []);
   c.length = 0;
   for (const m of this.ents) {
-    if (m && m.isSummon && m.faction === 'player' && !m.dead) c.push(m);
+    if (m && m.isSummon && factionOf(m) === FACTION.PLAYER && !m.dead) c.push(m);
   }
 },
 _summonNear(head) {
@@ -98,12 +98,36 @@ _wakeNearby() {
   rest.length = n;
 },
 
+// ---- 快照裁剪口径：谁值得下发 ----
+// 返回 null = 不裁剪（没有玩家可作基准时，例如"世界刚建、还没人进来"）。
+// 注意判据用的是【权威玩家位置】，不是相机位置：相机偏移/缩放在客户端，
+// 服务端只知道"这个人站在哪 + 他能看多远"，两者相加就是视野。
+_snapView(sess, p) {
+  if (!p) return null;
+  const vr = (sess && Number.isFinite(sess.viewR)) ? sess.viewR : MOB_ACTIVE_R;
+  const r = Math.max(SNAP_NEAR_MIN, vr + SNAP_NEAR_PAD);
+  return { x: p.x, y: p.y, r, r2: r * r };
+},
+
+// 单只生物是否落在裁剪半径内。
+// 【稀有度例外】Super / Eternal 永远下发：Boss 血条按稀有度挑个体，
+// 一旦它们被裁掉，玩家在视野边缘就会"Boss 血条突然消失"。
+_inView(view, x, y, rarity) {
+  if (!view) return true;
+  if (rarity === 'super' || rarity === 'eternal') return true;
+  const dx = x - view.x, dy = y - view.y;
+  return dx * dx + dy * dy <= view.r2;
+},
+
 // ---- 快照：纯数据，可 JSON 序列化 ----
 // dt = 本快照覆盖的模拟时长。客户端用它算插值步长，
 // 高刷新率屏幕（144Hz）下才不会被固定 1/25 拖成"永远追不上"。
 snapshot(dt, sessId) {
   const sess = this.session(sessId);
   const p = sess ? sess.player : null;
+  // 裁剪基准只算一次，四张表（生物 / 投射物 / 网 / 其它玩家）共用同一个圆。
+  // 以前是各写各的：只有生物被裁过，投射物和网全图下发（实测投射物比生物还大）。
+  const view = this._snapView(sess, p);
   return {
     t: this.t,
     dt: dt || SNAP_DT,
@@ -132,10 +156,12 @@ snapshot(dt, sessId) {
     players: this._snapOtherPlayers(sess),
     // 场级实体（网）：玩家的网 + 蜘蛛自铺/大招的网，全部下发。
     // 客户端只渲染这里下发的网；玩家网与蜘蛛网共用同一套生成 / 到期 / 退场流程。
-    webs: this._snapWebs(),
-    // 全量下发：小地图要能看到全图人口（远处生物的 AI 仍由 activeR() 休眠省算力）
-    ents: this._fillEnts(),
-    projectiles: this._fillHornetProjectiles()
+    webs: this._snapWebs(view),
+    // 【只下发看得见的个体】：远处的不发坐标，只报个数（farTotal）给小地图人口数。
+    // 全量下发等于白送一份"全图生物雷达"，作弊器拿它就能蹲点 —— 顺带还是最大的 CPU 开销。
+    ents: this._fillEnts(view),
+    farTotal: this._farEnts || 0,
+    projectiles: this._fillHornetProjectiles(view)
   };
 },
 
@@ -244,7 +270,9 @@ _snapPetals(p, buf, has) {
 // 快照里的【场级实体】（网）：单一来源 this.fields（玩家网 + 蜘蛛自铺/大招的网合并）。
 // id 全部来自 nextEntityId()（单调），客户端按 id 对齐，不会下标漂移。
 // 只下发"是什么状态"，入场/退场的动画进度由客户端 EntityFX 按 exitT 对齐。
-_snapWebs() {
+// 【按距离裁剪】半径要加上网自己的半径：一张 r=200 的网，圆心在视野外 150px 时
+// 它的边缘仍然盖在玩家脚下，裁掉就是"站在网里却没有减速"。
+_snapWebs(view) {
   const out = this._webBuf || (this._webBuf = []);
   const fields = this.fields;
   const len = fields.length;
@@ -252,6 +280,11 @@ _snapWebs() {
   for (let i = 0; i < len; i++) {
     const f = fields.get(i);
     if (!f) continue;
+    if (view) {
+      const dx = f.x - view.x, dy = f.y - view.y;
+      const lim = view.r + (f.r || 0);
+      if (dx * dx + dy * dy > lim * lim) continue;
+    }
     const o = out[n] || (out[n] = {});
     o.id = f.netId;
     o.x = f.x; o.y = f.y; o.r = f.r;
@@ -266,12 +299,16 @@ _snapWebs() {
 // ---- 快照里的生物数组 ----
 // 复用同一批对象，避免每次快照创建数千个新对象。
 // 快照在本步内被同步消费；远端实现会先序列化，都不会保留到下一个快照。
-_fillEnts() {
+// view = _snapView() 的结果：给了就【只组装视野内的个体】，远处只记个数（this._farEnts）。
+// 这是整套优化里最值钱的一处：全图 2700 只、每人只需 100 来只，
+// 以前"组装全图再筛掉 96%"等于把 96% 的字段拷贝白做了一遍（实测占快照 CPU 的 73%）。
+_fillEnts(view) {
   const src = this.ents;
   const buf = this._entBuf || (this._entBuf = []);
-  let n = 0;
+  let n = 0, far = 0;
   for (let i = 0; i < src.length; i++) {
     const m = src[i];
+    if (!this._inView(view, m.x, m.y, m.rarity)) { far++; continue; }
     let o = buf[n];
     if (!o) o = buf[n] = {};
     o.id = m.netId; o.typeId = m.type.id; o.rarity = m.rarity; o.level = m.level;
@@ -291,7 +328,7 @@ _fillEnts() {
     o.plateStyle = m.plateStyle || null;
     // 血条下方额外标签（召唤物 = 'Summon'）与阵营：客户端只负责画/选目标，不做玩法判断
     o.hpBarTag = m.hpBarTag || null;
-    o.faction = m.faction || 'enemy';
+    o.faction = factionOf(m);
     o.isSummon = !!m.isSummon;
     // 追击中（纯表现）：蚁族据此把翅膀/牙的抖动频率翻倍
     o.chase = !!m.chasing;
@@ -315,14 +352,19 @@ _fillEnts() {
     n++;
   }
   buf.length = n;
+  this._farEnts = far;      // 只报个数（F3 的人口数）：坐标一律不下发
   return buf;
 },
 
-_fillHornetProjectiles() {
+// 飞行中的投射物（Hornet 尾针 / Dandelion 绒球）。
+// 以前全图下发：实测比生物表还大（蒲公英一次齐射就是几十个），而且它们全都是
+// "离得近才有意义"的东西 —— 远处一颗绒球在屏幕上连 1px 都不到。
+_fillHornetProjectiles(view) {
   const src = this.hornetProjectiles || new Map();
   const out = this._projectileBuf || (this._projectileBuf = []);
   let i = 0;
   for (const p of src.values()) {
+    if (!this._inView(view, p.x, p.y, null)) continue;
     const o = out[i] || (out[i] = {});
     o.id = p.id; o.parentId = p.parentId;
     o.x = p.x; o.y = p.y; o.facing = p.facing;

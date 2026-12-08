@@ -488,6 +488,30 @@ body {
   margin-top: 3px; font-size: 10.2px; font-weight: 700; color: #fff;
   -webkit-text-stroke: 1.3px #000; paint-order: stroke fill;
 }
+/* 取名进行中：整窗只有状态，没有任何可点的东西（见 account-ui.js 的 _renderPending） */
+.acc-pending-full {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 11px; padding: 36px 16px; text-align: center; min-height: 188px;
+  box-sizing: border-box;
+}
+.acc-pending-spin {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, .26);
+  border-top-color: #ffd88a;
+  animation: accPendSpin .9s linear infinite;
+}
+@keyframes accPendSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.acc-pending-full-t {
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif;
+  font-size: 13px; font-weight: 800; color: #ffd88a;
+  -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
+}
+.acc-pending-full-d {
+  font-family: 'Ubuntu', 'Segoe UI', sans-serif;
+  font-size: 10.5px; font-weight: 700; color: #fff;
+  max-width: 262px; line-height: 1.45;
+  -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+}
 .set-credits a {
   color: #8ad1ff; text-decoration: none; cursor: pointer;
   user-select: none; -webkit-user-select: none;
@@ -722,7 +746,9 @@ body {
   width: 212px; padding: 8px 12px; white-space: nowrap;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 15px; line-height: 1;
   color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
-  border-radius: 4px; cursor: pointer;
+  /* 圆角 2.0x：基数 4px（与 .acc-btn 同一个基数）-> 8px。
+     开始界面的登录方式按钮（微软 / GitHub / CP / 游客）全部走这一条。 */
+  border-radius: 8px; cursor: pointer;
   transition: filter .12s ease, transform .12s ease;
 }
 .connect-btn:hover { filter: brightness(1.08); }
@@ -1029,6 +1055,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
   left: 16px; top: 64px; bottom: auto;
   width: 430px; min-height: 0; max-height: 520px;
   background: #B24949; border-color: #8F3A3A;
+  /* 圆角 2.5x：.window 基数是 5.4px -> 13.5px（比里面的按钮 2.0x 大一档，
+     形成"外框比内件更圆"的层级感）。 */
+  border-radius: 13.5px;
   transform-origin: left top;
 }
 /* 左上角的窗口一律【水平】弹入/收回。
@@ -1081,6 +1110,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .acc-btn.oauth {
   display: flex; align-items: center; justify-content: center; gap: 8px;
   color: #fff; border: 2px solid #000; box-shadow: 0 2px 0 #000;
+  /* 与开始界面同一档：2.0x = 8px（基数 4px） */
+  border-radius: 8px;
 }
 .acc-btn.oauth img { width: 17px; height: 17px; display: block; }
 .acc-btn.ms { background: #0078d4; border-color: #005a9e; box-shadow: 0 2px 0 #004377; }
@@ -1179,7 +1210,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 .amodal {
   position: relative;
-  width: min(1080px, 94vw); height: min(680px, 88vh);
+  /* 高度给足一点：左栏是四段式分区，600px 以下的窗口会挤成滚动条 */
+  width: min(1080px, 94vw); height: min(720px, 92vh);
   display: flex; flex-direction: column;
   background: #2f333a; border: 4px solid #1e2126; border-radius: 6px;
   box-shadow: 0 14px 42px rgba(0, 0, 0, .5);
@@ -1208,9 +1240,75 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 .amodal-body {
   flex: 1 1 auto; min-height: 0;
-  display: grid; grid-template-columns: 268px .9fr 1.25fr; gap: 10px;
+  display: grid; grid-template-columns: 300px .95fr 1.2fr; gap: 10px;
   padding: 12px;
 }
+/* 底部状态栏：操作反馈（已保存 / 出错）钉在这里，左栏怎么滚都不会错过 */
+.amodal-foot {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+  padding: 0 12px 12px; min-height: 26px;
+}
+.amodal-foot .amodal-msg { flex: 1 1 auto; }
+/* 底栏右端的危险区：与"日常操作"之间用一条竖线隔开，红字标注 */
+.amodal-danger {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  padding-left: 12px; border-left: 2px solid rgba(0, 0, 0, .38);
+}
+.amodal-dangerlabel {
+  font: 800 11px/1 'Ubuntu', sans-serif; color: #ffb9b3;
+  -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+}
+.amodal-banacts .amodal-banpermlabel { margin-right: auto; }
+/* ---- 账号合并弹窗（ui/merge-modal.js）：复用 .amodal 那套，只把尺寸改成两列对比 ---- */
+.amodal.merge {
+  width: min(760px, 94vw); height: auto; max-height: 88vh;
+}
+.merge-body { flex: 1 1 auto; min-height: 0; padding: 12px; overflow: auto; }
+.merge-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.merge-col { gap: 7px; }
+.merge-name {
+  font: 800 17px/1.2 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.4px #000; paint-order: stroke fill;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.merge-rows {
+  flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px;
+  background: rgba(0, 0, 0, .18); border-radius: 4px; padding: 6px 7px;
+}
+.merge-row { display: flex; gap: 6px; align-items: baseline; }
+.merge-k {
+  flex: 0 0 62px; font: 700 10.5px/1.35 'Ubuntu', sans-serif; color: #ffd9d9;
+  -webkit-text-stroke: 1.1px #000; paint-order: stroke fill;
+}
+.merge-v {
+  flex: 1 1 auto; min-width: 0; font: 700 10.5px/1.35 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.1px #000; paint-order: stroke fill;
+  word-break: break-word;
+}
+.merge-btn {
+  font: 800 12px/1 'Ubuntu', sans-serif; color: #fff; cursor: pointer;
+  padding: 9px 10px; border-radius: 5px; border: 3px solid #1e2126;
+  box-shadow: 0 2px 0 #1a1d21; transition: filter .1s linear;
+}
+.merge-btn.keep { background: #3fbf5a; }
+.merge-btn.cancel { background: #6b6f77; }
+.merge-btn:hover { filter: brightness(1.08); }
+.merge-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 #1a1d21; }
+.merge-btn:disabled { filter: grayscale(.6) brightness(.75); cursor: default; }
+.merge-tip {
+  font: 700 9.8px/1.35 'Ubuntu', sans-serif; color: #ffd9d9; text-align: center;
+  -webkit-text-stroke: 1px #000; paint-order: stroke fill;
+}
+.merge-foot {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+  padding: 0 12px 12px;
+}
+.merge-warn {
+  flex: 1 1 auto; font: 700 11px/1.4 'Ubuntu', sans-serif; color: #ffd88a;
+  -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+}
+.merge-foot .merge-btn.cancel { flex: 0 0 auto; min-width: 96px; }
+
 .amodal-col {
   min-height: 0; display: flex; flex-direction: column;
   background: rgba(255, 255, 255, .055);
@@ -1223,24 +1321,44 @@ body.touch-ui .chat-float { max-width: 46vw; }
   -webkit-text-stroke: 1.3px #000; paint-order: stroke fill;
 }
 .amodal-bagcount { font: 600 11px/1.2 'Ubuntu', sans-serif; opacity: .8; -webkit-text-stroke: 0; }
-/* 装备槽（已装上的花瓣）：一行 5 格，点格子选卡、点 × 清空 */
-.amodal-slots { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+/* 装备槽（已装上的花瓣）：一行 5 格，点格子选卡、点右上角 × 清空。
+   格子里画的是【卡面本身】（与背包同一套 CardRenderer），不是 "key · rarity" 文字。 */
+.amodal-slots { display: flex; flex-wrap: wrap; gap: 9px; margin: 2px 0 9px; }
 .amodal-slot {
-  position: relative; flex: 0 0 auto; min-width: 62px; height: 26px;
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-  padding: 0 6px; box-sizing: border-box; cursor: pointer;
-  border: 2px solid #6f2b2b; border-radius: 4px;
-  background: rgba(0, 0, 0, .22); color: #fff;
+  position: relative; flex: 0 0 auto;
+  width: 44px; height: 44px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; border: 2px solid #6f2b2b; border-radius: 6px;
+  background: rgba(0, 0, 0, .28); color: #fff;
   font: 700 10px/1 'Ubuntu', sans-serif;
 }
-.amodal-slot.on { background: #2f6b3a; border-color: #1a8a52; }
-.amodal-slotname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
-.amodal-slotx {
-  flex: 0 0 auto; width: 14px; height: 14px; line-height: 1; padding: 0;
-  border: 0; border-radius: 3px; cursor: pointer;
-  background: #b3352f; color: #fff; font: 700 11px/1 'Ubuntu', sans-serif;
+.amodal-slot.on { background: rgba(0, 0, 0, .16); border-color: #1a8a52; }
+.amodal-slot:hover { border-color: #ffd43b; }
+/* 卡面撑满格内（createCard 不传 size 时没有内联宽高，交给这里定尺寸） */
+.amodal-slot .card { width: 100%; height: 100%; border-radius: 5.88%; }
+/* 序号角标：有卡时缩在左下角，空槽时居中当占位符 */
+.amodal-slotidx {
+  position: absolute; left: 2px; bottom: 1px; z-index: 2;
+  font: 800 9px/1 'Ubuntu', sans-serif; color: #fff; pointer-events: none;
+  -webkit-text-stroke: 1.6px #000; paint-order: stroke fill;
 }
-.amodal-slotsel { max-width: 96px; font: 700 10px/1 'Ubuntu', sans-serif; }
+.amodal-slot:not(.on) .amodal-slotidx {
+  left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%);
+  font-size: 15px; color: #8a5a5a; -webkit-text-stroke: 0;
+}
+.amodal-slotname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 38px; }
+.amodal-slotx {
+  position: absolute; right: 1px; top: 1px; z-index: 3;
+  width: 14px; height: 14px; line-height: 1; padding: 0;
+  border: 1px solid #2b0f0f; border-radius: 3px; cursor: pointer;
+  background: rgba(179, 53, 47, .94); color: #fff;
+  font: 700 10px/1 'Ubuntu', sans-serif;
+  opacity: .82;
+}
+.amodal-slot:hover .amodal-slotx, .amodal-slotx:hover { opacity: 1; }
+/* 选卡时这一格横向撑开，下拉框才有地方显示完整卡名（不弹层，避免被相邻栏裁掉） */
+.amodal-slot.picking { width: 150px; border-color: #ffd43b; background: rgba(0, 0, 0, .45); }
+.amodal-slot .amodal-slotsel { width: 100%; font: 700 10px/1 'Ubuntu', sans-serif; }
 .amodal-grid {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
   display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px;
@@ -1279,11 +1397,14 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .amodal-msg { min-height: 16px; }
 
 /* ---- 封禁（管理端） ---- */
-/* 状态行：未封禁时是空行（不占视觉重量），封禁中显示红底白字 */
-.amodal-banstatus { min-height: 0; font-size: 12px; line-height: 1.5; }
+/* 状态行：封禁中显示成标题行右侧的红底徽章（以前是独立一行，未封禁时还占一条空白） */
+.amodal-banstatus {
+  margin-left: auto; min-height: 0;
+  font: 700 11px/1.5 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+}
 .amodal-banstatus.on {
-  padding: 3px 8px; border-radius: 4px;
-  background: #b3352f; color: #fff; font-weight: 600;
+  padding: 0 7px; border-radius: 4px;
+  background: #b3352f; color: #fff; font-weight: 700;
 }
 .amodal-banform select,
 .amodal-banform input {
@@ -1306,8 +1427,29 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 
 /* ---- IP 封禁（管理端） ---- */
-/* 信息栏现在有账户 + 封禁 + IP 三段，超出高度要能滚，不能撑破弹窗 */
-.amodal-info { overflow-y: auto; scrollbar-width: thin; }
+/* 左栏本身退成"纯滚动容器"：分区外观交给里面的一张张 .amodal-sec 卡片。
+   以前这里是"一整个大框 + 4 个 colhead"，标题和字段挤在同一个平面里，
+   再加上删除账户夹在等级输入框下面，看着就是一堆东西 —— 见下面的分区改造。 */
+.amodal-info {
+  overflow-y: auto; scrollbar-width: thin;
+  background: none; border: 0; padding: 0; gap: 7px;
+}
+/* 分区卡片：每块自带标题行（下划一条暗线）+ 内部间距 */
+.amodal-sec {
+  flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px;
+  background: rgba(255, 255, 255, .055);
+  border: 2px solid rgba(0, 0, 0, .38); border-radius: 5px;
+  padding: 6px 9px 8px;
+}
+.amodal-sechead {
+  display: flex; align-items: center; gap: 6px;
+  font: 800 12.5px/1.2 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.25px #000; paint-order: stroke fill;
+  padding-bottom: 6px; border-bottom: 2px solid rgba(0, 0, 0, .3);
+}
+/* 背包栏底部的操作说明（点 +1 / Shift +10 / 可拖动）*/
+.amodal-baghint { flex: 0 0 auto; margin-top: 7px; opacity: .85; }
+.amodal-slotnote { margin-left: auto; font: 600 10.5px/1.2 'Ubuntu', sans-serif; opacity: .72; -webkit-text-stroke: 0; }
 .amodal-iprow {
   display: flex; align-items: center; gap: 6px;
   font-size: 12px; min-height: 20px;

@@ -206,7 +206,11 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
   //   · polygon     区域范围（可凹多边形）
   //   · mobs        物种/组权重串，如 "rock:0.25;\nant_soldier:1;\ngarden:1;"
   //   · difficulty  该区域难度（-5 ~ 75），决定稀有度分布
-  //   · density     密度系数
+  //   · density     密度系数（目标只数 = 面积(格) × density × SPAWN_PER_TILE）
+  //   · extra_spawn_delay  该区【每生成一只之后】要额外等多少秒才能再生成下一只
+  //                  （0 / 省略 = 完全跟全局节奏）。官方用它把稀有生物做成"守更久才可能刷出"。
+  //   · team        该区生物的阵营（见 sim/constants.js 的 FACTION）。省略 = 野生(1)。
+  //                  例如 garden 的 mobs2 机械区是 team=2，与玩家、野生生物都敌对。
   // 注意：地图只给【组名】（garden 之类），组成员在 florr 的服务端配置里，tmj 内没有。
   const spawnZones = [];
   for (const layer of tmj.layers || []) {
@@ -221,6 +225,10 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
         mobs: String(props.mobs || ''),
         density: parseFloat(props.density) || 1,
         difficulty: parseFloat(props.difficulty) || 0,
+        // 生成后的额外等待（秒）。官方导出里是浮点秒（常见 60），负数当 0。
+        extraSpawnDelay: Math.max(0, parseFloat(props.extra_spawn_delay) || 0),
+        // 阵营：没写 = 0 = "不指定"，由生成逻辑落到 FACTION.WILD；写了就原样用。
+        team: Math.max(0, Math.round(parseFloat(props.team) || 0)),
         // 保留 tmj 对象坐标，世界坐标换算放到 createGardenMap（那里才知道 half）
         raw: polygon.map((pt) => [obj.x + pt.x, obj.y + pt.y])
       });
@@ -764,6 +772,7 @@ function createGardenMap(data) {
     }
     return {
       mobs: z.mobs, density: z.density, difficulty: z.difficulty,
+      extraSpawnDelay: z.extraSpawnDelay || 0, team: z.team || 0,
       pts, bbox: [x0, y0, x1, y1], area: polyArea(pts)
     };
   }).filter((z) => z.area > 1);

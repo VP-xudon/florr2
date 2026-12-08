@@ -24,6 +24,9 @@ sysCombat(dt) {
 _hitMob(m, toMob, src) {
   if (toMob <= 0) return false;
   const from = src || this.player;
+  // 【阵营总闸】同阵营一律不结算伤害 —— 不管调用方是花瓣、花朵本体、召唤物还是
+  // 生成区 team=2 的生物。放在这里而不是各调用点，是为了让"谁能打谁"只有一处口径。
+  if (from && sameFaction(from, m)) return false;
   const r = m.hurt(toMob, from);
   if (r.applied > 0) {
     // 蚁穴挨打：工蚁转敌对 + 按血量批次补员（40 只的总量与占比由池子保证）
@@ -54,7 +57,7 @@ _hitMob(m, toMob, src) {
     this._flushDmg(m);
     // 经验：击杀【敌对】生物给 XP（玩家阵营的召唤物不给）。等级/经验是服务端权威，
     // 客户端只读快照里的 xp/level/xpNext 渲染进度条。
-    if (from && from.sess && m.faction !== 'player' && !m.isSummon) this._grantXp(from, m);
+    if (from && from.sess && factionOf(m) !== FACTION.PLAYER && !m.isSummon) this._grantXp(from, m);
     // 掉落：按玩家【各自】掷骰分发（见 _distributeDrops）。
     // 客户端不再自己 roll，也不会看到别人那一份。
     this._distributeDrops(m);
@@ -68,7 +71,7 @@ _hitMob(m, toMob, src) {
       level: m.level, rarity: m.rarity,
       chain: !!m.chainLong,                // 超长蜈蚣的节：客户端据此追加【隐藏掉落】
       // 玩家阵营的生物（Ant Egg 召唤物）不产生任何掉落物
-      noDrop: (m.faction === 'player'),
+      noDrop: (factionOf(m) === FACTION.PLAYER),
       x: m.x, y: m.y                       // 掉落物出现在生物死亡位置
     });
   }
@@ -82,7 +85,7 @@ _hitMob(m, toMob, src) {
 //（threat 里混着蜜的 1e9 假仇恨）。
 _distributeDrops(m) {
   if (!m || !m.type) return;
-  if (m.faction === 'player') return;                      // 召唤物不掉落
+  if (factionOf(m) === FACTION.PLAYER) return;              // 召唤物不掉落
   // 用【累计伤害】表；老实体没有这张表时退回 lastHitByPlayer
   const acc = m.dmgByPlayer || m.lastHitByPlayer;
   if (!acc || !acc.size) return;
@@ -107,7 +110,7 @@ _distributeDrops(m) {
 // 认领表有存活时间：掉落到期消失后记录自动失效，不会无限增长。
 _rollDrops(m, from, ownerId) {
   if (!m || !m.type) return null;
-  if (m.faction === 'player') return null;                 // 召唤物不掉落
+  if (factionOf(m) === FACTION.PLAYER) return null;         // 召唤物不掉落
   const mobId = (m.type.id != null ? m.type.id : m.name);
   const magician = !!(from && from.magician);
   let got = (typeof rollMobDrops === 'function') ? (rollMobDrops(mobId, m.rarity, magician) || []) : [];
@@ -332,7 +335,7 @@ _combatTickFor(p) {
   summons.length = 0;
   for (let i = 0; i < awake.length; i++) {
     const m = awake[i];
-    if (!m.dead && m.faction === 'player') summons.push(m);
+    if (!m.dead && factionOf(m) === FACTION.PLAYER) summons.push(m);
   }
   // 尾针是"可被花瓣伤害的实体"，和生物一样走【同一套结算链路】：
   //   · 碰撞判定用实体自己的 shape（11_missile.crb）
@@ -342,10 +345,14 @@ _combatTickFor(p) {
   const stingerCrb = (typeof CRB !== 'undefined') ? CRB.get('11_missile') : null;
   for (const m of awake) {
     if (m.dead) continue;
+    // 【阵营总闸】与这名玩家同阵营的实体，不参与本轮的任何一个结算分支：
+    // 花瓣、花朵本体、尾针、召唤物互殴全部跳过。玩家阵营的召唤物就是靠这一条
+    // 天然避开玩家与自己的花瓣的 —— 不再在各个分支里单点特判（以前有 3 处）。
+    if (sameFaction(m, p)) continue;
     // —— 召唤物 vs 这只敌对生物 ——
     // 与花瓣/花朵本体同一个战斗 tick、同一个 _dmg/_hitMob：
     // 阵营相同不结算，阵营不同就双向掉血。
-    if (summons.length && (m.faction || 'enemy') !== 'player') {
+    if (summons.length && factionOf(m) !== FACTION.PLAYER) {
       for (let si = 0; si < summons.length; si++) {
         const s = summons[si];
         if (s.dead || s === m) continue;
@@ -434,8 +441,7 @@ _combatTickFor(p) {
       }
     }
     // —— 花瓣 vs 昆虫（严格按 SVG 轮廓多边形判定，不再用外接圆）——
-    // 玩家阵营的召唤物不与玩家、玩家的花瓣交战（同阵营）。
-    if (m.faction === 'player') continue;
+    // 同阵营（召唤物）在上面那道总闸里已经 continue 掉了，这里只处理敌对生物。
     for (const b of p.petals) {
       if (b.dead || b.fxNoCombat) continue;
       // Peas 喷射中的实体【照常参与伤害结算】：它此刻只是 stationary + 有自己的速度，

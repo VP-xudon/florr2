@@ -116,67 +116,81 @@ const AdminModal = {
           </button>
         </div>
         <div class="amodal-body">
+          <!-- 左栏：按「要干什么」分区，一区一张卡片。
+               以前是 4 个 .amodal-colhead 直接堆在同一个滚动条里，标题、字段、
+               危险按钮糊成一片，所以看着凌乱。现在每区自带标题行与边框，
+               删除账户这种不可逆操作单独收进最底下的红色危险区。 -->
           <div class="amodal-col amodal-info">
-            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/InfoTitle')}</div>
-            <div class="acc-grid amodal-form">
-              <label>${I18N.t('UI/Account/Admin/Level')}<input class="amodal-lv" type="number" min="1" max="300" value="1"></label>
-              <label>${I18N.t('UI/Account/Admin/Xp')}<input class="amodal-xp" type="number" min="0" value="0"></label>
-              <button class="acc-btn sm amodal-save" type="button">${I18N.t('UI/Account/Admin/Save')}</button>
+            <div class="amodal-sec">
+              <div class="amodal-sechead">${I18N.t('UI/Account/Admin/InfoTitle')}</div>
+              <div class="acc-grid amodal-form">
+                <label>${I18N.t('UI/Account/Admin/Level')}<input class="amodal-lv" type="number" min="1" max="300" value="1"></label>
+                <label>${I18N.t('UI/Account/Admin/Xp')}<input class="amodal-xp" type="number" min="0" value="0"></label>
+                <button class="acc-btn sm amodal-save" type="button">${I18N.t('UI/Account/Admin/Save')}</button>
+              </div>
+              <div class="amodal-adminsrc set-note"></div>
             </div>
-            <div class="amodal-adminsrc"></div>
-            <div class="acc-grid">
-              <button class="acc-btn sm danger amodal-del" type="button">${I18N.t('UI/Account/Admin/Delete')}</button>
+
+            <div class="amodal-sec">
+              <div class="amodal-sechead">${I18N.t('UI/Account/Admin/LinkTitle')}</div>
+              <div class="amodal-linkstate"></div>
+              <div class="acc-grid">
+                <input class="amodal-linkinput" type="text" maxlength="200"
+                       placeholder="${I18N.t('UI/Account/Admin/LinkPlaceholder')}">
+              </div>
+              <!-- 换绑与解绑是同一个对象的两个动作，放同一行（以前各占一行，白占 30px） -->
+              <div class="acc-grid">
+                <button class="acc-btn sm amodal-rebind" type="button">${I18N.t('UI/Account/Admin/Rebind')}</button>
+                <button class="acc-btn sm danger amodal-unbind" type="button">${I18N.t('UI/Account/Admin/Unbind')}</button>
+              </div>
             </div>
-            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/LinkTitle')}</div>
-            <div class="amodal-linkstate"></div>
-            <div class="acc-grid">
-              <input class="amodal-linkinput" type="text" maxlength="200"
-                     placeholder="${I18N.t('UI/Account/Admin/LinkPlaceholder')}">
-              <button class="acc-btn sm amodal-rebind" type="button">${I18N.t('UI/Account/Admin/Rebind')}</button>
+
+            <div class="amodal-sec">
+              <div class="amodal-sechead">
+                ${I18N.t('UI/Account/Admin/BanTitle')}
+                <span class="amodal-banstatus"></span>
+              </div>
+              <div class="acc-grid amodal-banform">
+                <label>${I18N.t('UI/Account/Admin/BanAmount')}<input class="amodal-banamount" type="number" min="1" step="1" value="1"></label>
+                <label>${I18N.t('UI/Account/Admin/BanUnit')}
+                  <select class="amodal-banunit">
+                    <option value="minute">${I18N.t('UI/Account/Admin/BanUnitMinute')}</option>
+                    <option value="hour">${I18N.t('UI/Account/Admin/BanUnitHour')}</option>
+                    <option value="day" selected>${I18N.t('UI/Account/Admin/BanUnitDay')}</option>
+                    <option value="month">${I18N.t('UI/Account/Admin/BanUnitMonth')}</option>
+                    <option value="year">${I18N.t('UI/Account/Admin/BanUnitYear')}</option>
+                  </select>
+                </label>
+              </div>
+              <div class="acc-grid amodal-banacts">
+                <label class="amodal-banpermlabel">
+                  <input class="amodal-banperm" type="checkbox">
+                  ${I18N.t('UI/Account/Admin/BanPermanent')}
+                </label>
+                <button class="acc-btn sm danger amodal-banapply" type="button">${I18N.t('UI/Account/Admin/BanApply')}</button>
+                <button class="acc-btn sm amodal-unban" type="button">${I18N.t('UI/Account/Admin/Unban')}</button>
+              </div>
             </div>
-            <div class="acc-grid">
-              <button class="acc-btn sm danger amodal-unbind" type="button">${I18N.t('UI/Account/Admin/Unbind')}</button>
+
+            <div class="amodal-sec">
+              <div class="amodal-sechead">${I18N.t('UI/Account/Admin/IpTitle')}</div>
+              <div class="amodal-iprow">
+                <span class="amodal-lastip" title="${I18N.t('UI/Account/Admin/IpLastHint')}"></span>
+                <button class="acc-btn sm danger amodal-banlastip" type="button">${I18N.t('UI/Account/Admin/IpBanLast')}</button>
+              </div>
+              <div class="acc-grid">
+                <input class="amodal-ipinput" type="text" maxlength="64"
+                       placeholder="${I18N.t('UI/Account/Admin/IpPlaceholder')}">
+                <button class="acc-btn sm danger amodal-banip" type="button">${I18N.t('UI/Account/Admin/IpBan')}</button>
+              </div>
+              <div class="amodal-iplist"></div>
             </div>
-            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/BanTitle')}</div>
-            <div class="amodal-banstatus"></div>
-            <div class="acc-grid amodal-banform">
-              <label>${I18N.t('UI/Account/Admin/BanAmount')}<input class="amodal-banamount" type="number" min="1" step="1" value="1"></label>
-              <label>${I18N.t('UI/Account/Admin/BanUnit')}
-                <select class="amodal-banunit">
-                  <option value="minute">${I18N.t('UI/Account/Admin/BanUnitMinute')}</option>
-                  <option value="hour">${I18N.t('UI/Account/Admin/BanUnitHour')}</option>
-                  <option value="day" selected>${I18N.t('UI/Account/Admin/BanUnitDay')}</option>
-                  <option value="month">${I18N.t('UI/Account/Admin/BanUnitMonth')}</option>
-                  <option value="year">${I18N.t('UI/Account/Admin/BanUnitYear')}</option>
-                </select>
-              </label>
-            </div>
-            <label class="amodal-banpermlabel">
-              <input class="amodal-banperm" type="checkbox">
-              ${I18N.t('UI/Account/Admin/BanPermanent')}
-            </label>
-            <div class="acc-grid">
-              <button class="acc-btn sm danger amodal-banapply" type="button">${I18N.t('UI/Account/Admin/BanApply')}</button>
-              <button class="acc-btn sm amodal-unban" type="button">${I18N.t('UI/Account/Admin/Unban')}</button>
-            </div>
-            <div class="amodal-colhead">${I18N.t('UI/Account/Admin/IpTitle')}</div>
-            <div class="amodal-iprow">
-              <span class="amodal-lastip" title="${I18N.t('UI/Account/Admin/IpLastHint')}"></span>
-              <button class="acc-btn sm danger amodal-banlastip" type="button">${I18N.t('UI/Account/Admin/IpBanLast')}</button>
-            </div>
-            <div class="acc-grid">
-              <input class="amodal-ipinput" type="text" maxlength="64"
-                     placeholder="${I18N.t('UI/Account/Admin/IpPlaceholder')}">
-              <button class="acc-btn sm danger amodal-banip" type="button">${I18N.t('UI/Account/Admin/IpBan')}</button>
-            </div>
-            <div class="amodal-iplist"></div>
-            <div class="amodal-msg"></div>
-            <div class="set-note">${I18N.t('UI/Account/Admin/BagHint')}</div>
           </div>
 
           <div class="amodal-col amodal-bagpane" data-pane="bag">
             <div class="amodal-colhead">
               <b>${I18N.t('UI/Account/Admin/SlotsTitle')}</b>
+              <span class="amodal-slotnote">${I18N.t('UI/Account/Admin/SlotsHint')}</span>
             </div>
             <div class="amodal-slots"></div>
             <div class="amodal-colhead">
@@ -185,6 +199,7 @@ const AdminModal = {
               <button class="acc-btn sm danger amodal-clearbag" type="button">${I18N.t('UI/Account/Admin/ClearBag')}</button>
             </div>
             <div class="amodal-grid amodal-bag"></div>
+            <div class="set-note amodal-baghint">${I18N.t('UI/Account/Admin/BagHint')}</div>
           </div>
 
           <div class="amodal-col amodal-allpane" data-pane="all">
@@ -194,6 +209,17 @@ const AdminModal = {
             </div>
             <div class="amodal-rars"></div>
             <div class="amodal-grid amodal-all"></div>
+          </div>
+        </div>
+        <!-- 状态栏钉在弹窗底部：以前它在左栏最下面，左栏一滚就看不见，
+             点了"保存/封禁"却没有任何反馈，这也是"凌乱"的一部分。
+             右端是危险区（删除账户）—— 与上面的日常操作彻底分开，
+             而且不随左栏滚动，永远在同一处。 -->
+        <div class="amodal-foot">
+          <div class="amodal-msg"></div>
+          <div class="amodal-danger">
+            <span class="amodal-dangerlabel">${I18N.t('UI/Account/Admin/DangerTitle')}</span>
+            <button class="acc-btn sm danger amodal-del" type="button">${I18N.t('UI/Account/Admin/Delete')}</button>
           </div>
         </div>
       </div>`;
@@ -288,28 +314,53 @@ const AdminModal = {
   // ---------------- 装备槽（已装上的花瓣）----------------
   // 玩家装上槽的花瓣以前管理端完全改不了（只能改背包库存），这里补上：
   // 每格点一下弹出该玩家【当前拥有的卡】列表，选中即换上；格子上还有 × 直接清空。
+  // 【显示的是卡面本身】而不是 "key · rarity" 文字 —— 管理员对着游戏里的槽位看的是
+  // 图，文字还得在脑子里翻译一次（而且 key 是英文标识，与界面上的中文名对不上）。
   _renderSlots(inst) {
     const box = inst.el.slots;
     if (!box) return;
     box.textContent = '';
     const slots = inst.slots || [];
     const n = Math.max(5, slots.length);
+    const map = this._petalMap();
+    const canCard = (typeof CardRenderer !== 'undefined');
     for (let i = 0; i < n; i++) {
-      const c = slots[i];
+      const c = slots[i] || null;
       const cell = document.createElement('div');
       cell.className = 'amodal-slot' + (c ? ' on' : '');
-      cell.title = c ? (c.key + '|' + c.rarity) : I18N.t('UI/Account/Admin/SlotEmpty');
-      const label = document.createElement('span');
-      label.className = 'amodal-slotname';
-      label.textContent = c ? (c.key + ' · ' + c.rarity) : String(i + 1);
-      cell.appendChild(label);
+      // 槽位序号：空槽居中当占位符，有卡时缩到左下角当角标（不影响看卡面）
+      const idx = document.createElement('span');
+      idx.className = 'amodal-slotidx';
+      idx.textContent = String(i + 1);
+      cell.appendChild(idx);
       if (c) {
+        const petal = map.get(c.key);
+        const cv = (petal && canCard)
+          ? CardRenderer.createCard({
+            rarity: c.rarity, svg: petal.svg, count: null,
+            pad: 0.0756, radius: 0.0588,
+          })
+          : null;
+        if (cv) cell.appendChild(cv);
+        else {
+          // 拿不到卡面（花瓣表里没有这个 key）时退回文字，至少不让格子空着
+          const t = document.createElement('span');
+          t.className = 'amodal-slotname';
+          t.textContent = c.key;
+          cell.appendChild(t);
+        }
+        const rn = I18N.t('Rarities/' + c.rarity + '/Name', c.rarity);
+        cell.title = (petal ? petal.name : c.key) + ' · ' + rn
+          + ' — ' + I18N.t('UI/Account/Admin/SlotPick');
         const x = document.createElement('button');
         x.type = 'button';
         x.className = 'amodal-slotx';
         x.textContent = '×';
+        x.title = I18N.t('UI/Account/Admin/SlotClear');
         x.addEventListener('click', (ev) => { ev.stopPropagation(); this._slotOp(inst, 'clear', i); });
         cell.appendChild(x);
+      } else {
+        cell.title = I18N.t('UI/Account/Admin/SlotEmpty') + ' — ' + I18N.t('UI/Account/Admin/SlotPick');
       }
       cell.addEventListener('click', () => this._pickSlot(inst, i, cell));
       box.appendChild(cell);
@@ -325,19 +376,30 @@ const AdminModal = {
     const ph = document.createElement('option');
     ph.value = ''; ph.textContent = I18N.t('UI/Account/Admin/SlotPick');
     sel.appendChild(ph);
-    for (const k of keys.sort()) {
+    const map = this._petalMap();
+    // 选项写【卡名 + 稀有度 + 数量】：和背包/右侧网格看到的是同一套说法
+    const label = (k) => {
+      const [p, r] = String(k).split('|');
+      const pe = map.get(p);
+      const rn = I18N.t('Rarities/' + r + '/Name', r);
+      return (pe ? pe.name : p) + ' · ' + rn + ' ×' + (inst.inv[k] || 0);
+    };
+    for (const k of keys.sort((a, b) => label(a).localeCompare(label(b)))) {
       const o = document.createElement('option');
-      o.value = k; o.textContent = k + ' ×' + inst.inv[k];
+      o.value = k; o.textContent = label(k);
       sel.appendChild(o);
     }
     sel.addEventListener('change', () => {
       const v = sel.value;
-      if (!v) { sel.remove(); return; }
+      if (!v) { this._renderSlots(inst); return; }
       const parts = v.split('|');
       this._slotOp(inst, 'set', idx, parts[0], parts[1]);
     });
-    sel.addEventListener('blur', () => { if (!sel.value) sel.remove(); });
+    // 没选就移开焦点：整格重建回卡面（以前只是把 select 摘掉，格子会变成空白方块）
+    sel.addEventListener('blur', () => { if (!sel.value) this._renderSlots(inst); });
     cell.textContent = '';
+    // 选卡时这一格横向撑开，下拉框才有地方显示完整的卡名
+    cell.classList.add('picking');
     cell.appendChild(sel);
     sel.focus();
   },

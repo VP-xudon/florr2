@@ -33,10 +33,10 @@ class Player {
     this.facing = 0;
     this.baseSpeed = PLAYER_BASE_SPEED; this.speed = this.baseSpeed;  // 人物移速 = 当前(0.4倍)再放慢一半 = 0.5 倍于当前
     this.weight = rarityWeight('unusual');   // 花朵本体视为 unusual 生物的重量（玩家也是实体，参与重量推挤）
-    // 阵营：玩家 = 'player'（召唤物同阵营）。Mob.noteThreat 按阵营判"是不是敌人"，
-    // 没有这个字段时玩家会被当成 'enemy'，与所有野生生物同阵营 ——
+    // 阵营：玩家 = FACTION.PLAYER(0)（召唤物同阵营）。Mob.noteThreat 按阵营判"是不是敌人"，
+    // 没有这个字段时玩家会被当成野生阵营，与所有普通生物同阵营 ——
     // 于是中立生物（工蚁 / 高稀有度瓢虫）挨打【永远不记仇】，只剩敌对型会主动追。
-    this.faction = 'player';
+    this.faction = FACTION.PLAYER;
     this.maxHp = 100; this.hp = 100;
     this.baseMaxHp = this.maxHp;   // 不含 Soil 的生命上限（平滑过渡的基准）
     // Soil（泥土）装备加成：多件叠加。extraRadius 相加、flowerHp 相加、
@@ -1725,7 +1725,7 @@ class Player {
         let best = null, bestEdge = pullRange;
         for (const m of nearMobs) {
           if (!m || m.dead) continue;
-          if (m.faction === 'player') continue;   // 自己的召唤物：不吸
+          if (factionOf(m) === FACTION.PLAYER) continue;   // 自己的召唤物：不吸
           const q = mobShapeNearest(m, b.x, b.y);
           if (!q) continue;
           const edge = q.dist - pr;

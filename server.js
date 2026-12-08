@@ -472,6 +472,15 @@ function loadI18nPack(code) {
   return dict;
 }
 
+// ---- 快照字段表：唯一声明处是 js/net/protocol.js（客户端与沙箱共用同一份）----
+// Node 侧不能直接 require 那个文件（它用 const 声明，是给 vm 里用的），
+// 所以由 loadWorld() 从沙箱里取出来存到这里。取不到就【不省略字段】——
+// 宁可多发几十字节，也不能省了客户端补不回来的键。
+let SNAP_THIN_FIELDS = null;
+let SNAP_THIN_NULLS = null;
+let SNAP_PETAL_THIN = null;
+let FX_FIELDS = null;
+
 function loadWorld() {
   const sandbox = buildSandbox();
   const ctx = vm.createContext(sandbox);
@@ -484,6 +493,12 @@ function loadWorld() {
     src += '\n// ===== ' + f + ' =====\n' + fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n';
   }
   vm.runInContext(src, ctx, { filename: 'florr2-world.js' });
+  // 快照字段表：vm 里的顶层 const 在【全局词法作用域】里，不是 context 的属性，
+  // 只能 runInContext 取表达式（直接读 ctx.SNAP_ENT_THIN 永远是 undefined）。
+  SNAP_THIN_FIELDS = vm.runInContext('SNAP_ENT_THIN', ctx);
+  SNAP_THIN_NULLS = vm.runInContext('SNAP_ENT_THIN_NULL', ctx);
+  SNAP_PETAL_THIN = vm.runInContext('SNAP_PETAL_THIN', ctx);
+  FX_FIELDS = vm.runInContext('FX_FIELDS', ctx);
   return { ctx, sandbox };
 }
 
@@ -1413,64 +1428,230 @@ const api = new AccountApi({
   });
 }
 
-// 快照瘦身：近处生物发完整对象，远处只发 [id, typeId, rarity, level, x, y]。
-// 客户端 _applySnap 对远处个体本来也只用这几个字段（小地图），
-// 不压缩的话全图 2000+ 只 × 20 个键 = 每份快照 700KB+，25Hz 直接打爆带宽。
+// 快照瘦身：定点量化 + 按值省略字段。
+// 【距离裁剪不在这里】—— 已经在 LocalServer.snapshot() 组装时就做了（js/net/snapshot.js
+// 的 _snapView/_inView）。这里再筛一遍只是把 O(全图人口) 的遍历又付一次钱，而且
+// 快照里已经没有远处个体了。farTotal 也由那边写好，这里不碰。
 function compactSnapshot(snap, srv, sessId, conn) {
   const sess = srv.session(sessId);
   const p = sess && sess.player;
   if (!p) return snap;
-  const R = Math.max(1400, (sess.viewR || 2200) + 700);
-  const R2 = R * R;
-  const near = [];
-  let farCount = 0;
-  for (const e of snap.ents) {
-    const dx = e.x - p.x, dy = e.y - p.y;
-    if (e.rarity === 'super' || e.rarity === 'eternal' || dx * dx + dy * dy <= R2) near.push(e);
-    // 远处的个体【只报个数，不发坐标】：以前整张远处生物表（2600 条坐标）会跟着快照下发，
-    // 客户端只有 F3 的小地图在用 —— 等于白送一份"全图生物雷达"，作弊器拿它就能蹲点。
-    else farCount++;
-  }
-  for (const e of near) {
-    // ① 定点量化：JSON 里 -1768.3757404221024 这种 18 位小数要占 18 字节，
-    //    而客户端只拿它做插值/绘制，0.1px、0.01rad 的量化肉眼为零。
-    e.x = q1(e.x); e.y = q1(e.y);
-    e.vx = q1(e.vx); e.vy = q1(e.vy);
-    e.hp = q1(e.hp); e.maxHp = q1(e.maxHp);
-    e.facing = q2(e.facing);
-  }
-  thinMobConst(near, conn);
-  snap.ents = near;
-  snap.farTotal = farCount;   // 只报总数（F3 的人口数），坐标一律不下发
+  // ① 定点量化：JSON 里 -1768.3757404221024 这种 18 位小数要占 18 字节，
+  //    而客户端只拿它做插值/绘制，0.1px、0.01rad 的量化肉眼为零。
+  //    四张表都要过一遍 —— 以前只量化了生物，花瓣/投射物/远端玩家照样是 18 位小数，
+  //    那才是快照里最大的那块"没必要的字"。
+  quantEnts(snap.ents);
+  quantPetals(snap.petals);
+  quantPlayers(snap.players);
+  quantProjectiles(snap.projectiles);
+  quantWebs(snap.webs);
+  // ② 按值省略（必须排在量化之后：比对的是"真正要发出去的那个值"）
+  snap.ents = thinMobConst(snap.ents, conn);
+  thinPetals(snap, conn);
   return snap;
 }
 
 const q1 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 10) / 10 : v);
 const q2 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 100) / 100 : v);
+const q3 = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v);
 
-// ② 恒定字段省略：typeId / rarity / level / maxHp / artSvg / segIdx / plateStyle /
-//    hpBarTag / faction / isSummon 对同一只生物基本不会变，25Hz 重发 10 个键纯属浪费。
-//    每个连接各自记一份"上次发过什么"，一样就不发；客户端用上一份补齐
-//    （见 js/game-snap.js 的 SNAP_ENT_CONST），下游代码看到的字段永远是齐的。
-//    只在【这一帧的近处名单】里留账：生物离开视野后再回来会重发一次完整记录，
-//    这样两端的缓存都天然对齐，不存在"省了字段但客户端没缓存"的窗口。
-const MOB_CONST_FIELDS = ['typeId', 'rarity', 'level', 'maxHp', 'artSvg',
-  'segIdx', 'plateStyle', 'hpBarTag', 'faction', 'isSummon'];
-function thinMobConst(near, conn) {
-  if (!conn) return;
-  const prev = conn.mobConst || (conn.mobConst = new Map());
-  const next = new Map();
-  for (const e of near) {
-    const sig = (e.typeId | 0) + '|' + e.rarity + '|' + (e.level | 0) + '|' + e.maxHp
-      + '|' + (e.artSvg || '') + '|' + (e.segIdx == null ? '' : e.segIdx)
-      + '|' + (e.plateStyle || '') + '|' + (e.hpBarTag || '')
-      + '|' + (e.faction || '') + '|' + (e.isSummon ? 1 : 0);
-    next.set(e.id, sig);
-    if (prev.get(e.id) === sig) {
-      for (const k of MOB_CONST_FIELDS) delete e[k];
+function quantEnts(list) {
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    e.x = q1(e.x); e.y = q1(e.y);
+    e.vx = q1(e.vx); e.vy = q1(e.vy);
+    e.hp = q1(e.hp); e.maxHp = q1(e.maxHp);
+    e.facing = q2(e.facing);
+    // 挂在母体上的尾针（Hornet）：它是嵌在生物记录里的子对象，
+    // 漏掉它就是"整条记录里唯一还是 18 位小数的那一半"。
+    const hm = e.hornetMissile;
+    if (hm) {
+      hm.x = q1(hm.x); hm.y = q1(hm.y);
+      hm.vx = q2(hm.vx); hm.vy = q2(hm.vy);
+      hm.facing = q2(hm.facing);
+      hm.hp = q1(hm.hp); hm.maxHp = q1(hm.maxHp);
+      hm.hurtT = q2(hm.hurtT); hm.age = q2(hm.age);
+      hm.radius = q1(hm.radius); hm.drawSize = q1(hm.drawSize);
+      hm.exitT = q2(hm.exitT);
     }
   }
+}
+
+function quantPetals(list) {
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i];
+    q.x = q1(q.x); q.y = q1(q.y);
+    q.vx = q2(q.vx); q.vy = q2(q.vy);
+    q.hp = q1(q.hp); q.maxHp = q1(q.maxHp);
+    q.hurtT = q2(q.hurtT);
+    q.cr = q1(q.cr); q.as = q1(q.as);
+    q.sr = q3(q.sr);
+    if (q.dr != null) q.dr = q3(q.dr);
+  }
+}
+
+function quantPlayers(list) {
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    o.x = q1(o.x); o.y = q1(o.y);
+    o.hp = q1(o.hp); o.maxHp = q1(o.maxHp);
+    o.facing = q2(o.facing);
+    o.hurtT = q2(o.hurtT); o.deathRot = q3(o.deathRot);
+    o.invuln = q2(o.invuln); o.poison = q2(o.poison);
+  }
+}
+
+function quantProjectiles(list) {
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    o.x = q1(o.x); o.y = q1(o.y);
+    o.facing = q2(o.facing);
+    o.hp = q1(o.hp); o.maxHp = q1(o.maxHp);
+    o.hurtT = q2(o.hurtT); o.age = q2(o.age);
+    o.radius = q1(o.radius); o.drawSize = q1(o.drawSize);
+    o.stem = q1(o.stem); o.stemW = q1(o.stemW);
+    o.exitT = q2(o.exitT);
+  }
+}
+
+function quantWebs(list) {
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    o.x = q1(o.x); o.y = q1(o.y); o.r = q1(o.r);
+    o.exitT = q2(o.exitT);
+  }
+}
+
+// ② 按值省略：字段清单只在 js/net/protocol.js 的 SNAP_ENT_THIN 里声明一次，
+//    服务端按它写值、客户端按同一张表补回 —— 不可能只改一半。
+//    【每个连接各记一份"上次实际发出去的值"】：谁的视野里有什么、看到的是哪一版，
+//    只有那条连接自己知道；共用一个缓存会让两个玩家的字段互相串。
+//    只在【这一帧的名单】里留账：生物离开视野后再回来，缓存里没有它 -> 重发全字段。
+//
+// 【为什么是"重建精简对象"而不是 delete 掉字段】
+//    delete 会把对象打成字典模式（V8 的慢路径），之后每次 JSON.stringify 都要走哈希查找。
+//    实测：delete 之后字节数少了一半，序列化反而慢一倍 —— 省下的带宽全被 CPU 吃回去。
+//    所以这里每帧新建一个只含"要发的键"的对象，形状稳定、序列化走快路径。
+//    分配量是"视野内个体数"级别（每人一百来个），远小于 GC 的痛阈值。
+//
+// 【输出写到 conn.entOut 这个池子里，不覆盖 _entBuf】
+//    _entBuf 里的对象是"全字段"的，每帧由 _fillEnts 逐字段重写；
+//    如果把它换成精简对象，下一帧又会长回全字段 —— 形状来回跳，V8 的隐藏类优化全废。
+//    两张表各管各的，形状都稳定。
+function thinMobConst(near, conn) {
+  if (!conn || !near || !near.length) return near;
+  const FIELDS = SNAP_THIN_FIELDS;
+  if (!FIELDS) return near;
+  const NULLS = SNAP_THIN_NULLS || [];
+  // 两张表【乒乓】：这一帧读上一帧的表、写另一张，结束后交换。
+  // 不能写成 "next = conn.mobNext; ... conn.mobConst = next" —— 那样 conn.mobNext
+  // 和 conn.mobConst 会指向同一个 Map，下一帧 clear() 就把"上一帧的值"一起清空了，
+  // 结果是每帧都当新个体处理（全字段重发，比不省略还大）。
+  let prev = conn.mobConst;
+  let next = conn.mobNext;
+  if (!prev) prev = new Map();
+  if (!next) next = new Map();
+  next.clear();
+  const out = conn.entOut || (conn.entOut = []);
+  const NF = FIELDS.length, NN = NULLS.length;
+  for (let i = 0; i < near.length; i++) {
+    const e = near[i];
+    // 缓存对象按 id 复用（形状恒定：永远是全部字段），只有首次进视野时新建。
+    let c = prev.get(e.id);
+    const fresh = !c;
+    if (fresh) c = {};
+    const slim = { id: e.id, x: e.x, y: e.y, facing: e.facing, vx: e.vx, vy: e.vy };
+    for (let j = 0; j < NF; j++) {
+      const k = FIELDS[j];
+      const v = e[k];
+      if (fresh || c[k] !== v) slim[k] = v;
+      c[k] = v;
+    }
+    // 引用型字段：只在"两边都空"时省略（引用稳定但内容会变，不能按引用比对）。
+    // 首次进视野照样发（fresh）：补回后字段齐全，客户端不必再区分"没有"和"是 null"。
+    for (let j = 0; j < NN; j++) {
+      const k = NULLS[j];
+      const v = e[k];
+      if (fresh || v != null || c[k] != null) slim[k] = v;
+      c[k] = v;
+    }
+    // 表现层状态（FX_FIELDS）：按"有没有非零位"做签名。
+    // 全零且上帧也全零 -> 整个对象都不发（省 28 字节）；从有到无的那一帧必须发，
+    // 否则客户端的 ultActive 会一直停在 1（布尔字段没有"本地衰减"这回事）。
+    // 首次进视野必须发（fresh）：让"补回后字段永远齐全"这条不变量从第一帧起就成立，
+    // 下游与测试都不用再考虑"fx 可能是 undefined"。
+    const fx = e.fx;
+    let sig = 0;
+    if (fx) for (const k in FX_FIELDS) { if (fx[k]) sig = 1; }
+    if (fresh || sig || c.fxSig) slim.fx = fx;
+    c.fxSig = sig;
+    next.set(e.id, c);
+    out[i] = slim;
+  }
+  out.length = near.length;
   conn.mobConst = next;
+  conn.mobNext = prev;
+  return out;
+}
+
+// 花瓣的按值省略：与生物同一套思路，但键是 (槽位, 子序号, 世代号) 而不是 netId，
+// 而且【每个拥有者各记一份】—— 远端玩家 A 的花瓣和 B 的花瓣是两套记录。
+// 缓存按 owner（会话 id；0 = 自己）分组，组内乒乓两张表。
+// 为什么按 owner 分组是安全的：会话 id 单调递增、永不复用，所以"服务端第一次见到
+// 这个 owner"与"客户端第一次建出这个玩家的视图"是同一次快照 —— 那一帧必然发全字段，
+// 两边缓存从此同源。
+function thinPetals(snap, conn) {
+  if (!conn || !SNAP_PETAL_THIN) return;
+  const all = conn.petalCst || (conn.petalCst = new Map());
+  const out = conn.petalOut || (conn.petalOut = new Map());
+  snap.petals = thinPetalList(snap.petals, all, out, 0);
+  const list = snap.players;
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (!o || !o.petals) continue;
+    o.petals = thinPetalList(o.petals, all, out, o.id);
+  }
+}
+
+function thinPetalList(list, all, outPool, owner) {
+  if (!list || !list.length) return list;
+  const F = SNAP_PETAL_THIN;
+  let grp = all.get(owner);
+  if (!grp) { grp = { prev: new Map(), next: new Map() }; all.set(owner, grp); }
+  const prev = grp.prev;
+  const next = grp.next;
+  next.clear();
+  const out = outPool.get(owner) || (outPool.set(owner, []), outPool.get(owner));
+  const NF = F.length;
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i];
+    const key = q.slot + '|' + (q.sub || 0) + '|' + (q.gen || 0);
+    let c = prev.get(key);
+    const fresh = !c;
+    if (fresh) c = {};
+    const slim = {
+      slot: q.slot, sub: q.sub, gen: q.gen,
+      x: q.x, y: q.y, vx: q.vx, vy: q.vy,
+    };
+    for (let j = 0; j < NF; j++) {
+      const k = F[j];
+      const v = q[k];
+      if (fresh || c[k] !== v) slim[k] = v;
+      c[k] = v;
+    }
+    next.set(key, c);
+    out[i] = slim;
+  }
+  out.length = list.length;
+  grp.prev = next;
+  grp.next = prev;
+  return out;
 }
 
 // 直接 `node server.js` 才启动；被 require 时只导出内部件（供 dev/ 的离线测试复用
@@ -1482,4 +1663,18 @@ if (require.main === module) {
   });
 }
 
-module.exports = { loadWorld, buildSandbox, loadI18nPack, WORLD_SCRIPTS, I18N_FILES, ROOT };
+module.exports = {
+  loadWorld, buildSandbox, loadI18nPack, WORLD_SCRIPTS, I18N_FILES, ROOT,
+  // dev/ 的基准与协议测试要跑【同一份】实现：
+  //   _bench_net.js 量开销，_test_net_thin.js 验"省掉的字段能被客户端无损补回"。
+  // 复制一份到 dev/ 里只会得到一个和线上无关的数（这条纪律见 dev/_test_portal.js 的注释）。
+  compactSnapshot, binSnapFrame, q1, q2, q3,
+  quantEnts, quantPetals, quantPlayers, quantProjectiles, quantWebs,
+  thinMobConst, thinPetals,
+  // 字段清单是 loadWorld() 时才从 vm 里取出来的（let 变量），所以必须用取值函数
+  // 而不是直接把数组导出 —— 导出那一刻它们还是 null。
+  snapFieldLists: () => ({
+    entThin: SNAP_THIN_FIELDS, entNull: SNAP_THIN_NULLS,
+    petalThin: SNAP_PETAL_THIN, fx: FX_FIELDS,
+  }),
+};

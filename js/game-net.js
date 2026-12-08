@@ -61,9 +61,19 @@ _applyRemotePlayers(list) {
     v.slots = (sp.slots || []).map((c) => this._remoteCard(v, c));
     v.recompute();
     // 花瓣：快照记录 -> netPetals（键与本地玩家完全一致，见 petalNetKey）
+    // 服务端省掉了"跟上一帧一样"的字段（hp / 是否脱轨 / 碰撞圆…），这里按同一张表
+    // 用【这个玩家自己的】缓存补回 —— 缓存必须按玩家分开，两个玩家的同号槽位不是一回事。
     const map = v.netPetals || (v.netPetals = new Map());
-    map.clear();
-    for (const q of sp.petals || []) map.set(petalNetKey(q.slot, q.sub, q.gen), q);
+    const cst = v._petalCst || (v._petalCst = new Map());
+    const ids = v._petalCstIds || (v._petalCstIds = new Set());
+    map.clear(); ids.clear();
+    for (const q of sp.petals || []) {
+      const k = petalNetKey(q.slot, q.sub, q.gen);
+      ids.add(k);
+      fillPetalThin(q, cst, k);
+      map.set(k, q);
+    }
+    if (cst.size !== ids.size) for (const k of cst.keys()) if (!ids.has(k)) cst.delete(k);
     v._netSpan = this._snapDt;      // 与本地玩家同一条插值曲线
   }
   for (const [id, v] of this.remotePlayers) {

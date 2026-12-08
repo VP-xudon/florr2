@@ -14,6 +14,9 @@
 const Account = {
   me: null,          // { id, name, kind, isAdmin, level, xp } —— 已登录账户摘要
   isNew: false,      // 上次鉴权时服务端是否为这枚 key 现开了新游客号（身份断链信号）
+  // 待确认的账号合并（服务端 /api/auth 带下来的）：{ self, other, provider, account }
+  // 非 null 时合并弹窗（ui/merge-modal.js）会弹出来让玩家选留哪个账户。
+  pendingMerge: null,
   offline: false,    // true = 这个服务器没有账户系统（静态托管 / 连不上）
   ready: false,      // init() 是否已完成
   _key: null,
@@ -208,6 +211,8 @@ const Account = {
     }
     if (res && res.status === 200 && res.body && res.body.ok) {
       this.me = res.body.account;
+      // 待确认的账号合并：服务端在这个账户上挂着一条（两个账户撞了同一个第三方身份）
+      this.pendingMerge = res.body.account.merge || null;
       // isNew = 服务端因为"没见过这枚 key"而现开了一个游客号。
       // 这是身份断链的唯一可靠信号（界面据此提示"可以找回原账号"），
       // 平时 /api/auth 命中已有账户时它一直是 false。
@@ -283,10 +288,26 @@ const Account = {
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
+  // ---- 账号合并（两边撞号时由合并弹窗调用）----
+  // keep = 'self'（留当前账户）| 'other'（留另一个）| 'cancel'（取消这次操作）
+  // 服务端保证：无论留哪个，这枚 key 最后都落在保留的账户上，回执里直接给新身份。
+  async merge(keep) {
+    if (this.offline) return { ok: false, error: 'offline' };
+    const r = await this._post('/api/merge', { key: this.key(), keep });
+    const b = r.body || {};
+    if (b.ok) {
+      if (b.account) this.me = b.account;
+      this.pendingMerge = (this.me && this.me.merge) || null;
+      this._emit();
+      this._publish();
+      return { ok: true, cancelled: !!b.cancelled, kept: b.kept, removed: b.removed };
+    }
+    return { ok: false, error: b.error || 'network' };
+  },
+
   // 登出【所有其它设备】：服务端删掉这个账户上除当前 key 之外的全部 key，
   // 并把那些连接踢下线。key 被偷 / 借出去的机器忘了退，就靠这一条止血。
-  async logoutOthers() {
-    if (this.offline) return { ok: false, error: 'offline' };
+  async logoutOthers() {    if (this.offline) return { ok: false, error: 'offline' };
     const r = await this._post('/api/logout', { key: this.key(), all: true });
     if (r.body && r.body.ok) return { ok: true, removed: r.body.removed || 0 };
     return { ok: false, error: (r.body && r.body.error) || 'network' };

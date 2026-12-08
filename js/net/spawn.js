@@ -42,6 +42,18 @@ zoneTargets() {
     if (z._noSpawn) continue;
     const tiles = z.area / (GARDEN_TILE * GARDEN_TILE);
     let want = Math.round(tiles * z.density * SPAWN_PER_TILE);
+    // 【每区唯一的物种会把目标"压死"】：ant_hill 里有 16 个区只写了 ant_queen:1;，
+    // 按密度算目标是 3~7 只，但那个区永远只可能有 1 只蚁后。
+    // 不在这里压下来的话，bootFill 会永远判"还没铺满"（have 永远 < want），
+    // 于是这张图永远交不回常规维持逻辑，表现就是"新图人口卡在半路"。
+    // 只在该区【全是】唯一物种时才压；还有普通物种的区照常按密度铺。
+    const list = parseSpawnMobs(z.mobs);
+    let uniq = 0, plain = 0;
+    for (const it of list) {
+      if (it.type && it.type.uniquePerZone) uniq++;
+      else plain++;
+    }
+    if (uniq > 0 && plain === 0) want = Math.min(want, uniq);
     want = clamp(want, 0, PER_ZONE_MAX);
     raw.push([z, want]);
     sum += want;
@@ -71,6 +83,16 @@ _pickSpawnType(zone) {
   const mapName = (this.map && this.map.name) || '';
   if (typeof applySpawnBonus === 'function') applySpawnBonus(list, mapName);
   if (typeof applySpawnScale === 'function') applySpawnScale(list, mapName);
+  // 【每区唯一的物种】先剔掉：这个区已经有一只活着（蚁后），就不能再抽到它。
+  // 必须在加权轮盘之前过滤 —— 过滤之后只剩别的物种，轮盘才会把权重让给它们；
+  // 全被剔光就返回 null，调用方记冷却（否则这个区会以"缺口最大"的身份一直霸占预算）。
+  if (zone) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const t = list[i] && list[i].type;
+      if (t && t.uniquePerZone && this._zoneUniqueCapped(t, zone)) list.splice(i, 1);
+    }
+    if (!list.length) return null;
+  }
   let total = 0;
   for (const it of list) total += it.weight;
   let r = Math.random() * total;
@@ -95,6 +117,34 @@ _spawnCapped(slug) {
     if (n >= cap) return true;
   }
   return false;
+},
+
+// 生成区的阵营：写了 team 就用它（garden 的 mobs2 机械区 = 2），没写 = 野生(1)。
+_zoneFaction(zone) {
+  const t = zone && zone.team;
+  return (typeof t === 'number' && t > 0) ? t : FACTION.WILD;
+},
+
+// 【每区唯一的物种】该区是不是已经有一只了（蚁后）。
+// 观测标的是【生物】不是区域：靠 m.spawnZone 记录它出生的区，这个字段永不改变，
+// 所以蚁后游荡出区、甚至跑到地图另一头，仍然算它那个区的"那一只"，
+// 只有它死了该区才会再生成 —— 这正是用户要的语义。
+_zoneUniqueCapped(type, zone) {
+  if (!type || !type.uniquePerZone || !zone) return false;
+  for (const m of this.ents) {
+    if (!m.dead && !m.isSubEntity && m.type === type && m.spawnZone === zone) return true;
+  }
+  return false;
+},
+
+// 生成成功后的【区级冷却】= 生成表的 extra_spawn_delay（秒）。
+// 语义（用户口径）：该区每生成一只之后，要比基础节奏再等这么久才能再生成一只；
+// 填得很大就等于"稀有怪"，玩家得守更久才可能刷出来。
+// 【初始铺满阶段不适用】：否则一张图要花 N 分钟才长满，开服就是空图。
+_zoneAfterSpawn(zone) {
+  if (!zone || !this._inited) return;
+  const d = zone.extraSpawnDelay || 0;
+  if (d > 0) zone.nextTry = (this.t || 0) + d;
 },
 
 // 在指定区里取一个生成点（全区随机；不落在任何玩家 180px 内，避免刷脸）
@@ -155,6 +205,9 @@ _spawnInZone(zone, forcedType) {
     if (zone && !forcedType) zone.nextTry = (this.t || 0) + 3;
     return false;
   }
+  // 保底路径（forcedType）绕过了轮盘，所以"每区唯一"要在这里再判一次，
+  // 否则结构型保底会给同一个区刷出第二只蚁后。
+  if (forcedType && this._zoneUniqueCapped(forcedType, zone)) return false;
   // 落点重试（最多 4 次）：单点失败就换点。
   // 只失败一次就给整区记 2s 冷却，会让"大半径生物 + 窄区"永远刷不满（密度极小的根因）。
   let gotPoint = false;
@@ -165,7 +218,10 @@ _spawnInZone(zone, forcedType) {
     const rarity = this._rollSpawnRarity(pos[0], pos[1], zone ? zone.difficulty : 0);
     // 多节生物（蜈蚣）：一次生成【一整条】，而不是一只（尾部压墙会就地截断）
     if (isSegmentMob(pick.type)) {
-      if (this._spawnChain(pick.type, pos[0], pos[1], rarity, zone) > 0) return true;
+      if (this._spawnChain(pick.type, pos[0], pos[1], rarity, zone) > 0) {
+        this._zoneAfterSpawn(zone);
+        return true;
+      }
       continue;
     }
     const m = new Mob(pick.type, pos[0], pos[1], 1, rarity);
@@ -174,9 +230,11 @@ _spawnInZone(zone, forcedType) {
     m._ensureShape();
     if (!this._canSpawnAt(pos[0], pos[1], m.r)) continue;
     m.spawnZone = zone || null;
+    m.faction = this._zoneFaction(zone);      // 生成区的 team -> 阵营（省略 = 野生）
     m.netId = this.nextEntityId();
     this._addEnt(m);
     this._announceBossSpawn(m);          // super / eternal 才真的播（内部判）
+    this._zoneAfterSpawn(zone);          // extra_spawn_delay：这个区下次再等 N 秒
     return true;
   }
   // 取不到点 = 整块是墙（5s）；只是落点站不住 = 2s 后换点再试
@@ -220,6 +278,7 @@ _spawnChain(type, x, y, rarity, zone, mode) {
     const m = new Mob(type, x, y, 1, rarity);
     m.netId = this.nextEntityId();
     m.spawnZone = zone || null;
+    m.faction = this._zoneFaction(zone);      // 整条链同一个阵营
     m.segIdx = i;
     m.chainLong = huge;                                // 超长个体：每节都带隐藏掉落
     m.isHeadSeg = (i === 0);                           // 只有头节带触角

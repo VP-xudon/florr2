@@ -236,6 +236,10 @@ class AccountApi {
     this.buckets = new Map();     // ip -> { t, n, guests }
     this.locks = new Map();       // 名字键|ip -> { fails, until }（配对锁，不再按名字锁全局）
     this.ipLocks = new Map();     // ip -> { fails, until }：换名字撞库时靠它兜底
+    // 待确认的账号合并：accountId(当前账户) -> { otherId, provider, subject, email, name, at }
+    // 【只放内存】：合并是"登录回来立刻选"的短流程，服务器重启就作废、重走一次登录即可；
+    // 落库反而会留下"玩家关掉页面、这个账户永远挂着一个待合并"的脏状态。
+    this._merges = new Map();
     this._sweepT = setInterval(() => this._sweep(), 60 * 1000);
     if (this._sweepT.unref) this._sweepT.unref();
   }
@@ -246,6 +250,8 @@ class AccountApi {
     const now = Date.now();
     for (const [ip, b] of this.buckets) if (now - b.t > RATE.windowMs * 4) this.buckets.delete(ip);
     for (const [k, l] of this.locks) if (l.until && now > l.until) this.locks.delete(k);
+    // 待合并的请求 15 分钟没选就作废（玩家关页面 / 去干别的了）
+    for (const [id, m] of this._merges) if (now - m.at > 15 * 60 * 1000) this._merges.delete(id);
     for (const [k, l] of this.ipLocks) if (l.until && now > l.until) this.ipLocks.delete(k);
   }
 
@@ -299,6 +305,8 @@ class AccountApi {
     try {
       switch (p) {
         case '/api/auth': return this._auth(res, body, ip, ua, req);
+        // 账号合并决策（两边撞号之后由合并弹窗提交）：keep = self | other | cancel
+        case '/api/merge': return this._merge(res, body, ip, ua, req);
         case '/api/logout': return this._logout(res, body);
         // 自助解绑【已删除】：绑定只能由管理端换绑/解绑（官方口径：账号绑定是长期关系）。
         case '/api/rename': return this._rename(res, body);
@@ -359,8 +367,73 @@ class AccountApi {
     acc = this._syncAdmin(this.store.get(acc.id) || acc);
     // 绑定信息随摘要一起下发：前端据此决定显示「绑定 Microsoft」还是「已绑定 x@y」
     // 同时把这枚 key 由 HTTP 头写进 cookie（客户端的 localStorage 一旦被清，靠它找回同一个账户）
-    send(res, 200, { ok: true, account: this.withLinks(acc), isNew }, keyCookie(res, key, req));
+    const out = this.withLinks(acc);
+    // 有待确认的账号合并就一起带下去：客户端据此弹合并窗口（见 ui/merge-modal.js）
+    const mg = this._mergeInfo(acc);
+    if (mg) out.merge = mg;
+    send(res, 200, { ok: true, account: out, isNew }, keyCookie(res, key, req));
     return true;
+  }
+
+  // 待合并的对比数据：两边账户的基本信息 + 各自绑了哪些平台。
+  // 只给"看起来需要"的字段（名字 / 账户号 / 等级 / 注册时间 / 最后在线 / 绑定），
+  // 不下发存档内容 —— 弹窗只是让人确认"留哪一个"，不是编辑器。
+  _mergeInfo(self) {
+    const m = this._merges.get(self.id);
+    if (!m) return null;
+    const other = this.store.get(m.otherId);
+    if (!other) { this._merges.delete(self.id); return null; }
+    const pack = (a) => ({
+      id: a.id, name: a.name, kind: a.kind, level: a.level, xp: a.xp,
+      createdAt: Number(a.createdAt) || 0, lastSeen: Number(a.lastSeen) || 0,
+      links: this.store.linksOf(a.id).map((l) => ({
+        provider: l.provider, subject: l.subject, email: l.email, name: l.name,
+      })),
+    });
+    return {
+      provider: m.provider, account: m.subject,
+      at: m.at,
+      self: pack(self),
+      other: pack(other),
+    };
+  }
+
+  // 合并决策：keep = 'self'（留当前账户）| 'other'（留另一个）| 'cancel'
+  // 无论留哪个，当前这枚 key 最后一定落在保留的那个账户上（否则玩家会"选完变成别人"）。
+  _merge(res, body, ip, ua, req) {
+    const key = this._key(body);
+    if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
+    const cur = this.store.accountByKey(key);
+    if (!cur) return send(res, 401, { ok: false, error: 'no_account' }), true;
+    const m = this._merges.get(cur.id);
+    if (!m) return send(res, 200, { ok: false, error: 'no_merge' }), true;
+    const keep = String((body && body.keep) || '');
+    if (keep === 'cancel') {
+      this._merges.delete(cur.id);
+      this.log('[db] 账号合并已取消：账户 #' + cur.id + ' 保持原样');
+      return send(res, 200, { ok: true, cancelled: true, account: this.withLinks(this.store.get(cur.id)) }), true;
+    }
+    if (keep !== 'self' && keep !== 'other') return send(res, 400, { ok: false, error: 'bad_keep' }), true;
+    const keepId = (keep === 'self') ? cur.id : m.otherId;
+    const dropId = (keep === 'self') ? m.otherId : cur.id;
+    const r = this.store.mergeAccounts(keepId, dropId, m.provider, m.subject,
+      { email: m.email, name: m.name });
+    if (!r.ok) return send(res, 200, r), true;
+    // cur.id 可能已经被删掉了，直接删这个键（Map.delete 对不存在的键无害）
+    this._merges.delete(cur.id);
+    this._merges.delete(keepId);
+    // 这枚 key 接到保留账户：keep='self' 时本来就在上面；keep='other' 时必须挪过去，
+    // 否则玩家刚点完"保留另一个"，自己却还站在被删掉的账户上。
+    const att = this.store.attachKeyToAccount(key, keepId, ua);
+    if (att && att.deletedId) this.kick(att.deletedId);
+    this.kickKey(this.store.keyHash(key));
+    this._syncAdmin(this.store.get(keepId));
+    this.log('[db] 账号合并完成：保留 #' + keepId + '，移除 #' + dropId
+      + '（' + (m.email || m.name || m.subject) + '）');
+    return send(res, 200, {
+      ok: true, kept: keepId, removed: dropId,
+      account: this.withLinks(this.store.get(keepId)),
+    }), true;
   }
 
   // 注册：游客 -> 正式号段（id >= 10000），玩家名之后不可改。
@@ -488,6 +561,30 @@ class AccountApi {
     const prov = provider;              // 落库的 provider 就是表里的键（microsoft / github / cpoauth）
     const cur = this.store.accountByKey(info.key);
     const linked = this.store.accountBySubject(prov, info.subject);
+    // 【两个账户撞了】：这个第三方身份已经属于另一个账户，而当前 key 也已经有了自己的账户
+    // （A 绑了 GitHub，B 绑了 CP；在 A 上点「Add CP」又登进 B 那个 CP 号）。
+    // 以前这里直接 mode='login' 把 key 挪过去 —— 等于【静默丢号】：A 的存档和 GitHub
+    // 留在原地没人管，玩家只会觉得"我的号被顶掉了"。现在改成挂一条待合并记录，
+    // 跳回首页让玩家在合并弹窗里自己选留哪个（见 _merge）。
+    //
+    // 【但不是所有撞号都该弹窗】：只有"当前账户有东西会丢"时才算真冲突。
+    //   · 已经绑了别的平台 —— 用户报的那个场景（A 绑了 GitHub，又去登 B 的 CP）；
+    //   · 或者是有进度的游客（等级 / 经验不是初始值）—— 静默换号等于把他的进度扔了。
+    // 全新游客（刚打开页面、什么都没做）去登一个已有账号，是"换设备登录"的正常路径：
+    // 直接切过去就好，弹合并窗只会让人以为出了故障（而且那个"当前账户"本来就是空壳）。
+    const worthKeeping = !!cur && (
+      (this.store.linksOf(cur.id) || []).length > 0
+      || (cur.level | 0) > 1 || (cur.xp | 0) > 0);
+    if (worthKeeping && linked && cur.id !== linked.id) {
+      this._merges.set(cur.id, {
+        otherId: linked.id, provider: prov, subject: info.subject,
+        email: info.email || '', name: info.name || '', at: Date.now(),
+      });
+      this.log('[db] ' + def.label + ' 账号冲突：账户 #' + cur.id + ' 与 #' + linked.id
+        + ' 都指向 ' + (info.email || info.name || info.subject) + '，等玩家选择保留哪个');
+      redirect(res, '/?' + def.qs + '=merge');
+      return;
+    }
     let targetId = 0;
     let mode = 'bind';
     if (linked) { targetId = linked.id; mode = (cur && cur.id === linked.id) ? 'bind' : 'login'; }

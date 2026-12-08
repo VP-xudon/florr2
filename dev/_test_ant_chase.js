@@ -62,7 +62,7 @@ ant._ensureShape();
 console.log('%s wanderSpeed=%s chaseSpeed=%s sightR=%s', slug,
   ant.wanderSpeed.toFixed(1), ant.chaseSpeed.toFixed(1), ant.sightR);
 
-const player = { x: 0, y: 0, r: 16, dead: false, stealth: false, faction: 'player', petals: [] };
+const player = { x: 0, y: 0, r: 16, dead: false, stealth: false, faction: 0, petals: [] };
 
 function step(n, px, py) {
   player.x = px; player.y = py;

@@ -113,9 +113,9 @@ class Mob {
     this.seed = (Math.random() * 0x7fffffff) | 0;
     this.dots = (svgKey === '3') ? this._makeDots() : null;   // 瓢虫：程序化随机斑点
     this.hostility = (rs && rs.hostility) || type.hostility || 'neutral';   // 仇恨按稀有度（瓢虫 common/unusual 被动、rare+ 中立）
-    // 阵营：'enemy' = 普通生物（默认）；'player' = 玩家阵营的召唤物（Ant Egg 的内容物）。
-    // AI 的目标按阵营选取，见 _pickTarget —— 不再一律盯着玩家。
-    this.faction = 'enemy';
+    // 阵营：默认 FACTION.WILD(1) = 普通生物；生成区写了 team 的由生成逻辑改成那个数，
+    // 玩家阵营的召唤物是 FACTION.PLAYER(0)。AI 的目标按阵营选取，见 _pickTarget。
+    this.faction = FACTION.WILD;
     // 跟随型（召唤物）：数据表声明了 follow 才有，行为和普通生物完全一样，
     // 只是多一个"离领队太远就回去"的属性（实现在 ai.js 的通用 wander 里）。
     this.follow = type.follow || null;
@@ -229,9 +229,9 @@ class Mob {
   // "尾巴"按【当前】形态判断（后面没有活着的节），所以断了半截之后新露出的尾节同样适用。
   noteThreat(src, amount) {
     if (!src || this.hostility === 'passive') return;
-    // 同阵营不记仇：召唤物绝不恨自己的主人，同一方的召唤物之间也互不算账。
-    // （阵营就是实体上的一个属性，这里只是通用规则，没有任何物种特判。）
-    if ((src.faction || 'enemy') === (this.faction || 'enemy')) return;
+    // 同阵营不记仇：召唤物绝不恨自己的主人，同一方的召唤物之间也互不算账，
+    // 生成区 team=2 的机械生物之间同理。（阵营就是实体上的一个数字，通用规则，无物种特判。）
+    if (sameFaction(src, this)) return;
     if (this.segIdx != null && (!this._next || this._next.dead)) return;
     this._addThreat(src, amount);
     if (this.segIdx != null) {
@@ -475,14 +475,15 @@ class Mob {
   get hiddenHpBar() { return !!this.type.hideHpBar; }
 
   // 阵营与目标：所有生物都按"非本方阵营"选目标，而不是一律盯着玩家。
-  //   · faction = 'enemy'（默认，普通生物）：目标 = 玩家 + 玩家阵营的召唤物，取更近的
-  //   · faction = 'player'（召唤物）：目标 = 最近的敌对生物（不打玩家、不互殴）
+  //   · faction = FACTION.WILD(1)（默认，普通生物）：目标 = 玩家 + 玩家阵营的召唤物，取更近的
+  //   · faction = FACTION.PLAYER(0)（召唤物）：目标 = 最近的敌对生物（不打玩家、不互殴）
+  //   · faction >= 2（生成区 team）：既打玩家也打野生生物，取最近的异阵营实体
   _pickTarget(player, others) {
-    const mine = this.faction || 'enemy';
+    const mine = factionOf(this);
     let best = null, bestD2 = Infinity;
     // 遁地（Shovel）中的玩家：隐身，不能被任何生物选为目标（仇恨记录保留）
     const pVisible = player && !player.dead && !player.stealth;
-    if (mine !== 'player') {
+    if (mine !== FACTION.PLAYER) {
       if (pVisible) {
         best = player;
         const pdx = player.x - this.x, pdy = player.y - this.y;
@@ -501,14 +502,14 @@ class Mob {
       for (let i = 0; i < list.length; i++) {
         const m = list[i];
         if (!m || m === this || m.dead) continue;
-        if ((m.faction || 'enemy') === mine) continue;      // 同阵营不互打
+        if (factionOf(m) === mine) continue;                // 同阵营不互打
         const dx = m.x - this.x, dy = m.y - this.y;
         const d2 = dx * dx + dy * dy;
         if (d2 > lim2) continue;
         if (d2 < bestD2) { best = m; bestD2 = d2; }
       }
     }
-    if (mine === 'player') return best || null;
+    if (mine === FACTION.PLAYER) return best || null;
     return best || (pVisible ? player : null);
   }
 

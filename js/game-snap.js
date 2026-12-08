@@ -3,10 +3,50 @@
 // 服务端快照 -> 客户端视图：本机对账、生物/花瓣/场地/投射物/远端玩家的字段回填。
 // 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
 
-// 生物快照里【恒定】的字段：服务端只在该生物第一次进视野（或字段真的变了）时下发，
-// 其余帧省掉，客户端用上一份补齐。清单必须与 server.js 的 MOB_CONST_FIELDS 逐字一致。
-const SNAP_ENT_CONST = ['typeId', 'rarity', 'level', 'maxHp', 'artSvg',
-  'segIdx', 'plateStyle', 'hpBarTag', 'faction', 'isSummon'];
+// 生物快照里【可能被服务端省略】的字段：服务端按值比对，跟上次一样就不发；
+// 客户端按同一张表用缓存补齐。清单的唯一声明处是 js/net/protocol.js 的 SNAP_ENT_THIN
+// （服务端从同一个常量读），这里只做引用 —— 两端不可能再各写一份。
+const SNAP_ENT_CONST = SNAP_ENT_THIN;
+const SNAP_ENT_NULL = SNAP_ENT_THIN_NULL;
+
+// ---- 快照记录的逐字段补回（服务端省略了什么，这里补什么）----
+// 两个函数都是【顶层函数】而不是 Game 的方法：它们是纯数据处理，
+// dev/_test_net_thin.js 会直接调它们来验"省略后的记录能被无损还原"。
+
+// 一条生物记录：服务端把"跟上一帧一样"的字段省掉了
+//（清单见 net/protocol.js 的 SNAP_ENT_THIN，两端读同一份）。
+// 就地补回，下游（建视图 / 绘制 / Boss 血条）仍然按"字段永远齐全"处理，
+// 行为与省字段之前逐字段等价。cst = 本帧名单的缓存（键 = netId）。
+function restoreEntThin(e, cst) {
+  let c = cst.get(e.id);
+  if (!c) { c = {}; cst.set(e.id, c); }
+  for (let j = 0; j < SNAP_ENT_CONST.length; j++) {
+    const k = SNAP_ENT_CONST[j];
+    if (e[k] === undefined) e[k] = c[k];
+    else c[k] = e[k];
+  }
+  // 引用型字段（尾针弹体）：服务端只在"两边都空"时省略，补回时同样按引用存。
+  for (let j = 0; j < SNAP_ENT_NULL.length; j++) {
+    const k = SNAP_ENT_NULL[j];
+    if (e[k] === undefined) e[k] = c[k];
+    else c[k] = e[k];
+  }
+  // 表现层状态：服务端"全零且上帧也全零"时整个不发 -> 用缓存里那份（也是全零）。
+  if (e.fx === undefined) e.fx = c.fx;
+  else c.fx = e.fx;
+}
+
+// 一条花瓣记录：cst = 该拥有者的缓存（键 = petalNetKey），缓存对象按键复用、形状恒定。
+function fillPetalThin(q, cst, key) {
+  let c = cst.get(key);
+  if (!c) { c = {}; cst.set(key, c); }
+  for (let i = 0; i < SNAP_PETAL_THIN.length; i++) {
+    const k = SNAP_PETAL_THIN[i];
+    if (q[k] === undefined) q[k] = c[k];
+    else c[k] = q[k];
+  }
+  return q;
+}
 
 const GameSnapSystem = {
 // 预测位置 -> 权威位置的软校正。
@@ -87,8 +127,17 @@ _applySnap(snap) {
   if (snap.petals) {
     // netPetals 复用同一个 Map，键由 petalNetKey 生成（槽位 | 子序号 | 世代号）。
     const map = this._petalNetMap || (this._petalNetMap = new Map());
-    map.clear();
-    for (const q of snap.petals) map.set(petalNetKey(q.slot, q.sub, q.gen), q);
+    const cst = this._petalCst || (this._petalCst = new Map());
+    const ids = this._petalCstIds || (this._petalCstIds = new Set());
+    map.clear(); ids.clear();
+    for (const q of snap.petals) {
+      const k = petalNetKey(q.slot, q.sub, q.gen);
+      ids.add(k);
+      fillPetalThin(q, cst, k);
+      map.set(k, q);
+    }
+    // 缓存只留本帧的键（与服务端"只在这一帧的名单里留账"同一口径）
+    if (cst.size !== ids.size) for (const k of cst.keys()) if (!ids.has(k)) cst.delete(k);
     p.netPetals = map;
     // 插值步长 = 本快照覆盖的真实间隔（见 Player._netLerp）：不夹停才能消除微顿。
     p._netSpan = this._snapDt;
@@ -139,25 +188,18 @@ _applySnap(snap) {
   // 【远处个体的坐标服务端不再下发】（那是一份全图雷达，作弊器拿它就能蹲点）。
   // 快照里只有 near 名单 + farTotal 一个数字，所以这里没有 far 坐标要收集。
   this._mobTotal = snap.ents.length + (snap.farTotal || 0);
-  // 服务端把"和上一帧一样"的恒定字段省掉了（server.js 的 thinMobConst）。
+  // 服务端把"和上一帧一样"的字段省掉了（server.js 的 thinMobConst）。
   // 这里用上一份补回：下游（建视图 / 绘制 / Boss 血条）继续按"字段永远齐全"处理，
   // 行为与省字段之前逐字段等价。缓存只保留本帧名单里的 id，与服务端同一口径。
+  // 【逐字段补，不是"整条补"】：现在省的是单个字段（血量、死亡、贴图…各自独立比对），
+  // 所以每帧都要对每个字段各补一次，不能只在"没有 typeId"时才补。
   const eCst = this._entConst || (this._entConst = new Map());
   const eIds = this._entIds || (this._entIds = new Set());
   eIds.clear();
-  for (const e of snap.ents) {
+  for (let i = 0; i < snap.ents.length; i++) {
+    const e = snap.ents[i];
     eIds.add(e.id);
-    if (e.typeId !== undefined) {           // 完整记录：刷新缓存
-      let c = eCst.get(e.id);
-      if (!c) { c = {}; eCst.set(e.id, c); }
-      for (let i = 0; i < SNAP_ENT_CONST.length; i++) c[SNAP_ENT_CONST[i]] = e[SNAP_ENT_CONST[i]];
-    } else {
-      const c = eCst.get(e.id);
-      if (c) for (let i = 0; i < SNAP_ENT_CONST.length; i++) {
-        const k = SNAP_ENT_CONST[i];
-        if (e[k] === undefined) e[k] = c[k];
-      }
-    }
+    restoreEntThin(e, eCst);
   }
   for (const e of snap.ents) {
     const dx = e.x - px, dy = e.y - py;
@@ -256,7 +298,7 @@ _applySnap(snap) {
     if (e.segIdx != null) v.segIdx = e.segIdx;   // 节序号：多节链不做逐节插值
     if (e.plateStyle) v.plateStyle = e.plateStyle;   // 名牌显示模式（头节经典 / 其余主角血条式）
     v.hpBarTag = e.hpBarTag || null;                 // 血条下方额外标签（召唤物 = 'Summon'）
-    v.faction = e.faction || 'enemy';                // 阵营（客户端只用于表现，不参与判定）
+    v.faction = factionOf(e);                        // 阵营 0/1/2（客户端只用于表现，不参与判定）
     v.isSummon = !!e.isSummon;
     v.chasing = !!e.chase;                           // 追击中（蚁族抖动频率 ×2）
     // 表现层状态【表驱动】：字段清单只在 net/protocol.js 的 FX_FIELDS 里声明一次。

@@ -92,6 +92,10 @@ sysPlayer(dt) {
 // 生物当前最该关注的玩家：离它最近的活人（多会话）。
 // 死亡玩家不作为 AI 目标，但仍保留在会话里等待复活。
 _nearestPlayer(m) {
+  // 玩家侧实体（召唤物）不把玩家当目标：它的领队是 followEnt，
+  // 打谁由 Mob._pickTarget 从【异阵营】实体里选。以前这里会返回玩家，
+  // 只是 _pickTarget 自己把结果丢了 —— 现在在源头就断开，少一次误导。
+  if (factionOf(m) === FACTION.PLAYER) return null;
   let best = null, bestD = Infinity;
   for (const s of this.sessions.values()) {
     const p = s.player;
@@ -173,7 +177,7 @@ sysMobs(dt) {
     // 传入【循环前收齐】的候选表：AI 的目标按【阵营】从"玩家 + 其它实体"里选最近的，
     // 而不是固定盯着玩家（召唤物要打敌对生物，敌对生物也会打召唤物）。
     // 绝不能用 awake —— 它是边跑边填的，排在后面的敌人对前面的召唤物不可见。
-    const target = (m.faction === 'player' && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
+    const target = (factionOf(m) === FACTION.PLAYER && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
     m.update(dt, target, this.map, cand);
     if (m.hornet && m.hornet.projectiles && m.hornet.projectiles.length) {
       for (const projectile of m.hornet.projectiles) {
@@ -593,7 +597,7 @@ _spawnSummon(src, card, def, owner) {
   const mob = new Mob(type2, src.x, src.y, 1, card.rarity);
   mob.netId = this.nextEntityId();
   // 玩家阵营：与玩家、其它召唤物同阵营；敌对一切非本方阵营实体
-  mob.faction = 'player';
+  mob.faction = FACTION.PLAYER;
   mob.isSummon = true;
   mob.summonFrom = { slotIndex: src.slotIndex, rarity: card.rarity, slug: card.type.slug };
   // 血条永久显示 + 血条下方的 "Summon" 标签（Unusual 颜色、左对齐）

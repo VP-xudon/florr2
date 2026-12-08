@@ -36,6 +36,22 @@ function sha256b64u(input) {
   return b64u(crypto.createHash('sha256').update(input).digest());
 }
 
+// 对外根地址归一化（三个 provider 共用）。
+// redirect_uri 必须与第三方后台登记的值【逐字节一致】，所以这里只做两件事：
+//   1) 去掉尾部斜杠（"https://flocn.cn/" 与 "https://flocn.cn" 拼出来的结果必须一样）；
+//   2) 漏写协议时补上 —— 裸域名 "flocn.cn" 会让 redirect_uri 变成 "flocn.cn/api/..."，
+//      授权端点直接 invalid_request，而报错信息里根本看不出是少了 https://。
+//      本机调试地址补 http://（https 到 localhost 通常没有证书），其余一律 https://。
+function normBaseUrl(v) {
+  let s = String(v || '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) {
+    const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/i.test(s);
+    s = (local ? 'http://' : 'https://') + s;
+  }
+  return s;
+}
+
 function rsaPublicKeyFromJwk(jwk) {
   return crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
 }
@@ -110,7 +126,7 @@ class MicrosoftOAuth {
     this.clientId = o.clientId || '';
     this.clientSecret = o.clientSecret || '';
     this.tenant = o.tenant || 'common';
-    this.baseUrl = String(o.baseUrl || '').replace(/\/+$/, '');
+    this.baseUrl = normBaseUrl(o.baseUrl);
     this.dev = !!o.dev;
     this.log = o.log || (() => {});
     // state 的 HMAC 密钥：进程内随机（重启后正在进行的登录失效，可接受）
@@ -121,7 +137,7 @@ class MicrosoftOAuth {
   get enabled() { return !!this.clientId || this.dev; }
 
   // 回调地址：优先用显式配置的 --public-url，否则用本次请求的 Host（反代后面也能对上）
-  redirectUri(base) { return String(base || this.baseUrl).replace(/\/+$/, '') + '/api/ms/callback'; }
+  redirectUri(base) { return normBaseUrl(base || this.baseUrl) + '/api/ms/callback'; }
 
   // 生成跳转地址（dev 模式下走本站的 mock 授权页）
   startUrl(key, base) {
@@ -210,7 +226,7 @@ class GitHubOAuth {
     const o = opts || {};
     this.clientId = o.clientId || '';
     this.clientSecret = o.clientSecret || '';
-    this.baseUrl = String(o.baseUrl || '').replace(/\/+$/, '');
+    this.baseUrl = normBaseUrl(o.baseUrl);
     this.dev = !!o.dev;
     this.log = o.log || (() => {});
     this.secret = crypto.randomBytes(32);
@@ -219,7 +235,7 @@ class GitHubOAuth {
   // 没有 clientId 或 secret 就没法完成流程（GitHub 换 token 必须要 secret）
   get enabled() { return (!!this.clientId && !!this.clientSecret) || this.dev; }
 
-  redirectUri(base) { return String(base || this.baseUrl).replace(/\/+$/, '') + GH_REDIRECT_PATH; }
+  redirectUri(base) { return normBaseUrl(base || this.baseUrl) + GH_REDIRECT_PATH; }
 
   startUrl(key, base) {
     const state = signState(this.secret, key);
@@ -324,7 +340,7 @@ class CpOAuth {
     const o = opts || {};
     this.clientId = o.clientId || '';
     this.clientSecret = o.clientSecret || '';
-    this.baseUrl = String(o.baseUrl || '').replace(/\/+$/, '');
+    this.baseUrl = normBaseUrl(o.baseUrl);
     // scope 可配（config.json 的 cp.scope）：默认 'openid profile'
     this.scope = String(o.scope || '').trim() || CP_SCOPE;
     this.dev = !!o.dev;
@@ -335,7 +351,7 @@ class CpOAuth {
   // 没有 clientId 就没法用（client_secret 允许为空：CP 支持 public client + PKCE）
   get enabled() { return !!this.clientId || this.dev; }
 
-  redirectUri(base) { return String(base || this.baseUrl).replace(/\/+$/, '') + CP_REDIRECT_PATH; }
+  redirectUri(base) { return normBaseUrl(base || this.baseUrl) + CP_REDIRECT_PATH; }
 
   startUrl(key, base) {
     const pk = newPkce();

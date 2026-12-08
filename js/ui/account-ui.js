@@ -79,10 +79,13 @@ const AccountUI = {
       // 身份一变就重新问一次"该不该取名"：绑定是整页跳转回来的，
       // 回来后第一次 /api/auth 就带着 links，这一行就是把官方取名画面弹出来的地方。
       if (typeof NameScreen !== 'undefined') NameScreen.check(Account.me);
+      // 两个账户撞了同一个第三方身份：弹合并窗口让玩家选留哪个（见 ui/merge-modal.js）
+      if (typeof MergeModal !== 'undefined') MergeModal.check();
       if (!this.refs.win.classList.contains('hidden')) this._render();
     });
     this._render();
     if (typeof NameScreen !== 'undefined') NameScreen.check(Account.me);
+    if (typeof MergeModal !== 'undefined') MergeModal.check();
   },
 
   toggle() {
@@ -111,6 +114,18 @@ const AccountUI = {
     const admin = Account.isAdmin();
     const r = this.refs;
 
+    // 【取名进行中】整窗只报状态：身份卡、改名框、绑定按钮、登出、分栏全部不摆。
+    // 这一屏唯一还剩的事就是在上面的取名框里取个名字，多摆任何一个可点的东西
+    // 都会让玩家在两条流程之间乱点（改到一半的名字、绑定到一半的账号）。
+    // 取名完成后 Account.onChange 会再触发一次 _render，内容自然恢复。
+    if (this._pendingName()) {
+      r.tabAdmin.classList.add('hidden');
+      r.tabs.classList.add('hidden');
+      r.admin.innerHTML = '';
+      this._renderPending();
+      return;
+    }
+
     // 官方口径：只有一栏「账户」（游客 / 已绑定都在这），管理员多出「数据库」。
     r.tabAdmin.classList.toggle('hidden', !admin);
     const shown = [r.tabAccount, r.tabAdmin].filter((t) => !t.classList.contains('hidden'));
@@ -127,6 +142,32 @@ const AccountUI = {
     }
   },
 
+  // 绑定完成了但名字还没取（NameScreen 那一屏还挂着）：账户处于 Pending。
+  _pendingName() {
+    return (typeof NameScreen !== 'undefined' && NameScreen.needsName)
+      ? NameScreen.needsName(Account.me) : false;
+  },
+
+  // Pending 的整窗内容：只有一行标题 + 一句说明，没有任何按钮。
+  _renderPending() {
+    const box = this.refs.account;
+    box.textContent = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'acc-pending-full';
+    const spin = document.createElement('div');
+    spin.className = 'acc-pending-spin';
+    const t = document.createElement('div');
+    t.className = 'acc-pending-full-t';
+    t.textContent = I18N.t('UI/Account/Pending/Title');
+    const d = document.createElement('div');
+    d.className = 'acc-pending-full-d';
+    d.textContent = I18N.t('UI/Account/Pending/Note');
+    wrap.appendChild(spin);
+    wrap.appendChild(t);
+    wrap.appendChild(d);
+    box.appendChild(wrap);
+  },
+
   // 账户面板（游客与已绑定共用）：身份卡 + 改名 + 第三方账号绑定。
   // 官方口径：不登录也能玩，存档跟着这台浏览器；想要跨设备才去绑一个第三方账号。
   _renderAccount() {
@@ -140,11 +181,7 @@ const AccountUI = {
     const cp = links.find((l) => l && l.provider === 'cpoauth') || null;
     // 任意一个 provider 绑上就算"正式账户"（名字才会定死、才有跨设备存档）
     const bound = !!(ms || gh || cp);
-    // 绑定完成了但名字还没取（NameScreen 那一屏还挂着）：账户处于 Pending。
-    // 这时候不能摆改名框 / 绑定按钮 —— 顺序会乱（改名接口会先拒 name_guest_locked 之类），
-    // 玩家也看不懂"为什么所有按钮都点不动"。只显示一行"正在完成"。
-    const pending = (typeof NameScreen !== 'undefined' && NameScreen.needsName)
-      ? NameScreen.needsName(me) : false;
+    // Pending（绑定完成、名字还没取）在 _render() 里就被拦下来了，根本不会走到这里。
 
     // ---- 身份卡：绑定了就是绑定信息，没绑定就是游客 ----
     const card = document.createElement('div');
@@ -184,24 +221,6 @@ const AccountUI = {
       ? I18N.tf('UI/Account/Bound/Note', { 0: ids.join(' · ') })
       : I18N.t('UI/Account/Guest/Note');
     box.appendChild(note);
-
-    // ---- Pending：绑定完成、但还没取正式名字 ----
-    // 这一屏的"唯一剩余步骤"就是取名（NameScreen 已经整屏盖在上面了）。
-    // 账户窗口这时只报状态、不给任何可点的动作，避免玩家在两条流程之间来回踩。
-    if (pending) {
-      const pend = document.createElement('div');
-      pend.className = 'acc-recover acc-pending';
-      const pt = document.createElement('div');
-      pt.className = 'acc-recover-t';
-      pt.textContent = I18N.t('UI/Account/Pending/Title');
-      const pd = document.createElement('div');
-      pd.className = 'acc-recover-d';
-      pd.textContent = I18N.t('UI/Account/Pending/Note');
-      pend.appendChild(pt);
-      pend.appendChild(pd);
-      box.appendChild(pend);
-      return;                    // 改名 / 绑定 / 登出 全部先不摆
-    }
 
     // ---- 改名（官方口径：随时能改，不唯一） ----
     box.appendChild(this._renameBlock());

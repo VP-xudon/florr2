@@ -1230,6 +1230,15 @@ const MOB_TRAITS = {
   queen_ant: {
     speed: 'player',
     sizeTier: -1,
+    // 【每个生成区同时只能有 1 只】—— 蚁后是"该区的唯一霸主"，不是按权重刷的普通怪。
+    // 语义（用户口径，引擎按此实现）：
+    //   · 观测标的是【生物】而不是区域：蚁后游荡出生成区之后仍然算那个区的那一只，
+    //     不会因为它跑出去了就又刷一只新的；
+    //   · 只有那一只死了，该区才会再生成一只。
+    // 与"权重"是两个独立维度：权重管"这个区一次生成抽到谁"，uniquePerZone 管
+    // "这个区能不能再有一只同种"。以后 fire_ant_queen / termite_overmind 实装时
+    // 同样要加这一行（它们在地图里也是 1 个区 1 只的写法）。
+    uniquePerZone: true,
     // 体型对齐：以【头部第一节圆】为标准，和兵蚁同级头一样大。
     // 素材里 蚁后头径 40.83 / viewBox 84.361 = 0.4840，兵蚁头径 29.17 / 44.027 = 0.6626，
     // 所以等比放大 0.6626 / 0.4840 ≈ 1.369（否则整只蚁后看起来比兵蚁还小）。
@@ -1428,6 +1437,9 @@ function buildMobTypes() {
       passWith: mt.passWith || null,      // 可穿透的物种 slug（蚁穴：蚂蚁家族可在其上行走）
       hole: mt.hole || null,              // 蚁穴产卵参数：{ step, queenAt, init, pool }
       spawnMin: mt.spawnMin || 0,         // 结构型生成物：生成区里列出它时至少保底几只
+      // 每区唯一：同一生成区同时最多 1 只（蚁后）。生成逻辑按生物归属判定，
+      // 游荡出区仍算该区的（见 net/spawn.js 的 _zoneUniqueCapped）。
+      uniquePerZone: !!mt.uniquePerZone,
       follow: mt.follow || null,          // 跟随型（召唤物）：{ start, stop } 两个迟滞阀值
       gait: !!mt.gait,                    // 有换帧步态（蜘蛛：八条腿摆动）
       immuneStatus: mt.immuneStatus || null,   // 状态免疫（{ web: true } = 不受蛛网减速）
@@ -2174,11 +2186,12 @@ const SPAWN_WEIGHT_SCALE = {
 };
 
 // 按地图的【存活上限】：某些区里蚁后是唯一【已实装】的物种（worm 还没做），
-// 轮盘退化成 100% 蚁后 —— 这时"权重 ×0.1"根本不起作用（只有一个候选，缩多少都还是它），
-// 只能靠硬上限来压。上限按"这张图上这个物种总共允许多少只"算。
-const SPAWN_ALIVE_CAP = {
-  ant_hill: { queen_ant: 4 }
-};
+// 轮盘退化成 100% 蚁后 —— 这时"权重 ×0.1"根本不起作用（只有一个候选，缩多少都还是它）。
+// 上限按"这张图上这个物种总共允许多少只"算。
+// 【蚁后已改为"每区 1 只"】（见 MOB_TRAITS.queen_ant.uniquePerZone）：
+// 那是正确机制，全图总数 = 写了它的区数（ant_hill 16 个），不再用这张表压。
+// 这张表保留给"某张图上某个物种总数就是不能太多"的其它情况。
+const SPAWN_ALIVE_CAP = {};
 
 // 把全图附加权重并进某个区的物种表（已有该物种就加权重，没有就追加一条）。
 function applySpawnBonus(list, mapName) {

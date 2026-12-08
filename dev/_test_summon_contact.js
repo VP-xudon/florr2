@@ -72,7 +72,7 @@ const flatMap = {
 };
 srv.map = flatMap;
 const fakeP = {
-  x: 0, y: -3000, r: 16, dead: false, stealth: false, faction: 'player',
+  x: 0, y: -3000, r: 16, dead: false, stealth: false, faction: 0,
   petals: [], armor: 0, bodyDmg: 0, burrowT: 1e9, hp: 100, maxHp: 100, hurt: () => true, xp: 0, level: 1,
 };
 srv.sessions.set('s1', { id: 's1', player: fakeP, viewR: 900 });

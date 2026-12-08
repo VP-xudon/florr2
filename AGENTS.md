@@ -81,6 +81,9 @@ python -m http.server 8000
   **三个 provider 的回调地址都必须在各自后台登记死**，且与本服务拼出来的 `redirect_uri` 逐字节一致：
   `<站点根>/api/ms/callback`、`<站点根>/api/auth/callback/github`、`<站点根>/api/auth/callback/cpoauth`
   （站点根取 `config.json` 里该 provider 的 `publicUrl`，没配才退回按 Host 头拼 —— 反代后面经常是错的）。
+  `publicUrl` 必须是带协议的完整根地址（线上 `https://域名`）；漏写协议时 `server/oauth.js` 的
+  `normBaseUrl()` 会兜底补全（本机地址补 `http://`，其余补 `https://`），但 `redirect_uri` 要逐字节
+  对齐后台登记值，正写法还是自己写全。
   `python dev/_test_cpoauth.js` 可离线+联网核验 CP 的端点、PKCE 长度与参数拼装。
   每天北京时间 02:30 `VACUUM INTO` 备份后自重启
   （进程管理器下自动关闭自重启）。数据文件与备份在 `data/`（`.gitignore` 已排除）。

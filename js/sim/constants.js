@@ -1,6 +1,29 @@
 // sim/constants.js — 模拟层常量与纯规则（无 DOM，可在 Node 加载）
 'use strict';
 
+// ---------------- 阵营（faction）----------------
+// 一个数字，实体上的 `e.faction`。规则只有一条：【同阵营互不影响，不同阵营才结算】。
+// 伤害（_hitMob / p.hurt）、仇恨（Mob.noteThreat）、选目标（Mob._pickTarget）、
+// 花瓣与召唤物的接触结算全部按它判定，没有第二套。
+//   · 0 = 玩家侧：花朵本体、花瓣、召唤物（Ant Egg 孵出来的那些）
+//   · 1 = 野生：地图生成表刷出来的普通生物，以及它们自己的附属实体（尾针、花粉…）
+//   · 2+ = 生成区 `team` 属性指定的阵营（garden 的 mobs2 机械区 = 2）
+// 阵营 > 1 的生物【既打玩家也打野生生物】，所以以后机械区实装后会和普通生物内讧。
+// 数值可以随便加，只要求"同一个数字 = 同一伙"。
+const FACTION = { PLAYER: 0, WILD: 1 };
+
+// 实体所属阵营（没写 = 野生）。任何读阵营的地方都走这个函数，
+// 不要各自写 `e.faction || 1` —— 那样 0（玩家侧）会被当成假值吞掉。
+function factionOf(e) {
+  const f = (e && e.faction != null) ? e.faction : FACTION.WILD;
+  return (typeof f === 'number' && isFinite(f)) ? f : FACTION.WILD;
+}
+
+// 是不是一伙的（同阵营不结算伤害、不记仇恨、不选为目标）
+function sameFaction(a, b) {
+  return factionOf(a) === factionOf(b);
+}
+
 const SPEED_SCALE = 5;
 
 // 玩家基础最大移速（生物仇恨追击速度以此为基准）
