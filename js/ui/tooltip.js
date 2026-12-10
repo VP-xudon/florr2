@@ -296,10 +296,12 @@ Object.assign(UI, {
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        // 面板：半透明【纯正黑】底（0.5）+ 斜向柔和高光；无描边
+        // 面板：纯正黑底（0.88）+ 极淡高光；无描边。
+        // 【0.5 太透】死亡界面 / 底部提示这类亮字会从框里透出来（视觉串味），
+        // 提到 0.88 之后既还看得出是覆盖层，又不会被底层文字干扰。
         ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18 * S; ctx.shadowOffsetY = 6 * S;
         roundRectPath(ctx, x, y, W, H, pad);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillStyle = 'rgba(0,0,0,0.88)';
         ctx.fill();
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
         ctx.save();

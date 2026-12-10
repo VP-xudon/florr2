@@ -43,6 +43,7 @@ const DebugScreen = {
       <div class="f3-col">
         <div class="f3-head">${I18N.t('F3/Engine')}</div>
         ${row('mobs', I18N.t('F3/Mobs'))}
+        ${row('mobsAll', I18N.t('F3/MobsAll'))}
         ${row('visible', I18N.t('F3/Visible'))}
         ${row('asleep', I18N.t('F3/Asleep'))}
         ${row('drops', I18N.t('F3/Drops'))}
@@ -122,9 +123,10 @@ const DebugScreen = {
       this._set('inv', inv > 0 ? inv.toFixed(1) + ' s' : '—');
     }
 
-    // 生物总数 = 近处视图 + 远端点（远端个体客户端不建视图，只留坐标给小地图）
+    // 服务端不再下发远处坐标：mobs = 客户端真正建了视图的个体，mobsAll = 全图总数。
     const farN = g._farN || 0;
-    this._set('mobs', String(g._mobTotal || (g.mobs.length + farN)));
+    this._set('mobs', String(g.mobs.length + farN));
+    this._set('mobsAll', String(g._mobTotal || (g.mobs.length + farN)));
     this._set('visible', String((g._visibleMobs || []).length));
     let asleep = 0;
     // 与服务端同一个口径：R = 客户端可视半径 + MOB_ACTIVE_PAD（下限 MOB_ACTIVE_MIN）。

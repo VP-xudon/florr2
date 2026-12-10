@@ -1016,7 +1016,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #f3 {
   position: fixed; left: 0; top: 0; z-index: 80;
   display: flex; align-items: flex-start; gap: 26px;
-  padding: 10px 14px; pointer-events: none;
+  /* 【上内边距 128px】左上角还有 HUD：齿轮/画笔/退出按钮（y 0~56）和玩家名牌（y 58~124）。
+     以前从 top:0 起排，FPS/Update/Render 这几行被按钮和名牌压住，数字从名牌底下透出来。 */
+  padding: 128px 14px 10px; pointer-events: none;
   font-family: 'Consolas', 'DejaVu Sans Mono', monospace;
   font-size: 12px; line-height: 1.55; color: #eaf7e4;
   text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
@@ -1042,7 +1044,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
   color: #9fe870; font-size: 11px;
 }
 @media (max-width: 760px) {
-  #f3 { font-size: 11px; gap: 12px; flex-wrap: wrap; }
+  #f3 { font-size: 11px; gap: 12px; flex-wrap: wrap; padding-top: 108px; }
   #f3 .f3-col { min-width: 44vw; }
 }
 /* ============================================================================
@@ -1065,7 +1067,11 @@ body.touch-ui .chat-float { max-width: 46vw; }
    却从屏幕底部往上冒（用户看到的就是这个）。 */
 #account.window.hidden { transform: translateX(-18px); opacity: 0; }
 #account .set-tab.on { background: #fefefe; color: #8F3A3A; }
-#account .win-body { display: flex; flex-direction: column; gap: 8px; }
+/* 高度自适应：内容少（例如刚绑定、还没有任何按钮）时窗口就短，不留空白 */
+#account { height: auto; }
+#account .win-body { display: flex; flex-direction: column; gap: 8px; flex: 0 1 auto; }
+/* 空的提示行不占位：以前 .acc-msg 留着一整行高度，看起来像底部空了一块 */
+.acc-msg:empty { display: none; }
 
 /* 已登录身份卡 */
 .acc-card {

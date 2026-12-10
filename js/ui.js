@@ -491,7 +491,10 @@ const UI = {
         onOpen: () => { if (this._invDirty || !this._invBuilt) this.renderInventory(); }
       },
       craft: { el: () => this.refs.craft, onOpen: () => this.renderCraft() },
-      dex: { el: () => this.refs.dex },
+      // 图鉴内容是按需渲染的：只有走 toggleDex 才会调 renderDex，
+      // 别的路径（调试/脚本/以后的新调用方）setWindow('dex', true) 会得到一个空窗口。
+      // 登记 onOpen 之后，任何打开方式都能正确出内容。
+      dex: { el: () => this.refs.dex, onOpen: () => { const g = window.__game; if (g && this.renderDex) this.renderDex(g); } },
       settings: { el: () => this.refs.settings }
     };
     return this._windows;
