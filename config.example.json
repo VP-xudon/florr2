@@ -32,5 +32,14 @@
     "scope": ""
   },
   "adminIds": [],
-  "trustProxy": false
+  "trustProxy": false,
+  "rate": {
+    "_note": "限流参数，全部可省略（省略项用代码默认值）。反代 / NAT / 宿舍网共用出口 IP 时按需放宽。",
+    "apiPerWindow": 90,
+    "windowMinutes": 5,
+    "newGuestPerHour": 20,
+    "maxConnPerIp": 4,
+    "wsBurst": 240,
+    "wsPerSec": 120
+  }
 }

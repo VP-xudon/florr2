@@ -89,7 +89,7 @@ _ambientLuck(x, y) {
   let luck = LUCK_BASE;
   for (const s of this.sessions.values()) {
     const p = s.player;
-    if (!p || p.dead) continue;
+    if (!p || p.dead || s.detachedAt) continue;
     const dx = x - p.x, dy = y - p.y;
     if (dx * dx + dy * dy <= CLOVER_LUCK_R * CLOVER_LUCK_R) luck += this._playerLuck(p);
   }
@@ -429,7 +429,7 @@ _pushPlayerOutOfChains() {
   if (!src) return;
   for (const sess of this.sessions.values()) {
     const p = sess.player;
-    if (!p || p.dead) continue;
+    if (!p || p.dead || sess.detachedAt) continue;
     // 遁地（Shovel）：玩家没有碰撞箱，链体直接从"地下"扫过去
     if (p.burrowT > 0) continue;
     const pr = p.r || 0;

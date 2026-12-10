@@ -34,6 +34,19 @@ const RATE = {
 let TRUST_PROXY = false;
 function setTrustProxy(v) { TRUST_PROXY = !!v; }
 
+// 限流参数可被 config.json 的 rate 覆盖（见 server/config.js）。
+// 只覆盖传进来的键，其余保持默认 —— 少写一项不该把别的项清成 0。
+function setRateConfig(cfg) {
+  const o = cfg || {};
+  const px = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0) ? v : null;
+  const win = px(o.windowMinutes);
+  if (win) RATE.windowMs = Math.round(win * 60 * 1000);
+  const auth = px(o.apiPerWindow);
+  if (auth) RATE.maxAuth = Math.floor(auth);
+  const guest = px(o.newGuestPerHour);
+  if (guest) RATE.maxNewGuestPerHour = Math.floor(guest);
+}
+
 const KEY_RE = /^[A-Za-z0-9_-]{16,200}$/;
 const MAX_BODY = 8 * 1024;
 
@@ -1002,4 +1015,4 @@ class AccountApi {
   }
 }
 
-module.exports = { AccountApi, KEY_RE, ipOf, normIp, setTrustProxy, isTrustProxy: () => TRUST_PROXY };
+module.exports = { AccountApi, KEY_RE, ipOf, normIp, setTrustProxy, setRateConfig, RATE, isTrustProxy: () => TRUST_PROXY };

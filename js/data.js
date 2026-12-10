@@ -1183,7 +1183,9 @@ const MOB_TRAITS = {
   // Bumble Bee：被动（永不记仇恨）、S 形游荡【没有停顿】、游荡速度 = 1.5× 玩家移速，
   // 并且每 0.6s 在尾部生出一颗同等级的 Pollen（数值与卡面召唤的完全一致）。
   bumble_bee: {
-    sPath: true, sizeScale: 1.395 * 0.9, wanderSpeedK: 1.5,
+    sPath: true, sizeScale: 1.395 * 0.9,
+    // 游荡速度倍率（× 玩家默认最高移速）：1.5 × 0.7，S 形摆动已经够快，直线上再收一档
+    wanderSpeedK: 1.05,
     pollenEvery: 0.6
   },
   // Pollen（Bumble Bee 尾部产出的那个生物实体，见下面的 POLLEN_SHOT_TYPE）。

@@ -255,6 +255,9 @@ requestRespawn(sessId) {
   const sess = this.session(sessId);
   const p = sess && sess.player;
   if (!p) return null;
+  // 【只有死了才能复活】：不校验的话，改过的客户端随时发一条 respawn 就能
+  // 满血 + 出生无敌 + 传送到复活点，还能无限刷（顺带把复活点往前推）。
+  if (!p.dead) return null;
   const pos = this._respawnPos(sess);
   // 统一重置：与客户端 Game.respawn 调用同一个方法，字段清单只有一份
   p.resetForSpawn(pos);

@@ -54,6 +54,11 @@ const BossBar = {
     const list = [];
     for (const m of g.mobs) {
       if (!m || m.dead || m.gone) continue;
+      // 顶部 Boss 条只收【真正的 Boss】：
+      //  · hiddenHpBar = 该实体压根不显示血条（Pollen 这类；见 Mob.hiddenHpBar）
+      //  · isSummon    = 玩家的召唤物（Ant Egg / 蚁后孵化），它不是世界的 Boss
+      // 少了这两条，super 熊蜂的花粉和召唤物都会挤进 Boss 条。
+      if (m.hiddenHpBar || m.isSummon) continue;
       // 稀有度优先级只在【距离完全相同】时才用；这里内联判断，避免每帧对大量视图做函数调用。
       const rank = (m.rarity === 'eternal') ? 0 : (m.rarity === 'super' ? 1 : -1);
       if (rank < 0) continue;

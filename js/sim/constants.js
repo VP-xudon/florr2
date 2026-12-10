@@ -39,6 +39,13 @@ const SPIDER_WANDER_K = 0.90;
 // Bumble Bee（被动）：S 形游荡、没有停顿；游荡速度 = 1.5× 玩家默认最高移速
 const BUMBLE_SPEED_K = 1.05;   // 1.5 × 0.7
 const BUMBLE_POLLEN_EVERY = 0.6;      // 每 0.6s 在尾部生一颗 Pollen
+// 召唤物的统一体型稀有度：所有召唤物都按【epic 生物大小】画，与蛋/卡的稀有度无关。
+// 以前是按卡的稀有度取 MOB_DIAM：低稀有度的蛋召出比花还小的蚂蚁、高稀有度又大得离谱。
+const SUMMON_SIZE_RARITY = 'epic';
+// 全场 Pollen 上限（颗）。Pollen 是完整 Mob（有自己的目标筛选、快照、绘制），
+// 没有上限时一波熊蜂能把同屏实体数翻几倍 —— 这是蜜蜂类掉帧的主要来源。
+// 到上限后熊蜂继续飞，只是不再产新的；旧的到寿命（或被打掉）就腾出名额。
+const POLLEN_MAX = 48;
 // Hornet：完全转向后停住、把尾部实体尾针稳稳对准玩家的时间（秒）
 const HORNET_AIM_HOLD = 0.3;
 // Hornet 射击距离系数

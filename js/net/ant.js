@@ -56,8 +56,11 @@ _hatchQueenEgg(egg) {
   egg.dead = true;
   EntityFX.despawn(egg);
   if (!type) return null;
-  const m = new Mob(type, egg.x, egg.y, egg.level || 1, egg.rarity);
+  // 蚁后的幼崽同样是召唤物：体型统一走 SUMMON_SIZE_RARITY（epic），与蚁卵稀有度无关
+  const type2 = Object.assign({}, type, { forceDiam: this._summonBodyDiam(type, 1) });
+  const m = new Mob(type2, egg.x, egg.y, egg.level || 1, egg.rarity);
   m.netId = this.nextEntityId();
+  m.noHpBar = true;                    // 召唤物不画名牌（与 _spawnSummon 同一口径）
   m._ensureShape();
   this._addEnt(m);
   if (owner) (owner.brood || (owner.brood = [])).push(m);

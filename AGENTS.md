@@ -1236,3 +1236,33 @@ EntityFX.hurt(ent, dur);
   那正是"卡片点进去直接消失、又退回背包"的成因。
 - `_craftLoad` 全程 async；每个 `await` 之后要复查 `st.state === 'anim'` 再继续写状态。
 - 服务端 `craft` 只消费 `sess.pendingCraft`，剩余 1~4 张留在装载槽（`pendingCraft.n = left`）。
+
+## 2026-12 一批线上 bug 的修复口径（改这几处前先读）
+
+- **掉线 = 从别人视野里立刻消失**：`sess.detachedAt` 是唯一判据。快照（`snapshot._snapOtherPlayers` /
+  `_summonNear`）、主模拟循环（`sys.js` 的 `sysPlayer`）、AI 选目标、推挤、蜡块分离、蛛网减速、
+  战斗结算、环境幸运、链体推玩家 —— 这些"遍历 `sessions`"的地方**都要 `if (s.detachedAt) continue;`**。
+  掉线宽限期（`DETACH_GRACE_TICKS` = 30s）只为"本人重连不丢进度"，不是让别人盯着尸体看 30 秒。
+  主动退出（左上角 ×）走 `{t:'leave'}` -> `removeSession`，立即销毁。
+- **复活必须已死**：`requestRespawn` 里 `if (!p.dead) return null;`。删掉它，改过的客户端随时能
+  满血 + 无敌 + 传送回复活点（还能无限刷、顺带把复活点往前推）。
+- **投射物 vs 落位实体**：花瓣侧的接触半径一律走 `LocalServer._petalContactR(b)`（`b.cr || PETAL_R`），
+  不再用常量 `PETAL_R = 32`；有 `shapePoly` 的（Wax）再按多边形复核一次。常量口径就是
+  "比 32 大的蜡块被尾针/绒球从中间穿过去"的成因。
+- **召唤物不画名牌**：`_spawnSummon` / `_hatchQueenEgg` 都置 `mob.noHpBar = true`，
+  `Mob.hiddenHpBar` = `type.hideHpBar || this.noHpBar`（`permanentHpBar` 那个死字段已删）。
+  顶部 Boss 条（`js/ui/bossbar.js`）也过滤 `hiddenHpBar` 与 `isSummon` —— 否则 super 熊蜂的
+  Pollen、玩家的召唤物都会挤进 Boss 条。
+- **召唤物统一体型**：直径按 `SUMMON_SIZE_RARITY`（`'epic'`）算，与蛋/卡的稀有度无关
+  （`LocalServer._summonBodyDiam(type, k)`，`forceDiam` 原样采用不取整）。
+- **Pollen 有全场上限**：`POLLEN_MAX`（48 颗）。Pollen 是完整 Mob（自己的目标筛选 / 快照 / 绘制），
+  没有上限时一波熊蜂能把同屏实体数翻几倍 —— 蜜蜂类掉帧的主因。`_bumbleTick` 每 tick 现数活着的颗数。
+- **熊蜂速度只认数据**：`MOB_TRAITS.bumble_bee.wanderSpeedK`（1.05 = 1.5 × 0.7），
+  `Mob.wanderSpeedK` 由构造函数从数据表读出；撞墙只有一份实现（通用管线写 `ai.blockedT`，
+  熊蜂自己的 `notifyMoved` 已删）。
+- **管理员不再默认开调试模式**：调试模式 = 背包全卡 ∞ + 装备不扣料；管理员要那份能力就自己在
+  设置里勾 Debug。发卡走管理面板 / `/give`。
+- **限流可配置**：`config.json` 的 `rate`（`apiPerWindow` / `windowMinutes` / `newGuestPerHour` /
+  `maxConnPerIp` / `wsBurst` / `wsPerSec`），`server/config.js` 只认这几个键，
+  `server/api.js` 的 `setRateConfig` + `server.js` 的 `applyRateConfig` 各自应用。
+  反代后面默认 `trustProxy=false`，全服共用一个出口 IP —— 那才是"限流太难受"的真凶。

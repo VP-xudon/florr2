@@ -82,6 +82,7 @@ function loadConfig(opts) {
     cp: { clientId: '', clientSecret: '', publicUrl: '', scope: '' },
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
+    rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
   };
 
   let raw = null;
@@ -131,6 +132,23 @@ function loadConfig(opts) {
   out.adminIds = pickIds(cfg.adminIds != null ? cfg.adminIds
     : (ms.adminIds != null ? ms.adminIds : cfg.admins));
   if (typeof cfg.trustProxy === 'boolean') out.trustProxy = cfg.trustProxy;
+  // ---- 限流（rate）----
+  // 以前这些数字全是硬编码（每 IP 90 次/5 分钟、20 个新游客/小时、每 IP 4 条 WS…）。
+  // 部署在反代 / NAT / 宿舍网后面时全服共用一个出口 IP，那套默认值就太紧，
+  // 而服务器没法改代码 —— 所以放进配置。只认下面这几个键，写错的键直接忽略。
+  const rate = (cfg.rate && typeof cfg.rate === 'object') ? cfg.rate : null;
+  if (rate) {
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0) ? v : null;
+    const keys = {
+      apiPerWindow: num(rate.apiPerWindow),          // 每 IP 每窗口 /api/* 次数
+      windowMinutes: num(rate.windowMinutes),        // 窗口长度（分钟）
+      newGuestPerHour: num(rate.newGuestPerHour),    // 每 IP 每小时新游客上限
+      maxConnPerIp: num(rate.maxConnPerIp),          // 每 IP 同时存在的 WS 连接数
+      wsBurst: num(rate.wsBurst),                    // 单连接令牌桶容量（突发）
+      wsPerSec: num(rate.wsPerSec),                  // 单连接每秒回填条数
+    };
+    for (const k of Object.keys(keys)) if (keys[k] != null) out.rate[k] = keys[k];
+  }
   // 只认已知字段：多写的键忽略（防止拼错字段名却以为生效了）
   return out;
 }

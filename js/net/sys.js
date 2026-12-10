@@ -32,6 +32,9 @@ sysPlayer(dt) {
     for (const sess of this.sessions.values()) {
       const p = sess.player;
       if (!p) continue;
+      // 掉线中的会话（等重连宽限期内）在世界上【不存在】：不推进位置、不跑花瓣、不解锁检查点。
+      // 只有 detachedAt 为 0（真正在线）的会话才参与模拟。
+      if (sess.detachedAt) continue;
       p.mode = (sess.input && sess.input.mode) || 'normal';
       const dx = (sess.input && sess.input.dx) || 0;
       const dy = (sess.input && sess.input.dy) || 0;
@@ -99,7 +102,7 @@ _nearestPlayer(m) {
   let best = null, bestD = Infinity;
   for (const s of this.sessions.values()) {
     const p = s.player;
-    if (!p || p.dead) continue;
+    if (!p || p.dead || s.detachedAt) continue;   // 掉线中的人不会被追
     const d = dist2(m.x, m.y, p.x, p.y);
     if (d < bestD) { bestD = d; best = p; }
   }
@@ -218,7 +221,8 @@ sysPush(dt) {
   const alive = [];
   for (const s of this.sessions.values()) {
     const p = s.player;
-    if (p && !p.dead) alive.push(p);
+    // 掉线中的人不参与推挤（别人也推不到一具看不见的身体）
+    if (p && !p.dead && !s.detachedAt) alive.push(p);
   }
   const awake = this._awake || this.ents;
   // 【每步一次：醒着个体的几何外接半径】
@@ -322,6 +326,7 @@ sysPush(dt) {
   for (const sessP of this.sessions.values()) {
     const p = sessP.player;
     if (!p || p.dead || !p.petals) continue;
+    if (sessP.detachedAt) continue;          // 掉线中的花朵：蜡块先冻结，重连后继续
     const waxes = p.petals.filter((w) => w && !w.dead && w.shape);
     const map = this.map;
     for (const w of waxes) {
@@ -405,6 +410,14 @@ _bumbleTick(dt) {
   const pollen = (typeof PETAL_TYPES !== 'undefined')
     ? petalTypeOf('pollen') : null;
   if (!pollen || !pollen.svg) return;
+  // 先数一遍活着的 Pollen（只读属性的轻量遍历），到上限就停止产出。
+  // 用每 tick 现数而不是自增计数器：被打掉 / 被淘汰的个体不会让计数漂移。
+  const CAP = (typeof POLLEN_MAX === 'number') ? POLLEN_MAX : 48;
+  let pollenAlive = 0;
+  for (let i = 0; i < src.length; i++) {
+    const q = src[i];
+    if (q && q.pollenShot && !q.dead) pollenAlive++;
+  }
   for (const m of src) {
     // 已生成的 Pollen 是有寿命的（10s），否则一波怪能在地上堆几百颗
     if (m.pollenShot && !m.dead) {
@@ -416,6 +429,8 @@ _bumbleTick(dt) {
     m.pollenT = (m.pollenT || 0) + dt;
     if (m.pollenT < m.type.pollenEvery) continue;
     m.pollenT = 0;
+    if (pollenAlive >= CAP) continue;      // 已到全场上限：只飞不产
+    pollenAlive++;
     // 尾部位置：本体朝向的反方向
     const a = (m.facing || 0) + Math.PI;
     const off = (m.drawSize || 30) * 0.45;
@@ -492,7 +507,7 @@ _fieldTick(dt) {
   if (fieldsLen) {
     for (const sess of this.sessions.values()) {
       const p = sess.player;
-      if (!p || p.dead) continue;
+      if (!p || p.dead || sess.detachedAt) continue;
       for (let i = 0; i < fieldsLen; i++) {
         const w = fields.get(i);
         if (!w || w.exiting || w.owner !== 'mob') continue;  // 只处理敌方网
@@ -553,6 +568,16 @@ _mobHook(m, name) {
 // 从花瓣实体召唤内容物（Ant Egg -> Soldier Ant）。
 // 数值：同稀有度该物种 × summon.scale；大小（长度）同样 × scale。
 // 数值表缺失时返回 null（调用方退回普通重装填），绝不编造数值让怪 hp=0。
+// 召唤物的统一体型：直径 = 该物种在 SUMMON_SIZE_RARITY（epic）下的本体直径 × k。
+// 与蛋/卡的稀有度无关 —— 用户口径：所有召唤物一个大小。
+_summonBodyDiam(type, k) {
+  const rar = (typeof SUMMON_SIZE_RARITY === 'string') ? SUMMON_SIZE_RARITY : 'epic';
+  const tierK = type.sizeTier ? Math.pow(MOB_DIAM_STEP, type.sizeTier) : 1;
+  const body = Math.round(PLAYER_VISUAL_D * (MOB_DIAM[rar] || MOB_DIAM_BASE)
+    * mobScale(1) * (type.sizeScale || 1) * tierK);
+  return body * (k > 0 ? k : 1);
+},
+
 _spawnSummon(src, card, def, owner) {
   const type = MOB_TYPES.find((t) => t && t.slug === def.slug);
   if (!type) {
@@ -581,18 +606,16 @@ _spawnSummon(src, card, def, owner) {
     armor: (base.armor != null ? base.armor : (MOB_ARMOR[card.rarity] || 0)) * k,
     exp: 0
   });
-  // 尺寸：先按本体的公式算出【本体的整数直径】，再乘 k 得到浮点直径 ——
-  // 交给 Mob 的 forceDiam 原样采用（不再取整）。这样 召唤物直径 / 本体直径 严格 = k
+  // 尺寸：按【epic 生物大小】算出本体的整数直径，再乘 k 得到浮点直径 ——
+  // 交给 Mob 的 forceDiam 原样采用（不再取整），这样 召唤物直径 / epic 本体直径 严格 = k
   //（各自独立 round 的话 round(110×0.25)=28 会让比值变成 0.2545）。
-  const tierK = type.sizeTier ? Math.pow(MOB_DIAM_STEP, type.sizeTier) : 1;
-  const bodyDiam = Math.round(PLAYER_VISUAL_D * (MOB_DIAM[card.rarity] || MOB_DIAM_BASE)
-    * mobScale(1) * (type.sizeScale || 1) * tierK);
+  const bodyDiam = this._summonBodyDiam(type, k);
   const type2 = Object.assign({}, type, {
     rarityStats: Object.assign({}, type.rarityStats, { [card.rarity]: st }),
     // sizeScale 仍是 ×k（形态一致：体型倍率是"这个物种多大"的声明）；
     // forceDiam 覆盖最终直径，只用来消掉两次取整的量化误差。
     sizeScale: (type.sizeScale || 1) * k,
-    forceDiam: bodyDiam * k
+    forceDiam: bodyDiam
   });
   const mob = new Mob(type2, src.x, src.y, 1, card.rarity);
   mob.netId = this.nextEntityId();
@@ -600,9 +623,11 @@ _spawnSummon(src, card, def, owner) {
   mob.faction = FACTION.PLAYER;
   mob.isSummon = true;
   mob.summonFrom = { slotIndex: src.slotIndex, rarity: card.rarity, slug: card.type.slug };
-  // 血条永久显示 + 血条下方的 "Summon" 标签（Unusual 颜色、左对齐）
-  mob.permanentHpBar = true;
-  mob.hpBarTag = 'Summon';
+  // 召唤物【不画名牌】：官方的召唤物只有一朵花和这只虫子，没有名称 + 血条 + 稀有度
+  // 那一坨。以前这里给的是 permanentHpBar（一个从未被读取的死字段），于是每个召唤物
+  // 都顶着名牌，稀有度越高越显眼，屏幕上全是花里胡哨的条。
+  mob.noHpBar = true;
+  mob.hpBarTag = 'Summon';        // 快照仍下发该字段，将来要恢复名牌可以直接用
   // 跟随数据（属性，不是专属 AI）：follow 阀值来自 MOB_TRAITS，行为在通用 wander 里。
   mob.followEnt = owner || null;
   // 【碰撞与其它生物同一口径】：普通生物在第一次 update 里建轮廓（Mob._ensureShape），

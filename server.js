@@ -21,7 +21,7 @@ const vm = require('vm');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { AccountStore, chooseDbPath } = require('./server/db');
-const { AccountApi, ipOf, normIp, setTrustProxy } = require('./server/api');
+const { AccountApi, ipOf, normIp, setTrustProxy, setRateConfig } = require('./server/api');
 const { MicrosoftOAuth, GitHubOAuth, CpOAuth } = require('./server/oauth');
 const { loadConfig, createAdminIds } = require('./server/config');
 const geo = require('./server/geo');
@@ -33,7 +33,20 @@ const SNAP_DT = 1 / (25 / 2);  // 12.5Hz
 const TICK_MS = 16;
 const MAX_PLAYERS = 32;
 // 同一个 IP 最多几条 WS 连接（防一个脚本占满全服；NAT 后面的人共用额度但 4 条够用）
-const MAX_CONN_PER_IP = 4;
+// 与单连接令牌桶一起可由 config.json 的 rate 覆盖（见 applyRateConfig）。
+let MAX_CONN_PER_IP = 4;
+let WS_BURST = 240;      // 单连接令牌桶容量（突发）
+let WS_PER_SEC = 120;    // 单连接每秒回填条数
+
+// 把 config.json 的 rate 应用到本进程：HTTP 侧交给 AccountApi，WS 侧改本文件的三个上限。
+// 只覆盖写了的键，其余保持默认值。
+function applyRateConfig(rate) {
+  const o = rate || {};
+  if (typeof o.maxConnPerIp === 'number' && o.maxConnPerIp > 0) MAX_CONN_PER_IP = Math.floor(o.maxConnPerIp);
+  if (typeof o.wsBurst === 'number' && o.wsBurst > 0) WS_BURST = Math.floor(o.wsBurst);
+  if (typeof o.wsPerSec === 'number' && o.wsPerSec > 0) WS_PER_SEC = Math.floor(o.wsPerSec);
+  setRateConfig(o);
+}
 
 // ---------------- 命令行 ----------------
 // 配置文件（config.json）：微软登录的 client id / secret / 管理员名单都从这里读，
@@ -669,6 +682,9 @@ async function main() {
 // 只有明确开了 --trust-proxy 才读 x-forwarded-for；否则一律用 socket 地址。
 // --trust-proxy 一旦出现就是 true；没出现再看 config.json 的 trustProxy
 setTrustProxy(args.trustProxy || config.trustProxy === true);
+  // 限流参数（config.json 的 rate）：反代 / NAT 后面全服共用一个出口 IP 时，
+  // 默认的「每 IP 90 次/5 分钟」会被全服一起吃掉，这里允许部署方自己调。
+  applyRateConfig(config.rate);
   const { port, host } = args;
 
   // ---- 账户数据库：必须在加载世界之前打开（路径不对要立刻失败，而不是跑起来才炸）----
@@ -1031,10 +1047,10 @@ const api = new AccountApi({
     // 每连接令牌桶：120 条/秒，突发 240。正常客户端上限是输入 60/s + 少量请求，
     // 余量足够；超限的消息直接丢弃（不关连接，避免网络抖动误伤），
     // 连续超限 600 次才判定为洪水并断开。
-    let tokens = 240, tokenAt = Date.now(), spam = 0;
+    let tokens = WS_BURST, tokenAt = Date.now(), spam = 0;
     const allow = (cost) => {
       const now = Date.now();
-      tokens = Math.min(240, tokens + (now - tokenAt) / 1000 * 120);
+      tokens = Math.min(WS_BURST, tokens + (now - tokenAt) / 1000 * WS_PER_SEC);
       tokenAt = now;
       if (tokens < cost) { spam++; return false; }
       tokens -= cost;

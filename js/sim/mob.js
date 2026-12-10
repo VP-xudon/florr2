@@ -25,7 +25,7 @@ class Mob {
     // 血条下方的额外标签（召唤物 = 'Summon'；普通生物为 null）
     this.hpBarTag = null;
     // 永久显示血条（与普通生物一致的 classic 名牌；召唤物显式置 true）
-    this.permanentHpBar = false;
+    this.noHpBar = false;          // 实体级隐藏名牌（召唤物用）；类型级见 type.hideHpBar
     this.hpBarA = 0;                    // 'player' 模式的血条淡入淡出透明度
     // 各稀有度数值：有表就整表取用（hp/dmg），否则退回基础值
     const rs = type.rarityStats && type.rarityStats[this.rarity];
@@ -75,6 +75,10 @@ class Mob {
     this.wanderSpeed = this.obstacle ? 0
       : (ladybugWander * (type.wanderFactor || 1)) * MOB_WANDER_SCALE;
     this.speed = this.wanderSpeed;
+    // 物种自报的游荡速度倍率（× 玩家默认最高移速）：只有自己接管速度口径的 AI 会用
+    //（目前是熊蜂，见 ai.js 的 bumble_bee.init）。以前这个数据字段写在 data.js 里却
+    // 没人读，代码里另有一个硬编码常量，两边各写一份、还互相不一致。
+    this.wanderSpeedK = type.wanderSpeedK || 0;
     // 物种差异（蜈蚣的慢速游荡 + 高速追击、蜜蜂的 S 型摆头等）
     // 全部由各自的 AI 定义在 init(mob) 里声明，构造函数不再按物种写分支。
     // 这里只保留一个数据标记，方便调试屏幕识别多节生物。
@@ -472,7 +476,10 @@ class Mob {
       : Math.max(target, this.hpBarA - step);
   }
 
-  get hiddenHpBar() { return !!this.type.hideHpBar; }
+  // 名牌（名称 + 血条 + 稀有度）是否隐藏，两个来源：
+  //   · 类型级 type.hideHpBar：这个物种本来就不该有血条（Pollen 等）
+  //   · 实体级 noHpBar：这一次生成不带名牌（召唤物，见 _spawnSummon）
+  get hiddenHpBar() { return !!(this.type.hideHpBar || this.noHpBar); }
 
   // 阵营与目标：所有生物都按"非本方阵营"选目标，而不是一律盯着玩家。
   //   · faction = FACTION.WILD(1)（默认，普通生物）：目标 = 玩家 + 玩家阵营的召唤物，取更近的

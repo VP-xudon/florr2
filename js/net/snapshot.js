@@ -42,6 +42,7 @@ _isAwake(m) {
   for (const s of this.sessions.values()) {
     const p = s.player;
     if (!p) continue;
+    if (s.detachedAt) continue;          // 掉线中的人不再唤醒远处的生物
     const v = Number.isFinite(s.viewR) ? s.viewR : MOB_ACTIVE_R;
     const R = Math.max(MOB_ACTIVE_MIN, v + MOB_ACTIVE_PAD);
     const lim = R + chain;
@@ -172,6 +173,10 @@ _snapOtherPlayers(sess) {
   let n = 0;
   for (const s of this.sessions.values()) {
     if (s === sess) continue;
+    // 掉线中的会话【不下发】：点 ×（removeSession）和掉线／关标签页（detachSession）
+    // 都要让别人立刻看不见这朵花。掉线宽限期只为了让本人重连时不丢进度，
+    // 不是让别人盯着尸体看 30 秒。
+    if (s.detachedAt) continue;
     const p = s.player;
     if (!p) continue;
     const o = out[n] || (out[n] = {});

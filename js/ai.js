@@ -490,7 +490,10 @@ MobAI.register('queen_ant', {
 // ============================================================================
 MobAI.register('bumble_bee', {
   init(mob) {
-    mob.chaseSpeed = mob.wanderSpeed = BUMBLE_SPEED_K * PLAYER_BASE_SPEED;
+    // 速度只认数据表（MOB_TRAITS.bumble_bee.wanderSpeedK）；BUMBLE_SPEED_K 只是兜底，
+    // 两边以前各写一份，改一处不动另一处就会出现代码与数据对不上的怪速度。
+    const k = mob.wanderSpeedK || BUMBLE_SPEED_K;
+    mob.chaseSpeed = mob.wanderSpeed = k * PLAYER_BASE_SPEED;
     mob.speed = mob.wanderSpeed;
     mob.sPath = true;
     mob.sAmp = BEE_S_AMP;
@@ -515,16 +518,9 @@ MobAI.register('bumble_bee', {
     ai.dirX = Math.cos(a); ai.dirY = Math.sin(a);
     return { x: ai.dirX * mob.wanderSpeed, y: ai.dirY * mob.wanderSpeed };
   },
-  // 撞墙判定：想走却没走动 -> 累计；顶墙超过 0.35s 就【反向】离开（随机方向可能还撞同一面墙）。
-  notifyMoved(ai, d, mob, dt) {
-    const want = mob ? Math.hypot(mob.vx || 0, mob.vy || 0) : 0;
-    if (d < 0.6 && want > 4) ai.stuckT = (ai.stuckT || 0) + (dt || SNAP_DT);
-    else ai.stuckT = 0;
-    if ((ai.stuckT || 0) > 0.35) {
-      ai.stuckT = 0;
-      ai.dirA = wrapAngle((ai.dirA || 0) + Math.PI + rand(-0.6, 0.6));
-    }
-  },
+  // 【撞墙只有一份实现】：通用管线（Mob.update 3.3 + 减速瓦片 3.2）已经把
+  // 想走却没走动折算成 ai.blockedT，step() 据它反向。这里以前又写了一份
+  // stuckT + 换向，两套判据在同一帧里互相覆盖 -> 贴墙时方向被改两次、原地发抖。
   facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
 });
 

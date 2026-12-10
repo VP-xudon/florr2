@@ -507,7 +507,9 @@ class Game {
     const admin = (typeof Account === 'undefined') ? true : Account.isAdmin();
     // 管理员默认开调试模式；用户自己关过就尊重（Settings.has 区分"没设过"与"设成 false"）。
     // 非管理员一律关掉 —— 同一个浏览器之前开过，换了账户也不该继承。
-    if (admin && !Settings.has('debug')) Settings.set('debug', true);
+    // 【管理员不再默认开调试模式】：调试模式会把背包变成全卡 ∞、装备不扣料，
+    // 结果就是管理员一进游戏，背包里所有花瓣的所有稀有度全在。用户口径：
+    // 管理员也应该是正常一份背包（要发卡走管理面板 /give；要测试自己开设置）。
     window.__debug = admin ? !!Settings.get('debug') : false;
     if (typeof UI !== 'undefined' && UI.applyAccountPermissions) UI.applyAccountPermissions(admin);
     this._resizeSlots();

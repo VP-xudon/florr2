@@ -236,9 +236,19 @@ _flushDmg(m) {
 
 // 战斗结算：只负责"谁掉多少血/谁该被弹开"，并把结果写成事件交给客户端表现。
 // 反弹总量恒定，按稀有度查表分配；玩家份额由事件带回客户端，叠加到它的预测位置上。
+
+// 花瓣实体的【接触半径】：普通花瓣 = PETAL_R，落位型实体（Wax）有自己的一档
+// （b.cr 从 30 到 270，随稀有度涨）。投射物判定以前一律用常量 PETAL_R = 32，
+// 于是比 32 大的蜡块被尾针/绒球直接从中间穿过去（common 蜡块 30 只是看着像挡住了）。
+// 口径只有这一处，两种投射物（自由飞行 / 挂载尾针）都用它。
+_petalContactR(b) {
+  const r = (b && b.cr > 0) ? b.cr : PETAL_R;
+  return r > 0 ? r : PETAL_R;
+},
+
 _combatTick() {
   for (const sess of this.sessions.values()) {
-    if (sess.player) this._combatTickFor(sess.player);
+    if (sess.player && !sess.detachedAt) this._combatTickFor(sess.player);
   }
 },
 // 单个玩家的花瓣 / 花朵本体与世界的结算。_combatTick 对每个会话各跑一遍：
@@ -266,8 +276,13 @@ _combatTickFor(p) {
       // 【统一实体接口】没有血量的花瓣（Basil / Glass / Shovel）不参与任何实体结算：
       // 连"被尾针扫到"都不该发生 —— 它们本来就没有碰撞箱。
       if (!PetalFX.canBeHit(b)) continue;
-      const rr = PETAL_R + radius;
+      // 花瓣侧用【它自己的接触半径】：Wax 是 30~270 的六边形，不是固定的 32
+      const bR = this._petalContactR(b);
+      const rr = bR + radius;
       if (this._segNearDist(sx0, sy0, projectile.x, projectile.y, b.x, b.y) > rr) continue;
+      // 六边形蜡块再按真实形状确认一次（圆只是粗判，边缘差一格就不该算命中）
+      if (b.shapePoly && typeof polyVsCircle === 'function'
+        && !polyVsCircle(b.shapePoly, b.x, b.y, bR, projectile.x, projectile.y, radius)) continue;
       const stats = petalStatsFor(b.card.type, b.card.rarity);
       if (b.hp == null) { b.hp = b.maxHp = (stats.hp || 30); }
       const incoming = this._dmg(PetalFX.damageOf(b, owner, p, stats.dmg), projectile.armor || 0);
@@ -388,11 +403,13 @@ _combatTickFor(p) {
         // 【统一实体接口】没有血量的花瓣（Basil / Glass / Shovel）不参与任何实体结算
         if (!PetalFX.canBeHit(b)) continue;
         const dx = b.x - stinger.x, dy = b.y - stinger.y;
-        const rr = PETAL_R + radius;
+        // 花瓣侧同样用实体自己的接触半径（Wax 大块不再被尾针穿过）
+        const bR = this._petalContactR(b);
+        const rr = bR + radius;
         if (dx * dx + dy * dy > rr * rr * 4) continue;      // 粗判
         if (sPts && typeof polyVsCircle === 'function') {
           const h = polyVsCircle(sPts, stinger.x, stinger.y,
-            stinger.collSize || radius, b.x, b.y, PETAL_R);
+            stinger.collSize || radius, b.x, b.y, bR);
           if (!h) continue;
         } else if (dx * dx + dy * dy > rr * rr) continue;
         const stats = petalStatsFor(b.card.type, b.card.rarity);
