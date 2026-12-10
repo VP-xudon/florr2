@@ -1266,3 +1266,8 @@ EntityFX.hurt(ent, dur);
   `maxConnPerIp` / `wsBurst` / `wsPerSec`），`server/config.js` 只认这几个键，
   `server/api.js` 的 `setRateConfig` + `server.js` 的 `applyRateConfig` 各自应用。
   反代后面默认 `trustProxy=false`，全服共用一个出口 IP —— 那才是"限流太难受"的真凶。
+- **点击空白处关闭窗口**：`document` 捕获阶段监听 `pointerdown`，只有 `e.target` 是**游戏画布 `#game`**
+  或 `body/html` 时才关（`UI._closeWindowsByClick()` -> 对每个开着的窗口调 `setWindow(k, false)`）。
+  不用白名单反向排除：`#game` 在 `#ui` 之外（`refs` 那套 `$()` 是 `root.querySelector`，取不到它），
+  而 HUD / dock / 窗口全在 `#ui` 里 —— 判"点在画布上"永远只有空白处成立，且不会误关点按钮时自己的窗口。
+  用 `pointerdown` 而不是 `click`：与拖拽起手同一时机，拖卡出门不会先把窗口关掉。

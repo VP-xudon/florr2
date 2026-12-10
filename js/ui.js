@@ -457,7 +457,9 @@ const UI = {
     //   ① 指针按下 UI 元素后主动 blur（焦点不留在按钮上，不影响点击本身）；
     //   ② 万一焦点已在 UI 里（Tab 导航 / 浏览器行为），捕获阶段吞掉空格与回车，
     //      既不触发按钮的默认激活，也不让它冒泡给游戏。
-    const UI_ROOT_SEL = '#hud, .window, #quickbar, #touchLayer';
+    const UI_ROOT_SEL = '#ui, .window, #quickbar, #touchLayer';
+    // 注：#ui 就是全部 HUD / dock / 窗口的根（以前这里写 #hud，那个 id 早就不存在了，
+    // 于是「点了按钮再按空格」的焦点保护一直没生效）。
     document.addEventListener('pointerdown', (e) => {
       const t = e.target;
       const el = (t && t.closest) ? t.closest('button, .dockbtn, .set-check, .cardcell, .qslot') : null;
@@ -474,9 +476,42 @@ const UI = {
       e.stopPropagation();
       if (a.blur) a.blur();
     }, true);
+    // ---- 点击空白处关闭窗口 ----
+    // 官方口径：这些窗口都不是模态，点一下世界（游戏画布 / 页面留白）就收起来。
+    // 只有真正点在「空白」上才关：游戏画布本身或页面根节点。
+    // 其余一切（dock 按钮、窗口、快捷栏、HUD、聊天、小地图、调试屏、管理弹窗、死亡遮罩）一律不算 ——
+    // 用白名单反向排除会漏（#hud 早就改名成 #ui 了），而「点在画布 / body 上」这件事永远只有空白处成立。
+    // 不用 click 而用 pointerdown（捕获阶段）：与拖拽起手同一个时机，拖卡出门不会先关窗口。
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;                       // 只认左键 / 触摸
+      if (!this.isAnyWindowOpen || !this.isAnyWindowOpen()) return;
+      const t = e.target;
+      // 注意：#game 画布在 #ui 之外，refs 里那套 $() 是 root.querySelector，取不到它 ——
+      // 所以这里直接按 id 拿（缓存一次）。
+      const cv = this._gameCanvas();
+      if (t !== cv && t !== document.body && t !== document.documentElement) return;
+      this._closeWindowsByClick();
+    }, true);
     // 任何元素发生滚动（含背包窗口内容 .win-body）-> 悬浮栏立刻渐隐，
     // 绝不能跟着内容一起滑走（scroll 不冒泡，用捕获阶段监听）
     window.addEventListener('scroll', () => { if (this._tipOn) this._hideTip(); }, true);
+  },
+
+  // 游戏画布（世界本身）：在 #ui 之外，refs 那套 $() 取不到，单独按 id 缓存。
+  _gameCanvas() {
+    if (!this._gameCv) this._gameCv = document.getElementById('game');
+    return this._gameCv;
+  },
+
+  // 点空白处关闭所有窗口：走 setWindow(k, false)，与「玩家主动关窗口」完全同一条路
+  //（会清掉 _autoClosed 记忆、收起悬浮框），不另写一套隐藏逻辑。
+  _closeWindowsByClick() {
+    const t = this._windowTable();
+    for (const k in t) {
+      const w = t[k];
+      const el = w && w.el();
+      if (el && !el.classList.contains('hidden')) this.setWindow(k, false);
+    }
   },
 
   // ---------- 窗口（背包 / 合成 / 图鉴 / 设置）----------
