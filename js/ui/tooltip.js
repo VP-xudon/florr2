@@ -33,11 +33,13 @@ Object.assign(UI, {
 
       // 参考空间排版：宽度由内容自适应（介绍优先单行不换行），数值统一排在左下角
       _tipLayout(ctx, t) {
-        const PADX = 16, RH = 14, LH = 19, BLANK = LH, MIN_W = 176, MAX_W = 620;
-        const ICON = 15;                                   // 冷却后的"旋转"静态图标边长
+        // 尺寸统一按官方悬浮窗的观感放大过一轮（原来整体小一圈、行距也紧）：
+        // 字号 +2~4、行距 19->22、数值行间距 21->25。改这些数不会影响内容量。
+        const PADX = 18, RH = 16, LH = 22, BLANK = LH, MIN_W = 200, MAX_W = 680;
+        const ICON = 17;                                   // 冷却后的"旋转"静态图标边长
         // 名称上方留一点、最后一行数据下方也留一点
-        const titleY = 34, reloadY = 33, rarityY = 58;
-        const FS_TITLE = 26, FS_RELOAD = 21, FS_RAR = 17, FS_DESC = 15, FS_STAT = 15;
+        const titleY = 40, reloadY = 39, rarityY = 66;
+        const FS_TITLE = 30, FS_RELOAD = 24, FS_RAR = 19, FS_DESC = 17, FS_STAT = 17;
         const W_ALL = 700;                      // 全局加粗 Ubuntu
         const F = CardRenderer.FONT;
         const measure = (size, str) => { ctx.font = `${W_ALL} ${size}px ${F}`; return ctx.measureText(str).width; };
@@ -52,7 +54,7 @@ Object.assign(UI, {
         const reloadW = reload ? measure(FS_RELOAD, reload) : 0;
         // 数值行：{ label, value, labelColor?, valueColor? }
         // 规则：这张卡**没有的数值整行不画**（Damage 为 0 就是没有伤害，如 Honey）。
-        const STAT_GAP = 6;                                     // 标签与数值的间距（参考空间）
+        const STAT_GAP = 8;                                     // 标签与数值的间距（参考空间）
         const rows = [];
         if (t.mob) {
           // 生物悬浮框 = 和卡牌同一套口径：【有的属性才显示，没有就不显示】。
@@ -181,7 +183,8 @@ Object.assign(UI, {
             });
           }
         }
-        // 行宽 = 标签宽 + 间距 + 数值宽（与绘制时同一字体、同一算法，不会互相压字）
+        // 数值区宽度 = 最宽一行（标签 + 间距 + 数值）。绘制时数值【统一右对齐】到这一列的右缘，
+        // 左边只放标签 —— 就是官方那种"标签一列、数值一列"的两列排版，不会每行参差不齐。
         let statW = 0;
         for (const r of rows) {
           const w = measure(FS_STAT, r.label) + STAT_GAP
@@ -221,10 +224,10 @@ Object.assign(UI, {
         if (t.mob) W = Math.max(W, PADX + titleW + 14 + measure(FS_RELOAD, xpTxt) + 8 + ICON + RH);
         W = Math.min(MAX_W, W);
         // 介绍上下各空出一行；数值统一在左下角，自上而下：Health / Damage / (Heal)
-        const descTop = rarityY + 22 + BLANK;
+        const descTop = rarityY + 24 + BLANK;
         const descBottom = descTop + Math.max(0, lines.length - 1) * LH;
         const statY = [];
-        for (let i = 0; i < rows.length; i++) statY.push(descBottom + 22 + BLANK + i * 21);
+        for (let i = 0; i < rows.length; i++) statY.push(descBottom + 24 + BLANK + i * 25);
         // ---- 掉落物区（仅生物悬浮框）----
         // 每种花瓣一行；行内并排该花瓣的各掉落稀有度卡面，卡面下方标概率。
         // CS = 背包卡（44.544px）的 0.8 倍再换算到参考空间：44.544×0.8÷0.6 ≈ 59.4
@@ -235,9 +238,9 @@ Object.assign(UI, {
         // 它不是"标签: 数值"行，而是一整句金色说明（传奇幸运草的 1% 额外掉落），
         // 位置和数值行同一栏、贴在最后一行下面。文本由调用方按 i18n 准备好放进 t.perkText。
         const perk = t.perkText || null;
-        const perkY = perk ? lastStat + 34 : 0;
+        const perkY = perk ? lastStat + 38 : 0;
         const tailY = perk ? perkY : lastStat;
-        const dropTop = lastStat + 32;
+        const dropTop = lastStat + 36;
         const dropRowH = CS + PCT_H + DROP_GAP;
         if (drops.length) {
           let wMax = 0;
@@ -248,8 +251,8 @@ Object.assign(UI, {
         }
         // 高度：有掉落物 -> 末尾掉落行之后；否则数值行之后
         // 高度：有掉落物 -> 末尾掉落行之后；否则数值行（或附注行）之后
-        const H = (drops.length ? dropTop + (drops.length - 1) * dropRowH + CS + PCT_H : tailY) + 16;
-        return { W, H, RH, PADX, LH, ICON, lines, titleY, reloadY, rarityY, descTop, rows, statY, W_ALL, STAT_GAP,
+        const H = (drops.length ? dropTop + (drops.length - 1) * dropRowH + CS + PCT_H : tailY) + 20;
+        return { W, H, RH, PADX, LH, ICON, lines, titleY, reloadY, rarityY, descTop, rows, statY, W_ALL, STAT_GAP, statW,
           xpTxt, drops, dropTop, dropRowH, CS, CGAP, STACK_ICON, perk, perkY,
           FS_TITLE, FS_RELOAD, FS_RAR, FS_DESC, FS_STAT };
       },
@@ -296,12 +299,12 @@ Object.assign(UI, {
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        // 面板：纯正黑底（0.88）+ 极淡高光；无描边。
-        // 【0.5 太透】死亡界面 / 底部提示这类亮字会从框里透出来（视觉串味），
-        // 提到 0.88 之后既还看得出是覆盖层，又不会被底层文字干扰。
-        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18 * S; ctx.shadowOffsetY = 6 * S;
+        // 面板：半透明纯黑底（官方口径约 0.5~0.6）+ 极淡高光；无描边。
+        // 底层文字会隐隐透出来，这是官方悬浮窗的样子；靠更大的阴影把框和背景分开，
+        // 文字本身全部带纯黑描边，透出来的底图不会影响阅读。
+        ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 22 * S; ctx.shadowOffsetY = 7 * S;
         roundRectPath(ctx, x, y, W, H, pad);
-        ctx.fillStyle = 'rgba(0,0,0,0.88)';
+        ctx.fillStyle = 'rgba(0,0,0,0.58)';
         ctx.fill();
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
         ctx.save();
@@ -460,20 +463,19 @@ Object.assign(UI, {
         for (let i = 0; i < L.lines.length; i++) {
           text(L.lines[i], bx, y + (L.descTop + i * L.LH) * S, L.FS_DESC, L.W_ALL, '#e9f2ec');
         }
-        // 数值行：标签彩色 + 数值白色（字号与介绍一致）。
+        // 数值行：标签左对齐（颜色来自属性本身）+ 数值右对齐到同一列（默认黄色）。
         // 标签颜色只来自【属性本身】（data.js 的 STAT_LABEL_COLORS，每行在构建时写入 labelColor）——
         // 绝不按行序取色：卡上缺一项或新增一项属性时，其它属性的颜色不会串位。
-        // 标签宽度用【与 text() 完全相同的字体】量，数值跟在后面不会压住标签。
-        const gapPx = L.STAT_GAP * S;
+        // 数值右缘 = bx + statW（statW 是排版阶段算出的、所有行里最宽的那条），
+        // 所以标签长短不一时数值仍然是一条直线 —— 官方那种两列排版。
+        // 数值颜色默认黄色（官方 {0:tooltip} 的口径）；显式给了 valueColor 的（如稀有度名）用它自己的。
+        const valRight = bx + L.statW * S;
         for (let i = 0; i < L.rows.length; i++) {
           const row = L.rows[i];
-          const size = Math.round(L.FS_STAT * S * 100) / 100;
-          ctx.font = `${L.W_ALL} ${size}px ${CardRenderer.FONT}`;
-          const lw = ctx.measureText(row.label).width;
           const ty = y + L.statY[i] * S;
           text(row.label, bx, ty, L.FS_STAT, L.W_ALL, row.labelColor || '#ffffff');
           text(typeof row.value === 'number' ? fmtNum(row.value) : String(row.value),
-            bx + lw + gapPx, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffffff');
+            valRight, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffe14d', 'right');
         }
         // 附注行（官方 Petal/Attribute/ExtraDropChance）：整句金色说明，
         // 与数值行同栏、贴在数值行下方 —— 传奇幸运草的"1% 概率额外掉落"就是这一行。
