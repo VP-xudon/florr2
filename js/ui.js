@@ -788,6 +788,34 @@ const UI = {
          lvX: 56, lvW: 116, lvH: 9.5, gap: 3, cvPad: 2,
          fxTop: -30, fxH: 120 },
 
+  // HUD 后备缓冲按【当前】dpr 重建。
+  // 显示尺寸是常量（CSS 定死），所以这里只重设 width/height 与 2d 变换，并作废绘制签名
+  // 让下一帧按新倍率重画。dpr 变化 = 浏览器缩放 / 换到另一块缩放比不同的显示器，
+  // 只在 mountPlayerHud 里读一次会让头像与血条永久糊掉。
+  sizePlayerHudForDpr() {
+    const face = this._phFace, bars = this._phBars, fx = this._phFx;
+    if (!face || !bars || !fx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._phDpr = dpr;
+    const P0 = this._PH;
+    // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）。
+    // 条画布四周多留 cvPad：条的右缘正好落在 W 上，外描边有一半会画出画布外被裁掉
+    // （表现就是"右端圆角被切平"）。多留 2px 后描边完整，圆角是圆的。
+    const PAD = P0.cvPad || 0;
+    const sizes = [[face, P0.face, P0.face, 0],
+      [bars, P0.W + PAD * 2, P0.H + PAD * 2, PAD],
+      [fx, P0.W, P0.fxH, 0]];
+    for (const [cv, w, h, pad] of sizes) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      const c = cv.getContext('2d');
+      if (c) c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr);
+    }
+    this._phBarsCtx = bars.getContext('2d');
+    this._phFxCtx = fx.getContext('2d');
+    this._phBarsSig = '';    // 签名作废 -> 下一帧按新 dpr 重画血条/等级
+    this._phFaceSig = '';    // 同上：头像
+  },
+
   mountPlayerHud() {
     if (this._phEl) return this._phEl;
     const el = document.createElement('div');
@@ -801,24 +829,7 @@ const UI = {
     this._phFace = el.querySelector('#phFace');
     this._phBars = el.querySelector('#phBars');
     this._phFx = el.querySelector('#phFx');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this._phDpr = dpr;
-    const P0 = this._PH;
-    // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）
-    // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）。
-    // 条画布四周多留 cvPad：条的右缘正好落在 W 上，外描边有一半会画出画布外被裁掉
-    // （表现就是"右端圆角被切平"）。多留 2px 后描边完整，圆角是圆的。
-    const PAD = P0.cvPad || 0;
-    const sizes = [[this._phFace, P0.face, P0.face, 0],
-      [this._phBars, P0.W + PAD * 2, P0.H + PAD * 2, PAD],
-      [this._phFx, P0.W, P0.fxH, 0]];
-    for (const [cv, w, h, pad] of sizes) {
-      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-      const c = cv.getContext('2d');
-      if (c) c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr);
-    }
-    this._phBarsCtx = this._phBars.getContext('2d');
-    this._phFxCtx = this._phFx.getContext('2d');
+    this.sizePlayerHudForDpr();
     this._phParticles = [];
     this._phHoverLevel = false;
     // 悬停等级条 -> 文字切换成"本级已有/本级需要"。
@@ -1196,9 +1207,10 @@ const UI = {
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let vw = 0, vh = 0;
     const resize = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);   // 缩放 / 换显示器后要重读
       vw = window.innerWidth; vh = window.innerHeight;
       cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

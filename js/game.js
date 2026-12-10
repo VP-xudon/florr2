@@ -728,6 +728,16 @@ class Game {
 
   _resize() {
     this.W = window.innerWidth; this.H = window.innerHeight;
+    // 【dpr 每次重算】：浏览器缩放（Ctrl +/-）或窗口拖到缩放比不同的显示器时
+    // devicePixelRatio 会变，而 innerWidth/innerHeight 不一定同时变。只在 init 里读一次，
+    // 后备缓冲就永远停在旧倍率 —— DOM 文字由浏览器自己缩放（清晰），
+    // 而 Canvas 画的一切（场景 / 花瓣 / 实体）全被拉伸，表现就是"整个游戏糊了"。
+    const nd = Math.min(window.devicePixelRatio || 1, 2);
+    if (nd !== this.dpr) {
+      this.dpr = nd;
+      if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
+      if (typeof UI !== 'undefined' && UI.sizePlayerHudForDpr) UI.sizePlayerHudForDpr();
+    }
     this.canvas.width = this.W * this.dpr;
     this.canvas.height = this.H * this.dpr;
     this.canvas.style.width = this.W + 'px';
