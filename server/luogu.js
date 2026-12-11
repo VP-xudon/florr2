@@ -108,9 +108,9 @@ class LuoguClient {
     return p;
   }
 
-  _url(id, base) {
+  _url(id, base, contentOnly) {
     const u = new URL((base || this._base || this.hosts[0]) + '/paste/' + encodeURIComponent(id));
-    u.searchParams.set('_contentOnly', '1');
+    if (contentOnly !== false) u.searchParams.set('_contentOnly', '1');
     return u;
   }
 
@@ -182,8 +182,10 @@ class LuoguClient {
   }
 
   // 单个主机上抓一次（含 C3VK 挑战最多三轮）。返回解析结果，失败抛带 code 的错误。
-  async _fetchFrom(host, pid) {
-    const url = this._url(pid, host);
+  // contentOnly=true 时带 ?_contentOnly=1（洛谷原生接口）；社区保存站（luogu.me）走自己的
+  // 页面渲染，不一定认这个参数，调用方会再用 false 试一次。
+  async _fetchFrom(host, pid, contentOnly) {
+    const url = this._url(pid, host, contentOnly);
     const jar = {};
     let last = null;
     for (let round = 0; round < 3; round++) {
@@ -229,8 +231,12 @@ class LuoguClient {
     let blocked = 0;
     let region = false;
     for (const host of order) {
+      // 保存站（luogu.me）不是反代：它按自己的前端渲染页面，先试带参的接口形态，
+      // 解析不出来再试不带参的页面（页面里若嵌了 _feInjection 也能解）。
+      const variant = /luogu\.me$/i.test(host) ? [true, false] : [true];
+      for (const contentOnly of variant) {
       try {
-        const out = await this._fetchFrom(host, pid);
+        const out = await this._fetchFrom(host, pid, contentOnly);
         this._base = host;                    // 这台能用，之后只用它
         this._coolStep = 0;
         this._cache.set(pid, { at: Date.now(), value: out });
@@ -246,7 +252,10 @@ class LuoguClient {
         if (code === 'paste_not_found' || code === 'luogu_busy') throw e;
         if (code === 'luogu_blocked') blocked++;
         if (code === 'luogu_region') region = true;
-        this.log('[luogu] ' + host + ' 失败：' + code);
+        this.log('[luogu] ' + host + (contentOnly ? '' : '(页面)') + ' 失败：' + code);
+        // 保存站：带参的接口形态不通时才值得再试页面形态
+        if (!contentOnly) break;
+      }
       }
     }
     // 所有主机都不行：被中转页拦 = 记一次限流（会短暂冷却）；区域限制只报错不冷却。
