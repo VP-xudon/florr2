@@ -698,8 +698,13 @@ function hornetAimPoint(mob, st, tgt, dt) {
 MobFX.register('hornet', {
   // 本体永远用【去掉尾针】的贴图：尾针不是画死在图里的，而是一个跟随的子实体
   //（见 draw）。这样发射前后是同一个实体、同一张素材、同一尺寸，不会"一发射就变样"。
+  // 【本体就用原图，不做"去掉尾针"的派生图】
+  // 以前这里返回 '11_empty'（去掉尾针两段 path 的身体），再用花瓣 9 的画笔画一枚尾针挂上去 ——
+  // 那枚挂载针的角度/位置要另外算，算歪一点就是"黄蜂的刺一直是歪的"。
+  // 素材里本来就画好了尾针，直接用原图最省事、也永远对得齐：
+  // 发射出去的导弹仍用花瓣 9 的素材单独画（见 drawMissileAt），两者不需要对位。
   artSvgOf(mob) {
-    return '11_empty';
+    return '11';
   },
   facingLocked(mob) {
     const phase = mob.hornet && mob.hornet.spinPhase;
@@ -707,22 +712,13 @@ MobFX.register('hornet', {
   },
   // 尾针（Missile 子实体）绘制：挂载时按本体姿态算位置，飞出去后按自身坐标画。
   // 两者用【同一张素材、同一个尺寸、同一个尖端角】，所以观感完全连续。
+  // 【挂载态的尾针不再单独画】：本体贴图（11）里本来就画着尾针，再叠一枚花瓣 9 的
+  // 画笔画出来的针，就是"两根针"，而且我们算的挂点/角度与原图对不齐 ——
+  // 用户看到的"黄蜂的刺一直是歪的"就是这么来的。
+  // 发射出去的导弹仍由 hornetProjectiles 那条独立通道画（见 game.js / drawMissileAt），
+  // 它本来就是花瓣 9 的素材，不需要与本体对位。
   draw(ctx, mob, scale, alpha) {
-    // 只画【快照里的那一个实体】：客户端不持有自己的占位尾针（见 init），
-    // 所以"挂载态"与"飞行态"永远是同一个 id 的同一份状态。
-    const missile = mob.hornetMissile;
-    if (!missile || (missile.dead && !missile.exiting)) return;
-    // 已经发射：挂载态尾针不再画（飞出去的那枚由 hornetProjectiles 独立绘制）
-    if (missile.flight) return;
-    const ht = MobFX.hornetTail || { dx: 0.45, dy: 0, axis: 0, size: 0.3 };
-    const size = missile.drawSize || (mob.drawSize * ht.size);
-    // 挂在尾巴上：位置每帧由本体姿态推出（客户端视图不走 tick 也能跟随）。
-    // p.a 已经是【最终旋转角】（含素材尖端方向补偿），drawMissileAt 内部再抵消
-    // 素材默认朝向，所以直接传 p.a。
-    const p = MobFX.hornetTailPoint(mob, size);
-    // 入场/退场/红闪全部由导弹自己的 EntityFX 状态驱动（与飞行态同一套曲线），
-    // 本体只提供一个透明度倍率（本体退场时尾针跟着淡出）。
-    MobFX.drawMissileAt(ctx, missile, p.x, p.y, p.a, size, alpha);
+    return;
   },
   init(mob) {
     // 【不在构造时预生成尾针】：客户端视图也会走这里，预生成就会凭空多出一个
