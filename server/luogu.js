@@ -64,10 +64,10 @@ class LuoguClient {
     // 未登录请求会返回「安全访问中心」的中转页（内容是"即将离开洛谷 -> www.luogu.com"），
     // 只有拿到 JSON 才算成功。所以默认先试 .com，再退回 .cn；成功后把可用的那台记住。
     // 配了 baseUrl（自建出口 / 本地假剪贴板）就只用它，不再自动换。
-    // 依次尝试：主站 .com（国内可用）-> .cn（匿名只给中转页）-> .me（社区镜像，Vercel 部署，
-    // 机房出口常被它的 Security Checkpoint 拦，但正常出口能过）。成功的那台记下来。
-    this.hosts = this.baseUrl ? [this.baseUrl]
-      : ['https://www.luogu.com', 'https://www.luogu.com.cn', 'https://www.luogu.me'];
+    // 依次尝试：.com（国内可用，云剪贴板真正在服务的域名）-> .cn（匿名只给安全访问中心中转页）。
+    // 成功的那台记下来。（社区「洛谷保存站」luogu.me 试过：它不是反代、只归档文章与讨论，
+    // 且整站在 Vercel 的 Security Checkpoint 后面，机房出口一律 429 challenge —— 已剔除。）
+    this.hosts = this.baseUrl ? [this.baseUrl] : ['https://www.luogu.com', 'https://www.luogu.com.cn'];
     this._base = null;                        // 已经验证可用的主机（成功一次就固定）
     // 可选：给所有请求带上一段 Cookie（写 config.json 的 luogu.cookie）。
     // 用途只有一个 —— 洛谷对「未登录」的请求可能只给安全访问中心中转页，
@@ -108,9 +108,9 @@ class LuoguClient {
     return p;
   }
 
-  _url(id, base, contentOnly) {
+  _url(id, base) {
     const u = new URL((base || this._base || this.hosts[0]) + '/paste/' + encodeURIComponent(id));
-    if (contentOnly !== false) u.searchParams.set('_contentOnly', '1');
+    u.searchParams.set('_contentOnly', '1');
     return u;
   }
 
@@ -182,22 +182,15 @@ class LuoguClient {
   }
 
   // 单个主机上抓一次（含 C3VK 挑战最多三轮）。返回解析结果，失败抛带 code 的错误。
-  // contentOnly=true 时带 ?_contentOnly=1（洛谷原生接口）；社区保存站（luogu.me）走自己的
-  // 页面渲染，不一定认这个参数，调用方会再用 false 试一次。
-  async _fetchFrom(host, pid, contentOnly) {
-    const url = this._url(pid, host, contentOnly);
+  async _fetchFrom(host, pid) {
+    const url = this._url(pid, host);
     const jar = {};
     let last = null;
     for (let round = 0; round < 3; round++) {
       await this._acquire();
       last = await this._get(url, this._mergeCookies(jar, null));
       if (last.status === 302) { this._mergeCookies(jar, last.headers['set-cookie']); continue; }
-      // luogu.me（Vercel）在需要人机校验时也回 429，但正文是 {"error":{"code":"challenge",...}}；
-      // 这跟"请求太频繁"不是一回事，单独给个错误码，前端提示也不一样。
-      if (last.status === 429) {
-        if (last.body && last.body.indexOf('"challenge"') >= 0) throw err('luogu_challenge');
-        throw err('luogu_busy');
-      }
+      if (last.status === 429) throw err('luogu_busy');
       if (last.status === 451) throw err('luogu_region');        // 区域限制（中国大陆以外的出口常见）
       if (last.status === 404) throw err('paste_not_found');
       const inline = /C3VK=([A-Za-z0-9]+);/.exec(last.body || '');
@@ -231,12 +224,8 @@ class LuoguClient {
     let blocked = 0;
     let region = false;
     for (const host of order) {
-      // 保存站（luogu.me）不是反代：它按自己的前端渲染页面，先试带参的接口形态，
-      // 解析不出来再试不带参的页面（页面里若嵌了 _feInjection 也能解）。
-      const variant = /luogu\.me$/i.test(host) ? [true, false] : [true];
-      for (const contentOnly of variant) {
       try {
-        const out = await this._fetchFrom(host, pid, contentOnly);
+        const out = await this._fetchFrom(host, pid);
         this._base = host;                    // 这台能用，之后只用它
         this._coolStep = 0;
         this._cache.set(pid, { at: Date.now(), value: out });
@@ -252,10 +241,7 @@ class LuoguClient {
         if (code === 'paste_not_found' || code === 'luogu_busy') throw e;
         if (code === 'luogu_blocked') blocked++;
         if (code === 'luogu_region') region = true;
-        this.log('[luogu] ' + host + (contentOnly ? '' : '(页面)') + ' 失败：' + code);
-        // 保存站：带参的接口形态不通时才值得再试页面形态
-        if (!contentOnly) break;
-      }
+        this.log('[luogu] ' + host + ' 失败：' + code);
       }
     }
     // 所有主机都不行：被中转页拦 = 记一次限流（会短暂冷却）；区域限制只报错不冷却。

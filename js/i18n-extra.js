@@ -164,7 +164,6 @@
     'UI/Luogu/NeedPaste': 'Paste the clipboard link first.',
     'UI/Luogu/Ok': 'Done. Reloading...',
     'UI/Luogu/CodeLoading': 'Getting a code...',
-    'UI/Account/Error/luogu_challenge': 'The Luogu mirror asks for a human check right now. Try again later.',
     'UI/Account/Lg/Bind': 'Log in with Luogu',
     'UI/Account/Lg/Add': 'Add Luogu',
     // 洛谷登录的错误文案（Account.errorText 按 UI/Account/Error/<code> 查）
@@ -554,7 +553,6 @@
     'UI/Luogu/NeedPaste': '先把剪贴板链接粘进来。',
     'UI/Luogu/Ok': '验证通过，正在重新载入……',
     'UI/Luogu/CodeLoading': '正在取代码……',
-    'UI/Account/Error/luogu_challenge': '洛谷镜像站当前要求人机校验，稍后再试。',
     'UI/Account/Lg/Bind': '用洛谷登录',
     'UI/Account/Lg/Add': '绑定洛谷',
     'UI/Account/Error/lg_code_expired': '代码已失效，重新点一次洛谷登录。',

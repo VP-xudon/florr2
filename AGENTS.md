@@ -1329,14 +1329,12 @@ EntityFX.hurt(ent, dur);
 打印每个主机的失败原因与中转页指向；`node dev/_probe_luogu2.js <id>` 则是请求头矩阵试验。
 #### 洛谷访问不通时的降级链（2026-12 修订）
 
-`server/luogu.js` 的 `hosts` 依次是 **`www.luogu.com` → `www.luogu.com.cn` → `www.luogu.me`**，
+`server/luogu.js` 的 `hosts` 依次是 **`www.luogu.com` → `www.luogu.com.cn`**，
 成功的那台记进 `_base`，之后只用它；配了 `luogu.baseUrl` 就只用配置的那一台。
 
 - `.com`：真正提供云剪贴板 JSON 的域名。境外出口会返回 **451**（区域限制，错误码 `luogu_region`）。
 - `.cn`：对匿名请求只返回「安全访问中心」中转页（页内指向 `.com`），错误码 `luogu_blocked`。
-- `.me`：社区镜像，部署在 Vercel。机房 / 境外出口常见 **429 + `{"error":{"code":"challenge"}}`**
-  （Vercel Security Checkpoint 人机校验），错误码 `luogu_challenge`；正常出口能直接过。
-- 三台都失败时，报错取信息量最大的那个：有 `luogu_region` 就报它（说明要换出口），否则报最后一条。
+- 两台都失败时，报错取信息量最大的那个：有 `luogu_region` 就报它（说明要换出口），否则报最后一条。
 
 **不要走"玩家浏览器代读"**：曾经实现过让玩家把剪贴板原文粘回来（`clientBody`），
 因为洛谷不返回 `Access-Control-Allow-Origin`，页面无法自己 fetch，只能人工搬运；
