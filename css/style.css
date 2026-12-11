@@ -742,8 +742,12 @@ body {
   animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both;
 }
 .connect-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  width: 212px; padding: 8px 12px; white-space: nowrap;
+  /* 结构 = 官方那种：图标钉在左边缘，文字在整条按钮里居中。
+     所以按钮本身是 relative + 文字居中，图标绝对定位（不是 flex 里的一格，
+     否则长短不一的文案会让图标忽左忽右）。 */
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 212px; padding: 8px 40px; white-space: nowrap;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 15px; line-height: 1;
   color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
   /* 圆角 2.0x：基数 4px（与 .acc-btn 同一个基数）-> 8px。
@@ -754,11 +758,17 @@ body {
 .connect-btn:hover { filter: brightness(1.08); }
 .connect-btn:active { transform: scale(.97); }
 .connect-btn:focus { outline: none; }
-.connect-btn img { width: 16px; height: 16px; display: block; }
+/* 图标：钉在左边缘、垂直居中，不参与文字居中计算 */
+.connect-btn img,
+.connect-btn i {
+  position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+}
+.connect-btn img { width: 17px; height: 17px; display: block; }
 /* 以游客身份游玩：绿（与游戏里的 Ready 同一族颜色），右侧一个深绿三角 */
 .connect-btn.guest { background: #2fc47a; border: 3px solid #1a8a52; box-shadow: 0 3px 0 #14663c; }
 .connect-btn.guest i {
   display: block; width: 0; height: 0;
+  position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
   border-left: 11px solid #16794a;
   border-top: 7px solid transparent;
   border-bottom: 7px solid transparent;
@@ -768,7 +778,7 @@ body {
 .connect-btn.ms { background: #0078d4; border: 3px solid #005a9e; box-shadow: 0 3px 0 #004377; }
 /* GitHub 登录：黑底 + 白色 mark（GitHub 官方就是黑白，不用渐变） */
 .connect-btn.gh { background: #24292f; border: 3px solid #000; box-shadow: 0 3px 0 #000; }
-.connect-btn.gh img { width: 18px; height: 18px; }
+.connect-btn.gh img { width: 18px; height: 18px; left: 10px; }
 /* CP 登录：与账户窗口里的 .acc-btn.cp 同一主色（深靛蓝，纯色无渐变） */
 .connect-btn.cp { background: #3a2f6b; border: 3px solid #241d47; box-shadow: 0 3px 0 #191335; }
 .connect-btn.hidden { display: none; }
@@ -1113,13 +1123,19 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .acc-ms { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
 /* 与开始界面【同一套外观】：深底 + 白字 + 品牌图标，只差尺寸。
    以前这里是浅蓝底无图标，两个界面的"登录"长得完全不一样。 */
+/* 与开始界面同一套结构：图标钉左边缘、文字居中（不是 flex 里的两格） */
 .acc-btn.oauth {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  padding-left: 34px; padding-right: 34px;
   color: #fff; border: 2px solid #000; box-shadow: 0 2px 0 #000;
   /* 与开始界面同一档：2.0x = 8px（基数 4px） */
   border-radius: 8px;
 }
-.acc-btn.oauth img { width: 17px; height: 17px; display: block; }
+.acc-btn.oauth img {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  width: 17px; height: 17px; display: block;
+}
 .acc-btn.ms { background: #0078d4; border-color: #005a9e; box-shadow: 0 2px 0 #004377; }
 .acc-btn.gh { background: #24292f; border-color: #000; box-shadow: 0 2px 0 #000; }
 /* CP（cpoauth.com）：与另外两个同一套外观，只换主色（深靛蓝，纯色无渐变） */
