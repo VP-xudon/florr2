@@ -83,7 +83,7 @@ function loadConfig(opts) {
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
     rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
-    luogu: { baseUrl: '', enabled: null, cookie: '', proxy: '' },   // 洛谷登录：出口地址 / Cookie / HTTP 代理
+    luogu: { enabled: null },   // 洛谷登录：只有开关（云剪贴板固定 www.luogu.com）
   };
 
   let raw = null;
@@ -135,17 +135,10 @@ function loadConfig(opts) {
   if (typeof cfg.trustProxy === 'boolean') out.trustProxy = cfg.trustProxy;
   // ---- 洛谷登录（luogu）----
   // 洛谷没有官方 OAuth，登录靠抓玩家的云剪贴板验证（见 server/luogu.js）。
-  // baseUrl 默认 https://www.luogu.com.cn；洛谷对机房 / 境外 IP 有时只给
-  // 「安全访问中心」挑战页，这时可以把它指到自己的反代出口。
-  // enabled: false 可以彻底关掉这个登录方式（前端按钮跟着消失）。
+  // 云剪贴板只在 www.luogu.com 上，地址写死在代码里（没有域名回退 / 代理 / Cookie 兜底）；
+  // 这里只有 enabled 一个开关：false = 前端按钮不出现。
   const lg = (cfg.luogu && typeof cfg.luogu === 'object') ? cfg.luogu : null;
-  if (lg) {
-    out.luogu.baseUrl = pickStr(lg.baseUrl);
-    out.luogu.cookie = pickStr(lg.cookie);
-    // HTTP 代理（http://host:port）：服务器所在地区被洛谷 451 / 被 Cloudflare 拦时换个出口
-    out.luogu.proxy = pickStr(lg.proxy);
-    if (typeof lg.enabled === 'boolean') out.luogu.enabled = lg.enabled;
-  }
+  if (lg && typeof lg.enabled === 'boolean') out.luogu.enabled = lg.enabled;
   // ---- 限流（rate）----
   // 以前这些数字全是硬编码（每 IP 90 次/5 分钟、20 个新游客/小时、每 IP 4 条 WS…）。
   // 部署在反代 / NAT / 宿舍网后面时全服共用一个出口 IP，那套默认值就太紧，
