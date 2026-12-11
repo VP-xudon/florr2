@@ -19,6 +19,41 @@
 
 const https = require('https');
 const http = require('http');
+const net = require('net');
+const tls = require('tls');
+
+// 通过 HTTP 代理（CONNECT 隧道）访问 https：Node 不读系统代理设置，
+// 所以要么设 luogu.proxy，要么这个进程直连。只用于"服务器所在地区被洛谷 451"时换出口。
+class ProxyAgent extends https.Agent {
+  constructor(proxy, opts) {
+    super(opts || {});
+    this.proxy = proxy || {};
+  }
+  createConnection(options, cb) {
+    const p = this.proxy;
+    const target = options.host + ':' + (options.port || 443);
+    const sock = net.connect({ host: p.host, port: p.port }, () => {
+      sock.write('CONNECT ' + target + ' HTTP/1.1\r\nHost: ' + target + '\r\n\r\n');
+    });
+    let buf = '';
+    const onData = (d) => {
+      buf += d.toString('latin1');
+      const idx = buf.indexOf('\r\n\r\n');
+      if (idx < 0) { if (buf.length > 8192) { sock.destroy(); cb(err('proxy_bad', 'challenge too large')); } return; }
+      sock.removeListener('data', onData);
+      if (!/^HTTP\/1\.[01] 2\d\d/.test(buf)) {
+        sock.destroy();
+        cb(err('proxy_failed', 'CONNECT ' + buf.split('\r\n')[0]));
+        return;
+      }
+      const t = tls.connect({ socket: sock, servername: options.host }, () => cb(null, t));
+      t.on('error', (e) => cb(e));
+    };
+    sock.on('data', onData);
+    sock.on('error', (e) => cb(e));
+    return undefined;
+  }
+}
 
 // 洛谷要求的请求头（照 community 逆向的写法：没有这几个头，页面直接给安全访问中心）。
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.4758.102 Safari/537.36';
@@ -27,6 +62,18 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const ID_RE = /^[a-z0-9]{8}$/i;
 // 玩家可能贴整条链接：https://www.luogu.com.cn/paste/abcdefgh（或 luogu.com、带查询串）
 const LINK_RE = /(?:^|\/)(?:paste\/)?([a-z0-9]{8})(?:[?#/]|$)/i;
+
+// 'http://u:p@127.0.0.1:7890' / '127.0.0.1:7890' / 'socks5://...'（socks 不支持，返回 null）→ {host,port}
+function parseProxy(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return null;
+  const withScheme = /^[a-z]+:\/\//i.test(s) ? s : ('http://' + s);
+  try {
+    const u = new URL(withScheme);
+    if (u.protocol !== 'http:') return null;          // 只支持 http 代理（CONNECT）
+    return { host: u.hostname, port: Number(u.port || 80) };
+  } catch (e) { return null; }
+}
 
 function err(code, msg) {
   const e = new Error(msg || code);
@@ -74,6 +121,10 @@ class LuoguClient {
     // 这时运维可以在浏览器登录洛谷、把 Cookie 头整段抄进来，服务端就带着登录态去读。
     // 这一段只用于读取公开的云剪贴板，不涉及任何写操作。
     this.cookie = String(o.cookie || '').trim();
+    // 可选 HTTP 代理（形如 http://127.0.0.1:7890 或 host:port）：
+    // 中国境外某些地区的出口会被洛谷 451，用一个能访问的地区的代理即可。
+    this.proxy = parseProxy(o.proxy);
+    this._agent = this.proxy ? new ProxyAgent(this.proxy) : null;
     this.enabled = (o.enabled != null) ? !!o.enabled : true;
     this.timeoutMs = o.timeoutMs || 8000;
     this.minIntervalMs = o.minIntervalMs || 1200;   // 两次出站请求的最小间隔
@@ -135,6 +186,7 @@ class LuoguClient {
         path: url.pathname + url.search,
         method: 'GET',
         headers,
+        agent: (url.protocol === 'https:' && this._agent) ? this._agent : undefined,
       }, (res) => {
         let body = '';
         res.setEncoding('utf8');

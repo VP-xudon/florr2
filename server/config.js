@@ -83,7 +83,7 @@ function loadConfig(opts) {
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
     rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
-    luogu: { baseUrl: '', enabled: null, cookie: '' },   // 洛谷登录：出口地址 / 可选登录态 Cookie
+    luogu: { baseUrl: '', enabled: null, cookie: '', proxy: '' },   // 洛谷登录：出口地址 / Cookie / HTTP 代理
   };
 
   let raw = null;
@@ -142,6 +142,8 @@ function loadConfig(opts) {
   if (lg) {
     out.luogu.baseUrl = pickStr(lg.baseUrl);
     out.luogu.cookie = pickStr(lg.cookie);
+    // HTTP 代理（http://host:port）：服务器所在地区被洛谷 451 / 被 Cloudflare 拦时换个出口
+    out.luogu.proxy = pickStr(lg.proxy);
     if (typeof lg.enabled === 'boolean') out.luogu.enabled = lg.enabled;
   }
   // ---- 限流（rate）----

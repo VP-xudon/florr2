@@ -798,6 +798,7 @@ const cpOauth = new CpOAuth({
 const luogu = new LuoguClient({
   baseUrl: process.env.FLORR_LUOGU_BASE || config.luogu.baseUrl || '',
   cookie: process.env.FLORR_LUOGU_COOKIE || config.luogu.cookie || '',
+  proxy: process.env.FLORR_LUOGU_PROXY || config.luogu.proxy || '',
   enabled: (config.luogu.enabled == null) ? true : config.luogu.enabled === true,
   log: (m) => console.log(m),
 });
@@ -1451,7 +1452,8 @@ const api = new AccountApi({
     }
     // 洛谷：没有官方 OAuth，玩家把 10 位代码粘进自己的云剪贴板，服务端去抓来验证
     if (luogu.enabled) {
-      console.log('[server] 洛谷账号登录（云剪贴板）：' + luogu.baseUrl);
+      console.log('[server] 洛谷账号登录（云剪贴板）：' + (luogu.baseUrl || luogu.hosts.join(' -> '))
+        + (luogu.proxy ? '（代理 ' + luogu.proxy.host + ':' + luogu.proxy.port + '）' : '（直连）'));
       console.log('[server]   出站限流：串行队列 + 最小间隔 1.2s + 每分钟 15 个 + 429 冷却；'
         + '只有玩家点"验证"才请求一次，不做轮询。');
     } else {

@@ -1342,3 +1342,23 @@ EntityFX.hurt(ent, dur);
 真要救，就配 `luogu.cookie`（登录态）或 `luogu.baseUrl`（国内反代）。
 
 诊断：`node dev/_probe_luogu3.js <8 位剪贴板 id>` 用同一个 `LuoguClient` 打一次，逐主机打印失败原因。
+#### 云剪贴板到底能不能被服务器读到（2026-12 三段实测）
+
+| 出发地 | 目标 | 结果 |
+|---|---|---|
+| 中国大陆（本机直连） | `www.luogu.com/paste/<id>?_contentOnly=1` | **451** `not available in your region` |
+| 中国大陆（本机直连） | `www.luogu.com.cn/paste/<id>?_contentOnly=1` | 302(C3VK) -> 200，但是**「安全访问中心」中转页**，页内指向 `https://www.luogu.com/paste/<id>` |
+| 经日本代理（`luogu.proxy`） | `www.luogu.com/...` | **403 Cloudflare「Just a moment...」**（`cf-mitigated: challenge`） |
+
+结论：**云剪贴板只在 `www.luogu.com`**，而 `.com` 有两道门 —— ① 按地区 451；② 过了地区还有 Cloudflare 的 JS 校验。
+机房 / VPN 出口基本必被 CF 拦（所以"随便挂个代理"没用），只有**干净住宅 IP + 允许的地区**才可能直接读到。
+这就是为什么服务端取值是"看运气"，而不是"改代码能解决"。
+
+为此补的东西：
+- `luogu.proxy`（也认 `FLORR_LUOGU_PROXY`）：`http://host:port`，走 CONNECT 隧道（`server/luogu.js` 的
+  `ProxyAgent`，零依赖）。**Node 不读系统代理**，所以浏览器/系统挂了代理也要在这里单独配。
+- 启动日志会把出口打印出来：`洛谷账号登录（云剪贴板）：<hosts>（代理 host:port / 直连）`。
+- 读不到时的错误码：`luogu_region`（451）、`luogu_blocked`（中转页）、`luogu_upstream`（CF 403 等）。
+
+**给后来的人**：如果某天洛谷给了官方接口或云剪贴板搬到 `.cn`，改的只是 `server/luogu.js` 的
+`hosts` 与 `_parse`；登录/绑定/合并那套逻辑不用动。
