@@ -116,7 +116,7 @@ const LuoguUI = {
           <button class="acc-btn lg-copy" id="lgCopy">${I18N.t('UI/Luogu/Copy')}</button>
         </div>
         <div class="lg-step"><span class="lg-num">2</span>${I18N.t('UI/Luogu/Step2')}</div>
-        <a class="lg-link" id="lgNew" href="https://www.luogu.com.cn/paste/new"
+        <a class="lg-link" id="lgNew" href="https://www.luogu.com/paste/new"
            target="_blank" rel="noopener noreferrer">${I18N.t('UI/Luogu/OpenNew')}</a>
         <div class="lg-step"><span class="lg-num">3</span>${I18N.t('UI/Luogu/Step3')}</div>
         <input class="lg-input" id="lgPaste" type="text" spellcheck="false" autocomplete="off"

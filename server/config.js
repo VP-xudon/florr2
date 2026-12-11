@@ -83,7 +83,7 @@ function loadConfig(opts) {
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
     rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
-    luogu: { baseUrl: '', enabled: null },   // 洛谷登录：抓云剪贴板用的出口地址
+    luogu: { baseUrl: '', enabled: null, cookie: '' },   // 洛谷登录：出口地址 / 可选登录态 Cookie
   };
 
   let raw = null;
@@ -141,6 +141,7 @@ function loadConfig(opts) {
   const lg = (cfg.luogu && typeof cfg.luogu === 'object') ? cfg.luogu : null;
   if (lg) {
     out.luogu.baseUrl = pickStr(lg.baseUrl);
+    out.luogu.cookie = pickStr(lg.cookie);
     if (typeof lg.enabled === 'boolean') out.luogu.enabled = lg.enabled;
   }
   // ---- 限流（rate）----

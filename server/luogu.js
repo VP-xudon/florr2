@@ -59,7 +59,18 @@ class LuoguClient {
     const o = opts || {};
     // 只允许 http(s) 根地址；末尾斜杠去掉，拼路径时不会出现 //。
     // 可指向自建反代（洛谷对境外/机房 IP 可能只给安全访问页，那时换个出口才有用）。
-    this.baseUrl = String(o.baseUrl || 'https://www.luogu.com.cn').replace(/\/+$/, '');
+    this.baseUrl = String(o.baseUrl || '').replace(/\/+$/, '');
+    // 【主机顺序很关键】洛谷的云剪贴板现在在 www.luogu.com 上；www.luogu.com.cn 对
+    // 未登录请求会返回「安全访问中心」的中转页（内容是"即将离开洛谷 -> www.luogu.com"），
+    // 只有拿到 JSON 才算成功。所以默认先试 .com，再退回 .cn；成功后把可用的那台记住。
+    // 配了 baseUrl（自建出口 / 本地假剪贴板）就只用它，不再自动换。
+    this.hosts = this.baseUrl ? [this.baseUrl] : ['https://www.luogu.com', 'https://www.luogu.com.cn'];
+    this._base = null;                        // 已经验证可用的主机（成功一次就固定）
+    // 可选：给所有请求带上一段 Cookie（写 config.json 的 luogu.cookie）。
+    // 用途只有一个 —— 洛谷对「未登录」的请求可能只给安全访问中心中转页，
+    // 这时运维可以在浏览器登录洛谷、把 Cookie 头整段抄进来，服务端就带着登录态去读。
+    // 这一段只用于读取公开的云剪贴板，不涉及任何写操作。
+    this.cookie = String(o.cookie || '').trim();
     this.enabled = (o.enabled != null) ? !!o.enabled : true;
     this.timeoutMs = o.timeoutMs || 8000;
     this.minIntervalMs = o.minIntervalMs || 1200;   // 两次出站请求的最小间隔
@@ -94,9 +105,8 @@ class LuoguClient {
     return p;
   }
 
-  _url(id) {
-    const base = this.baseUrl;
-    const u = new URL(base + '/paste/' + encodeURIComponent(id));
+  _url(id, base) {
+    const u = new URL((base || this._base || this.hosts[0]) + '/paste/' + encodeURIComponent(id));
     u.searchParams.set('_contentOnly', '1');
     return u;
   }
@@ -111,7 +121,9 @@ class LuoguClient {
         'x-luogu-type': 'content-only',
         'x-lentille-request': 'content-only',
       };
-      if (cookie) headers.Cookie = cookie;
+      // 配置里的固定 Cookie + 本轮挑战拿到的 C3VK
+      const ck = [this.cookie, cookie].filter(Boolean).join('; ');
+      if (ck) headers.Cookie = ck;
       // http 只用于把 baseUrl 指到自建出口 / 本地假剪贴板（测试用）；线上洛谷一定是 https。
       const mod = (url.protocol === 'http:') ? http : https;
       const req = mod.request({
@@ -164,22 +176,17 @@ class LuoguClient {
     this.log('[luogu] 被限流/拦截（' + reason + '），冷却 ' + Math.round(ms / 1000) + 's');
   }
 
-  // 抓一个剪贴板：返回 { id, data(正文), user: { uid, name } }
-  async fetchPaste(id) {
-    if (!this.enabled) throw err('luogu_off');
-    const pid = parsePasteId(id);
-    if (!pid) throw err('bad_paste');
-    const c = this._cache.get(pid);
-    if (c && Date.now() - c.at < this.cacheMs) return c.value;
-    const url = this._url(pid);
+  // 单个主机上抓一次（含 C3VK 挑战最多三轮）。返回解析结果，失败抛带 code 的错误。
+  async _fetchFrom(host, pid) {
+    const url = this._url(pid, host);
     const jar = {};
     let last = null;
-    // 最多三轮：302(C3VK) -> 带 cookie 重试；响应体里内联 C3VK 也算一轮
     for (let round = 0; round < 3; round++) {
       await this._acquire();
       last = await this._get(url, this._mergeCookies(jar, null));
       if (last.status === 302) { this._mergeCookies(jar, last.headers['set-cookie']); continue; }
-      if (last.status === 429) { this._hitRateLimit('429'); throw err('luogu_busy'); }
+      if (last.status === 429) throw err('luogu_busy');
+      if (last.status === 451) throw err('luogu_region');        // 区域限制（中国大陆以外的出口常见）
       if (last.status === 404) throw err('paste_not_found');
       const inline = /C3VK=([A-Za-z0-9]+);/.exec(last.body || '');
       if (last.status !== 200) {
@@ -187,21 +194,57 @@ class LuoguClient {
         throw err('luogu_upstream', 'http ' + last.status);
       }
       if (inline && round < 2) { jar.C3VK = inline[1]; continue; }
-      // 安全访问中心 = 洛谷把这个出口 IP 当成机器流量拦下了（换出口 / 用国家内机房才可能恢复）
+      // 「安全访问中心」= 洛谷给未登录 / 被拦请求的中转页（不是我们要的 JSON）。
+      // 把中转页里指向的那条链接打出来，一眼就能看出它想让我们去哪个域名。
       if (last.body && last.body.indexOf('安全访问中心') >= 0) {
-        this._hitRateLimit('security-page');
+        const m = /https:\/\/[^\s"'<>]*\/paste\/[A-Za-z0-9]+/.exec(last.body);
+        this.log('[luogu] 安全访问中心中转页（' + host + '），页面指向：' + (m ? m[0] : '（未找到链接）'));
         throw err('luogu_blocked');
       }
-      const out = this._parse(pid, last.body);
-      this._coolStep = 0;                     // 成功一次就把退避档位清零
-      this._cache.set(pid, { at: Date.now(), value: out });
-      if (this._cache.size > 200) {           // 简单上限，别让它无限涨
-        const first = this._cache.keys().next().value;
-        this._cache.delete(first);
-      }
-      return out;
+      return this._parse(pid, last.body);
     }
     throw err('luogu_upstream', 'no cookie round trip');
+  }
+
+  // 抓一个剪贴板：返回 { id, data(正文), user: { uid, name } }
+  // 依次试 hosts（.com -> .cn，或只试配置的那一台），成功就把这台记住。
+  async fetchPaste(id) {
+    if (!this.enabled) throw err('luogu_off');
+    const pid = parsePasteId(id);
+    if (!pid) throw err('bad_paste');
+    const c = this._cache.get(pid);
+    if (c && Date.now() - c.at < this.cacheMs) return c.value;
+    const order = this._base ? [this._base] : this.hosts.slice();
+    let lastErr = null;
+    let blocked = 0;
+    let region = false;
+    for (const host of order) {
+      try {
+        const out = await this._fetchFrom(host, pid);
+        this._base = host;                    // 这台能用，之后只用它
+        this._coolStep = 0;
+        this._cache.set(pid, { at: Date.now(), value: out });
+        if (this._cache.size > 200) {         // 简单上限，别让它无限涨
+          const first = this._cache.keys().next().value;
+          this._cache.delete(first);
+        }
+        return out;
+      } catch (e) {
+        lastErr = e;
+        const code = String((e && e.code) || '');
+        // 剪贴板不存在 / 出口被限流：换主机也没意义，直接抛
+        if (code === 'paste_not_found' || code === 'luogu_busy') throw e;
+        if (code === 'luogu_blocked') blocked++;
+        if (code === 'luogu_region') region = true;
+        this.log('[luogu] ' + host + ' 失败：' + code);
+      }
+    }
+    // 所有主机都不行：被中转页拦 = 记一次限流（会短暂冷却）；区域限制只报错不冷却。
+    // 报错取【信息量最大】的那个：区域限制说明出口地区不对，运维要动的是出口，
+    // 而不是"洛谷今天抽风"。
+    if (blocked) this._hitRateLimit('security-page');
+    if (region) throw err('luogu_region');
+    throw lastErr || err('luogu_upstream');
   }
 
   // 解出 paste 对象：正常是 { currentData: { paste: {...} } }；

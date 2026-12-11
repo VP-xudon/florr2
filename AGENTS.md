@@ -1304,3 +1304,26 @@ EntityFX.hurt(ent, dur);
 - 本地联调不需要真洛谷：`node dev/_fake_luogu.js 8099` 起一个假云剪贴板
   （先给两次 302 验 C3VK 重试），再把 `luogu.baseUrl` 指到 `http://127.0.0.1:8099`。
   客户端弹窗在 `js/ui/luogu-ui.js`，按钮在准备页 `#connectLg` 与账户窗口 `accBindLg`。
+### 洛谷登录为什么会被"拦截"（2026-12 实测结论）
+
+用本项目自带的请求头直接访问两个域名，结果不一样，务必分清：
+
+| 请求 | 结果 | 含义 |
+|---|---|---|
+| `https://www.luogu.com/paste/<id>?_contentOnly=1` | **200 JSON**（国内出口） / **451 "not available in your region"**（境外出口） | 这才是真正提供云剪贴板数据的域名 |
+| `https://www.luogu.com.cn/paste/<id>?_contentOnly=1` | 302 + `C3VK` -> 200，但是 **「安全访问中心」中转页**（页面里写着"即将离开洛谷"，指向 `https://www.luogu.com/paste/<id>`） | `.cn` 对匿名请求只给中转页，拿不到 JSON |
+
+所以 `server/luogu.js` 的默认行为是：**先请求 `www.luogu.com`，失败再退回 `www.luogu.com.cn`**，
+成功后把可用的那台记在 `_base` 里；两台都失败时抛 `luogu_region`（地区不对，要动出口）
+或 `luogu_blocked`（中转页）。错误码映射见 `server/api.js` 的 `_lgVerify`。
+
+运维上的三种解法（按推荐顺序）：
+
+1. **换出口**：让服务器用中国大陆的 IP 访问（`.com` 就正常了）。也可以把
+   `config.json` 的 `luogu.baseUrl` 指到自己的反代 / 代理（`http(s)://` 都支持）。
+2. **带登录态 Cookie**：`.cn` 只对匿名请求给中转页，把浏览器登录洛谷后的 Cookie 头整段抄进
+   `config.json` 的 `luogu.cookie`（本项目只用它读取公开云剪贴板，不做任何写操作）。
+3. **关掉这个登录方式**：`luogu.enabled=false`，前端按钮会消失（其余登录方式不受影响）。
+
+诊断手段：`node dev/_probe_luogu3.js <8 位剪贴板 id>` 会用工程里同一个 `LuoguClient` 打一次，
+打印每个主机的失败原因与中转页指向；`node dev/_probe_luogu2.js <id>` 则是请求头矩阵试验。

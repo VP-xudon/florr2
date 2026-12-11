@@ -797,6 +797,7 @@ const cpOauth = new CpOAuth({
 // 永远只在玩家点"验证"时出站一次，不做任何轮询。
 const luogu = new LuoguClient({
   baseUrl: process.env.FLORR_LUOGU_BASE || config.luogu.baseUrl || '',
+  cookie: process.env.FLORR_LUOGU_COOKIE || config.luogu.cookie || '',
   enabled: (config.luogu.enabled == null) ? true : config.luogu.enabled === true,
   log: (m) => console.log(m),
 });

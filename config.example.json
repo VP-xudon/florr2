@@ -33,6 +33,12 @@
   },
   "adminIds": [],
   "trustProxy": false,
+  "luogu": {
+    "_note": "洛谷登录（云剪贴板取证）。默认先用 www.luogu.com，再退回 www.luogu.com.cn；一般不用改。",
+    "enabled": true,
+    "baseUrl": "",
+    "cookie": ""
+  },
   "rate": {
     "_note": "限流参数，全部可省略（省略项用代码默认值）。反代 / NAT / 宿舍网共用出口 IP 时按需放宽。",
     "apiPerWindow": 90,
