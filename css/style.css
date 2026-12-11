@@ -738,7 +738,7 @@ body {
 #connectText.hidden, #connectBtn.hidden, #connectReady.hidden { display: none; }
 /* 按钮组：竖排、等宽、居中（官方 florr 的准备页就是这个形状）。 */
 #connectReady {
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  display: flex; flex-direction: column; align-items: center; gap: 11px;
   animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both;
 }
 .connect-btn {
@@ -747,7 +747,9 @@ body {
      否则长短不一的文案会让图标忽左忽右）。 */
   position: relative;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 212px; padding: 8px 40px; white-space: nowrap;
+  /* 宽度收窄；左右内边距【不对称】（左 46 / 右 30）—— 图标钉在左边占掉视觉重量，
+     文字在整条里居中会显得偏左，所以把内容区中心整体往右挪 8px。 */
+  width: 186px; padding: 8px 30px 8px 46px; white-space: nowrap;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 15px; line-height: 1;
   color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
   /* 圆角 2.0x：基数 4px（与 .acc-btn 同一个基数）-> 8px。
@@ -1120,14 +1122,15 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 改名区块：一行输入 + 一个按钮（官方口径随时可改，所以放在身份卡下面最顺手的位置） */
 .acc-rename { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
 /* 第三方账号区块：绑定按钮 + 说明，与改名区块之间留一条分隔 */
-.acc-ms { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
+.acc-ms { display: flex; flex-direction: column; gap: 11px; margin: 6px 0 2px; padding-top: 10px; border-top: 2px solid rgba(0, 0, 0, .22); }
 /* 与开始界面【同一套外观】：深底 + 白字 + 品牌图标，只差尺寸。
    以前这里是浅蓝底无图标，两个界面的"登录"长得完全不一样。 */
 /* 与开始界面同一套结构：图标钉左边缘、文字居中（不是 flex 里的两格） */
 .acc-btn.oauth {
   position: relative;
   display: flex; align-items: center; justify-content: center;
-  padding-left: 34px; padding-right: 34px;
+  /* 与开始界面同一口径：左内边距给图标、且比右侧大 8px（文字略偏右） */
+  padding-left: 42px; padding-right: 26px;
   color: #fff; border: 2px solid #000; box-shadow: 0 2px 0 #000;
   /* 与开始界面同一档：2.0x = 8px（基数 4px） */
   border-radius: 8px;
