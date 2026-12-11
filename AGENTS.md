@@ -1342,7 +1342,11 @@ EntityFX.hurt(ent, dur);
 真要救，就配 `luogu.cookie`（登录态）或 `luogu.baseUrl`（国内反代）。
 
 诊断：`node dev/_probe_luogu3.js <8 位剪贴板 id>` 用同一个 `LuoguClient` 打一次，逐主机打印失败原因。
-#### 洛谷登录：只请求 www.luogu.com（无任何兜底）
+#### 洛谷登录：玩家在 .com.cn 建剪贴板，服务端只从 .com 读（无任何兜底）
+
+分工是这样的：**玩家侧**用 https://www.luogu.com.cn/paste/new 建云剪贴板、复制 8 位链接
+（国内能直连 .cn，弹窗里那个「打开洛谷云剪贴板」就是它）；**服务端侧**只请求
+https://www.luogu.com/paste/<id>?_contentOnly=1 —— 因为只有 .com 会返回剪贴板 JSON。
 
 `server/luogu.js` 的 `PASTE_BASE` 就是 `https://www.luogu.com/paste/`，**写死**。
 没有域名回退、没有代理、没有 Cookie 注入、没有"玩家浏览器代读"——这些都是曾经的兜底，
