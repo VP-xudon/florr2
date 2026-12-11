@@ -1493,3 +1493,40 @@ body.touch-ui .chat-float { max-width: 46vw; }
   .amodal-info { grid-column: 1 / -1; }
 }
 .amodal-clearbag { margin-left: auto; padding: 3px 8px; font-size: 11px; }
+
+/* ---- 洛谷登录弹窗（云剪贴板取证，见 js/ui/luogu-login 用到的 js/ui/luogu-ui.js）----
+   与其它窗口同一套外观（.window 的蓝底 + 黑描边 + .win-title/.win-body），
+   只是固定在屏幕正中、尺寸自己定，并且不属于 UI.setWindow 的互斥表（它是模态）。 */
+#lgModal {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 392px; max-width: calc(100vw - 32px);
+  /* 高度必须 fit-content：.window 的 height:auto 在 flex 上下文里会被拉高，
+     弹窗底部会多出约 100px 空蓝块（实测 434 -> 335）。 */
+  height: fit-content; max-height: calc(100vh - 32px);
+  z-index: 620;
+}
+#lgModal.hidden { transform: translate(-50%, -40%); opacity: 0; }
+#lgModal .lg-body { display: flex; flex-direction: column; gap: 8px; flex: 0 1 auto; }
+#lgModal .lg-step { font: 700 12px/1.4 'Ubuntu', sans-serif; color: #fff; -webkit-text-stroke: 0; }
+#lgModal .lg-code-row { display: flex; align-items: stretch; gap: 8px; }
+#lgModal .lg-code {
+  flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
+  background: #2b2b33; color: #ffe14d; border-radius: 6px; padding: 8px 6px;
+  font: 900 21px/1.1 'Ubuntu', sans-serif; letter-spacing: 3px; user-select: all;
+}
+#lgModal .lg-copy { flex: 0 0 auto; padding: 0 12px; }
+#lgModal .lg-link {
+  font: 700 12px/1.4 'Ubuntu', sans-serif; color: #1f3f7a; text-decoration: underline;
+  -webkit-text-stroke: 0;
+}
+#lgModal .lg-input {
+  width: 100%; box-sizing: border-box; outline: none;
+  font: 700 13px/1.2 'Ubuntu', sans-serif; padding: 8px 9px;
+  border: 2px solid #2b2b33; border-radius: 6px; background: #fdfdfd; color: #2b2b2b;
+  -webkit-text-stroke: 0;
+}
+#lgModal .lg-go { width: 100%; }
+#lgModal .lg-msg:empty { display: none; }
+/* 洛谷按钮主色（纯色，无渐变） */
+.acc-btn.lg { background: #0f8f6e; border-color: #0a6a51; box-shadow: 0 2px 0 #064536; }
+.connect-btn.lg { background: #0f8f6e; border-color: #0a6a51; box-shadow: 0 3px 0 #064536; }#lgModal .win-body { flex: 0 1 auto; }

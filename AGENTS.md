@@ -1271,3 +1271,36 @@ EntityFX.hurt(ent, dur);
   不用白名单反向排除：`#game` 在 `#ui` 之外（`refs` 那套 `$()` 是 `root.querySelector`，取不到它），
   而 HUD / dock / 窗口全在 `#ui` 里 —— 判"点在画布上"永远只有空白处成立，且不会误关点按钮时自己的窗口。
   用 `pointerdown` 而不是 `click`：与拖拽起手同一时机，拖卡出门不会先把窗口关掉。
+## 洛谷登录（云剪贴板取证，没有官方 OAuth）
+
+洛谷没有给第三方应用的授权页，所以登录用「云剪贴板」取证，全流程在服务端：
+
+1. `POST /api/lg/start`（带 `key`）→ 服务端用 CSPRNG 生成 **10 位代码**
+   （字母表去掉易混的 `I/O/0/1`），存在内存 `_lgPend`（`code -> {key, at, tries}`），
+   10 分钟有效；同一台浏览器只保留最新一条（重开窗口即作废旧代码）。
+2. 玩家去洛谷新建云剪贴板，把代码粘进去保存，复制地址栏里那段 **8 位 id**。
+3. `POST /api/lg/verify`（带 `key` / `code` / `paste`）→ 服务端抓那份剪贴板：
+   - 内容里必须**整词**出现那串代码（`server/luogu.js` 的 `hasCode`）；剪贴板是
+     登录洛谷后建的，它的 `paste.user.uid` 就是账号 → 落库 subject = `luogu:<uid>`；
+   - 能改到那份剪贴板 = 那个洛谷号是你的，所以不需要任何密码。
+4. 绑定/登录/撞号合并**复用 OAuth 那套 `_applyIdentity`**（`server/api.js`）：
+   没绑过 = 绑定；已绑过别的存档 = 登录切过去；两边都有东西 = 挂 `_merges` 等玩家选。
+   成功后客户端带 `?lg=bind|login|merge` 整页重开，与三家 OAuth 的返回完全一致。
+
+### 洛谷的坑（改这块前必读）
+
+- **必须带这几个头**：`User-Agent` 用浏览器 UA、`Accept: application/json; charset=UTF-8`、
+  `x-luogu-type: content-only`、`x-lentille-request: content-only`。少了任何一个，
+  拿到的永远是「安全访问中心」HTML，而不是 JSON。
+- **C3VK 挑战**：首次请求会 `302` + `Set-Cookie: C3VK=xxxx`（有的版本是响应体里内联
+  `C3VK=...;`），带上 cookie 重试才拿到 200。`LuoguClient.fetchPaste` 里是最多 3 轮的重试。
+- **限流（我们自己的，必须保留）**：`LuoguClient` 内部是**全局串行队列** ——
+  同一时刻只发一个请求、两次之间至少 `minIntervalMs`(1.2s)、每分钟最多 `maxPerMin`(15) 个；
+  命中 429 / 安全页就指数退避冷却（最长 10 分钟）期间不再打；抓到的剪贴板内容缓存 8s
+  （玩家连点"验证"不会变成两次上游请求）。**永远不做轮询**：只在玩家点"验证"时出站一次。
+  另外 `/api/lg/verify` 还有每 IP 10 分钟 8 次的接口级限流，单条代码最多试 5 次。
+- **机房 / 境外 IP 可能只给「安全访问中心」**：这时回 `luogu_blocked`。部署方可以把
+  `config.json` 的 `luogu.baseUrl` 指到自己的反代出口（`http(s)://` 均可）。
+- 本地联调不需要真洛谷：`node dev/_fake_luogu.js 8099` 起一个假云剪贴板
+  （先给两次 302 验 C3VK 重试），再把 `luogu.baseUrl` 指到 `http://127.0.0.1:8099`。
+  客户端弹窗在 `js/ui/luogu-ui.js`，按钮在准备页 `#connectLg` 与账户窗口 `accBindLg`。

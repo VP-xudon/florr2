@@ -13,6 +13,9 @@
 
 // 内置管理员 id：权限规则里反复用到（#1 不可改/不可删、只有它能授管理员）
 const { ADMIN_ID, nameSkeleton } = require('./db');
+// 洛谷登录：10 位代码用 CSPRNG 生成；取剪贴板/判定代码的纯函数在 server/luogu.js
+const crypto = require('node:crypto');
+const { parsePasteId, hasCode } = require('./luogu');
 
 const RATE = {
   windowMs: 5 * 60 * 1000,      // 统计窗口
@@ -184,6 +187,10 @@ const OAUTH_PROVIDERS = {
   cpoauth: { inst: 'cp', path: '/api/cp', cb: ['/api/auth/callback/cpoauth'], qs: 'cp', label: 'CP', field: 'account' },
 };
 
+// 洛谷不走 OAuth 跳转（没有官方 OAuth，靠云剪贴板取证，见 server/luogu.js），
+// 但落库/登录/撞号这套判定与上面三家完全一样，所以给它一份同形状的"虚拟 def"。
+const LUOGU_DEF = { inst: 'lg', path: '/api/lg', cb: [], qs: 'lg', label: '洛谷', field: 'uid' };
+
 function summary(a) {
   if (!a) return null;
   const o = {
@@ -235,6 +242,12 @@ class AccountApi {
     this.gh = hooks.gh || null;
     // CP OAuth（cpoauth.com，同上）
     this.cp = hooks.cp || null;
+    // 洛谷登录（云剪贴板取证，没有官方 OAuth）：enabled=false 时前端按钮不出现
+    this.lg = hooks.luogu || null;
+    // 待验证的洛谷登录：code -> { key, at, tries, ip }。只放内存（10 分钟有效）。
+    this._lgPend = new Map();
+    // 洛谷验证接口自己的限流：ip -> [时间戳]。抓别人的站很贵，不能让人刷。
+    this._lgHits = new Map();
     // 合法花瓣 key 集合（PETAL_TYPES 在 vm 里，Node 侧看不到）：管理端改槽位时校验用
     this.petalKeys = hooks.petalKeys || null;
     // 管理员判定【只有一个来源】：config.json 的 adminIds（账户号）。
@@ -266,6 +279,12 @@ class AccountApi {
     // 待合并的请求 15 分钟没选就作废（玩家关页面 / 去干别的了）
     for (const [id, m] of this._merges) if (now - m.at > 15 * 60 * 1000) this._merges.delete(id);
     for (const [k, l] of this.ipLocks) if (l.until && now > l.until) this.ipLocks.delete(k);
+    // 洛谷待验证代码 10 分钟作废；验证接口的按 IP 记录只留 10 分钟
+    for (const [c, p] of this._lgPend) if (now - p.at > 10 * 60 * 1000) this._lgPend.delete(c);
+    for (const [ip, arr] of this._lgHits) {
+      const keep = arr.filter((t) => now - t < 10 * 60 * 1000);
+      if (keep.length) this._lgHits.set(ip, keep); else this._lgHits.delete(ip);
+    }
   }
 
   _bucket(ip) {
@@ -323,6 +342,9 @@ class AccountApi {
         case '/api/logout': return this._logout(res, body);
         // 自助解绑【已删除】：绑定只能由管理端换绑/解绑（官方口径：账号绑定是长期关系）。
         case '/api/rename': return this._rename(res, body);
+      // 洛谷登录两步：start 出代码，verify 去抓云剪贴板（见 server/luogu.js）
+      case '/api/lg/start': return this._lgStart(res, body);
+      case '/api/lg/verify': return this._lgVerify(res, body, ip, ua);
         case '/api/admin/list': return this._admin(res, body, (s) => this._adminList(s, body));
         case '/api/admin/stats': return this._admin(res, body, (s) => this._adminStats(s));
         case '/api/admin/get': return this._admin(res, body, (s) => this._adminGet(s, body));
@@ -481,6 +503,8 @@ class AccountApi {
     // GitHub / CP 各一个开关：前端据此决定按钮出不出现（三个 provider 互不影响）
     o.ghEnabled = !!(this.gh && this.gh.enabled);
     o.cpEnabled = !!(this.cp && this.cp.enabled);
+    // 洛谷：没有跳转授权页，前端弹自己的窗口（见 js/ui/luogu-ui.js）
+    o.lgEnabled = !!(this.lg && this.lg.enabled);
     return o;
   }
 
@@ -501,6 +525,89 @@ class AccountApi {
     if (this.syncName) this.syncName(acc.id, r.account.name);
     this.log('[db] ' + acc.name + ' 改名为 ' + r.account.name + '（#' + acc.id + '）');
     send(res, 200, { ok: true, account: this.withLinks(r.account) });
+    return true;
+  }
+
+  // ---------------- 洛谷登录（云剪贴板取证，没有官方 OAuth） ----------------
+  // 两步：start 发一段一次性代码给这台浏览器；verify 去抓玩家的云剪贴板，代码对得上就落库。
+  // 为什么能证明身份：剪贴板是【登录洛谷后】建的，它的 user.uid 就是账号；而代码只有
+  // 发起登录的那个浏览器知道。所以"能改到那个剪贴板" = "这个洛谷号是你的"。
+  // 代码用 CSPRNG：去掉易混的 I/O/0/1，32 个字符取 10 位 ≈ 50 bit，猜不到。
+  _lgNewCode() {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 10; i++) out += A[crypto.randomInt(0, A.length)];
+    return out;
+  }
+
+  // 第一步：发代码（10 分钟有效，一台浏览器只留最新一条）
+  _lgStart(res, body) {
+    const key = this._key(body);
+    if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
+    if (!this.lg || !this.lg.enabled) return send(res, 404, { ok: false, error: 'oauth_off' }), true;
+    if (!this.store.accountByKey(key)) return send(res, 401, { ok: false, error: 'no_account' }), true;
+    for (const [c, p] of this._lgPend) if (p.key === key) this._lgPend.delete(c);   // 重开窗口 -> 旧代码作废
+    let code = this._lgNewCode();
+    while (this._lgPend.has(code)) code = this._lgNewCode();
+    this._lgPend.set(code, { key, at: Date.now(), tries: 0 });
+    send(res, 200, { ok: true, code, ttlMs: 10 * 60 * 1000 });
+    return true;
+  }
+
+  // 第二步：玩家贴回剪贴板 id / 链接 -> 抓内容 -> 校验代码 -> 绑定或登录
+  async _lgVerify(res, body, ip, ua) {
+    const key = this._key(body);
+    if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
+    if (!this.lg || !this.lg.enabled) return send(res, 404, { ok: false, error: 'oauth_off' }), true;
+    if (this.store.isIpBanned(ip)) return send(res, 403, { ok: false, error: 'ip_banned' }), true;
+    // 【限流】抓的是别人的站，绝不能让人刷：每 IP 10 分钟最多 8 次验证，
+    // 另外 luogu.js 里还有一层全局出站队列（串行 + 最小间隔 + 每分钟配额 + 429 冷却）。
+    const now = Date.now();
+    const arr = (this._lgHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (arr.length >= 8) return send(res, 429, { ok: false, error: 'rate_limited' }), true;
+    arr.push(now);
+    this._lgHits.set(ip, arr);
+
+    const code = String((body && body.code) || '').trim().toUpperCase();
+    const pend = code ? this._lgPend.get(code) : null;
+    if (!pend || pend.key !== key || now - pend.at > 10 * 60 * 1000) {
+      return send(res, 400, { ok: false, error: 'lg_code_expired' }), true;
+    }
+    // 同一个代码最多试 5 次：防止有人拿一段代码去猜别人的剪贴板
+    pend.tries = (pend.tries | 0) + 1;
+    if (pend.tries > 5) { this._lgPend.delete(code); return send(res, 429, { ok: false, error: 'lg_code_expired' }), true; }
+    const id = parsePasteId(body && body.paste);
+    if (!id) return send(res, 400, { ok: false, error: 'lg_bad_paste' }), true;
+
+    let paste = null;
+    try {
+      paste = await this.lg.fetchPaste(id);
+    } catch (e) {
+      const c = String((e && e.code) || 'luogu_upstream');
+      this.log('[luogu] 取值失败：' + c + '（' + id + '）');
+      // 上游的锅（限流/被拦/超时）用 503，让前端提示"稍后再试"；
+      // 剪贴板本身的问题（不存在/没登录）用 422。
+      const http = (c === 'paste_not_found' || c === 'luogu_no_user' || c === 'luogu_bad_json') ? 422 : 503;
+      return send(res, http, { ok: false, error: c }), true;
+    }
+    if (!hasCode(paste.data, code)) return send(res, 400, { ok: false, error: 'lg_code_mismatch' }), true;
+
+    const info = {
+      key,
+      subject: 'luogu:' + paste.user.uid,
+      email: '',
+      name: paste.user.name || ('uid ' + paste.user.uid),
+    };
+    let r = null;
+    try {
+      r = this._applyIdentity(info, ua, 'luogu');
+    } catch (e) {
+      this.log('[luogu] 落库失败：' + (e && e.message || e));
+      return send(res, 400, { ok: false, error: 'oauth_failed' }), true;
+    }
+    this._lgPend.delete(code);                 // 用过的代码立刻作废
+    if (r && r.merge) return send(res, 200, { ok: true, merge: true }), true;
+    send(res, 200, { ok: true, mode: (r && r.mode) || 'bind', account: this.withLinks(this.store.get(r.accountId)) });
     return true;
   }
 
@@ -568,9 +675,12 @@ class AccountApi {
     return proto + '://' + host;
   }
 
-  // 拿第三方身份之后的落库 + 跳回首页（页面重新 /api/auth 就会看到新身份）
-  _finishOauth(info, ua, res, provider) {
-    const def = OAUTH_PROVIDERS[provider] || OAUTH_PROVIDERS.microsoft;
+  // 拿第三方身份之后的落库（绑定 / 登录 / 撞号待合并）。
+  // 返回值：{ merge:true, curId, otherId } 或 { mode:'bind'|'login', accountId }。
+  // 【OAuth 回调与洛谷（XHR 验证）共用这一段】：以前这段逻辑只会跳转，
+  // 洛谷是纯 XHR（浏览器不离开页面），所以把"判定 + 落库"抽出来，跳转留给调用方。
+  _applyIdentity(info, ua, provider) {
+    const def = OAUTH_PROVIDERS[provider] || LUOGU_DEF;
     const prov = provider;              // 落库的 provider 就是表里的键（microsoft / github / cpoauth）
     const cur = this.store.accountByKey(info.key);
     const linked = this.store.accountBySubject(prov, info.subject);
@@ -595,8 +705,7 @@ class AccountApi {
       });
       this.log('[db] ' + def.label + ' 账号冲突：账户 #' + cur.id + ' 与 #' + linked.id
         + ' 都指向 ' + (info.email || info.name || info.subject) + '，等玩家选择保留哪个');
-      redirect(res, '/?' + def.qs + '=merge');
-      return;
+      return { merge: true, curId: cur.id, otherId: linked.id };
     }
     let targetId = 0;
     let mode = 'bind';
@@ -624,7 +733,15 @@ class AccountApi {
       + (mode === 'login' ? '登录并切到' : '绑定到') + '账户 #' + targetId
       + '（该账户现绑 ' + nLinks + ' 个平台）'
       + (hit ? '（管理员）' : '（不是管理员：要提权就把这个账户号加进 config.json 的 adminIds）'));
-    redirect(res, '/?' + def.qs + '=' + mode);
+    return { mode, accountId: targetId };
+  }
+
+  // OAuth 回调专用：落库完把页面跳回首页（页面重新 /api/auth 就会看到新身份）。
+  _finishOauth(info, ua, res, provider) {
+    const def = OAUTH_PROVIDERS[provider] || LUOGU_DEF;
+    const r = this._applyIdentity(info, ua, provider);
+    if (r && r.merge) { redirect(res, '/?' + def.qs + '=merge'); return; }
+    redirect(res, '/?' + def.qs + '=' + ((r && r.mode) || 'bind'));
   }
 
   // ---- 管理员判定（唯一入口）----

@@ -179,8 +179,10 @@ const AccountUI = {
     const ms = links.find((l) => l && l.provider === 'microsoft') || null;
     const gh = links.find((l) => l && l.provider === 'github') || null;
     const cp = links.find((l) => l && l.provider === 'cpoauth') || null;
+    // 洛谷（云剪贴板取证）：subject 是 luogu:<uid>
+    const lg = links.find((l) => l && l.provider === 'luogu') || null;
     // 任意一个 provider 绑上就算"正式账户"（名字才会定死、才有跨设备存档）
-    const bound = !!(ms || gh || cp);
+    const bound = !!(ms || gh || cp || lg);
     // Pending（绑定完成、名字还没取）在 _render() 里就被拦下来了，根本不会走到这里。
 
     // ---- 身份卡：绑定了就是绑定信息，没绑定就是游客 ----
@@ -217,6 +219,7 @@ const AccountUI = {
     if (gh) ids.push('GitHub: ' + (gh.name || gh.email || gh.subject));
     if (ms) ids.push('Microsoft: ' + (ms.email || ms.name || ms.subject));
     if (cp) ids.push('CP: ' + (cp.name || cp.email || cp.subject));
+    if (lg) ids.push('Luogu: ' + (lg.name || lg.subject));
     note.textContent = bound
       ? I18N.tf('UI/Account/Bound/Note', { 0: ids.join(' · ') })
       : I18N.t('UI/Account/Guest/Note');
@@ -256,8 +259,10 @@ const AccountUI = {
     }
     const bindBtn = (provider, label, enabled, logo) => {
       const b = document.createElement('button');
-      b.className = 'acc-btn oauth ' + (provider === 'github' ? 'gh' : (provider === 'cpoauth' ? 'cp' : 'ms'));
-      b.id = provider === 'github' ? 'accBindGh' : (provider === 'cpoauth' ? 'accBindCp' : 'accBindMs');
+      b.className = 'acc-btn oauth ' + (provider === 'github' ? 'gh'
+        : (provider === 'cpoauth' ? 'cp' : (provider === 'luogu' ? 'lg' : 'ms')));
+      b.id = provider === 'github' ? 'accBindGh'
+        : (provider === 'cpoauth' ? 'accBindCp' : (provider === 'luogu' ? 'accBindLg' : 'accBindMs'));
       const img = document.createElement('img');
       img.src = 'assets/ui/' + logo + '?v=' + ASSET_VER;
       img.alt = '';
@@ -266,7 +271,14 @@ const AccountUI = {
       b.appendChild(img);
       b.appendChild(span);
       b.disabled = !(enabled !== false);
-      b.addEventListener('click', () => this._bindOauth(provider));
+      // 洛谷不跳转：弹自己的窗口（两步 XHR，见 js/ui/luogu-ui.js）
+      b.addEventListener('click', () => {
+        if (provider === 'luogu') {
+          if (typeof LuoguUI !== 'undefined') LuoguUI.open();
+          return;
+        }
+        this._bindOauth(provider);
+      });
       return b;
     };
     // 已经绑过任意平台 -> 文案走 "Add"（绑定）；一个都没绑 -> 走 "Bind"（登录）
@@ -277,8 +289,12 @@ const AccountUI = {
       pickLabel('UI/Account/Ms/Bind', 'UI/Account/Ms/Add'), me.msEnabled, 'ms-logo.svg'));
     if (!cp) msBox.appendChild(bindBtn('cpoauth',
       pickLabel('UI/Account/Cp/Bind', 'UI/Account/Cp/Add'), me.cpEnabled, 'cp-logo.svg'));
+    // 洛谷：enabled 由服务端 luogu 配置决定（默认开，luogu.enabled=false 才关）
+    if (!lg) msBox.appendChild(bindBtn('luogu',
+      pickLabel('UI/Account/Lg/Bind', 'UI/Account/Lg/Add'), me.lgEnabled, 'lg-logo.png'));
     // 一个都没配置：只留一行说明，不摆点不动的假按钮
-    if (!gh && !ms && !cp && me.ghEnabled === false && me.msEnabled === false && me.cpEnabled === false) {
+    if (!gh && !ms && !cp && !lg && me.ghEnabled === false && me.msEnabled === false
+      && me.cpEnabled === false && me.lgEnabled === false) {
       const n = document.createElement('div');
       n.className = 'set-note';
       n.textContent = I18N.t('UI/Account/Oauth/Disabled');

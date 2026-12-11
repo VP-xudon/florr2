@@ -1143,6 +1143,7 @@ const UI = {
             <button id="connectGh" class="connect-btn gh hidden"><img src="assets/ui/gh-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Gh')}</span></button>
             <button id="connectMs" class="connect-btn ms hidden"><img src="assets/ui/ms-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Ms')}</span></button>
             <button id="connectCp" class="connect-btn cp hidden"><img src="assets/ui/cp-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Cp')}</span></button>
+            <button id="connectLg" class="connect-btn lg hidden"><img src="assets/ui/lg-logo.png?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Lg')}</span></button>
             <div id="connectName" class="connect-note"></div>
           </div>
         </div>
@@ -1173,6 +1174,7 @@ const UI = {
     const ms = (typeof Account !== 'undefined' && Account.msLink) ? Account.msLink() : null;
     const gh = (typeof Account !== 'undefined' && Account.ghLink) ? Account.ghLink() : null;
     const cp = (typeof Account !== 'undefined' && Account.cpLink) ? Account.cpLink() : null;
+    const lg = (typeof Account !== 'undefined' && Account.lgLink) ? Account.lgLink() : null;
 
     // 主按钮文案：游客阶段是「以游客身份游玩」；绑定过账号之后就是【这个人的名字】，
     // 点它 = 用这个身份进游戏（官方也是这么显示的，不会再写着"游客"）。
@@ -1191,7 +1193,7 @@ const UI = {
     // 三个 provider 都可能绑定（一个账户可以同时绑多个平台），按 GitHub -> 微软 -> CP 取第一个。
     const noteEl = el.querySelector('#connectName');
     if (noteEl) {
-      const linked = gh || ms || cp;
+      const linked = gh || ms || cp || lg;
       const txt = linked
         ? String(linked.email || linked.name || linked.subject || '')
         : String(nm || '');
@@ -1206,7 +1208,7 @@ const UI = {
     // "Add X"（这时点它是【再加一个平台】，不是再登录一次）。
     // 账户窗口里的按钮用的是同一套口径（UI/Account/*/Bind vs */Add），
     // 两处文案必须一致，否则玩家会以为"我明明登录了，怎么还有登录按钮"。
-    const anyBound = !!(ms || gh || cp);
+    const anyBound = !!(ms || gh || cp || lg);
     const wire = (sel, enabled, link, url, labelKey, addKey) => {
       const btn = el.querySelector(sel);
       if (!btn) return;
@@ -1230,6 +1232,24 @@ const UI = {
       'UI/Connect/Ms', 'UI/Connect/Ms/Add');
     wire('#connectCp', me && me.cpEnabled, cp, () => Account.bindUrl('cpoauth'),
       'UI/Connect/Cp', 'UI/Connect/Cp/Add');
+    // 洛谷不跳转授权页：点它弹自己的窗口（云剪贴板取证，见 js/ui/luogu-ui.js）
+    {
+      const btn = el.querySelector('#connectLg');
+      const can = !!(me && me.lgEnabled) && !lg;
+      if (btn) {
+        btn.classList.toggle('hidden', !can);
+        if (can) {
+          const sp = btn.querySelector('span');
+          if (sp) sp.textContent = I18N.t(anyBound ? 'UI/Connect/Lg/Add' : 'UI/Connect/Lg');
+        }
+        if (can && !btn.dataset.bound) {
+          btn.dataset.bound = '1';
+          btn.addEventListener('click', () => {
+            if (typeof LuoguUI !== 'undefined') LuoguUI.open();
+          });
+        }
+      }
+    }
   },
 
   // 准备页背景：瓦片滚动 + 前景花瓣。

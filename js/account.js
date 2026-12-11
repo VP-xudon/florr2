@@ -151,11 +151,13 @@ const Account = {
     const ms = this.msLink ? this.msLink() : null;
     const gh = this.ghLink ? this.ghLink() : null;
     const cp = this.cpLink ? this.cpLink() : null;
+    const lg = this.lgLink ? this.lgLink() : null;
     return [me.id, me.kind || '', me.isAdmin ? 1 : 0,
       me.banned ? 1 : 0, me.banPerm ? 1 : 0, me.banUntil || 0, me.name || '',
       ms ? ('ms:' + (ms.email || ms.subject)) : 'ms:-',
       gh ? ('gh:' + (gh.email || gh.name || gh.subject)) : 'gh:-',
-      cp ? ('cp:' + (cp.email || cp.name || cp.subject)) : 'cp:-'].join('|');
+      cp ? ('cp:' + (cp.email || cp.name || cp.subject)) : 'cp:-',
+      lg ? ('lg:' + (lg.name || lg.subject)) : 'lg:-'].join('|');
   },
 
   _applyExternal(prev) {
@@ -273,6 +275,24 @@ const Account = {
     return '/api/' + p + '/start?key=' + encodeURIComponent(this.key());
   },
 
+  // ---- 洛谷登录（没有官方 OAuth：云剪贴板取证，见 server/luogu.js）----
+  // 与上面三家不同：不跳转，两步 XHR。① 要一段 10 位代码；② 拿剪贴板 id/链接换身份。
+  async lgStart() {
+    if (this.offline) return { ok: false, error: 'offline' };
+    const r = await this._post('/api/lg/start', { key: this.key() }, 9000);
+    const b = r.body || {};
+    if (b.ok) return { ok: true, code: b.code, ttlMs: b.ttlMs };
+    return { ok: false, error: b.error || 'network' };
+  },
+  async lgVerify(code, paste) {
+    if (this.offline) return { ok: false, error: 'offline' };
+    // 服务端要去抓洛谷的剪贴板，给足超时（它自己还有 8s 上游超时）
+    const r = await this._post('/api/lg/verify', { key: this.key(), code, paste }, 20000);
+    const b = r.body || {};
+    if (b.ok) return { ok: true, mode: b.mode || 'bind', merge: !!b.merge };
+    return { ok: false, error: b.error || 'network' };
+  },
+
   // 解绑 = 这个账户不再跟微软账号走（存档还在，只是变回「只在这台浏览器上」）
   // 改名（官方口径）：随时能改、不需要密码、也不唯一。
   async rename(name) {
@@ -324,11 +344,17 @@ const Account = {
     return ls.find((l) => l && l.provider === 'github') || null;
   },
 
-  // CP（cpoauth.com）。一个账户可以同时绑多个平台，所以这三个查询彼此独立、
-  // 谁都不排除谁 —— UI 按"已经绑了哪些"决定还剩哪几个按钮要显示。
+  // CP（cpoauth.com）。一个账户可以同时绑多个平台，所以这几个查询彼此独立、
+  // 谁都不排除谁 —— UI 按「已经绑了哪些」决定还剩哪几个按钮要显示。
   cpLink() {
     const ls = (this.me && this.me.links) || [];
     return ls.find((l) => l && l.provider === 'cpoauth') || null;
+  },
+
+  // 洛谷（云剪贴板取证）：subject 是 "luogu:<uid>"
+  lgLink() {
+    const ls = (this.me && this.me.links) || [];
+    return ls.find((l) => l && l.provider === 'luogu') || null;
   },
 
   // 重新拉一次账户摘要（被管理员改过等级/权限/封禁后用）。

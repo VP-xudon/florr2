@@ -83,6 +83,7 @@ function loadConfig(opts) {
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
     rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
+    luogu: { baseUrl: '', enabled: null },   // 洛谷登录：抓云剪贴板用的出口地址
   };
 
   let raw = null;
@@ -132,6 +133,16 @@ function loadConfig(opts) {
   out.adminIds = pickIds(cfg.adminIds != null ? cfg.adminIds
     : (ms.adminIds != null ? ms.adminIds : cfg.admins));
   if (typeof cfg.trustProxy === 'boolean') out.trustProxy = cfg.trustProxy;
+  // ---- 洛谷登录（luogu）----
+  // 洛谷没有官方 OAuth，登录靠抓玩家的云剪贴板验证（见 server/luogu.js）。
+  // baseUrl 默认 https://www.luogu.com.cn；洛谷对机房 / 境外 IP 有时只给
+  // 「安全访问中心」挑战页，这时可以把它指到自己的反代出口。
+  // enabled: false 可以彻底关掉这个登录方式（前端按钮跟着消失）。
+  const lg = (cfg.luogu && typeof cfg.luogu === 'object') ? cfg.luogu : null;
+  if (lg) {
+    out.luogu.baseUrl = pickStr(lg.baseUrl);
+    if (typeof lg.enabled === 'boolean') out.luogu.enabled = lg.enabled;
+  }
   // ---- 限流（rate）----
   // 以前这些数字全是硬编码（每 IP 90 次/5 分钟、20 个新游客/小时、每 IP 4 条 WS…）。
   // 部署在反代 / NAT / 宿舍网后面时全服共用一个出口 IP，那套默认值就太紧，

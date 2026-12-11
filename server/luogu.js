@@ -1,0 +1,224 @@
+// server/luogu.js — 洛谷（www.luogu.com.cn）账号登录：靠【云剪贴板】取证，没有官方 OAuth。
+//
+// 流程（三方协议全在服务端，客户端只传"代码 + 剪贴板链接"）：
+//   ① 本站生成一串 10 位代码，存进内存（TTL 10 分钟，只属于那一枚浏览器 key）；
+//   ② 玩家登录洛谷 -> 新建云剪贴板 -> 把代码粘进去 -> 保存 -> 复制地址栏里 8 位的剪贴板 id；
+//   ③ 玩家把 id 发回来，服务端去抓那个剪贴板，内容里必须有那串代码；
+//   ④ 剪贴板是【登录状态下建的】，它的 user.uid 就是洛谷账号 —— 拿它当 subject。
+//      代码只有发起登录的那个浏览器知道，所以"能改到那个剪贴板"就等于"能证明这个洛谷号是你的"。
+//
+// 【洛谷的防爬与限流】这里必须格外克制，否则轻则 429，重则整站 IP 被"安全访问中心"拦下：
+//   · C3VK 挑战：首次请求会 302 + Set-Cookie: C3VK=xxxx（也有的版本是响应体里写 C3VK=...;），
+//     带上这枚 cookie 重试才拿得到正常响应。UA 必须是浏览器 UA，并带 x-luogu-type / x-lentille-request，
+//     否则永远只有 HTML 挑战页。
+//   · 出站【全局】排队：同一时刻只发一个请求，两次之间至少 minIntervalMs；每分钟最多 maxPerMin 个。
+//   · 命中 429 / 安全页：把整个客户端冷却一段时间（指数退避，最长 10 分钟），不再打。
+//   · 结果缓存：同一个剪贴板 id 在 cacheMs 内不重复抓（玩家连点"验证"不会变成两次请求）。
+//   · 不在任何定时任务里轮询洛谷：只有玩家点"验证"才发一次请求。
+'use strict';
+
+const https = require('https');
+const http = require('http');
+
+// 洛谷要求的请求头（照 community 逆向的写法：没有这几个头，页面直接给安全访问中心）。
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.4758.102 Safari/537.36';
+
+// 8 位小写字母数字，例如 lh5kfoty / tmvk1r4g
+const ID_RE = /^[a-z0-9]{8}$/i;
+// 玩家可能贴整条链接：https://www.luogu.com.cn/paste/abcdefgh（或 luogu.com、带查询串）
+const LINK_RE = /(?:^|\/)(?:paste\/)?([a-z0-9]{8})(?:[?#/]|$)/i;
+
+function err(code, msg) {
+  const e = new Error(msg || code);
+  e.code = code;
+  return e;
+}
+
+// 从玩家输入里取出 8 位剪贴板 id：支持裸 id / 完整链接 / 带 ?_contentOnly=1 的链接
+function parsePasteId(input) {
+  const s = String(input == null ? '' : input).trim();
+  if (!s) return null;
+  if (ID_RE.test(s)) return s.toLowerCase();
+  const m = LINK_RE.exec(s);
+  return m ? m[1].toLowerCase() : null;
+}
+
+// 云剪贴板内容里的代码判定：必须【整词】出现（前后不是字母数字），大小写不敏感。
+// 玩家可能把那行代码单独粘一行，也可能顺手写了别的话 —— 只要代码在就算过。
+function hasCode(content, code) {
+  if (!content || !code) return false;
+  const c = String(code).trim();
+  if (c.length < 6) return false;
+  const esc = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(^|[^0-9A-Za-z])' + esc + '([^0-9A-Za-z]|$)', 'i').test(String(content));
+}
+
+class LuoguClient {
+  // opts: { baseUrl, enabled, timeoutMs, minIntervalMs, maxPerMin, cacheMs, log }
+  constructor(opts) {
+    const o = opts || {};
+    // 只允许 http(s) 根地址；末尾斜杠去掉，拼路径时不会出现 //。
+    // 可指向自建反代（洛谷对境外/机房 IP 可能只给安全访问页，那时换个出口才有用）。
+    this.baseUrl = String(o.baseUrl || 'https://www.luogu.com.cn').replace(/\/+$/, '');
+    this.enabled = (o.enabled != null) ? !!o.enabled : true;
+    this.timeoutMs = o.timeoutMs || 8000;
+    this.minIntervalMs = o.minIntervalMs || 1200;   // 两次出站请求的最小间隔
+    this.maxPerMin = o.maxPerMin || 15;             // 每分钟最多几个请求
+    this.cacheMs = o.cacheMs || 8000;
+    this.log = o.log || (() => {});
+    this._lastAt = 0;            // 上一次请求发出的时刻（排队用）
+    this._win = [];              // 最近一分钟的请求时刻
+    this._coolUntil = 0;         // 429 / 安全页之后的冷却截止
+    this._coolStep = 0;          // 冷却档位（指数退避）
+    this._cache = new Map();     // id -> { at, value }
+    this._queue = Promise.resolve();
+  }
+
+  // 排队：全局串行 + 最小间隔 + 每分钟配额。返回一个 await 得到的 promise（串行链路）。
+  _acquire() {
+    const run = async () => {
+      const now = Date.now();
+      if (now < this._coolUntil) throw err('luogu_cooling', 'cooling ' + Math.ceil((this._coolUntil - now) / 1000) + 's');
+      // 一分钟窗口
+      const since = now - 60000;
+      this._win = this._win.filter((t) => t > since);
+      if (this._win.length >= this.maxPerMin) throw err('luogu_busy', 'too many requests in a minute');
+      const wait = Math.max(0, this._lastAt + this.minIntervalMs - now);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      this._lastAt = Date.now();
+      this._win.push(this._lastAt);
+    };
+    const p = this._queue.then(run, run);
+    // 队列本身不能因为一次失败就断掉：吞掉错误，让后面的请求继续排队
+    this._queue = p.catch(() => {});
+    return p;
+  }
+
+  _url(id) {
+    const base = this.baseUrl;
+    const u = new URL(base + '/paste/' + encodeURIComponent(id));
+    u.searchParams.set('_contentOnly', '1');
+    return u;
+  }
+
+  // 发一次 GET，返回 { status, headers, body }。不跟随跳转（C3VK 那一步要靠 302 的头）。
+  _get(url, cookie) {
+    return new Promise((resolve, reject) => {
+      const headers = {
+        'User-Agent': UA,
+        'Accept': 'application/json; charset=UTF-8',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        'x-luogu-type': 'content-only',
+        'x-lentille-request': 'content-only',
+      };
+      if (cookie) headers.Cookie = cookie;
+      // http 只用于把 baseUrl 指到自建出口 / 本地假剪贴板（测试用）；线上洛谷一定是 https。
+      const mod = (url.protocol === 'http:') ? http : https;
+      const req = mod.request({
+        hostname: url.hostname,
+        port: url.port || ((url.protocol === 'http:') ? 80 : 443),
+        path: url.pathname + url.search,
+        method: 'GET',
+        headers,
+      }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (d) => {
+          body += d;
+          if (body.length > 512 * 1024) { req.destroy(err('too_large')); }   // 正常剪贴板远小于这个
+        });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      });
+      req.on('error', (e) => reject((e && e.code) ? e : err('network', String(e && e.message || e))));
+      req.setTimeout(this.timeoutMs, () => { req.destroy(err('timeout')); });
+      req.end();
+    });
+  }
+
+  _mergeCookies(jar, setCookie) {
+    const list = Array.isArray(setCookie) ? setCookie : (setCookie ? [setCookie] : []);
+    for (const raw of list) {
+      const kv = String(raw).split(';')[0].trim();
+      const i = kv.indexOf('=');
+      if (i <= 0) continue;
+      jar[kv.slice(0, i)] = kv.slice(i + 1);
+    }
+    return Object.keys(jar).map((k) => k + '=' + jar[k]).join('; ');
+  }
+
+  _hitRateLimit(reason) {
+    this._coolStep = Math.min(this._coolStep + 1, 6);
+    const ms = Math.min(10 * 60 * 1000, 20000 * Math.pow(2, this._coolStep - 1));
+    this._coolUntil = Date.now() + ms;
+    this.log('[luogu] 被限流/拦截（' + reason + '），冷却 ' + Math.round(ms / 1000) + 's');
+  }
+
+  // 抓一个剪贴板：返回 { id, data(正文), user: { uid, name } }
+  async fetchPaste(id) {
+    if (!this.enabled) throw err('luogu_off');
+    const pid = parsePasteId(id);
+    if (!pid) throw err('bad_paste');
+    const c = this._cache.get(pid);
+    if (c && Date.now() - c.at < this.cacheMs) return c.value;
+    const url = this._url(pid);
+    const jar = {};
+    let last = null;
+    // 最多三轮：302(C3VK) -> 带 cookie 重试；响应体里内联 C3VK 也算一轮
+    for (let round = 0; round < 3; round++) {
+      await this._acquire();
+      last = await this._get(url, this._mergeCookies(jar, null));
+      if (last.status === 302) { this._mergeCookies(jar, last.headers['set-cookie']); continue; }
+      if (last.status === 429) { this._hitRateLimit('429'); throw err('luogu_busy'); }
+      if (last.status === 404) throw err('paste_not_found');
+      const inline = /C3VK=([A-Za-z0-9]+);/.exec(last.body || '');
+      if (last.status !== 200) {
+        if (inline) { jar.C3VK = inline[1]; continue; }
+        throw err('luogu_upstream', 'http ' + last.status);
+      }
+      if (inline && round < 2) { jar.C3VK = inline[1]; continue; }
+      // 安全访问中心 = 洛谷把这个出口 IP 当成机器流量拦下了（换出口 / 用国家内机房才可能恢复）
+      if (last.body && last.body.indexOf('安全访问中心') >= 0) {
+        this._hitRateLimit('security-page');
+        throw err('luogu_blocked');
+      }
+      const out = this._parse(pid, last.body);
+      this._coolStep = 0;                     // 成功一次就把退避档位清零
+      this._cache.set(pid, { at: Date.now(), value: out });
+      if (this._cache.size > 200) {           // 简单上限，别让它无限涨
+        const first = this._cache.keys().next().value;
+        this._cache.delete(first);
+      }
+      return out;
+    }
+    throw err('luogu_upstream', 'no cookie round trip');
+  }
+
+  // 解出 paste 对象：正常是 { currentData: { paste: {...} } }；
+  // 兜底再认 paste / data.paste 两层，以及 HTML 里 _feInjection 的转义 JSON。
+  _parse(pid, body) {
+    let j = null;
+    try { j = JSON.parse(body); } catch (e) { j = null; }
+    if (!j) {
+      const m = /_feInjection\s*=\s*JSON\.parse\(decodeURIComponent\("([\s\S]*?)"\)\)/.exec(body || '');
+      if (m) {
+        try { j = JSON.parse(decodeURIComponent(m[1])); } catch (e) { j = null; }
+      }
+    }
+    if (!j) throw err('luogu_bad_json');
+    const paste = (j.currentData && j.currentData.paste)
+      || j.paste
+      || (j.data && j.data.paste)
+      || null;
+    if (!paste) throw err('paste_not_found');
+    const user = paste.user || null;
+    const uid = user && (user.uid != null ? user.uid : user.id);
+    if (uid == null) throw err('luogu_no_user');
+    return {
+      id: pid,
+      data: String(paste.data == null ? '' : paste.data),
+      user: { uid: String(uid), name: String((user && user.name) || '').slice(0, 40) },
+    };
+  }
+}
+
+module.exports = { LuoguClient, parsePasteId, hasCode, err };
