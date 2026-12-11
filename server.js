@@ -798,6 +798,7 @@ const cpOauth = new CpOAuth({
 const luogu = new LuoguClient({
   baseUrl: process.env.FLORR_LUOGU_BASE || config.luogu.baseUrl || '',
   cookie: process.env.FLORR_LUOGU_COOKIE || config.luogu.cookie || '',
+  clientProof: (config.luogu.clientProof == null) ? true : config.luogu.clientProof === true,
   enabled: (config.luogu.enabled == null) ? true : config.luogu.enabled === true,
   log: (m) => console.log(m),
 });

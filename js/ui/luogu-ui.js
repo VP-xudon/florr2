@@ -89,9 +89,18 @@ const LuoguUI = {
     const paste = String((input && input.value) || '').trim();
     if (!paste) { this._msg(I18N.t('UI/Luogu/NeedPaste'), 'err'); return; }
     if (!this._code || this._code === '—') { this.open(); return; }
+    const bodyEl = document.getElementById('lgBody');
+    const clientBody = String((bodyEl && bodyEl.value) || '').trim();
     this._setBusy(true);
     this._msg(I18N.t('UI/Luogu/Checking'), '');
-    const r = await Account.lgVerify(this._code, paste);
+    const r = await Account.lgVerify(this._code, paste, clientBody);
+    // 服务器读不到洛谷：把这个兜底区展开，把"直接看原文"的链接填好
+    if (!r.ok && (r.error === 'luogu_region' || r.error === 'luogu_blocked')) {
+      const more = document.getElementById('lgMore');
+      const raw = document.getElementById('lgRaw');
+      if (more) more.open = true;
+      if (raw) raw.href = 'https://www.luogu.com/paste/' + encodeURIComponent(paste) + '?_contentOnly=1';
+    }
     this._setBusy(false);
     if (!r.ok) { this._msg(Account.errorText(r.error), 'err'); return; }
     // 身份变了：与 OAuth 回调一致，带 ?lg=... 整页重开，让页面用新身份重新 /api/auth
@@ -122,6 +131,14 @@ const LuoguUI = {
         <input class="lg-input" id="lgPaste" type="text" spellcheck="false" autocomplete="off"
                placeholder="${I18N.t('UI/Luogu/Placeholder')}" />
         <button class="acc-btn lg-go" id="lgGo">${I18N.t('UI/Luogu/Verify')}</button>
+        <!-- 服务器被洛谷拒之门外时的兜底：让玩家把自己浏览器里看到的那页内容粘回来 -->
+        <details class="lg-more" id="lgMore">
+          <summary>${I18N.t('UI/Luogu/Manual/Title')}</summary>
+          <div class="lg-step lg-hint">${I18N.t('UI/Luogu/Manual/Hint')}</div>
+          <a class="lg-link" id="lgRaw" target="_blank" rel="noopener noreferrer">${I18N.t('UI/Luogu/Manual/Link')}</a>
+          <textarea class="lg-input lg-textarea" id="lgBody" spellcheck="false"
+                    placeholder="${I18N.t('UI/Luogu/Manual/Placeholder')}"></textarea>
+        </details>
         <div class="acc-msg lg-msg" id="lgMsg"></div>
       </div>`;
     document.body.appendChild(el);

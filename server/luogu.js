@@ -71,6 +71,11 @@ class LuoguClient {
     // 这时运维可以在浏览器登录洛谷、把 Cookie 头整段抄进来，服务端就带着登录态去读。
     // 这一段只用于读取公开的云剪贴板，不涉及任何写操作。
     this.cookie = String(o.cookie || '').trim();
+    // 服务器完全读不到洛谷时（境外出口 451 / 只给中转页），允许玩家把自己浏览器里看到的
+    // 剪贴板 JSON 粘回来，由服务端校验「验证码」并取 uid。默认开，关掉写 luogu.clientProof=false。
+    // 代价说明：这条路径里 uid 来自客户端（一个改过的客户端可以声称别人的 uid），
+    // 所以它只在服务端自己读不到时兜底用，且每次使用都会打日志。
+    this.clientProof = (o.clientProof != null) ? !!o.clientProof : true;
     this.enabled = (o.enabled != null) ? !!o.enabled : true;
     this.timeoutMs = o.timeoutMs || 8000;
     this.minIntervalMs = o.minIntervalMs || 1200;   // 两次出站请求的最小间隔
@@ -141,7 +146,9 @@ class LuoguClient {
         });
         res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
       });
-      req.on('error', (e) => reject((e && e.code) ? e : err('network', String(e && e.message || e))));
+      // 网络层的错误统一折成 code='network'：Node 自己会抛 ECONNREFUSED / ENOTFOUND 之类的 code，
+      // 直接透传出去会让上游按"未知错误"处理（连"要不要走兜底"都判不出来）。
+      req.on('error', (e) => reject(err('network', String((e && e.code) || '') + ' ' + String((e && e.message) || e))));
       req.setTimeout(this.timeoutMs, () => { req.destroy(err('timeout')); });
       req.end();
     });
@@ -247,6 +254,21 @@ class LuoguClient {
     throw lastErr || err('luogu_upstream');
   }
 
+  // 玩家粘回来的原文 -> 同样的 paste 结构（只走 _parse，不额外信任任何字段）。
+  // 接受两种：接口 JSON 原文，或整页 HTML（里面有 _feInjection）。
+  parseClientBody(id, text) {
+    if (!this.clientProof) throw err('luogu_client_proof_off');
+    const pid = parsePasteId(id);
+    if (!pid) throw err('bad_paste');
+    const body = String(text == null ? '' : text).trim();
+    if (!body) throw err('luogu_bad_json');
+    if (body.indexOf('安全访问中心') >= 0) throw err('luogu_blocked');
+    const out = this._parse(pid, body);
+    // 粘错剪贴板是最常见的误操作：内容里的 id 必须与要验证的那个一致
+    if (out.id && out.id !== pid) throw err('paste_not_found');
+    return out;
+  }
+
   // 解出 paste 对象：正常是 { currentData: { paste: {...} } }；
   // 兜底再认 paste / data.paste 两层，以及 HTML 里 _feInjection 的转义 JSON。
   _parse(pid, body) {
@@ -263,12 +285,14 @@ class LuoguClient {
       || j.paste
       || (j.data && j.data.paste)
       || null;
+    // 判重：粘贴回来的 JSON 里若带 id，必须与请求的一致（防手滑粘成别的剪贴板）
     if (!paste) throw err('paste_not_found');
     const user = paste.user || null;
     const uid = user && (user.uid != null ? user.uid : user.id);
     if (uid == null) throw err('luogu_no_user');
     return {
-      id: pid,
+      // 用粘贴自己报的 id（有的话）：客户端那条路径靠它判断"粘错剪贴板"
+      id: String(paste.id || paste.pasteId || pid).toLowerCase(),
       data: String(paste.data == null ? '' : paste.data),
       user: { uid: String(uid), name: String((user && user.name) || '').slice(0, 40) },
     };

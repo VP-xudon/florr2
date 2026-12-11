@@ -83,7 +83,7 @@ function loadConfig(opts) {
     adminIds: [],          // 管理员账户号（唯一判定来源）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
     rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
-    luogu: { baseUrl: '', enabled: null, cookie: '' },   // 洛谷登录：出口地址 / 可选登录态 Cookie
+    luogu: { baseUrl: '', enabled: null, cookie: '', clientProof: null },   // 洛谷登录：出口 / Cookie / 客户端内容兜底
   };
 
   let raw = null;
@@ -143,6 +143,7 @@ function loadConfig(opts) {
     out.luogu.baseUrl = pickStr(lg.baseUrl);
     out.luogu.cookie = pickStr(lg.cookie);
     if (typeof lg.enabled === 'boolean') out.luogu.enabled = lg.enabled;
+    if (typeof lg.clientProof === 'boolean') out.luogu.clientProof = lg.clientProof;
   }
   // ---- 限流（rate）----
   // 以前这些数字全是硬编码（每 IP 90 次/5 分钟、20 个新游客/小时、每 IP 4 条 WS…）。
