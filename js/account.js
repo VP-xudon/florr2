@@ -284,13 +284,10 @@ const Account = {
     if (b.ok) return { ok: true, code: b.code, ttlMs: b.ttlMs };
     return { ok: false, error: b.error || 'network' };
   },
-  // clientBody（可选）= 玩家浏览器里看到的剪贴板原文：服务器连不上洛谷时用它兜底
-  async lgVerify(code, paste, clientBody) {
+  async lgVerify(code, paste) {
     if (this.offline) return { ok: false, error: 'offline' };
     // 服务端要去抓洛谷的剪贴板，给足超时（它自己还有 8s 上游超时）
-    const payload = { key: this.key(), code, paste };
-    if (clientBody) payload.clientBody = clientBody;
-    const r = await this._post('/api/lg/verify', payload, 20000);
+    const r = await this._post('/api/lg/verify', { key: this.key(), code, paste }, 20000);
     const b = r.body || {};
     if (b.ok) return { ok: true, mode: b.mode || 'bind', merge: !!b.merge };
     return { ok: false, error: b.error || 'network' };

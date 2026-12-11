@@ -1568,15 +1568,4 @@ body.touch-ui .chat-float { max-width: 46vw; }
   border: 2px solid #1a8a52; box-shadow: 0 3px 0 #14663c; border-radius: 8px;
   font: 800 15px/1 'Ubuntu', sans-serif; padding: 11px 0; margin-top: 2px;
 }
-#lgModal .lg-go:disabled { filter: grayscale(.4); }/* 洛谷弹窗里的「手动验证」折叠区 */
-#lgModal .lg-more { margin-top: 2px; }
-#lgModal .lg-more > summary {
-  cursor: pointer; font: 700 12px/1.6 'Ubuntu', sans-serif; color: #fff;
-  -webkit-text-stroke: 0; opacity: .9; outline: none;
-}
-#lgModal .lg-more[open] > summary { opacity: 1; }
-#lgModal .lg-hint { margin: 8px 0 4px; opacity: .9; }
-#lgModal .lg-textarea {
-  margin-top: 6px; min-height: 76px; resize: vertical;
-  font: 600 12px/1.5 'Ubuntu', monospace; white-space: pre-wrap; word-break: break-all;
-}
+#lgModal .lg-go:disabled { filter: grayscale(.4); }

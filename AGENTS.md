@@ -1327,22 +1327,20 @@ EntityFX.hurt(ent, dur);
 
 诊断手段：`node dev/_probe_luogu3.js <8 位剪贴板 id>` 会用工程里同一个 `LuoguClient` 打一次，
 打印每个主机的失败原因与中转页指向；`node dev/_probe_luogu2.js <id>` 则是请求头矩阵试验。
-#### 服务器读不到洛谷时的兜底（2026-12 追加）
+#### 洛谷访问不通时的降级链（2026-12 修订）
 
-境外出口访问 `www.luogu.com` 会被判 451，`.cn` 又只给「安全访问中心」中转页 —— 这种情况下
-服务端无论怎么改请求头都拿不到 JSON。于是加了一条**玩家侧的兜底通道**：
+`server/luogu.js` 的 `hosts` 依次是 **`www.luogu.com` → `www.luogu.com.cn` → `www.luogu.me`**，
+成功的那台记进 `_base`，之后只用它；配了 `luogu.baseUrl` 就只用配置的那一台。
 
-- 弹窗里有一个可折叠区「服务器连不上洛谷？手动验证」：里面的链接是
-  `https://www.luogu.com/paste/<id>?_contentOnly=1`，玩家用**自己的浏览器**打开，
-  把那一页的内容整段复制，粘进弹窗的文本框。
-- 提交时字段叫 `clientBody`（`POST /api/lg/verify`）。服务端**只在自身读取失败时**才用它：
-  `LuoguClient.parseClientBody()` 走同一个 `_parse()`，「验证码」仍然在服务端校验，
-  粘贴里的 `paste.id` 必须与请求的剪贴板 id 一致（防手滑粘错）。
-- 代价与守门：这条路径的 `uid` 来自客户端（改过的客户端可以声称别人的 uid）。所以
-  ① `<details>` 平时是收起的，只在服务端报 `luogu_region`/`luogu_blocked` 时自动展开；
-  ② 每次使用都会打日志 `[luogu] 服务器读不到（xxx），改用玩家浏览器提供的内容验证`；
-  ③ 可以用 `config.json` 的 `luogu.clientProof=false` 彻底关掉；
-  ④ `uid` 仍然受 `oauth_links` 主键唯一约束（先到先得），撞号会走 `link_taken`/合并流程。
-- `readJson(req, limit)` 对 `/api/lg/verify` 单独放宽到 256KB（其余接口仍是 8KB）。
-- 网络层错误统一折成 `code='network'`：以前 Node 的 `ECONNREFUSED` 会原样冒到客户端，
-  连"要不要走兜底"都判不出来。
+- `.com`：真正提供云剪贴板 JSON 的域名。境外出口会返回 **451**（区域限制，错误码 `luogu_region`）。
+- `.cn`：对匿名请求只返回「安全访问中心」中转页（页内指向 `.com`），错误码 `luogu_blocked`。
+- `.me`：社区镜像，部署在 Vercel。机房 / 境外出口常见 **429 + `{"error":{"code":"challenge"}}`**
+  （Vercel Security Checkpoint 人机校验），错误码 `luogu_challenge`；正常出口能直接过。
+- 三台都失败时，报错取信息量最大的那个：有 `luogu_region` 就报它（说明要换出口），否则报最后一条。
+
+**不要走"玩家浏览器代读"**：曾经实现过让玩家把剪贴板原文粘回来（`clientBody`），
+因为洛谷不返回 `Access-Control-Allow-Origin`，页面无法自己 fetch，只能人工搬运；
+代价是 uid 由客户端提供（可伪造）。已于本次删除，恢复为纯服务端取值。
+真要救，就配 `luogu.cookie`（登录态）或 `luogu.baseUrl`（国内反代）。
+
+诊断：`node dev/_probe_luogu3.js <8 位剪贴板 id>` 用同一个 `LuoguClient` 打一次，逐主机打印失败原因。

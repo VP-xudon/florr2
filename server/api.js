@@ -51,11 +51,7 @@ function setRateConfig(cfg) {
 }
 
 const KEY_RE = /^[A-Za-z0-9_-]{16,200}$/;
-// 一般接口 8KB 足够；/api/lg/verify 要收玩家粘回来的整页内容（洛谷那条兜底路径），
-// 单独放到 256KB —— 只有那一个路由用大上限，别把整个 API 的接收面放大。
 const MAX_BODY = 8 * 1024;
-const MAX_BODY_LARGE = 256 * 1024;
-const LARGE_BODY_ROUTES = new Set(['/api/lg/verify']);
 
 // API 响应头：不缓存、不嗅探、不许被嵌入。CSP 用最严的那一档 ——
 // 这些接口只回 JSON，没有任何理由让浏览器去执行东西。
@@ -89,14 +85,13 @@ function ipOf(req) {
   return v || 'unknown';
 }
 
-function readJson(req, limit) {
-  const cap = limit > 0 ? limit : MAX_BODY;
+function readJson(req) {
   return new Promise((resolve) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > cap) { req.destroy(); resolve(null); return; }
+      if (size > MAX_BODY) { req.destroy(); resolve(null); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -335,7 +330,7 @@ class AccountApi {
     // 放在鉴权之前，被封的 IP 拿不到任何账户信息（包括"这个账户存不存在"）。
     if (this.store.isIpBanned(ip)) { send(res, 403, { ok: false, error: 'ip_banned' }); return true; }
     if (this._tooMany(ip)) { send(res, 429, { ok: false, error: 'rate_limited' }); return true; }
-    const body = await readJson(req, LARGE_BODY_ROUTES.has(p) ? MAX_BODY_LARGE : MAX_BODY);
+    const body = await readJson(req);
     if (body === null) { send(res, 400, { ok: false, error: 'bad_body' }); return true; }
     const ua = String(req.headers['user-agent'] || '').slice(0, 200);
 
@@ -589,31 +584,11 @@ class AccountApi {
       paste = await this.lg.fetchPaste(id);
     } catch (e) {
       const c = String((e && e.code) || 'luogu_upstream');
-      // 【兜底】服务器读不到洛谷（境外出口 451 / 只给安全访问中心中转页）时，
-      // 允许玩家把自己浏览器里看到的剪贴板原文粘回来，由服务端校验验证码并取 uid。
-      // 这条路径 uid 来自客户端，所以只在服务端确实读不到时才用，且每次都记日志。
-      const clientBody = String((body && body.clientBody) || '').slice(0, 256 * 1024);
-      // 只有"内容本身有问题"的几种才不走兜底；其余（读不到 / 被拦 / 超时 / 冷却）都让玩家自己补。
-      const definitive = (c === 'paste_not_found' || c === 'luogu_no_user' || c === 'luogu_bad_json'
-        || c === 'bad_paste' || c === 'luogu_client_proof_off' || c === 'luogu_off');
-      const noServerRead = !definitive;
-      if (clientBody && noServerRead && this.lg.clientProof) {
-        try {
-          paste = this.lg.parseClientBody(id, clientBody);
-          this.log('[luogu] 服务器读不到（' + c + '），改用玩家浏览器提供的内容验证（' + id + '）');
-        } catch (e2) {
-          const c2 = String((e2 && e2.code) || 'luogu_bad_json');
-          this.log('[luogu] 玩家提供的内容不可用：' + c2 + '（' + id + '）');
-          return send(res, 400, { ok: false, error: c2 }), true;
-        }
-      }
-      if (!paste) {
-        this.log('[luogu] 取值失败：' + c + '（' + id + '）');
-        // 上游的锅（限流/被拦/超时）用 503，让前端提示"稍后再试"；
-        // 剪贴板本身的问题（不存在/没登录）用 422。
-        const http = (c === 'paste_not_found' || c === 'luogu_no_user' || c === 'luogu_bad_json') ? 422 : 503;
-        return send(res, http, { ok: false, error: c }), true;
-      }
+      this.log('[luogu] 取值失败：' + c + '（' + id + '）');
+      // 上游的锅（限流/被拦/超时）用 503，让前端提示"稍后再试"；
+      // 剪贴板本身的问题（不存在/没登录）用 422。
+      const http = (c === 'paste_not_found' || c === 'luogu_no_user' || c === 'luogu_bad_json') ? 422 : 503;
+      return send(res, http, { ok: false, error: c }), true;
     }
     if (!hasCode(paste.data, code)) return send(res, 400, { ok: false, error: 'lg_code_mismatch' }), true;
 
