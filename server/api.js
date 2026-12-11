@@ -475,6 +475,18 @@ class AccountApi {
   _logout(res, body) {
     const key = this._key(body);
     if (!key) return send(res, 400, { ok: false, error: 'bad_key' }), true;
+    // scope = 'all' = 全设备退出（含本机）：删掉这个账户上的【所有】key，把它们全部踢下线。
+    //   · 第三方绑定【保留】—— 所以退完还能用微软 / GitHub / CP / 洛谷登录回到同一个账户；
+    //   · 本机这枚 key 也失效，客户端会拿到一枚新 key（= 新游客），要回来得走第三方登录。
+    // 游客（没有任何绑定）全设备退出等于永久丢号，客户端因此只在已绑定时给这个按钮。
+    if (body && body.scope === 'all') {
+      const acc = this.store.accountByKey(key);
+      if (!acc) return send(res, 401, { ok: false, error: 'no_account' }), true;
+      const k = this.store.killOtherKeys(acc.id, null);
+      for (const h of k.hashes) this.kickKey(h);
+      this.log('[db] ' + acc.name + ' 全设备退出（' + k.removed + ' 个 key 作废，绑定保留）');
+      return send(res, 200, { ok: true, removed: k.removed }), true;
+    }
     // all = 登出所有【其它】设备：删掉这个账户上除当前 key 之外的全部 key，
     // 并把拿着它们的在线连接踢掉。key 被偷 / 借出去的机器忘了退，就靠这一条止血。
     if (body && body.all === true) {
@@ -1009,27 +1021,37 @@ class AccountApi {
     return { body: { ok: true, account: summary(r.account) } };
   }
 
-  // 管理员换绑 / 解绑第三方账号。
+  // 管理员换绑 / 解绑第三方账号。四个平台各管各的（microsoft / github / cpoauth / luogu）：
+  // 换绑只动这一个平台，其它平台的绑定原样保留（数据层见 store.reBind）。
   // 用途：老库里那些只有密码、没有绑定的孤儿账户要靠它挂到某个账号上；
-  // 玩家换了账号也走这里。换绑会顺手把名字锁上（绑定过 = 名字定死）。
-  // provider：'microsoft'（默认，兼容老前端）| 'github'。
+  // 玩家换了账号也走这里。
+  // provider：'microsoft'（默认，兼容老前端）| 'github' | 'cpoauth' | 'luogu'。
   _adminRebind(acc, body) {
     const id = parseInt(body.id, 10);
     if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
     const target = this.store.get(id);
     if (!target) return { code: 404, body: { ok: false, error: 'not_found' } };
-    const provider = (body.provider === 'github') ? 'github' : 'microsoft';
+    const p = String(body.provider || '');
+    const provider = (p === 'github' || p === 'cpoauth' || p === 'luogu') ? p : 'microsoft';
     const raw = String(body.subject || body.email || '').trim();
     if (!raw || raw.length > 200) return { code: 400, body: { ok: false, error: 'bad_subject' } };
     // subject 口径（与 server/oauth.js 产出的完全一致）：
     //   微软：邮箱 -> dev:<mail>；其它（oid）原样。
     //   GitHub：纯数字 -> github:<id>；已带 github: 前缀原样；用户名 -> github:dev:<lower>。
+    //   CP：OAuth 的 sub 原样加 cp: 前缀（管理端填数字/UUID 都行）。
+    //   洛谷：UID -> luogu:<uid>（面板里填 UID 就够了）。
     const isMail = /^[^@\s]+@[^@\s]+$/.test(raw);
     let subject = raw;
     if (provider === 'github') {
       if (/^github:/.test(raw)) subject = raw;
       else if (/^\d+$/.test(raw)) subject = 'github:' + raw;
       else subject = 'github:dev:' + raw.toLowerCase();
+    } else if (provider === 'cpoauth') {
+      subject = /^cp:/.test(raw) ? raw : 'cp:' + raw;
+    } else if (provider === 'luogu') {
+      if (/^luogu:/.test(raw)) subject = raw;
+      else if (/^\d+$/.test(raw)) subject = 'luogu:' + raw;
+      else return { code: 400, body: { ok: false, error: 'bad_subject' } };
     } else if (isMail) {
       subject = 'dev:' + raw.toLowerCase();
     }
@@ -1041,18 +1063,23 @@ class AccountApi {
     }
     if (this.syncName) this.syncName(id, r.account.name);
     if (this.sync) this.sync(id);
-    this.log('[db] 管理员 ' + acc.name + ' 把 #' + id + ' 换绑到'
-      + (provider === 'github' ? ' GitHub ' : '微软') + '账号 ' + raw);
+    this.log('[db] 管理员 ' + acc.name + ' 把 #' + id + ' 换绑到 '
+      + ((OAUTH_PROVIDERS[provider] && OAUTH_PROVIDERS[provider].label) || '洛谷')
+      + ' 账号 ' + raw);
     return { body: { ok: true, account: this.withLinks(r.account) } };
   }
 
+  // 解绑：给了 provider 就只解这一个平台，没给就解掉全部（兼容老前端）。
   _adminUnbind(acc, body) {
     const id = parseInt(body.id, 10);
     if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
     if (!this.store.get(id)) return { code: 404, body: { ok: false, error: 'not_found' } };
-    const r = this.store.unbindAll(id);
+    const p = String(body.provider || '');
+    const one = (p === 'microsoft' || p === 'github' || p === 'cpoauth' || p === 'luogu');
+    const r = one ? this.store.unbindProvider(p, id) : this.store.unbindAll(id);
     if (this.sync) this.sync(id);
-    this.log('[db] 管理员 ' + acc.name + ' 解除了 #' + id + ' 的账号绑定');
+    this.log('[db] 管理员 ' + acc.name + ' 解除了 #' + id + ' 的'
+      + (one ? (' ' + ((OAUTH_PROVIDERS[p] && OAUTH_PROVIDERS[p].label) || '洛谷') + ' 绑定') : '全部账号绑定'));
     return { body: { ok: true, removed: r.removed, account: this.withLinks(r.account) } };
   }
 

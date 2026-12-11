@@ -333,6 +333,38 @@ const Account = {
     return { ok: false, error: (r.body && r.body.error) || 'network' };
   },
 
+  // 丢掉这台浏览器上的 key（两份都丢）：下次 key() 会生成一枚新的 -> 服务端给一个新游客号。
+  // 只在"退登"这条路上用；账号本身与第三方绑定不受影响。
+  _dropKey() {
+    this._key = null;
+    try { localStorage.removeItem('florr_key'); } catch (e) { /* 隐私模式 */ }
+    try { document.cookie = this._COOKIE + '=; Path=/; Max-Age=0'; } catch (e) { /* ignore */ }
+  },
+
+  // 本设备退出：只解绑这台浏览器的 key，别的设备照旧。
+  // 退完这枚 key 在服务端什么都不代表，客户端换一枚新 key（= 新游客），要回原号得走第三方登录。
+  async logoutDevice() {
+    if (this.offline) return { ok: false, error: 'offline' };
+    const r = await this._post('/api/logout', { key: this.key() });
+    this._dropKey();
+    await this.refresh();
+    this._publish();
+    if (r.body && r.body.ok) return { ok: true };
+    return { ok: false, error: (r.body && r.body.error) || 'network' };
+  },
+
+  // 全设备退出：服务端作废这个账户上的【所有】key（含本机），绑定全部保留。
+  // 因此退完还能用微软 / GitHub / CP / 洛谷登录回到同一个账户。
+  async logoutAll() {
+    if (this.offline) return { ok: false, error: 'offline' };
+    const r = await this._post('/api/logout', { key: this.key(), scope: 'all' });
+    this._dropKey();
+    await this.refresh();
+    this._publish();
+    if (r.body && r.body.ok) return { ok: true, removed: r.body.removed || 0 };
+    return { ok: false, error: (r.body && r.body.error) || 'network' };
+  },
+
   // 这个账户绑定的第三方账号里有没有微软 / GitHub（用于 UI 与跨窗口指纹）
   msLink() {
     const ls = (this.me && this.me.links) || [];
@@ -400,7 +432,7 @@ const Account = {
   adminBanIp(ip) { return this._admin('banip', { ip }); },
   adminUnbanIp(ip) { return this._admin('unbanip', { ip }); },
   adminIpList() { return this._admin('iplist', {}); },
-  // 管理员换绑 / 解绑微软账号（老库里只有密码、没有绑定的孤儿账户靠这个救回来）
-  adminRebind(id, subject) { return this._admin('rebind', { id, subject }); },
-  adminUnbind(id) { return this._admin('unbind', { id }); },
+  // 管理员换绑 / 解绑第三方账号。provider = microsoft | github | cpoauth | luogu（换绑只动这一个平台）
+  adminRebind(id, subject, provider) { return this._admin('rebind', { id, subject, provider }); },
+  adminUnbind(id, provider) { return this._admin('unbind', { id, provider }); },
 };

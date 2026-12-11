@@ -133,16 +133,9 @@ const AdminModal = {
 
             <div class="amodal-sec">
               <div class="amodal-sechead">${I18N.t('UI/Account/Admin/LinkTitle')}</div>
-              <div class="amodal-linkstate"></div>
-              <div class="acc-grid">
-                <input class="amodal-linkinput" type="text" maxlength="200"
-                       placeholder="${I18N.t('UI/Account/Admin/LinkPlaceholder')}">
-              </div>
-              <!-- 换绑与解绑是同一个对象的两个动作，放同一行（以前各占一行，白占 30px） -->
-              <div class="acc-grid">
-                <button class="acc-btn sm amodal-rebind" type="button">${I18N.t('UI/Account/Admin/Rebind')}</button>
-                <button class="acc-btn sm danger amodal-unbind" type="button">${I18N.t('UI/Account/Admin/Unbind')}</button>
-              </div>
+              <!-- 每个平台一行（微软 / GitHub / CP / 洛谷）：状态 + 输入框 + 换绑 / 解绑。
+                   四个平台各管各的：换绑只动这一行，服务端 store.reBind 也只删这一个 provider。 -->
+              <div class="amodal-linkrows"></div>
             </div>
 
             <div class="amodal-sec">
@@ -231,8 +224,7 @@ const AdminModal = {
       name: q('.amodal-name'), id: q('.amodal-id'), kind: q('.amodal-kind'), online: q('.amodal-online'),
       lv: q('.amodal-lv'), xp: q('.amodal-xp'),
       save: q('.amodal-save'), adminSrc: q('.amodal-adminsrc'),
-      linkState: q('.amodal-linkstate'), linkInput: q('.amodal-linkinput'),
-      rebind: q('.amodal-rebind'), unbind: q('.amodal-unbind'), del: q('.amodal-del'),
+      linkRows: q('.amodal-linkrows'), del: q('.amodal-del'),
       msg: q('.amodal-msg'),
       banStatus: q('.amodal-banstatus'),
       banAmount: q('.amodal-banamount'), banUnit: q('.amodal-banunit'),
@@ -252,8 +244,6 @@ const AdminModal = {
     // 输入时就地预览联动：改等级清零经验、改经验反推等级，保存前就能看到结果
     inst.el.lv.addEventListener('change', () => this._previewLevelXp(inst, 'lv'));
     inst.el.xp.addEventListener('change', () => this._previewLevelXp(inst, 'xp'));
-    inst.el.rebind.addEventListener('click', () => this._rebind(inst));
-    inst.el.unbind.addEventListener('click', () => this._unbind(inst));
     inst.el.del.addEventListener('click', () => this._remove(inst));
     inst.el.clearBag.addEventListener('click', () => this._clearBag(inst));
     inst.el.banApply.addEventListener('click', () => this._applyBan(inst));
@@ -417,37 +407,92 @@ const AdminModal = {
     return inst._queue;
   },
 
-  // ---------------- 微软账号绑定 ----------------
-  // 官方口径没有密码，所以这个账户归谁全靠绑定。管理端要能换绑/解绑：
-  // 老库里只有密码没有绑定的孤儿账户、以及玩家换微软账号，都走这两个按钮。
+  // ---------------- 第三方账号绑定（四个平台各管各的） ----------------
+  // 官方口径没有密码，所以这个账户归谁全靠绑定。管理端要能按平台换绑/解绑：
+  // 老库里只有密码没有绑定的孤儿账户、以及玩家换账号，都走这些按钮。
+  // provider 与 server/api.js 的 _adminRebind 同一口径：
+  //   微软 = 邮箱（或 oid）、GitHub = 用户名/数字 id、CP = sub、洛谷 = UID。
+  _LINK_PROVIDERS: [
+    { id: 'microsoft', label: 'Microsoft' },
+    { id: 'github', label: 'GitHub' },
+    { id: 'cpoauth', label: 'CP' },
+    { id: 'luogu', label: '洛谷' },
+  ],
+
   _renderLink(inst) {
     const e = inst.el;
+    if (!e.linkRows) return;
     const links = (inst.acc && inst.acc.links) || [];
-    const ms = links.find((l) => l && l.provider === 'microsoft') || null;
-    e.linkState.textContent = ms
-      ? I18N.tf('UI/Account/Admin/LinkBound', { 0: ms.email || ms.subject })
-      : I18N.t('UI/Account/Admin/LinkNone');
-    e.linkState.className = 'amodal-linkstate' + (ms ? ' on' : '');
-    e.unbind.disabled = !ms;
-    if (ms && !e.linkInput.value) e.linkInput.value = ms.email || ms.subject || '';
+    e.linkRows.textContent = '';
+    for (const p of this._LINK_PROVIDERS) {
+      const ln = links.find((l) => l && l.provider === p.id) || null;
+      const row = document.createElement('div');
+      row.className = 'amodal-linkrow';
+      row.dataset.provider = p.id;
+      const head = document.createElement('div');
+      head.className = 'amodal-linkhead';
+      const nm = document.createElement('span');
+      nm.className = 'amodal-linkname';
+      nm.textContent = p.label;
+      const st = document.createElement('span');
+      st.className = 'amodal-linkstate' + (ln ? ' on' : '');
+      st.textContent = ln
+        ? I18N.tf('UI/Account/Admin/LinkBound', { 0: this._linkText(ln) })
+        : I18N.t('UI/Account/Admin/LinkNone');
+      head.appendChild(nm);
+      head.appendChild(st);
+      const input = document.createElement('input');
+      input.className = 'amodal-linkinput';
+      input.type = 'text';
+      input.maxLength = 200;
+      input.placeholder = I18N.t('UI/Account/Admin/LinkPlaceholder'
+        + (p.id === 'microsoft' ? '' : '/' + p.id));
+      if (ln) input.value = this._linkText(ln);
+      const acts = document.createElement('div');
+      acts.className = 'acc-grid';
+      const bRe = document.createElement('button');
+      bRe.className = 'acc-btn sm amodal-rebind';
+      bRe.type = 'button';
+      bRe.textContent = I18N.t('UI/Account/Admin/Rebind');
+      bRe.addEventListener('click', () => this._rebind(inst, p.id, input.value));
+      const bUn = document.createElement('button');
+      bUn.className = 'acc-btn sm danger amodal-unbind';
+      bUn.type = 'button';
+      bUn.textContent = I18N.t('UI/Account/Admin/Unbind');
+      bUn.disabled = !ln;
+      bUn.addEventListener('click', () => this._unbind(inst, p.id, p.label));
+      acts.appendChild(bRe);
+      acts.appendChild(bUn);
+      row.appendChild(head);
+      row.appendChild(input);
+      row.appendChild(acts);
+      e.linkRows.appendChild(row);
+    }
   },
 
-  async _rebind(inst) {
-    const v = (inst.el.linkInput.value || '').trim();
+  // 面板里显示的、也是换绑时该填的那段标识：洛谷只显示 UID（subject 是 luogu:<uid>）
+  _linkText(ln) {
+    if (!ln) return '';
+    if (ln.provider === 'luogu') return String(ln.subject || '').replace(/^luogu:/, '');
+    return ln.email || ln.name || ln.subject || '';
+  },
+
+  async _rebind(inst, provider, value) {
+    const v = String(value || '').trim();
     if (!v) return;
-    const r = await Account.adminRebind(inst.id, v);
+    const r = await Account.adminRebind(inst.id, v, provider);
     if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
     inst.acc = r.account || inst.acc;
     this._fill(inst);
     this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
   },
 
-  async _unbind(inst) {
-    if (!window.confirm(I18N.tf('UI/Account/Admin/ConfirmUnbind', { 0: inst.acc.name }))) return;
-    const r = await Account.adminUnbind(inst.id);
+  async _unbind(inst, provider, label) {
+    if (!window.confirm(I18N.tf('UI/Account/Admin/ConfirmUnbindOne',
+      { 0: inst.acc.name, 1: label || provider }))) return;
+    const r = await Account.adminUnbind(inst.id, provider);
     if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
     inst.acc = r.account || inst.acc;
-    inst.el.linkInput.value = '';
     this._fill(inst);
     this._msg(inst, I18N.t('UI/Account/Admin/Saved'), 'ok');
   },

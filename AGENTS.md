@@ -333,7 +333,8 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 | 绑定 | 绑定/登录只走 `GET /api/ms/start` → 微软授权页 → `GET /api/ms/callback`。`state` 是 HMAC 签名串（含 key，10 分钟有效），PKCE 走 S256；id_token 校验 `iss`/`aud`/`exp` 与 JWKS 签名 |
 | 会话 | 重连要过两关：账户一致 **+** `resumeToken`（`joined.rt`，每次入服轮换） |
 | 名字 | **官方口径：只在绑定微软账号之后取一次，取完永久**。游客改名一律 `403 name_guest_locked`（名字是系统发的 `Guest #1234`）；绑定之后 `rename` 成功即写 `name_locked=1`，之后 `403 name_locked`。规则照官方取名画面：`3~13` 字符、只允许字母数字与 `-_`、至少 3 个字母数字、不能连续 `-_`（`server/db.js` 的 `validateName`）。唯一出口是管理端 `/api/admin/update` 的 `name` / `nameLocked`（非 #1 的管理员也可以，属于客服操作） |
-| 换绑 | 管理端 `/api/admin/rebind {id, subject|邮箱}`（先解旧绑定再绑新的；目标 subject 已被别的账户占用时 `409 link_taken`，不做存档合并）、`/api/admin/unbind {id}` |
+| 换绑 | 管理端 `/api/admin/rebind {id, provider, subject}`：**只解这一个 provider 的旧绑定**再绑新的（`microsoft` / `github` / `cpoauth` / `luogu`；洛谷填 UID、GitHub 填用户名或数字 id、CP 填 sub，前缀归一在 `_adminRebind` 里做）。目标 subject 已被别的账户占用时 `409 link_taken`，不做存档合并。`/api/admin/unbind {id, provider}` 给了 provider 就只解这一个，没给就解全部 |
+| 退登 | 三个粒度（`/api/logout`）：`{}` = 本设备（解绑这枚 key，游客号没人了就回收）；`{all:true}` = 其它设备（保留本机）；`{scope:'all'}` = 全设备（删掉账户上的**全部 key 含本机**，`oauth_links` 原样保留 —— 所以之后还能用第三方登录回到同一个号）。三种都会 `kickKey` 把拿着旧 key 的连接踢掉。客户端 `Account.logoutDevice / logoutOthers / logoutAll`，`_dropKey()` 同时清 localStorage 与 cookie |
 | 管理员 | 唯一判定来源 = `config.json` 的 `adminIds`（**账户号**，就是玩家面板里的 `#1234`，也就是那台浏览器 key 绑定的账户行）。不看微软 email / oid / 名字；`#1` 恒为管理员。`createAdminIds()` 按文件 mtime 热读，改完不用重启；`_admin()` 每次现判（不读库里的旧 `is_admin`），摘要里的 `is_admin` 由 `_syncAdmin()` 双向对齐 |
 | 撞库 | **不再有密码，也就没有撞库锁**。`/api/*` 走每 IP 令牌桶（`maxAuth`/5 分钟，90 次），封禁 IP 在 OAuth 入口同样拦 |
 | 来源 | `ipOf()` **默认不信 `x-forwarded-for`**（只用 socket 地址）；部署在可信反代后面时加 `--trust-proxy` 才读 |

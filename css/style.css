@@ -1143,9 +1143,32 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .acc-btn.gh { background: #24292f; border-color: #000; box-shadow: 0 2px 0 #000; }
 /* CP（cpoauth.com）：与另外两个同一套外观，只换主色（深靛蓝，纯色无渐变） */
 .acc-btn.cp { background: #3a2f6b; border-color: #241d47; box-shadow: 0 2px 0 #191335; }
-/* 管理端：微软账号绑定状态一行（未绑定=灰、已绑定=浅绿） */
+/* 管理端：第三方绑定逐平台一行（未绑定=灰、已绑定=浅绿）。
+   每行 = 平台名 + 状态 / 输入框 / 换绑+解绑，行间用纯色分隔线（无渐变）。 */
+.amodal-linkrows { display: flex; flex-direction: column; gap: 8px; }
+.amodal-linkrow {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 7px 8px; border-radius: 6px;
+  background: #2b2b33; box-shadow: inset 0 0 0 2px #1c1c22;
+}
+.amodal-linkhead { display: flex; align-items: baseline; gap: 8px; }
+.amodal-linkname {
+  font: 700 12px/1.4 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+  min-width: 74px;
+}
 .amodal-linkstate { font: 700 12px/1.4 'Ubuntu', sans-serif; color: #ffd9d9; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill; }
 .amodal-linkstate.on { color: #b8f39a; }
+.amodal-linkrow .amodal-linkinput {
+  width: 100%; box-sizing: border-box;
+  font: 600 13px/1.2 'Ubuntu', sans-serif; padding: 6px 8px; border-radius: 4px;
+  border: 2px solid #6f2b2b; background: #fdfdfd; color: #2b2b2b;
+  -webkit-text-stroke: 0; outline: none;
+}
+.amodal-linkrow .amodal-linkinput::placeholder { color: #9a8f8f; }
+.amodal-linkrow .acc-grid { gap: 6px; }
+/* 账户窗口：三个退登按钮一行（本设备 / 其它设备 / 全设备） */
+.acc-logout { display: flex; flex-wrap: wrap; gap: 7px; }
 .acc-card.guest .acc-check { background: #6b4a4a; }
 .acc-field input {
   font: 600 14px/1.2 'Ubuntu', sans-serif; padding: 7px 9px; border-radius: 4px;

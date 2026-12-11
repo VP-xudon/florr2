@@ -729,13 +729,16 @@ class AccountStore {
     return { ok: true, account: this.get(keepId), removed: dropId };
   }
 
-  // 管理员换绑：先解掉这个账户现有的全部绑定，再绑到新的 subject/邮箱上。
+  // 管理员换绑：只解掉【这一个 provider】的旧绑定，再绑到新的 subject/邮箱上。
+  // 以前这里 DELETE 掉账户的全部绑定 —— 一个账户能同时绑微软 / GitHub / CP / 洛谷之后，
+  // 换绑 GitHub 会顺手把另外三个一起删掉，管理端就成了"改一个丢三个"。
   // 目标 subject 已经绑在【另一个】账户上时直接拒绝（不做存档合并，那属于业务决定）。
   reBind(provider, subject, accountId, info) {
-    const own = this.accountBySubject(String(provider), String(subject));
+    const p = String(provider);
+    const own = this.accountBySubject(p, String(subject));
     if (own && own.id !== accountId) return { ok: false, error: 'link_taken', account: own };
-    this._q('DELETE FROM oauth_links WHERE account_id = ?').run(accountId);
-    const r = this.bindSubject(provider, subject, accountId, info);
+    this._q('DELETE FROM oauth_links WHERE account_id = ? AND provider = ?').run(accountId, p);
+    const r = this.bindSubject(p, subject, accountId, info);
     if (!r.ok) return r;
     return { ok: true, account: this.get(accountId) };
   }
@@ -753,6 +756,17 @@ class AccountStore {
   unbindAll(accountId) {
     const n = this._q('DELETE FROM oauth_links WHERE account_id = ?').run(accountId);
     this._q("UPDATE accounts SET kind = 'guest' WHERE id = ? AND kind = 'bound'").run(accountId);
+    return { ok: true, removed: Number(n && n.changes) || 0, account: this.get(accountId) };
+  }
+
+  // 解绑【单个 provider】：管理端按平台逐条解绑用（微软 / GitHub / CP / 洛谷各管各的）。
+  // 一个绑定都不剩时把 kind 退回 'guest'（与 unbindAll 同一口径）。
+  unbindProvider(provider, accountId) {
+    const n = this._q('DELETE FROM oauth_links WHERE account_id = ? AND provider = ?')
+      .run(accountId, String(provider));
+    if (!this.isBound(accountId)) {
+      this._q("UPDATE accounts SET kind = 'guest' WHERE id = ? AND kind = 'bound'").run(accountId);
+    }
     return { ok: true, removed: Number(n && n.changes) || 0, account: this.get(accountId) };
   }
 

@@ -306,15 +306,25 @@ const AccountUI = {
     msBox.appendChild(msMsg);
     box.appendChild(msBox);
 
-    // ---- 登出其它设备（键被偷 / 借出去的机器忘了退） ----
+    // ---- 退登：三个粒度（本设备 / 其它设备 / 全设备） ----
+    // 本设备 = 这枚 key 作废（换新 key = 新游客）；其它设备 = 留本机；全设备 = 全作废（第三方绑定保留）。
+    const outRow = document.createElement('div');
+    outRow.className = 'acc-logout';
+    const mkWay = (btnId, labelKey, fn) => {
+      const b = document.createElement('button');
+      b.className = 'acc-btn';
+      b.id = btnId;
+      b.textContent = I18N.t(labelKey);
+      b.addEventListener('click', fn);
+      outRow.appendChild(b);
+    };
+    mkWay('accLogoutDevice', 'UI/Account/LogoutDevice', () => this._logoutDevice());
+    // 游客没有任何绑定：全设备退出就等于把这台机器永久锁在号外，所以这两个只在已绑定时出现
     if (bound) {
-      const outAll = document.createElement('button');
-      outAll.className = 'acc-btn';
-      outAll.id = 'accLogoutAll';
-      outAll.textContent = I18N.t('UI/Account/LogoutOthers');
-      outAll.addEventListener('click', () => this._logoutOthers());
-      box.appendChild(outAll);
+      mkWay('accLogoutOthers', 'UI/Account/LogoutOthers', () => this._logoutOthers());
+      mkWay('accLogoutAll', 'UI/Account/LogoutAll', () => this._logoutAll());
     }
+    box.appendChild(outRow);
 
     const msg = document.createElement('div');
     msg.className = 'acc-msg';
@@ -404,7 +414,28 @@ const AccountUI = {
     this._msg('accLoginMsg', I18N.tf('UI/Account/LogoutOthers/Done', { 0: r.removed || 0 }), 'ok');
   },
 
-  // 身份变了 -> 不刷新页面：退回准备页重新 Connecting / Ready，服务端会按新账户重建会话与背包。
+  // 本设备退出：服务端解绑这枚 key，客户端换新 key 并退回准备页（新身份 = 新游客）。
+  async _logoutDevice() {
+    if (this._busy) return;
+    this._busySet(true);
+    this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
+    const r = await Account.logoutDevice();
+    this._busySet(false);
+    if (!r.ok) { this._msg('accLoginMsg', Account.errorText(r.error), 'err'); return; }
+    this._backToStart();
+  },
+
+  // 全设备退出：所有 key 作废（含本机），第三方绑定保留 —— 之后可用第三方登录回到这个号。
+  async _logoutAll() {
+    if (this._busy) return;
+    if (!window.confirm(I18N.tf('UI/Account/LogoutAll/Confirm', { 0: (Account.me && Account.me.name) || '' }))) return;
+    this._busySet(true);
+    this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
+    const r = await Account.logoutAll();
+    this._busySet(false);
+    if (!r.ok) { this._msg('accLoginMsg', Account.errorText(r.error), 'err'); return; }
+    this._backToStart();
+  },
   // 退登后这枚 key 在服务端已经没有任何账户，先让 /api/auth 给它分配一个新游客，
   // 否则重连会变成"匿名会话"（能玩，但拿不到任何账户数据）。
   async _backToStart() {

@@ -15,9 +15,14 @@ const BASE = 'http://127.0.0.1:' + PORT;
 const WSURL = 'ws://127.0.0.1:' + PORT + '/ws';
 // 管理员名单（config.json 的 adminIds，账户号）：测试自己写这份配置，
 // 所以既不依赖本机的真实 config.json，也不会把真实凭据带进测试。
+// rate：整套用例是同一 IP 连发上百个 /api 请求，默认令牌桶（5 分钟 90 次）会先把测试自己限住，
+// 所以在测试配置里把预算放宽 —— 限流本身另有专门的用例（见 "伪造 XFF" 那段）。
 const CFG = path.join(ROOT, 'dev', '_test', 'sec-config.json');
 function writeCfg(ids) {
-  fs.writeFileSync(CFG, JSON.stringify({ adminIds: ids }), 'utf8');
+  fs.writeFileSync(CFG, JSON.stringify({
+    adminIds: ids,
+    rate: { apiPerWindow: 4000, newGuestPerHour: 4000, maxConnPerIp: 64 },
+  }), 'utf8');
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -393,6 +398,61 @@ async function main() {
   // other@example.com 在步骤 11 已经绑在 keyD 的账户上：拿它来换绑必须被拒（不做存档合并）
   const reb2 = await api('/api/admin/rebind', { key: adminKey, id: lockAcc.id, subject: 'other@example.com' });
   check('换绑到已被占用的微软账号被拒', reb2.status === 409 && reb2.body.error === 'link_taken', reb2.body);
+
+  // ---------- 13b) 逐平台绑定管理（microsoft / github / cpoauth / luogu 各管各的） ----------
+  // 一个账户能同时绑多个平台：换绑 / 解绑只许动指定的那一个，别的绑定必须原样留着。
+  const pMs = await api('/api/admin/rebind', { key: adminKey, id: lockAcc.id, provider: 'microsoft', subject: 'again@example.com' });
+  check('换绑微软（显式 provider）', pMs.status === 200 && pMs.body.ok, pMs.body);
+  const pGh = await api('/api/admin/rebind', { key: adminKey, id: lockAcc.id, provider: 'github', subject: 'OctoCat' });
+  check('GitHub 用户名归一成 github:dev:octocat',
+    (pGh.body.account.links || []).some((l) => l.provider === 'github' && l.subject === 'github:dev:octocat'), pGh.body.account.links);
+  const pLg = await api('/api/admin/rebind', { key: adminKey, id: lockAcc.id, provider: 'luogu', subject: '4242' });
+  check('洛谷只填 UID 也归一成 luogu:4242',
+    (pLg.body.account.links || []).some((l) => l.provider === 'luogu' && l.subject === 'luogu:4242'), pLg.body.account.links);
+  check('三个平台同时绑定（换绑不互相清空）',
+    ['microsoft', 'github', 'luogu'].every((p) => (pLg.body.account.links || []).some((l) => l.provider === p)),
+    pLg.body.account.links);
+  const pGh2 = await api('/api/admin/rebind', { key: adminKey, id: lockAcc.id, provider: 'github', subject: '777' });
+  check('换绑 GitHub 后微软与洛谷还在',
+    ['microsoft', 'luogu'].every((p) => (pGh2.body.account.links || []).some((l) => l.provider === p))
+    && (pGh2.body.account.links || []).some((l) => l.provider === 'github' && l.subject === 'github:777'),
+    pGh2.body.account.links);
+  const unGh = await api('/api/admin/unbind', { key: adminKey, id: lockAcc.id, provider: 'github' });
+  const afterUnGh = (await api('/api/admin/get', { key: adminKey, id: lockAcc.id })).body.account.links || [];
+  check('单独解绑 GitHub 只删这一条',
+    unGh.status === 200 && unGh.body.ok
+    && !afterUnGh.some((l) => l.provider === 'github')
+    && afterUnGh.some((l) => l.provider === 'microsoft')
+    && afterUnGh.some((l) => l.provider === 'luogu'), afterUnGh);
+  const badLg = await api('/api/admin/rebind', { key: adminKey, id: lockAcc.id, provider: 'luogu', subject: 'abc' });
+  check('洛谷 subject 不是 UID 被拒（400 bad_subject）', badLg.status === 400 && badLg.body.error === 'bad_subject', badLg.body);
+
+  // ---------- 13c) 退登粒度：本设备 / 全设备 ----------
+  {   // 块作用域：下面这套 key 与前面的游客用例重名（gk1），单独包一层免得撞 const
+  const gk1 = newKey(); await api('/api/auth', { key: gk1 });
+  const gk1Bind = await msBind(gk1, 'granular@example.com');
+  const gk1Acc = (await api('/api/auth', { key: gk1 })).body.account.id;
+  const gk2 = newKey(); await api('/api/auth', { key: gk2 });
+  const gk2Bind = await msBind(gk2, 'granular@example.com');
+  check('两台设备登录同一个微软账号 = 同一个账户',
+    /ms=login/.test(gk2Bind.to) && (await api('/api/auth', { key: gk2 })).body.account.id === gk1Acc, gk2Bind);
+  check('第一台设备是首次绑定（ms=bind）', /ms=bind/.test(gk1Bind.to), gk1Bind);
+  const outOne = await api('/api/logout', { key: gk2 });
+  check('本设备退出成功', outOne.status === 200 && outOne.body.ok, outOne.body);
+  check('本设备退出后这枚 key 不再代表这个账户',
+    (await api('/api/auth', { key: gk2 })).body.account.id !== gk1Acc, 'gk2');
+  check('本设备退出不影响另一台设备', (await api('/api/auth', { key: gk1 })).body.account.id === gk1Acc, 'gk1');
+  const gk3 = newKey(); await api('/api/auth', { key: gk3 });
+  await msBind(gk3, 'granular@example.com');
+  const outAll = await api('/api/logout', { key: gk1, scope: 'all' });
+  check('全设备退出成功', outAll.status === 200 && outAll.body.ok && outAll.body.removed >= 2, outAll.body);
+  check('全设备退出后本机的 key 也失效', (await api('/api/auth', { key: gk1 })).body.account.id !== gk1Acc, 'gk1');
+  check('全设备退出后其它设备的 key 也失效', (await api('/api/auth', { key: gk3 })).body.account.id !== gk1Acc, 'gk3');
+  const gk4 = newKey(); await api('/api/auth', { key: gk4 });
+  const gk4Bind = await msBind(gk4, 'granular@example.com');
+  check('全设备退出保留绑定：还能用第三方登录回到同一个账户',
+    /ms=login/.test(gk4Bind.to) && (await api('/api/auth', { key: gk4 })).body.account.id === gk1Acc, gk4Bind);
+  }
 
   // 管理员改名是唯一出口（绑定后玩家自己改不了，管理员可以）
   const admRename = await api('/api/admin/update', { key: adminKey, id: lockAcc.id, patch: { name: 'FixedByAdmin' } });
