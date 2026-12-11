@@ -146,9 +146,20 @@ class LuoguClient {
     return Object.keys(jar).map((k) => k + '=' + jar[k]).join('; ');
   }
 
+  // 冷却分两种：
+  //   · security-page（安全访问中心）= 洛谷把这个出口 IP 当成机器流量，多半是暂时性的，
+  //     只压 15s 让玩家能重试；真被长期拦就把 baseUrl 指到别的出口。
+  //   · 429 = 明确的频率限制，指数退避（8s 起，最多 2 分钟）。
+  // 以前两种都按 20s×2^n 一路爬到 10 分钟，玩家点两次就"一直在冷却"。
   _hitRateLimit(reason) {
-    this._coolStep = Math.min(this._coolStep + 1, 6);
-    const ms = Math.min(10 * 60 * 1000, 20000 * Math.pow(2, this._coolStep - 1));
+    let ms;
+    if (reason === '429') {
+      this._coolStep = Math.min(this._coolStep + 1, 5);
+      ms = Math.min(120000, 8000 * Math.pow(2, this._coolStep - 1));
+    } else {
+      this._coolStep = 0;
+      ms = 15000;
+    }
     this._coolUntil = Date.now() + ms;
     this.log('[luogu] 被限流/拦截（' + reason + '），冷却 ' + Math.round(ms / 1000) + 's');
   }

@@ -110,15 +110,15 @@ const LuoguUI = {
       <div class="win-title">${I18N.t('UI/Luogu/Title')}</div>
       <button class="win-close" id="lgClose" aria-label="Close"><img src="assets/ui/btn-close.svg?v=${ASSET_VER}" alt=""></button>
       <div class="win-body lg-body">
-        <div class="lg-step">${I18N.t('UI/Luogu/Step1')}</div>
+        <div class="lg-step"><span class="lg-num">1</span>${I18N.t('UI/Luogu/Step1')}</div>
         <div class="lg-code-row">
           <div class="lg-code" id="lgCode">…</div>
           <button class="acc-btn lg-copy" id="lgCopy">${I18N.t('UI/Luogu/Copy')}</button>
         </div>
-        <div class="lg-step">${I18N.t('UI/Luogu/Step2')}</div>
+        <div class="lg-step"><span class="lg-num">2</span>${I18N.t('UI/Luogu/Step2')}</div>
         <a class="lg-link" id="lgNew" href="https://www.luogu.com.cn/paste/new"
            target="_blank" rel="noopener noreferrer">${I18N.t('UI/Luogu/OpenNew')}</a>
-        <div class="lg-step">${I18N.t('UI/Luogu/Step3')}</div>
+        <div class="lg-step"><span class="lg-num">3</span>${I18N.t('UI/Luogu/Step3')}</div>
         <input class="lg-input" id="lgPaste" type="text" spellcheck="false" autocomplete="off"
                placeholder="${I18N.t('UI/Luogu/Placeholder')}" />
         <button class="acc-btn lg-go" id="lgGo">${I18N.t('UI/Luogu/Verify')}</button>

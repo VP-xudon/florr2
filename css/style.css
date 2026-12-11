@@ -1500,14 +1500,19 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #lgModal {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: 392px; max-width: calc(100vw - 32px);
+  /* 必须高于死亡界面(.death-overlay = 900)：否则死着点登录，弹窗会被
+     "你死于 xx / 继续" 整块盖住，连按钮都点不到。 */
+  padding-top: 6px;
   /* 高度必须 fit-content：.window 的 height:auto 在 flex 上下文里会被拉高，
      弹窗底部会多出约 100px 空蓝块（实测 434 -> 335）。 */
   height: fit-content; max-height: calc(100vh - 32px);
-  z-index: 620;
+  z-index: 950;
 }
 #lgModal.hidden { transform: translate(-50%, -40%); opacity: 0; }
-#lgModal .lg-body { display: flex; flex-direction: column; gap: 8px; flex: 0 1 auto; }
-#lgModal .lg-step { font: 700 12px/1.4 'Ubuntu', sans-serif; color: #fff; -webkit-text-stroke: 0; }
+/* 行距放宽：每一条说明是一行独立信息，挤在一起读不下去 */
+#lgModal .lg-body { display: flex; flex-direction: column; gap: 12px; flex: 0 1 auto; padding-top: 6px; }
+#lgModal .lg-step { font: 700 12.5px/1.6 'Ubuntu', sans-serif; color: #fff; -webkit-text-stroke: 0; }
+#lgModal .lg-num { display: inline-block; min-width: 16px; opacity: .75; }
 #lgModal .lg-code-row { display: flex; align-items: stretch; gap: 8px; }
 #lgModal .lg-code {
   flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
@@ -1528,5 +1533,20 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #lgModal .lg-go { width: 100%; }
 #lgModal .lg-msg:empty { display: none; }
 /* 洛谷按钮主色（纯色，无渐变） */
-.acc-btn.lg { background: #0f8f6e; border-color: #0a6a51; box-shadow: 0 2px 0 #064536; }
-.connect-btn.lg { background: #0f8f6e; border-color: #0a6a51; box-shadow: 0 3px 0 #064536; }#lgModal .win-body { flex: 0 1 auto; }
+.acc-btn.lg { background: #1e79c4; border-color: #135590; box-shadow: 0 2px 0 #0d3f6b; }
+/* 洛谷：品牌蓝底 + 白色字形（与其它三个按钮同一套：深底、白图标、白字） */
+.connect-btn.lg { background: #1e79c4; border: 3px solid #135590; box-shadow: 0 3px 0 #0d3f6b; }
+#lgModal .win-body { flex: 0 1 auto; }
+/* 弹窗里的两个按钮：跟开始界面的登录按钮同一套（实心色 + 深描边 + 底部厚阴影），
+   默认的 .acc-btn 是浅灰红边，放在蓝底弹窗里既不像按钮也不像同一套 UI。 */
+#lgModal .lg-copy {
+  background: #fdfdfd; color: #2b2b33; -webkit-text-stroke: 0;
+  border: 2px solid #2b2b33; box-shadow: 0 2px 0 #2b2b33; border-radius: 8px;
+  font: 800 13px/1 'Ubuntu', sans-serif; padding: 0 12px;
+}
+#lgModal .lg-go {
+  background: #2fc47a; color: #fff; -webkit-text-stroke: 0;
+  border: 2px solid #1a8a52; box-shadow: 0 3px 0 #14663c; border-radius: 8px;
+  font: 800 15px/1 'Ubuntu', sans-serif; padding: 11px 0; margin-top: 2px;
+}
+#lgModal .lg-go:disabled { filter: grayscale(.4); }

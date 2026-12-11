@@ -564,7 +564,7 @@ class AccountApi {
     // 另外 luogu.js 里还有一层全局出站队列（串行 + 最小间隔 + 每分钟配额 + 429 冷却）。
     const now = Date.now();
     const arr = (this._lgHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
-    if (arr.length >= 8) return send(res, 429, { ok: false, error: 'rate_limited' }), true;
+    if (arr.length >= 20) return send(res, 429, { ok: false, error: 'rate_limited' }), true;
     arr.push(now);
     this._lgHits.set(ip, arr);
 

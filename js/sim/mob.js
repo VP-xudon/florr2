@@ -640,7 +640,21 @@ class Mob {
       if (okX && !okY) { this.y = py; this.vy = 0; }
       else if (okY && !okX) { this.x = px; this.vx = 0; }
       else { this.x = px; this.y = py; this.vx = 0; this.vy = 0; }
-      if (this.ai) this.ai.blockedT = 0.6;
+      // 【脱困：方向只选一次】以前这里只打 blockedT，AI 每 tick 都看不到"哪条轴是通的"，
+      // 只能自己瞎转 —— 熊蜂没有游走状态机，表现就是贴着墙左右抖（看着像一直撞墙）。
+      // 现在用单轴滑动的结果直接给一个可行方向，并在 escapeT 内不许再改：
+      //   只有 x 通 -> 沿 ±x 走；只有 y 通 -> 沿 ±y 走；都不通 -> 反着来 + 一点随机。
+      if (this.ai) {
+        this.ai.blockedT = 0.6;
+        if (!(this.ai.escapeT > 0)) {
+          let a = (this.ai.dirA == null) ? (this.facing + Math.PI) : this.ai.dirA;
+          if (okX && !okY) a = (preVx >= 0) ? 0 : Math.PI;
+          else if (okY && !okX) a = (preVy >= 0) ? Math.PI / 2 : -Math.PI / 2;
+          else a = wrapAngle(this.facing + Math.PI + rand(-0.5, 0.5));
+          if (this.ai.dirA != null || this.ai.sPath) this.ai.dirA = wrapAngle(a);
+          this.ai.escapeT = 0.7;
+        }
+      }
     }
     // —— 3.3) 墙体（瓦片碰撞）也算堵住 ——
     // 判定口径：用移动前的真实速度算期望位移，且必须持续 ≥0.2s：

@@ -63,6 +63,8 @@ const MobAI = {
     if (!def || !def.step) return { x: 0, y: 0 };
     // 撞墙标记统一在这里衰减：各 AI 只需判断 ai.blockedT > 0。
     if (ai.blockedT > 0) ai.blockedT = Math.max(0, ai.blockedT - dt);
+    // 脱困计时（见 Mob.update 3.2）：卡住时只选一次方向，这段时间内不许再改。
+    if (ai.escapeT > 0) ai.escapeT = Math.max(0, ai.escapeT - dt);
     // ---- 大招接管（Super / Eternal 专属）----
     // 调度与通用表现全部在【MobFX 引擎】里（js/mob-fx.js）：
     // 物种只声明"要不要大招 / 什么参数"，这里只负责把控制权交出去。
@@ -509,11 +511,9 @@ MobAI.register('bumble_bee', {
   },
   step(ai, dt, mob) {
     ai.sT = (ai.sT || 0) + dt;
-    // 撞墙：这一帧直接换一个方向（没有状态机、没有停顿）
-    if (ai.blockedT > 0) {
-      ai.blockedT = 0;
-      ai.dirA = wrapAngle((ai.dirA || 0) + Math.PI + rand(-0.6, 0.6));   // 反向离开，别继续顶墙
-    }
+    // 撞墙：方向已经由 Mob.update 的脱困逻辑选好（ai.dirA），这里【不再自己乱翻】——
+    // 以前这里也加 π+随机，两份判断互相覆盖，贴墙时每 tick 掉一次头。
+    if (ai.blockedT > 0) ai.blockedT = 0;
     const a = ai.dirA + Math.sin(ai.sT * (mob.sHz || 0.85) * TAU) * (mob.sAmp || 0.6);
     ai.dirX = Math.cos(a); ai.dirY = Math.sin(a);
     return { x: ai.dirX * mob.wanderSpeed, y: ai.dirY * mob.wanderSpeed };

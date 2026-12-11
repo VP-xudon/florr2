@@ -463,19 +463,23 @@ Object.assign(UI, {
         for (let i = 0; i < L.lines.length; i++) {
           text(L.lines[i], bx, y + (L.descTop + i * L.LH) * S, L.FS_DESC, L.W_ALL, '#e9f2ec');
         }
-        // 数值行：标签左对齐（颜色来自属性本身）+ 数值右对齐到同一列（默认黄色）。
+        // 数值行：标签彩色 + 数值紧跟冒号后面（默认黄色）。
         // 标签颜色只来自【属性本身】（data.js 的 STAT_LABEL_COLORS，每行在构建时写入 labelColor）——
         // 绝不按行序取色：卡上缺一项或新增一项属性时，其它属性的颜色不会串位。
-        // 数值右缘 = bx + statW（statW 是排版阶段算出的、所有行里最宽的那条），
-        // 所以标签长短不一时数值仍然是一条直线 —— 官方那种两列排版。
+        // 【数值紧跟在标签冒号后面】，不做右对齐：官方就是一句 "伤害：12"，
+        // 右对齐会把它拉到框的另一端，读起来像表格而不是一句话（用户口径）。
+        // 标签宽度用与 text() 完全相同的字体量出来，所以不会压字。
         // 数值颜色默认黄色（官方 {0:tooltip} 的口径）；显式给了 valueColor 的（如稀有度名）用它自己的。
-        const valRight = bx + L.statW * S;
+        const gapPx = L.STAT_GAP * S;
         for (let i = 0; i < L.rows.length; i++) {
           const row = L.rows[i];
+          const size = Math.round(L.FS_STAT * S * 100) / 100;
+          ctx.font = `${L.W_ALL} ${size}px ${CardRenderer.FONT}`;
+          const lw = ctx.measureText(row.label).width;
           const ty = y + L.statY[i] * S;
           text(row.label, bx, ty, L.FS_STAT, L.W_ALL, row.labelColor || '#ffffff');
           text(typeof row.value === 'number' ? fmtNum(row.value) : String(row.value),
-            valRight, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffe14d', 'right');
+            bx + lw + gapPx, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffe14d');
         }
         // 附注行（官方 Petal/Attribute/ExtraDropChance）：整句金色说明，
         // 与数值行同栏、贴在数值行下方 —— 传奇幸运草的"1% 概率额外掉落"就是这一行。
