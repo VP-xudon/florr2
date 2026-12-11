@@ -470,11 +470,14 @@ const AdminModal = {
     }
   },
 
-  // 面板里显示的、也是换绑时该填的那段标识：洛谷只显示 UID（subject 是 luogu:<uid>）
+  // 面板里显示的、也是换绑时该填的那段标识。
+  // 微软 = 邮箱；洛谷 = UID（subject 是 luogu:<uid>）；GitHub / CP = subject 本身
+  // （github:dev:octocat / cp:<sub>）—— name 只是账户昵称，换绑时填它会被当成另一个身份。
   _linkText(ln) {
     if (!ln) return '';
     if (ln.provider === 'luogu') return String(ln.subject || '').replace(/^luogu:/, '');
-    return ln.email || ln.name || ln.subject || '';
+    if (ln.provider === 'microsoft') return ln.email || ln.subject || '';
+    return String(ln.subject || ln.email || '');
   },
 
   async _rebind(inst, provider, value) {
