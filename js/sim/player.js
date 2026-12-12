@@ -930,7 +930,9 @@ class Player {
           const s = formAng && formAng.get(b.slotIndex + '|' + (b.gen | 0));
           if (s && s.n) {
             const ca = Math.atan2(s.y / s.n - this.y, s.x / s.n - this.x);
-            b.drawRot = ca + Math.PI / 2 + (b.formRot || 0);
+            // 弧形阵型（Orange）没有可用的布局角（卡面是环形 120°，实体是弧形 ±half），
+            // 兜底时直接取整簇基准方向，不叠加 formRot —— 与 _syncPetals 的主路径同一口径。
+            b.drawRot = ca + Math.PI / 2 + (b.formArcBase ? 0 : (b.formRot || 0));
           }
         }
       }
@@ -1201,6 +1203,14 @@ class Player {
     const tick = (this._formTick = (this._formTick || 0) + 1);
     const live = this._formLive || (this._formLive = new Set());
     live.clear();
+    // 整簇朝向 = 轨道角 ang + π/2 + formSpin（见 _syncPetals 的阵型分支）。
+    // ang 本身以 orbit 的速率在涨，所以整簇的【视觉转速】= orbit + formSpin'。
+    // 普通单片花瓣的视觉转速 = selfRate = target - orbit（_petalSelfRate 就是这么设计的：
+    // 自转抵消公转，让它在屏幕上"慢慢自己转"）。
+    // 要让阵型花瓣和普通花瓣【转得一样快】，就得让 orbit + formSpin' = selfRate，
+    // 即 formSpin' = selfRate - orbit。以前直接推进 selfRate，整簇比别的花瓣快整整一个
+    // orbit —— 这就是"橘子等花瓣的旋转和其它不同步"。
+    const orbit = (this.rotMax || PETAL_SPIN) * (this.rotScale || ROT_SCALE);
     for (const b of this.petals) {
       if (b.dead || !b.card || !b.card.type) continue;
       if (!this._isFormBody(b)) continue;
@@ -1208,7 +1218,7 @@ class Player {
       live.add(key);
       let s = map.get(key);
       if (!s) { s = { a: 0, t: 0 }; map.set(key, s); }
-      if (s.t !== tick) { s.t = tick; s.a += this._petalSelfRate(b) * dt; }
+      if (s.t !== tick) { s.t = tick; s.a += (this._petalSelfRate(b) - orbit) * dt; }
       b.formSpin = s.a;
     }
     // 回收已消失的簇（换卡 / 碎裂 / 换代），避免 Map 无限增长
@@ -1705,21 +1715,29 @@ class Player {
       }
       // 阵型偏移：整坨跟着同一个轨道位走，各子体再叠加【旋转到本瓣朝向】的布局偏移 ——
       // 于是它们恒保持卡面那一坨的形状（"被神秘力量锁定排列在一起"）。
-      // 旋转基准取 R = ang + π/2，与单片花瓣自身的绘制朝向同一帧：
-      // 这样世界里的排布 = 卡面排布整体旋转 R，与卡面严格同构。
+      // 旋转基准取 R = ang + π/2 + 簇自转：
+      //   · 位置布局用它（整簇跟着轨道位走）；
+      //   · 朝向对【非弧形】阵型也用它（布局角 + 基准角 = 卡面那一坨整体旋转 R）；
+      //   · 弧形阵型（Orange）的朝向【不用】它算布局角，而是由实际站位角给出 —— 见下面。
       if (b.formArcBase) {
         // 整簇刚体旋转：弧形的三个站位角一起加上簇自转角（= 绕整簇中心转）。
         const R = ang + Math.PI / 2 + (b.formSpin || 0);
         const A = ang + (b.formSpin || 0);
         const edge = 5 * (b.formD || PETAL_ENT_SIZE);
         const half = Math.asin(Math.min(1, edge / (2 * reach)));
-        b.drawRot = R + (b.formRot || 0);
+        // 【朝向必须由实际站位角给出，不能用布局里的 formRot】：
+        // 弧形阵型（Orange）的卡面布局是 evenlyRotated 出来的环形角（0 / 120° / 240°），
+        // 而这里的实际站位是 apex + 两侧 ±half（half 通常只有十几度）。
+        // 把 120° 套到十几度的站位上，三个橘子就会各朝各的方向 —— 看起来"旋转不同步"。
+        // 顶点朝基准方向、侧翼沿弧的法向偏 half：三个都朝外，整簇跟着 R 一起转。
         if (b.sub === 0) {
+          b.drawRot = R;
           const apexR = reach * Math.cos(half) + edge * Math.sqrt(3) / 2;
           tx = orbitC.x + Math.cos(A) * apexR;
           ty = orbitC.y + Math.sin(A) * apexR;
         } else {
           const side = b.sub === 1 ? -1 : 1;
+          b.drawRot = R + side * half;
           tx = orbitC.x + Math.cos(A + side * half) * reach;
           ty = orbitC.y + Math.sin(A + side * half) * reach;
         }
