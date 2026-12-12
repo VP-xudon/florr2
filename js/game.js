@@ -255,6 +255,13 @@ class Game {
       // 焦点在输入框（聊天、账户、管理面板）时一律不抢键：这里会把 w/a/s/d/c/z/r/m/数字
       // 拦下来做游戏操作，不跳过就会导致"输入框里打不出这些字母"。
       if (isTypingTarget(e.target)) return;
+      // 【触控模式下键鼠输入一律无视】（用户口径）：手机/平板接的实体键盘、
+      // 或者触屏笔记本的键盘，都不该在触控模式里抢走操作。只保留两个"通用"键：
+      // Escape（关窗口）与 F3（调试屏幕，管理员用），其余全部不响应。
+      if (this.inputMode === 'touch') {
+        const c0 = e.code || '';
+        if (c0 !== 'Escape' && c0 !== 'F3') return;
+      }
       // 管理端大弹窗开着时，游戏热键一律不响应：弹窗要独占鼠标与键盘（滚动、输入、拖卡），
       // 否则在弹窗里按 Z/C/R 会把底下的背包、合成窗口打开，看起来像"点透了蒙版"。
       if (typeof AdminModal !== 'undefined' && AdminModal.isOpen()) return;
@@ -305,14 +312,22 @@ class Game {
 
     // —— 鼠标：① 左右键切换模式（左=reach / 右=detect，长按保持）；
     //     ② 移动方式：默认【鼠标移动】，设置窗口里勾选"键盘移动"才切成 WASD/方向键 ——
-    this.moveMode = (typeof Settings !== 'undefined' && Settings.get('keyboardMove')) ? 'keyboard' : 'mouse';
+    // 输入模式是【互斥】的两套：
+    //   · 'keyboard'（默认，含既有触屏+键盘的多媒体设备）：键鼠全部生效，触控摇杆完全不响应；
+    //   · 'touch'：只认摇杆，键盘/鼠标【一律忽略】—— 否则触屏上"手指点一下空白处"
+    //     会被当成鼠标停留在那里（人物朝那个点走），这就是用户报的那个现象。
+    this.inputMode = (typeof Settings !== 'undefined' && Settings.get('touchMode')) ? 'touch' : 'keyboard';
+    this.moveMode = (this.inputMode === 'touch') ? 'touch'
+      : ((typeof Settings !== 'undefined' && Settings.get('keyboardMove')) ? 'keyboard' : 'mouse');
     this.mouse = null;                       // 画布坐标指针位置（鼠标移动模式用）
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());   // 右键不弹系统菜单
     this.canvas.addEventListener('mousemove', (e) => {
+      if (this.inputMode === 'touch') return;      // 触控模式：不记录指针，避免"点空位=停留"
       const r = this.canvas.getBoundingClientRect();
       this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
     });
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.inputMode === 'touch') return;
       if (e.button === 0) this.keys['mouse1'] = true;        // 左键按住 -> reach
       else if (e.button === 2) this.keys['mouse2'] = true;   // 右键按住 -> detect
     });
@@ -337,6 +352,14 @@ class Game {
     // 设置项即时生效（Cookie 的写入在 UI 侧完成，这里只负责应用到运行时）
     UI.onSettingChange = (key, value) => {
       if (key === 'keyboardMove') this.moveMode = value ? 'keyboard' : 'mouse';
+      else if (key === 'touchMode') {
+        // 切输入模式 = 换一整套输入机制，必须重载（摇杆 DOM、键盘监听、指针状态都要重建）。
+        // 同时把 keyboardMove 归位：触控模式下它没有意义（用户口径：自动禁用且不可调）。
+        try {
+          if (value && typeof Settings !== 'undefined') Settings.set('keyboardMove', false);
+          location.reload();
+        } catch (e) { /* file:// 等环境忽略 */ }
+      }
       else if (key === 'lang') {
         // 【语言必须整页重载】：绝大多数文案是在【加载期】就求值并写进 DOM / 常量的
         // （PETAL_TYPES 的花瓣名、RARITIES、各窗口 innerHTML、悬浮框模板……）。
@@ -812,6 +835,15 @@ class Game {
     this.canvas.style.height = this.H + 'px';
     // 近处半径跟着窗口变：视口外接圆 + 余量（够画 + 够做花瓣碰撞/推挤）。
     this._nearR = Math.hypot(this.W * 0.5, this.H * 0.5) + 300;
+    // 【屏幕补偿系数】：以 1920×1200 为基准，屏幕越大系数越大（相机放大），
+    // 于是"可见世界范围"不随屏幕尺寸变化 —— 见 camZoomTarget 处的注释。
+    // 取 min(宽比, 高比)：超宽屏 / 带鱼屏不会因为宽度多出一截就多看一块。
+    this.screenK = Math.max(0.6, Math.min(2.2, Math.min(this.W / 1920, this.H / 1200)));
+    // 【UI 缩放】：同一套基准（1920×1200），但范围收窄（0.72~1.45）——
+    // 世界可以缩得比 UI 更狠（不然分屏时几乎看不见东西），UI 缩太小则按钮点不中。
+    // 写进 :root 的 --ui-k，由 #hud 的 zoom 统一吃下（见 style.css 的注释）。
+    const uiK = Math.max(0.72, Math.min(1.45, Math.min(this.W / 1920, this.H / 1200)));
+    try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
   }
 
   toggleBag() {
@@ -1294,7 +1326,12 @@ class Game {
     // 装备/卸下触角时镜头是平滑拉远/拉近，瞬变会让人眩晕（也会让世界坐标换算突然错位）。
     // 视野加成【不设上限】：官方 Eternal 触角 = 900% 视野 = 相机缩放 0.1（能看到全图）。
     const sight = Math.max(0, (this.player && this.player.sightBonus) || 0);
-    this.camZoomTarget = 1 / (1 + sight);
+    // 【屏幕尺寸补偿】：可见的【世界范围】必须与屏幕大小无关 —— 否则 4K 屏能看见
+    // 别人看不见的生物（等于免费外挂），小屏又像被关在小黑屋里。
+    // 做法：把 z 乘一个屏幕系数，屏幕越大 z 越大（放大），于是 W/(2z) 基本恒定。
+    // 基准 = 1920×1200（用户当前分辨率），取 min 保证 21:9 这种超宽屏不会横向多看见。
+    // 只在 0.6~2.2 之间夹紧：极端尺寸（分屏 800px 宽 / 8K）不至于把世界缩到看不清。
+    this.camZoomTarget = (1 / (1 + sight)) * (this.screenK || 1);
     this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);
@@ -1330,6 +1367,12 @@ class Game {
     // 方向输入一律作废：人物按自然减速率停住（不是瞬停，所以不会顿一下）。
     // 键盘移动模式也必须挡 —— 之前只有鼠标模式问了"窗口是否打开"，键盘照样走。
     if (typeof UI !== 'undefined' && UI.isDraggingCard && UI.isDraggingCard()) return { x: 0, y: 0 };
+    // 【两种输入模式互斥】：触控模式下只认摇杆，键盘/鼠标一律不参与；
+    // 键盘模式下只认键鼠，摇杆的残留值也不参与（防止触屏设备的幽灵触点把人拖走）。
+    if (this.inputMode === 'touch') {
+      const t = this.touchDir;
+      return (t && (t.x || t.y)) ? t : { x: 0, y: 0 };
+    }
     // 触控摇杆优先：手机上没有键盘，且摇杆是"当前手指位置"的绝对意图
     if (this.touchDir && (this.touchDir.x || this.touchDir.y)) return this.touchDir;
     if (this.moveMode === 'mouse') return this._readMouseDir();

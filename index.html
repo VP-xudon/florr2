@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=158" />
+  <link rel="stylesheet" href="css/style.css?v=159" />
   <!-- 语言不再由 URL 决定：所有语言包都在下方【同步】加载，具体用哪个由
        用户设置（Cookie，见 util.js -> window.Settings）在 lang.js 里选定。
        语言包必须在 data.js 之前注册（RARITIES/花瓣名在加载时就要取到译文）。 -->
@@ -24,7 +24,7 @@
   <canvas id="game"></canvas>
 
   <!-- 所有 HUD/面板均由 js/ui.js 动态生成，不在此写死固定元素 -->
-  <script src="js/util.js?v=50"></script>
+  <script src="js/util.js?v=51"></script>
   <script src="js/assets.js?v=31"></script>
   <!-- 语言包：直接读官方 assets/i18n/<code>/*.txt（同步 XHR，见 js/i18n-load.js），
        不生成任何中间 json/js。必须在 lang.js 之前，data.js 解析期就要用译文。 -->
@@ -32,7 +32,7 @@
   <script src="js/lang.js?v=16"></script>
   <!-- 项目自建文案必须在 data.js 之前注册：花瓣/生物名称在 data.js 构建类型表时就会取译文，
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
-  <script src="js/i18n-extra.js?v=69"></script>
+  <script src="js/i18n-extra.js?v=70"></script>
   <script src="js/account.js?v=19"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=17"></script>
@@ -45,7 +45,7 @@
   <script src="js/sim/level.js?v=1"></script>
   <script src="assets/petal-metrics.js?v=5"></script>
   <script src="js/cards.js?v=107"></script>
-  <script src="js/ui.js?v=205"></script>
+  <script src="js/ui.js?v=206"></script>
   <script src="js/ui/craft-ui.js?v=1"></script>
   <script src="js/ui/dex-ui.js?v=1"></script>
   <script src="js/ui/status-ui.js?v=1"></script>
@@ -53,9 +53,9 @@
   <script src="js/ui/tooltip.js?v=31"></script>
   <script src="js/ui/drag.js?v=8"></script>
   <script src="js/ui/minimap.js?v=36"></script>
-  <script src="js/map.js?v=35"></script>
+  <script src="js/map.js?v=36"></script>
   <script src="js/ai.js?v=48"></script>
-  <script src="js/petal-effects.js?v=76"></script>
+  <script src="js/petal-effects.js?v=77"></script>
   <!-- 实体层已按"纯模拟 / 渲染"分层：sim/* 无 DOM 依赖，可在 Node 中 require -->
   <!-- 实体生命周期引擎（EntityFX + 受控实体表）：必须早于任何创建/绘制实体的模块 -->
   <script src="js/sim/exit.js?v=14"></script>
@@ -70,7 +70,7 @@
   <script src="js/sim/physics.js?v=20"></script>
   <script src="js/sim/crb.js?v=6"></script>
   <script src="js/sim/mob-shape.js?v=15"></script>
-  <script src="js/sim/player.js?v=106"></script>
+  <script src="js/sim/player.js?v=107"></script>
   <script src="js/sim/mob.js?v=98"></script>
   <script src="js/sim/drops.js?v=6"></script>
   <script src="js/render/fx.js?v=4"></script>
@@ -89,12 +89,12 @@
   <script src="js/net/sys.js?v=7"></script>
   <script src="js/net/chat-server.js?v=10"></script>
   <!-- 多地图：每张图一个 LocalServer 世界 + 传送门读条 -->
-  <script src="js/net/worlds.js?v=3"></script>
+  <script src="js/net/worlds.js?v=4"></script>
   <script src="js/net/portals.js?v=3"></script>
   <script src="js/net/client.js?v=32"></script>
   <script src="js/chat.js?v=37"></script>
   <!-- 移动端触控：自缩放摇杆 + A(reach)/B(detect) -->
-  <script src="js/ui/touch.js?v=5"></script>
+  <script src="js/ui/touch.js?v=6"></script>
   <!-- F3 调试屏幕：取代原 /pending crash、/show-coord 指令 -->
   <script src="js/ui/debug-screen.js?v=9"></script>
   <script src="js/ui/name-screen.js?v=5"></script>
@@ -113,7 +113,7 @@
   <script src="js/ui/transition.js?v=15"></script>
   <!-- 封禁整屏提示（盖在一切之上，含 Loading 蒙版） -->
   <script src="js/ui/ban-screen.js?v=2"></script>
-  <script src="js/game.js?v=209"></script>
+  <script src="js/game.js?v=210"></script>
   <script src="js/game-net.js?v=5"></script>
   <script src="js/game-snap.js?v=11"></script>
   <script src="js/game-map.js?v=3"></script>

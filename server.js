@@ -1137,6 +1137,13 @@ const api = new AccountApi({
         return;
       }
 
+      // 【已离开 / 还没加入的连接，只认 join 与 leave】：
+      // 玩家点叉退出时 state.id 会被置空，但客户端在 close 之前可能还有几条在途消息
+      //（loadout / inv / chat / req）。以前它们会继续往下走，而 session(null) 在多会话时
+      // 指向"某个在线玩家"—— 于是别人的存档被这些消息改写（用户报的"退出再回来账号全没了"）。
+      // 这里直接丢弃：这条连接已经没有会话了，它的任何业务消息都不该产生副作用。
+      if (state.id == null && t !== 'join' && t !== 'leave') return;
+
       if (t === 'join') {
         if (state.id != null) return;      // 一个连接只加入一次
         // 二进制能力协商：客户端只有在自带 deflate-raw 解压能力时才会报 bin:1。

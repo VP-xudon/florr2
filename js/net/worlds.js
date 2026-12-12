@@ -94,8 +94,14 @@ class WorldSet {
   // ---------------- 会话 ----------------
   session(sessId) {
     if (sessId != null) return this.sessions.get(sessId) || null;
-    const it = this.sessions.values().next();
-    return it.done ? null : it.value;
+    // 【没有 sessId 就没有会话】——以前这里返回"任意第一个会话"（values().next()），
+    // 在开服的多人环境里这是一颗雷：玩家点叉退出后 state.id 已经置空，
+    // 而客户端 close 之前还在途的 input / loadout / inv 会带着 null 进来，
+    // 于是【这些消息被作用到某个在线玩家身上】—— 轻则别人的花瓣乱跳，
+    // 重则存档被整份覆盖，而退出的人重进发现自己"账号全没了"（其实是被串号写坏了）。
+    // 只有【单机】（全局就一个会话）才允许省略 sessId，那时它指向的必然是自己。
+    if (this.sessions.size === 1) return this.sessions.values().next().value;
+    return null;
   }
 
   // 新会话默认进 defaultWorld；tpl.map 可以指定（重连/传送落点用）。

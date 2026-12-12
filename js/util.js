@@ -27,6 +27,10 @@ window.Settings = (function () {
   const DEFAULTS = {
     lang: 'en_US',        // 语言包代码（= assets/i18n/<code>/ 目录名，直接读该目录下的 *.txt）
     keyboardMove: false,  // false = 鼠标移动（默认），true = 键盘移动
+    // 触控模式：一整套独立的输入（摇杆 + A/B），开启后键盘鼠标【完全退出】。
+    // 默认 false —— 既有触屏又有键盘的新式设备按"经典键盘设备"对待，
+    // 需要时由玩家在设置里手动切过来（切过去时 keyboardMove 自动归 false）。
+    touchMode: false,
     debug: false,         // 开发者模式（原 ?mode=debug）
     showMobHpBar: true,   // 图像：显示生物血量条（含顶部 Boss 血条）
     showFeedback: true,   // 图像：显示反馈数值（伤害 / 回血飘字）

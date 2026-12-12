@@ -299,10 +299,16 @@ const PetalFX = {
       if (def && def.artTip != null) body.flightRot = dir - def.artTip;
       return { vx: Math.cos(dir) * sp, vy: Math.sin(dir) * sp, holdReload: false };
     }
-    // 滞留型（Pollen / Honey）：保留脱手瞬间的惯性，其余能量在脱手时损耗
+    // 滞留型（Pollen / Honey）：几乎停在原地 —— 它是"放在地上的一摊"，不是"飞出去的东西"。
+    // 以前沿用全局 PETAL_DETACH_KICK(0.55) 保留轨道惯性：花瓣在轨道上的切向速度本身就不小
+    //（ω×r，正常转速下约 150px/s），乘 0.55 还有 80px/s，脱轨后会窜出一两个身位才停 ——
+    // 高速移动（/speed）时更明显，看起来就是"花粉实体乱飞"。
+    // 这里单独用 0.12：只在脱手瞬间留一点点余韵，位置基本就落在脱轨点。
+    const KICK = (this.trait(type, 'detachKick') != null)
+      ? this.trait(type, 'detachKick') : 0.12;
     return {
-      vx: (body.vx || 0) * PETAL_DETACH_KICK,
-      vy: (body.vy || 0) * PETAL_DETACH_KICK,
+      vx: (body.vx || 0) * KICK,
+      vy: (body.vy || 0) * KICK,
       holdReload: !!this.trait(type, 'holdReloadUntilDeath')
     };
   },
@@ -870,6 +876,10 @@ PetalFX.register('wax', {
         const th = (k / 8) * TAU;
         if (map.solidAtPoint(cx + Math.cos(th) * rr, cy + Math.sin(th) * rr)) return false;
       }
+      // 【暗道里也不许放】：shortcut 图层的碰撞是空的（那正是"能穿过去"的意思），
+      // 但它视觉上是墙 —— 一块蜡/一朵花粉落进去就等于把暗道指给所有人看。
+      // 所以落位判定要同时排除"实心"与"暗道"，不能只看碰撞层。
+      if (map.secretAt && map.secretAt(cx, cy)) return false;
       return true;
     };
     for (let i = 0; i < 16; i++) {

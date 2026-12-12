@@ -34,7 +34,13 @@ body {
 }
 
 /* HUD */
-#hud { position: absolute; inset: 0; pointer-events: none; }
+/* 【整体 UI 缩放】以 1920×1200 为基准（用户当前分辨率），屏幕越大 UI 越大、越小 UI 越小。
+   --ui-k 由 js/game.js 的 _resize() 按 min(W/1920, H/1200) 写进 :root。
+   用 zoom 而不是 transform:scale —— zoom 会同时缩放【布局尺寸】，
+   子元素的 getBoundingClientRect 返回真实像素，点击命中/拖拽坐标都不用换算；
+   transform 只是视觉缩放，rect 仍是原尺寸，拖卡和悬浮框会整体错位。
+   缩放对象只到 #hud 为止：canvas 世界层不受影响（世界的缩放由 screenK 单独管）。 */
+#hud { position: absolute; inset: 0; pointer-events: none; zoom: var(--ui-k, 1); }
 
 /* 左上角玩家状态框：头像 + 通用血条 + 等级条（在 #topBtns 下方，整体 0.6×）
    三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。
@@ -409,7 +415,12 @@ body {
 /* 下半：一种花瓣一行，行内 8 格 = 8 个可合成稀有度（common..super，eternal 不计入）；
    有货的格上色可点（装 5 张 / 补齐 / 叠加触发自动合成），空槽 = 生物图鉴同款灰槽；
    Shift+点击 = 全部库存自动多次合成。悬浮只出 tooltip。 */
-.craft-list { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+/* 【必须抬到 stage 之上】：上半的 .craft-card 是 position:absolute + z-index:2，
+   而 stage 高度固定 178px —— 卡片聚拢/张开时会短暂溢出到下半区域，
+   透明地盖住列表（看得见、点不到）。列表是普通流（z-index:auto=0），
+   以前就被这些绝对定位的卡片压住。这里显式抬到 3。 */
+.craft-list { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; flex: 1 1 auto; min-height: 0;
+  position: relative; z-index: 3; }
 .craft-list::-webkit-scrollbar { width: 8px; }
 .craft-list::-webkit-scrollbar-track { background: transparent; }
 .craft-list::-webkit-scrollbar-thumb { background: rgba(226,232,236,.5); border-radius: 8px; }
@@ -616,7 +627,8 @@ body {
    这样不足 5 张的那一行仍然是【整行居中】，不会像固定网格那样靠左对齐。
    原来 gap 7.2px + cell 55.68px（两侧各 5.57px 空白）在 272px 窗口里只能排 4 张。 */
 /* 背包格子：固定【一行 5 张】（grid 定列数，不靠 flex 换行猜宽度）。
-   格子宽度随窗口自适应，窗口又随页面尺寸走（见 #inventory.window）。 */.rar-grid {
+   格子宽度随窗口自适应，窗口又随页面尺寸走（见 #inventory.window）。 */
+.rar-grid {
   display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start;
   gap: 2px;
   width: calc(var(--bag-cell) * 5 + 8px);   /* 5 张 + 4 个 2px 缝：超过这个宽度就换行 */

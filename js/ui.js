@@ -363,7 +363,13 @@ const UI = {
             </label>
           </div>
           <div class="set-panel hidden" data-panel="controls">
+            <!-- 触控模式：独立的一整套输入（摇杆 + A/B），开启后键盘鼠标一律不参与。
+                 触屏笔记本这类"既有触控又有键盘"的设备默认走键盘，需要时再手动切过来。 -->
             <label class="set-row">
+              <span>${I18N.t('UI/Settings/TouchMode')}</span>
+              <span class="set-check" id="setTouch"><i class="set-box"><b class="set-fill"></b></i></span>
+            </label>
+            <label class="set-row" id="rowKeyboard">
               <span>${I18N.t('UI/Settings/KeyboardMove')}</span>
               <span class="set-check" id="setKeyboard"><i class="set-box"><b class="set-fill"></b></i></span>
             </label>
@@ -412,6 +418,7 @@ const UI = {
       dex: $('dex'), dexBody: $('dexBody'), dexCount: $('dexCount'),
       settings: $('settings'),
       setLang: $('setLang'), setDebug: $('setDebug'), setKeyboard: $('setKeyboard'),
+      setTouch: $('setTouch'), rowKeyboard: $('rowKeyboard'),
       setShowHpBar: $('setShowHpBar'), setShowFeedback: $('setShowFeedback'), setAutoSquad: $('setAutoSquad'),
       slotRow: $('slotRow'), subRow: $('subRow'), statusRow: $('statusRow'),
       loading: $('loading'), loadAnim: $('loadAnim'), loadText: $('loadText'),
@@ -663,12 +670,20 @@ const UI = {
     // 初始值 = 当前设置
     const cur = (typeof Settings !== 'undefined')
       ? Settings.all()
-      : { lang: 'en_US', debug: false, keyboardMove: false, showMobHpBar: true, showFeedback: true };
+      : { lang: 'en_US', debug: false, keyboardMove: false, touchMode: false, showMobHpBar: true, showFeedback: true };
     r.setLang.value = cur.lang || 'en_US';
     r.setLang.addEventListener('change', () => this._setSetting('lang', r.setLang.value));
     // 勾选框：与聊天面板同款（黑描边外框 + 内部填充块）
     this._bindCheck(r.setDebug, !!cur.debug, (v) => this._setSetting('debug', v));
+    // 触控模式：开启后键盘鼠标完全退出（摇杆 + A/B 独立一套），
+    // 同时"键盘移动"这一行自动禁用且归 false —— 两者互斥，不能同时开。
+    this._bindCheck(r.setTouch, !!cur.touchMode, (v) => this._setSetting('touchMode', v));
     this._bindCheck(r.setKeyboard, !!cur.keyboardMove, (v) => this._setSetting('keyboardMove', v));
+    if (r.rowKeyboard) {
+      const lock = !!cur.touchMode;
+      r.rowKeyboard.style.opacity = lock ? '0.45' : '';
+      r.rowKeyboard.style.pointerEvents = lock ? 'none' : '';
+    }
     // 图像开关：默认开启；老存档缺键时 !== false 同样视为开，切换立即由绘制层读取
     this._bindCheck(r.setShowHpBar, cur.showMobHpBar !== false, (v) => this._setSetting('showMobHpBar', v));
     // 自动组队：设置一变就上行给服务端（真正的判定在服务端，客户端只报意愿）
