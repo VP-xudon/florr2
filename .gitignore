@@ -20,6 +20,8 @@ config.json
 dev/_test/
 dev/_*
 !dev/_test_security.js
+# 回归工具（按上面那条注释的"另行登记"）：安全整改的可复跑验证，必须进库
+!dev/_verify_revoke.js
 
 # 服务器跑起来在仓库根目录生成的库（正常应在 data/，兜底防手滑）
 *.db

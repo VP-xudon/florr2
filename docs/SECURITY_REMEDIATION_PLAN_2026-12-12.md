@@ -1,6 +1,6 @@
 # 安全漏洞与体系一致性整改计划
 
-> 状态：**§15 复核提出的 6 项已全部整改**（见 §16）。B2、C1、D1、D2 仍未开始。
+> 状态：**§15 复核提出的 6 项已全部整改并有验证记录**（见 §16）。B2、C1、D1、D2 仍未开始。
 > 历史实施记录见 §14（其中"已完成"是当时判断，不代表通过 §15 复核）；§15 是复核结论；§16 是本轮整改与复测记录。
 >
 > 审计日期：2026-12-12；代码基线：`f6dbff6`（`main`）。行号可能随代码变更而偏移，以文件和函数名为准。
@@ -281,10 +281,26 @@
      （那正是本次漏洞的成因；宁可让管理员立刻发现注入漏了，也不能静默放行）；
    - `sess.accountId == null`（匿名会话）同样拒绝。
 
-**验证**（模块级隔离，mock `LocalServer`）：
+**验证 1**（模块级隔离，mock `LocalServer`）：
 `ws.adminCheck = (id) => id === 7` → `addWorld()` 后 `world.adminCheck` 是函数，
 `world.adminCheck(7) === true`、`world.adminCheck(8) === false`。
-**未执行**：两个浏览器 + 改 `config.json` 的在线撤权实测（`/give`、`/summon`、传送、全局频道）。
+
+**验证 2**（端到端，`dev/_verify_revoke.js`，新增的回归脚本）：
+真实起服务 + 真实 WebSocket 连接，走完整链路
+`WS req('give')` → `LocalServer.handleRequest` → `isAdminSess` → `adminCheck` → `api.isAdminId`。
+判定依据是**服务端真实下行**，不是读内部变量。
+
+| 步骤 | 期望 | 实际 |
+|---|---|---|
+| 配置 `adminIds=[2]`，auth 得到账户 2，join | 是管理员 | PASS |
+| 撤权前 `req('give')` | 返回库存对象 | PASS |
+| **运行中**把 `adminIds` 改成 `[]`（不重启） | — | — |
+| 同一连接再 `req('give')` | `Chat/CommandError/NoPermission` | PASS |
+| 改回 `[2]` 再 `give` | 恢复成功 | PASS |
+| 撤权后连接是否被误踢 | 仍然可用 | PASS |
+
+**未执行**：`/summon`、传送、全局频道这三条同样走 `isAdminSess` 的入口（代码路径一致），
+但没有逐个实测；多标签页与跨地图撤权也未实测。
 
 ### 16.2 A1：`.crb` 回归 + 自定义配置落入公开目录（§15.2-2，P1）—— 已修
 
@@ -379,3 +395,5 @@
 - `python dev/check_versions.py`：73 个脚本，0 错误 0 警告。
 - `node dev/_test_security.js`：全部通过（使用 `dev/_test/sec.db` 与 `dev/_test/sec-config.json`，
   未触及 `data/online.db`）。
+- `node dev/_verify_revoke.js`：全部通过（B3 的在线撤权端到端，使用 `dev/_test/revoke.db`）。
+- 两个脚本都自己起独立进程与独立端口（8095 / 8097），跑完即杀，不碰生产库。
