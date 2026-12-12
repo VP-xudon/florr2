@@ -128,7 +128,6 @@ const AdminModal = {
                 <label>${I18N.t('UI/Account/Admin/Xp')}<input class="amodal-xp" type="number" min="0" value="0"></label>
                 <button class="acc-btn sm amodal-save" type="button">${I18N.t('UI/Account/Admin/Save')}</button>
               </div>
-              <div class="amodal-adminsrc set-note"></div>
             </div>
 
             <div class="amodal-sec">
@@ -223,7 +222,7 @@ const AdminModal = {
     inst.el = {
       name: q('.amodal-name'), id: q('.amodal-id'), kind: q('.amodal-kind'), online: q('.amodal-online'),
       lv: q('.amodal-lv'), xp: q('.amodal-xp'),
-      save: q('.amodal-save'), adminSrc: q('.amodal-adminsrc'),
+      save: q('.amodal-save'),
       linkRows: q('.amodal-linkrows'), del: q('.amodal-del'),
       msg: q('.amodal-msg'),
       banStatus: q('.amodal-banstatus'),
@@ -290,9 +289,6 @@ const AdminModal = {
     e.online.className = 'amodal-online' + (inst.online ? ' on' : '');
     e.lv.value = a.level;
     e.xp.value = a.xp;
-    // 权限只由 config.json 的 adminIds 决定，界面上不给开关，只把事实写出来
-    e.adminSrc.textContent = I18N.tf('UI/Account/Admin/AdminFromConfig',
-      { 0: (a.isAdmin ? I18N.t('UI/Account/Admin/IsAdmin') : I18N.t('UI/Account/Admin/NotAdmin')) });
     this._renderSlots(inst);
     this._renderBag(inst);
     this._renderAll(inst);
@@ -352,7 +348,15 @@ const AdminModal = {
       } else {
         cell.title = I18N.t('UI/Account/Admin/SlotEmpty') + ' — ' + I18N.t('UI/Account/Admin/SlotPick');
       }
-      cell.addEventListener('click', () => this._pickSlot(inst, i, cell));
+      cell.addEventListener('click', () => {
+        if (inst._suppressClick) return;                  // 刚拖完的那一下不算点击
+        this._pickSlot(inst, i, cell);
+      });
+      // 拖动：槽位既是放置目标（把背包/全卡面上的卡拖进来 = 装上），
+      // 也是拖动源（把槽位上的卡拖到背包区 = 卸下）。数据属性让 _paneAt 认得它。
+      cell.dataset.pane = 'slot-' + i;
+      cell.dataset.slot = String(i);
+      this._bindDrag(inst, cell, 'slot-' + i);
       box.appendChild(cell);
     }
   },
@@ -764,18 +768,25 @@ const AdminModal = {
   },
 
   // ---------------- 弹窗内的拖动（与 ui/drag.js 无关） ----------------
+  // pane 取值：'bag'（背包）| 'all'（全卡面）| 'slot-<i>'（已装备的槽位）。
+  //   · 背包 ↔ 全卡面：加减库存（原有行为）
+  //   · 背包/全卡面 -> 槽位：装上（走 _slotOp set）
+  //   · 槽位 -> 背包/全卡面：卸下（走 _slotOp clear）
   _bindDrag(inst, cell, pane) {
     cell.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      const key = cell.dataset.key;
+      const key = cell.dataset.key || '';
       const sx = e.clientX, sy = e.clientY;
       let ghost = null, dragging = false;
 
       const move = (ev) => {
         if (!dragging) {
           if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 8) return;
+          // 槽位里的卡：key 从槽位数据里取（格子自己不带 dataset.key）
+          const k = this._dragKey(inst, pane, key);
+          if (!k) return;                              // 空槽拖不动
           dragging = true;
-          ghost = this._ghost(key);
+          ghost = this._ghost(k);
           inst.wrap.classList.add('amodal-dragging');
         }
         ghost.style.left = ev.clientX + 'px';
@@ -795,16 +806,40 @@ const AdminModal = {
         setTimeout(() => { inst._suppressClick = false; }, 0);
         const target = this._paneAt(ev.clientX, ev.clientY);
         if (!target || target === pane) return;
-        const cur = inst.inv[key] || 0;
-        if (pane === 'all' && target === 'bag') this._apply(inst, +1, key, ev.shiftKey ? 10 : 1);
+        const k = this._dragKey(inst, pane, key);
+        if (!k) return;
+        const isSlot = (s) => /^slot-\d+$/.test(String(s || ''));
+        // 拖到槽位 = 装上这一格（背包里有没有这张卡不限制：管理员就是来摆的）
+        if (isSlot(target) && !isSlot(pane)) {
+          const idx = parseInt(target.slice(5), 10);
+          const parts = k.split('|');
+          this._slotOp(inst, 'set', idx, parts[0], parts[1]);
+          return;
+        }
+        if (isSlot(pane) && (target === 'bag' || target === 'all')) {
+          this._slotOp(inst, 'clear', parseInt(pane.slice(5), 10));
+          return;
+        }
+        if (isSlot(pane) || isSlot(target)) return;       // 槽位↔槽位：丢回原位，不做交换
+        const cur = inst.inv[k] || 0;
+        if (pane === 'all' && target === 'bag') this._apply(inst, +1, k, ev.shiftKey ? 10 : 1);
         else if (pane === 'bag' && target === 'all' && cur > 0) {
-          this._apply(inst, -1, key, ev.shiftKey ? cur : 1);
+          this._apply(inst, -1, k, ev.shiftKey ? cur : 1);
         }
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', up);
     });
+  },
+
+  // 拖动的"这张卡是哪个 key|rarity"：背包/全卡面格子直接从 dataset.key 取，
+  // 槽位格子取该格当前装着的那张（空槽 = 拖不动）。
+  _dragKey(inst, pane, key) {
+    if (!/^slot-\d+$/.test(String(pane || ''))) return key || '';
+    const idx = parseInt(pane.slice(5), 10);
+    const c = (inst.slots || [])[idx];
+    return (c && c.key) ? (c.key + '|' + c.rarity) : '';
   },
 
   _ghost(key) {

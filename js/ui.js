@@ -240,7 +240,7 @@ const UI = {
           <img src="assets/ui/btn-party.svg?v=2" alt="">
         </button>
       </div>
-      <!-- 左上角按钮组：设置（最左）+ 生物图鉴（排在第二、整体右移） -->
+      <!-- 左上角按钮组：设置（最左）+ 公会（齿轮右边）+ 生物图鉴 -->
       <div id="topBtns">
         <!-- 设置按钮：内联 SVG（而非 <img>），这样才能只让中间那个白色齿轮旋转 -->
         <button id="setBtn" class="dockbtn">
@@ -251,6 +251,16 @@ const UI = {
               <path fill="#aaaaaa" fill-rule="evenodd" d="M29.50 12.94 35.75 13.56 36.69 14.81 36.69 17.94 37.94 18.88 40.44 16.69 43.56 16.69 47.62 20.75 47.62 22.94 45.12 26.38 45.75 27.31 49.19 27.31 50.75 28.88 50.75 34.81 50.12 36.06 45.75 36.69 45.12 38.25 47.62 40.75 47.62 43.25 42.31 47.94 40.75 47.62 38.56 45.12 37.00 45.44 36.69 49.19 34.81 50.75 28.25 50.44 27.31 49.19 27.31 45.75 26.38 45.12 25.44 45.12 23.25 47.62 20.75 47.62 19.50 46.69 16.38 42.94 16.69 40.44 18.88 38.56 18.56 37.00 14.81 36.69 12.94 34.19 13.25 28.56 14.81 27.31 18.56 27.31 18.88 26.69 18.88 25.44 17.62 24.81 16.38 22.62 17.62 19.19 21.38 16.38 23.56 16.69 25.44 18.88 27.31 18.56 27.31 14.50ZM31.06 27.31 27.94 29.50 27.31 33.25 29.81 36.06 32.62 36.69 35.44 35.12 36.69 31.38 34.50 27.94Z"/>
               <path fill="#fefefe" fill-rule="evenodd" d="M29.81 12.94 27.31 14.50 27.31 18.56 25.44 18.88 23.56 16.69 21.38 16.38 17.62 19.19 16.38 22.62 17.62 24.81 18.88 25.44 18.88 26.69 18.56 27.31 14.81 27.31 13.25 28.56 12.94 34.19 14.19 36.38 18.56 37.00 18.88 38.56 16.69 40.44 16.38 42.94 19.50 46.69 20.75 47.62 23.25 47.62 25.44 45.12 26.38 45.12 27.31 45.75 27.31 49.19 28.25 50.44 34.81 50.75 36.69 49.19 37.00 45.44 38.56 45.12 40.75 47.62 42.31 47.94 47.62 43.25 47.62 40.75 45.12 38.25 45.75 36.69 50.12 36.06 50.75 34.81 50.75 28.88 49.19 27.31 45.75 27.31 45.12 26.38 47.62 22.94 47.62 20.75 44.81 17.62 42.94 16.38 41.38 16.38 37.94 18.88 36.69 17.94 36.69 14.81 35.75 13.56ZM30.75 27.31 34.50 27.94 36.38 30.44 36.38 33.56 33.88 36.38 30.44 36.38 27.31 33.25 27.94 29.50Z"/>
             </g>
+          </svg>
+        </button>
+        <!-- 公会按钮：青色底 + 白色国际象棋「车（rook）」图标，紧跟设置齿轮右边。
+             点开的是贴右上角的青色公会浮层（见 js/ui/guild-ui.js）。 -->
+        <button id="guildBtn" class="dockbtn" aria-label="Guild">
+          <svg class="guildbtn-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="1" y="1" width="62" height="62" rx="11" fill="#1fb8c4"/>
+            <rect x="1" y="1" width="62" height="62" rx="11" fill="none" stroke="#13808a" stroke-width="2"/>
+            <path fill="#fefefe" fill-rule="evenodd"
+              d="M17 14 23 14 23 20 27 20 27 14 37 14 37 20 41 20 41 14 47 14 47 27 43 27 43 42 47 42 47 51 17 51 17 42 21 42 21 27 17 27Z"/>
           </svg>
         </button>
         <button id="dexBtn" class="dockbtn">
@@ -390,6 +400,7 @@ const UI = {
     const $ = (id) => root.querySelector('#' + id);
     this.refs = {
       bagBtn: $('bagBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'), quitBtn: $('quitBtn'),
+      guildBtn: $('guildBtn'),
       craftBtn: $('craftBtn'),
       inv: $('inventory'), invGallery: $('invGallery'),
       craft: $('craft'), craftStage: $('craftStage'), craftGo: $('craftGo'),
@@ -415,6 +426,12 @@ const UI = {
     this.refs.craftGo.addEventListener('click', () => this._craftStart());
     this.refs.dexBtn.addEventListener('click', () => { if (this.onDexToggle) this.onDexToggle(); });
     this.refs.setBtn.addEventListener('click', () => { if (this.onSettingsToggle) this.onSettingsToggle(); });
+    // 公会按钮：面板本身由 ui/guild-ui.js 建（窗口互斥已登记进 _windowTable）
+    if (this.refs.guildBtn) {
+      this.refs.guildBtn.addEventListener('click', () => {
+        if (typeof GuildUI !== 'undefined' && GuildUI.toggle) GuildUI.toggle();
+      });
+    }
     // 退出服务器：主动断开、回主界面（走 Game.leaveServer 的完整流程，不是掉线）。
     // 还没入服时点了没意义，直接忽略（准备页上这排按钮也在，别让它把人踢回自己）。
     if (this.refs.quitBtn) {
@@ -427,12 +444,14 @@ const UI = {
     }
     // 硬窗口风格：左下角按钮不接收键盘焦点，避免按空格（reach）误触发其默认 click /
     // 回车等，导致非主动的焦点交互（如空格开关 Mob Gallery）。鼠标点击不受影响。
-    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn]
+    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn,
+      this.refs.guildBtn]
       .forEach(b => { if (b) b.tabIndex = -1; });
     // 按钮悬浮提示：使用与卡牌同款式的 canvas 悬浮框，不用原生 title
     this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title'));
     this._bindSimpleTip(this.refs.craftBtn, () => I18N.t('UI/Craft/Title'));
     this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title'));
+    if (this.refs.guildBtn) this._bindSimpleTip(this.refs.guildBtn, () => I18N.t('UI/Guild/Btn'));
     if (this.refs.quitBtn) this._bindSimpleTip(this.refs.quitBtn, () => I18N.t('UI/Quit/Title'));
     this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title'));
     this._initSettings();
@@ -495,6 +514,8 @@ const UI = {
     // 任何元素发生滚动（含背包窗口内容 .win-body）-> 悬浮栏立刻渐隐，
     // 绝不能跟着内容一起滑走（scroll 不冒泡，用捕获阶段监听）
     window.addEventListener('scroll', () => { if (this._tipOn) this._hideTip(); }, true);
+    // 公会面板 + 小队面板（DOM 建在 #ui 里；窗口互斥靠上面那张表）
+    if (typeof GuildUI !== 'undefined' && GuildUI.init) GuildUI.init();
   },
 
   // 游戏画布（世界本身）：在 #ui 之外，refs 那套 $() 取不到，单独按 id 缓存。
@@ -530,7 +551,13 @@ const UI = {
       // 别的路径（调试/脚本/以后的新调用方）setWindow('dex', true) 会得到一个空窗口。
       // 登记 onOpen 之后，任何打开方式都能正确出内容。
       dex: { el: () => this.refs.dex, onOpen: () => { const g = window.__game; if (g && this.renderDex) this.renderDex(g); } },
-      settings: { el: () => this.refs.settings }
+      settings: { el: () => this.refs.settings },
+      // 公会面板：由 ui/guild-ui.js 建（青色浮层贴右上角），登记在这里就自动获得互斥/点空白关闭。
+      // GuildUI 还没 init 时 el() 返回 null，setWindow 会安全地什么都不做。
+      guild: {
+        el: () => ((typeof GuildUI !== 'undefined' && GuildUI.refs) ? GuildUI.refs.win : null),
+        onOpen: () => { if (typeof GuildUI !== 'undefined') { GuildUI._render(); GuildUI._pullInfo(); } }
+      }
     };
     return this._windows;
   },

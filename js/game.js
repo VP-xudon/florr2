@@ -101,8 +101,11 @@ const EVT_HANDLERS = {
   },
   chat(ev) {
     if (typeof Chat !== 'undefined') Chat.push(ev);
-    // 头顶气泡：只对"普通聊天"生效（系统消息、指令回执一律没有气泡）
-    if (ev.from) this._pushBubble(ev);
+    // 头顶气泡：只对"普通聊天"生效（系统消息、指令回执一律没有气泡）。
+    // 公会 / 小队频道是跨地图的私域频道（服务端不再带 sid），不上头顶气泡 ——
+    // 否则远处看不到的人也会在屏幕边上冒泡。
+    const groupChan = ev && (ev.channel === 'guild' || ev.channel === 'squad');
+    if (ev.from && !groupChan) this._pushBubble(ev);
   },
   sys(ev) {
     if (typeof Chat !== 'undefined') Chat.push(ev);
@@ -141,6 +144,32 @@ const EVT_HANDLERS = {
     this._netPos = null;
     this.camera.x = ev.x; this.camera.y = ev.y;
     this.tpTarget = null;
+  },
+  slotsAuth(ev) {
+    // 服务端下发的【权威槽位】（管理员改槽位 / 库被外部改写）：整体覆盖本地镜像。
+    // 不能等 profileChanged 那个回拉 —— 回拉要一个往返，这期间本地还是旧槽位，
+    // 一旦玩家此时动了卡，上行的旧镜像就会把服务端的修改顶回去。
+    const p = this.player;
+    if (!p || !ev || !Array.isArray(ev.slots)) return;
+    if (Number.isFinite(ev.epoch)) this._slotEpoch = ev.epoch;
+    const card = (c) => ((c && c.key) ? makePetal(c.key, c.rarity) : null);
+    // 有一张卡本地认不出来（数据表对不上）就整份不采信，改走回拉，别把槽位清成空
+    const main = ev.slots.map(card);
+    if (ev.slots.some((c) => c && !card(c))) { this._pullProfile().catch(() => null); return; }
+    while (main.length < p.slots.length) main.push(null);
+    p.slots = main.slice(0, p.slots.length);
+    if (Array.isArray(ev.subSlots)) {
+      const sub = ev.subSlots.map(card);
+      while (sub.length < p.subSlots.length) sub.push(null);
+      p.subSlots = sub.slice(0, p.subSlots.length);
+    }
+    p.recompute();
+    // 用这份刷新上行签名：槽位已经是服务端那份了，下一帧不要再把同一份发一遍。
+    this._upSig = this._loadoutSig(p);
+    if (typeof UI !== 'undefined') {
+      if (UI.renderInventory) UI.renderInventory();
+      if (UI.renderCraft && UI.isCraftVisible && UI.isCraftVisible()) UI.renderCraft();
+    }
   },
   warp(ev) {
     // 传送门换图：服务端已经把这个会话搬到另一张地图了，客户端只负责表现
@@ -198,6 +227,13 @@ class Game {
     // 聊天框能收到这句话的人），系统消息/指令没有 from 所以不会产生气泡。
     this.bubbles = [];
     this.dex = {};   // 图鉴：mobId -> Set(已击败的稀有度)
+    // 公会 / 小队（只做快照镜像，权威状态在服务端）：
+    //   sq = 自己的小队（snap.sq，不在队里为 null）-> 小队面板 + 小地图粉点 + 队员死亡标记
+    //   gd = 同一张图里的会友位置（snap.gd）        -> 小地图蓝点
+    //   _squadSids = 同队其它成员的会话 id 集合     -> 名牌按粉色名字画
+    this.sq = null;
+    this.gd = null;
+    this._squadSids = new Set();
 
     this.gardenData = window.GARDEN_DATA || null;
     this.map = (this.gardenData && this.gardenData.layers.length)
@@ -353,6 +389,9 @@ class Game {
     this._netLost = false;     // 当前是否处于"脱节"状态（悬浮框显示中）
     this._netLostT = 0;        // 已脱节时长（秒）
     this._netRetryT = 0;       // 距离上次重试的计时
+    // 槽位权威版本号：joined / slotsAuth 事件里服务端给的那个数，随每条 loadout 上行回传。
+    // 服务端据此丢弃"管理端改槽位之前在途的旧镜像"（见 js/net/session.js 的 syncLoadout）。
+    this._slotEpoch = 0;
     this.remotePlayers = new Map();
     this._onNetMessage = (msg) => {
       if (msg.t === 'snap') this._applySnap(msg.snap);
@@ -458,6 +497,8 @@ class Game {
       if (res && res.name) this.player.name = res.name;
       this._netPos = null;
       this.netLocal = !!(this.net && this.net.isLocal);
+      // 槽位权威版本号跟着会话走：重连接回原会话时服务端会重发一次（joined.slotEpoch）
+      if (res && Number.isFinite(res.slotEpoch)) this._slotEpoch = res.slotEpoch;
     this._upSig = null;             // 新会话：loadout 必须重发一次（见 update 的上行节流）
     this._upInSig = null;           // 输入同理：新连接的第一条输入不能省
     this._upInAcc = 0;
@@ -640,6 +681,8 @@ class Game {
     if (info && info.gone) { this.returnToStartScreen(); return; }
     this._clearNetLost();
     this._netPos = null;
+    // 接回原会话时服务端会重发槽位权威版本号（掉线期间被管理端改过就会比手上这份新）
+    if (info && Number.isFinite(info.slotEpoch)) this._slotEpoch = info.slotEpoch;
     if (this.remotePlayers) {
       for (const v of this.remotePlayers.values()) v.gone = true;
       this.remotePlayers.clear();
@@ -1071,7 +1114,11 @@ class Game {
       if (sig !== this._upSig) {
         this._upSig = sig;
         // subSlots 是"临时存储"，但同样是持久状态（重进游戏要原样在），必须一起上行。
-        this.net.send({ t: 'loadout', slots: p.slots, subSlots: p.subSlots, hold: p.reloadHold });
+        // slotEpoch = 服务端给的槽位权威版本号：低于服务端那份的上行会被丢弃。
+        this.net.send({
+          t: 'loadout', slots: p.slots, subSlots: p.subSlots, hold: p.reloadHold,
+          slotEpoch: this._slotEpoch,
+        });
       }
       // viewR = 当前可视半径：服务端拿它决定哪些生物醒着跑 AI（见 LocalServer.activeR）。
       // 【按变化发】服务端 applyInput 会把这份输入存下来、每个 tick 都用它，所以
@@ -1435,6 +1482,106 @@ class Game {
     this.bubbles = this.bubbles.filter((b) => b.t < BUBBLE_LIFE);
   }
 
+  // ---------------- 公会 / 小队（快照镜像） ----------------
+  // 数据全部来自服务端 attachSocial（不做任何本地推算）：
+  //   snap.sq 自己的小队（≤4 人，含 hp/坐标/死亡）   -> 小队面板、小地图粉点、队员死亡标记
+  //   snap.gd 同一张图里的会友位置                   -> 小地图蓝点
+  //   snap.players[i].gt 其他玩家的公会标签          -> 名牌右侧 [TAG]
+  // 快照里没有 = 不在队 / 不在会：一律清空（面板与点随之消失）。
+  _applySocial(snap) {
+    this.sq = (snap && snap.sq && snap.sq.members && snap.sq.members.length) ? snap.sq : null;
+    this.gd = (snap && snap.gd && snap.gd.length) ? snap.gd : null;
+    const sids = this._squadSids || (this._squadSids = new Set());
+    sids.clear();
+    if (this.sq) for (const m of this.sq.members) if (!m.me) sids.add(m.sid);
+    // 名牌标签：按 players[] 的记录逐条回填（视图对象可能是上一帧建的）
+    if (this.remotePlayers && snap && snap.players) {
+      for (const sp of snap.players) {
+        if (!sp) continue;
+        const v = this.remotePlayers.get(sp.id);
+        if (v) v.gt = sp.gt || '';
+      }
+    }
+  }
+
+  // 别人名牌的补充绘制：公会标签 [TAG]（名字右侧、更暗的小字）+ 同队成员名字粉色。
+  // 名字/血条本身由 Player.drawRemotePlate 画（共享引擎，不改）；这里只补它没有的两样，
+  // 坐标与字号必须与 drawRemotePlate 用同一套公式，否则会画歪。
+  _drawSocialPlate(ctx, rp) {
+    if (!rp || rp.dead || rp.burrowT > 0) return;
+    if ((typeof Settings !== 'undefined') && Settings.get('showMobHpBar') === false) return;
+    const pink = this._squadSids && this._squadSids.has(rp.id);
+    if (!pink && !rp.gt) return;
+    const fs = 12.6 * 0.6 * 1.2;                       // 与 Player.drawRemotePlate 同一字号
+    const nameY = rp.y + rp.r * 1.2 + fs * 1.05;       // 与那两行的 bodyBottom / nameY 一致
+    const bw = rp._plateW || HPBAR_W;
+    const bx = rp.x - bw / 2;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    let tx = bx;
+    if (rp.name) {
+      ctx.font = `800 ${fs.toFixed(1)}px ${CardRenderer.FONT}`;
+      ctx.lineWidth = fs * 0.16;
+      ctx.strokeStyle = '#000';
+      const w = ctx.measureText(rp.name).width;
+      // 同队成员：名字改画粉色（官方口径）。白色那层已经由 drawRemotePlate 画好，
+      // 这里在原位置用同一段文字盖一层 —— 完全不碰共享引擎的绘制代码。
+      if (pink) {
+        ctx.strokeText(rp.name, bx, nameY);
+        ctx.fillStyle = '#ff8fd8';
+        ctx.fillText(rp.name, bx, nameY);
+      }
+      tx = bx + w + fs * 0.35;
+    }
+    if (rp.gt) {
+      // 公会标签：小一号，同色系更暗（白字系 -> 灰白），黑描边与名字同一口径
+      const tf2 = fs * 0.8;
+      ctx.font = `800 ${tf2.toFixed(1)}px ${CardRenderer.FONT}`;
+      ctx.lineWidth = tf2 * 0.18;
+      ctx.strokeStyle = '#000';
+      const tag = '[' + rp.gt + ']';
+      ctx.strokeText(tag, tx, nameY);
+      ctx.fillStyle = '#c3c3c3';
+      ctx.fillText(tag, tx, nameY);
+    }
+    ctx.restore();
+  }
+
+  // 队员死亡标记：在其身体位置画一个圆圈 + 一个左右摆动的箭头指向它。
+  // 摆动的时间基准用玩家身上的模拟时钟 simT（每步 +dt 累加），不用墙钟、也不用 setTimeout。
+  _drawSquadMarks(ctx) {
+    const sq = this.sq;
+    if (!sq || !sq.members || !sq.members.length) return;
+    const t = (this.player && this.player.simT) || 0;
+    const sway = Math.sin(t * 3) * 0.5;                 // 左右摆动（弧度）
+    for (const m of sq.members) {
+      if (!m || !m.dead || m.me) continue;              // 自己的尸体由死亡界面表示
+      const R = 30;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, R, 0, TAU);
+      ctx.strokeStyle = '#ff7ad1';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      // 箭头挂在圆圈外侧，从正上方左右摆动，始终指向圆心
+      const a = -Math.PI / 2 + sway;
+      ctx.translate(m.x + Math.cos(a) * (R + 13), m.y + Math.sin(a) * (R + 13));
+      ctx.rotate(a - Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -10); ctx.lineTo(7, 5); ctx.lineTo(-7, 5);
+      ctx.closePath();
+      ctx.fillStyle = '#ff7ad1';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#000';
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // 气泡的归属：自己 = this.player；别人 = remotePlayers.get(sid)。
   // sid 缺失（本地单人）时退化成按名字匹配。
   _bubbleOwner(b) {
@@ -1754,8 +1901,12 @@ class Game {
         // 头顶名牌：与生物同款恒显示（名称 + 血条 + "Lv. n"），见 Player.drawRemotePlate。
         // 不再单独画一行大名字 —— 名字已经是名牌的第一行。
         try { rp.drawRemotePlate(ctx); } catch (e) { console.error('[draw player plate]', e); }
+        // 名牌补充：公会标签 [TAG] + 同队成员名字粉色（见 Game._drawSocialPlate）
+        try { this._drawSocialPlate(ctx, rp); } catch (e) { console.error('[draw social plate]', e); }
       }
     }
+    // 队员死亡标记：圆圈 + 左右摆动的箭头（世界坐标系，画在实体之上、气泡之下）
+    try { this._drawSquadMarks(ctx); } catch (e) { console.error('[draw squad marks]', e); }
     // 花瓣光环粒子：必须在玩家（花瓣就在它里面画）【之前】绘制，
     // 这样高等级卡的粒子永远在花瓣图层之下，不会盖住花瓣本体。
     if (me && me.auraFx && me.auraFx.length) for (const pt of me.auraFx) pt.draw(ctx);

@@ -1417,6 +1417,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .amodal-cell:hover { outline: 2px solid rgba(255, 255, 255, .55); outline-offset: 1px; }
 /* 拖动经过的目标栏：整栏描边高亮，比逐格高亮更容易判断落点 */
 .amodal-col.amodal-drop { border-color: #ffd43b; background: rgba(255, 212, 59, .12); }
+/* 槽位作为拖动目标时的同色高亮（纯色描边，无渐变） */
+.amodal-slot.amodal-drop { box-shadow: 0 0 0 3px #ffd43b inset; }
 /* 拖动幽灵：跟手、不参与命中测试（否则 elementFromPoint 永远只取到它自己） */
 .amodal-ghost {
   position: fixed; left: 0; top: 0; z-index: 900;
@@ -1592,3 +1594,216 @@ body.touch-ui .chat-float { max-width: 46vw; }
   font: 800 15px/1 'Ubuntu', sans-serif; padding: 11px 0; margin-top: 2px;
 }
 #lgModal .lg-go:disabled { filter: grayscale(.4); }
+/* ================= 公会（Guild）· 小队（Squad） =================
+   官方外观：公会 = 青色【纯色】浮层贴屏幕右上角（白字黑描边、圆角）；
+   小队 = 左上角账号状态框下面的一列（淡入）。
+   全部纯色，没有任何渐变（项目硬规则）。 */
+
+/* 左上角按钮排里的公会按钮：青色底 + 白色国际象棋「车（rook）」，紧跟设置齿轮右边 */
+#guildBtn { width: 45.36px; height: 45.36px; }
+.guildbtn-svg { width: 100%; height: 100%; display: block; }
+
+/* ---- 公会面板：贴右上角（不是居中窗口，互斥逻辑仍走 UI.setWindow） ---- */
+#guild {
+  left: auto; right: 16px; top: 12px; bottom: auto;
+  width: 292px; min-height: 0; max-height: 430px;
+  background: #1fb8c4; border-color: #13808a; border-radius: 9px;
+  transform-origin: right top;
+  overflow: hidden;
+}
+/* 从右侧水平弹入/收回（与其它左上角窗口的做法一致，只是方向相反） */
+#guild.window.hidden { transform: translateX(20px); opacity: 0; }
+.gd-close {
+  position: absolute; right: 8px; top: 6px; z-index: 2;
+  width: 22px; height: 22px; padding: 0; cursor: pointer;
+  background: none; border: none; color: #fff;
+  font: 900 16px/1 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+}
+.gd-close:hover { color: #d8fbff; }
+.gd-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 10px 6px;
+  font: 700 12.5px/1.35 'Ubuntu', 'Segoe UI', sans-serif;
+  color: #fff;
+}
+/* 白字黑描边：与画面内的 canvas 文字同一口径 */
+.gd-body, .gd-foot, .gd-none, .gd-hint, .gd-inv-title, .gd-inv-guild, .gd-inv-by,
+.gd-inv-exp, .gd-gname, .gd-gtag, .gd-gcount, .gd-mname, .gd-map, .gd-leader, .gd-error,
+.squad-panel, .sq-invite, .sq-title, .sq-name, .sq-inv-text {
+  color: #fff;
+  -webkit-text-stroke: 0.7px #000;
+  paint-order: stroke fill;
+}
+.gd-none { font-size: 13.5px; padding: 6px 2px; }
+.gd-create { display: flex; flex-direction: column; gap: 5px; }
+.gd-create-row, .gd-invite-row, .gd-motd-edit { display: flex; align-items: center; gap: 5px; }
+.gd-input {
+  min-width: 0; outline: none; box-sizing: border-box;
+  font: 800 12px/1.2 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+  padding: 5px 6px; border-radius: 6px;
+  background: #fdfdfd; color: #232323; border: 2px solid #0f6f78;
+}
+.gd-input-name { flex: 1 1 62%; }
+.gd-input-tag { flex: 0 0 54px; text-transform: uppercase; }
+.gd-input-motd { flex: 1 1 auto; }
+.gd-btn {
+  flex: 0 0 auto; cursor: pointer; padding: 5px 9px;
+  font: 800 12px/1 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+  color: #0d5860; background: #d9f6f9;
+  border: 2px solid #0f6f78; border-radius: 6px; box-shadow: 0 2px 0 #0f6f78;
+}
+.gd-btn:hover:not(:disabled) { background: #f2feff; }
+.gd-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 #0f6f78; }
+.gd-btn:disabled { cursor: default; opacity: .5; }
+.gd-btn-ghost { background: #b7e9ee; }
+.gd-hint { font-size: 10.5px; line-height: 1.35; opacity: .92; }
+
+/* 有邀请：标题 + 公会名 + 邀请人 + Accept/Decline + 过期小字 */
+.gd-invite {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 7px 8px; border-radius: 8px; background: #17a3ae;
+}
+.gd-inv-title { font-size: 12.5px; }
+.gd-inv-guild { font-size: 15px; }
+.gd-inv-by { font-size: 11px; opacity: .95; }
+.gd-inv-row { display: flex; gap: 6px; padding: 2px 0; }
+.gd-inv-exp { font-size: 9.5px; opacity: .85; }
+
+/* 有公会：大号公会名 + 标签 + 人数 */
+.gd-main { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.gd-name-row { display: flex; align-items: baseline; gap: 6px; padding-right: 24px; }
+.gd-gname {
+  font: 900 21px/1.15 'Ubuntu', sans-serif;
+  -webkit-text-stroke: 1.3px #000;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gd-gtag { font-size: 11.5px; -webkit-text-stroke: 0.9px #000; }
+.gd-gcount { font-size: 11px; opacity: .9; }
+/* 深蓝色 MOTD 框：纯色，无渐变；只在设了公告时出现 */
+.gd-motd {
+  background: #123a63; border: 2px solid #0a2540; border-radius: 6px;
+  padding: 6px 8px; font-size: 11.5px; line-height: 1.4;
+  white-space: pre-wrap; word-break: break-word;
+  max-height: 74px; overflow-y: auto;
+}
+.gd-motd-edit { flex-wrap: nowrap; }
+
+/* 成员列表：每行 = 圆点 + 名字 + 地图名 + (Leader) + Kick */
+.gd-members {
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: 208px; overflow-y: auto; overflow-x: hidden;
+  padding-right: 2px;
+}
+.gd-row {
+  display: flex; align-items: center; gap: 5px;
+  padding: 3px 4px; border-radius: 6px; background: #17a3ae;
+}
+.gd-row-wait { justify-content: center; opacity: .7; }
+.gd-dot {
+  flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%;
+  border: 1.5px solid #0d5860;
+}
+.gd-dot.on { background: #3ecf4a; }     /* 在线 = 绿 */
+.gd-dot.off { background: #e04a4a; }    /* 离线 = 红 */
+.gd-mname {
+  flex: 0 1 auto; min-width: 0; font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gd-map { flex: 0 1 auto; font-size: 10px; opacity: .85; white-space: nowrap; }
+.gd-leader { flex: 0 0 auto; font-size: 10px; opacity: .95; }
+.gd-kick {
+  flex: 0 0 auto; margin-left: auto; cursor: pointer;
+  padding: 2px 6px; font: 800 10.5px/1 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+  color: #5a1010; background: #ffd9d9; border: 1.5px solid #6d1414; border-radius: 5px;
+}
+.gd-kick:hover:not(:disabled) { background: #ffecec; }
+.gd-kick:disabled { cursor: default; opacity: .45; }
+.gd-error { font-size: 11px; color: #fff3a8; }
+
+/* 底部：左边聊天开关、右边 leave */
+.gd-foot {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 6px 10px 8px; border-top: 2px solid #13808a;
+}
+.gd-chat {
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
+  background: none; border: none; padding: 0;
+  font: 800 11.5px/1 'Ubuntu', sans-serif; -webkit-text-stroke: 0; color: #eafeff;
+}
+.gd-chat-box {
+  width: 13px; height: 13px; border-radius: 3px;
+  border: 2px solid #0d5860; background: #fdfdfd; display: block; position: relative;
+}
+.gd-chat:not(.on) .gd-chat-box { background: #8fd3da; }
+.gd-chat-fill {
+  position: absolute; left: 1px; top: 1px; right: 1px; bottom: 1px;
+  border-radius: 1px; background: #3ecf4a; display: block;
+}
+.gd-chat:not(.on) .gd-chat-fill { display: none; }
+.gd-leave {
+  cursor: pointer; padding: 4px 12px;
+  font: 800 12px/1 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+  color: #5a1010; background: #ffd9d9; border: 2px solid #6d1414; border-radius: 6px;
+}
+.gd-leave:hover:not(:disabled) { background: #ffecec; }
+.gd-leave:disabled { cursor: default; opacity: .45; }
+
+/* ---- 小队面板：左上角、账号状态框下面（#playerHud = top 74 + 高 55），贴左边、淡入 ---- */
+.squad-panel {
+  position: absolute; left: 0; top: 138px;
+  width: 178px; padding: 5px 8px 6px;
+  background: rgba(24, 42, 56, .82);
+  border-radius: 0 8px 8px 0;
+  font: 700 11.5px/1.25 'Ubuntu', 'Segoe UI', sans-serif;
+  pointer-events: auto; z-index: 46;
+  display: flex; flex-direction: column; gap: 3px;
+  opacity: 0; transition: opacity .28s ease;      /* 淡入 */
+}
+/* 收起态：不用 display:none（那样再显示时 opacity 过渡不会播），
+   改成保留布局 + 全透明 + 不接收鼠标 —— 淡入淡出都能看到。 */
+.squad-panel.hidden { display: flex !important; opacity: 0; pointer-events: none; }
+.squad-panel:not(.hidden) { opacity: 1; }
+.sq-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sq-title { font-size: 11px; opacity: .9; }
+.sq-leave {
+  cursor: pointer; padding: 1px 6px; border-radius: 5px;
+  font: 800 10px/1.2 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
+  color: #0d3b52; background: #cfe9f5; border: 1.5px solid #0d3b52;
+}
+.sq-rows { display: flex; flex-direction: column; gap: 2px; }
+.sq-row {
+  display: flex; align-items: center; gap: 4px;
+  padding: 2px 3px; border-radius: 5px;
+}
+.sq-row.me { background: rgba(255, 255, 255, .16); }   /* 自己那一行高亮 */
+.sq-row.dead { opacity: .55; }
+.sq-name {
+  flex: 0 1 auto; min-width: 0; max-width: 72px;
+  font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 血条：深底 #2b2b33 + 纯色填充（颜色由 hpBarColor 写进 style） */
+.sq-bar {
+  flex: 1 1 auto; height: 7px; border-radius: 4px;
+  background: #2b2b33; overflow: hidden;
+}
+.sq-fill { display: block; height: 100%; width: 100%; background: #4fc23a; }
+/* 方位箭头：CSS 画的纯色三角形，朝上为 0°，由 JS 写 rotate(...) */
+.sq-arrow {
+  flex: 0 0 auto; width: 0; height: 0; display: block;
+  border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-bottom: 8px solid #ff9fd6;
+  transform-origin: 50% 50%;
+}
+
+/* 小队邀请提示：屏幕中下方，收到 Chat/Squad/Invited 时出现 */
+.sq-invite {
+  position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 10px; border-radius: 8px;
+  background: #1fb8c4; border: 3px solid #13808a;
+  font: 800 12px/1.2 'Ubuntu', sans-serif;
+  pointer-events: auto; z-index: 48;
+}
+.sq-invite.hidden { display: none !important; }
+.sq-inv-text { font-size: 12px; }

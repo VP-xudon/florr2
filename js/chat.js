@@ -146,8 +146,8 @@ const Chat = {
         if (m && this.lastWhisperFrom) { e.preventDefault(); this._setScope('whisper', this.lastWhisperFrom); this.refs.input.value = ''; this._refreshCmdMode(); return; }
         m = /^\/(squad|guild)$/i.exec(val);
         if (m) { e.preventDefault(); this._setScope(m[1].toLowerCase()); this.refs.input.value = ''; this._refreshCmdMode(); return; }
-        m = /^\/(squad|guild)-[a-z-]+$/i.exec(val);
-        if (m) { e.preventDefault(); this._sys('Chat/Command/Unavailable'); this.refs.input.value = ''; this._refreshCmdMode(); return; }
+        // /guild-* 与 /squad-* 是【服务端权威】的子指令：空格不要在这里拦，
+        // 交给 _runCommand -> send() 原样上行（见 case 里的 default 分支）。
       }
     });
     // 输入变化：以 / 开头进入"指令提示"态（隐藏 [Local] 前缀，历史区改显匹配指令）
@@ -168,6 +168,25 @@ const Chat = {
   _accepts(ch) {
     const c = CHAT_CHANNELS.find((x) => x.id === ch);
     return c ? c.open : true;
+  },
+
+  // 频道开关的外部读写（公会面板底部的「聊天开关」用，与上方四个勾选框是同一份状态）。
+  // 只改状态与选项卡外观，不动"当前发送范围"——两者是独立概念。
+  channelOpen(ch) { return this._accepts(ch); },
+  setChannelOpen(ch, on) {
+    const c = CHAT_CHANNELS.find((x) => x.id === ch);
+    if (!c || this._accepts(ch) === !!on) return;
+    c.open = !!on;
+    if (!CHAT_CHANNELS.some((x) => x.open)) CHAT_CHANNELS[0].open = true;   // 至少订阅一个频道
+    if (this.refs && this.refs.tabs) {
+      for (const t of this.refs.tabs.children) {
+        const d = CHAT_CHANNELS.find((x) => x.id === t.dataset.ch);
+        if (!d) continue;
+        const was = t.classList.contains('on');
+        t.classList.toggle('on', !!d.open);
+        if (was !== !!d.open) this._animBox(t, !!d.open);
+      }
+    }
   },
 
   // 当前账户是否有管理员权限（静态托管 = 开发沙盒，视为管理员）
@@ -290,21 +309,24 @@ const Chat = {
     log.scrollTop = 0;
     log.style.maxHeight = CHAT_MAX_H + 'px';
   },
-  // 执行一条指令（/xxx ...）。squad/guild 相关暂不可用；/resphere 交服务端；其余本地实现。
+  // 执行一条指令（/xxx ...）。/guild-* 与 /squad-* /resphere 交服务端；其余本地实现。
   _runCommand(text) {
     const parts = text.split(/\s+/);
     const cmd = parts[0].replace(/^\//, '').toLowerCase();
     const args = parts.slice(1);
     if (ADMIN_CMDS.has(cmd) && !this._isAdmin()) { this._sys('Chat/CommandError/NoPermission'); return; }
-    if (/^(squad|guild)-/.test(cmd)) { this._sys('Chat/Command/Unavailable'); return; }   // 公会/小队子指令暂不可用
+    // 公会 / 小队的子指令（/guild-create、/squad-invite、/guild-accept …）：
+    // 状态机全在服务端（server.js 的 cmdGuildSquad），客户端【原样上行】由它权威处理。
+    if (/^(squad|guild)-/.test(cmd)) { this.send(text); return; }
     switch (cmd) {
       // 频道指令：不带参数 = 只切换发送范围；带参数 = 切过去并把这条直接发出去
       // （否则 `/global 你好` 会把"你好"吞掉，与提示里的 `/global <消息>` 不符）。
       case 'local': this._setScope('local'); if (args.length) this._sendCurrent(args.join(' ')); break;
       case 'global': this._setScope('global'); if (args.length) this._sendCurrent(args.join(' ')); break;
       case 'map': this._setScope('map'); if (args.length) this._sendCurrent(args.join(' ')); break;
-      case 'guild': this._setScope('guild'); break;    // 仅切输入框；发消息才报错
-      case 'squad': this._setScope('squad'); break;
+      // 公会 / 小队频道：切发送范围；带参数时切过去直接发（服务端只投给同会 / 同队的人）
+      case 'guild': this._setScope('guild'); if (args.length) this._sendCurrent(args.join(' ')); break;
+      case 'squad': this._setScope('squad'); if (args.length) this._sendCurrent(args.join(' ')); break;
       case 'whisper':
       case 'w':
         if (!args[0]) { this._sys('Chat/Command/WhisperUsage'); break; }
@@ -327,7 +349,11 @@ const Chat = {
       case 'unblock': this._unblock(args[0]); break;
       case 'unblock-all': this._unblockAll(); break;
       case 'give': this._give(args); break;          // /give <player> <petal_id> <rarity> [count]
-      case 'tp': this._tp(args); break;            // /tp <x> <y>：标记目标点，等 /sure 确认
+      // /tp：<x> <y> 仍在本地标点、等 /sure 确认；玩家名 / me 这类语义交给服务端权威处理
+      case 'tp':
+        if (args.length >= 2 && isFinite(Number(args[0])) && isFinite(Number(args[1]))) this._tp(args);
+        else this.send(text);
+        break;
       case 'sure': this._sure(); break;            // /sure：确认当前【多步骤指令】
       case 'init': this.send(text); break;        // /init <map>：交服务端按生成表初始化地图
       case 'resphere': this.send(text); break;   // 交服务端
@@ -370,7 +396,7 @@ const Chat = {
     this.whisperTarget = (scope === 'whisper') ? (target || this.whisperTarget || '') : null;
     this._syncChanTag();
   },
-  // 按当前范围发送：whisper -> 校验在线后密语；guild/squad -> 发消息才报错；其余 -> 上行服务端
+  // 按当前范围发送：whisper -> 校验在线后密语；guild/squad -> 走对应频道上行；其余 -> 上行服务端
   _sendCurrent(text) {
     // global / map 是管理员频道：普通玩家在本地就拦掉，不用等服务端回一条红字
     if ((this.channel === 'global' || this.channel === 'map') && !this._isAdmin()) {
@@ -379,9 +405,9 @@ const Chat = {
     }
     if (this.channel === 'whisper' && this.whisperTarget) {
       this._tryWhisper(this.whisperTarget, text);
-    } else if (this.channel === 'guild' || this.channel === 'squad') {
-      this._sys('Chat/Command/Unavailable');
     } else {
+      // guild / squad：send() 会带上 this.channel，服务端只投给同公会 / 同小队的人；
+      // 不在会 / 不在队时由服务端回一条 Chat/Guild/None（红字系统消息）。
       this.send(text);
     }
   },
