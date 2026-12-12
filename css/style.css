@@ -157,11 +157,11 @@ body {
   white-space: nowrap; line-height: 1; pointer-events: none;
 }
 /* 空卡槽：用 .qinner::after 画"空 eternal 卡"灰白外观；装卡后 .card 绝对铺满完全覆盖，无痕迹 */
-.qslot { width: 80px; height: 80px; border-radius: 6.5px; position: relative; }
+.qslot { width: 54px; height: 54px; border-radius: 4px; position: relative; }
 .qinner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .qinner::after {
   content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  border-radius: 6.5px; background: #ededed; border: 4.6px solid #c3c3c3; box-sizing: border-box;
+  border-radius: 4px; background: #ededed; border: 3.4px solid #c3c3c3; box-sizing: border-box;
 }
 .qslot .card { position: absolute; inset: 0; z-index: 1; }
 /* 拾取落槽：卡牌凭空出现在槽里时"快速渐大"（无位移，只有缩放 + 淡入） */
@@ -319,7 +319,7 @@ body {
 /* 窗口整体放大后，纯文字面板（设置/公会/账户）里的字号显得偏小 —— 这些窗口里没有
    canvas 卡面，直接给内容区一个 zoom 即可等比放大（背包/图鉴/合成里是 canvas，
    它们各自按容器尺寸重绘，不能用 zoom 硬放）。 */
-#settings .win-body, #guild .win-body, #account .win-body { zoom: 1.14; }
+#settings .win-body, #guild .win-body { zoom: 1.14; }
 
 /* ---- 合成窗口 ----
    主色 = 合成按钮（btn-party.svg）的内板 #db9d5a，描边 = darken 0.18 = #b17f49。
@@ -715,9 +715,10 @@ body {
 }
 /* 背包窗口【随页面大小自适应】：宽随视口缩放；高度最多 70vh，超出滚轮。 */
 #inventory.window {
-  --bag-cell: min(calc(80px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 80px × #slotRow 的 zoom 0.9 */
+  --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9（与官方比例一致） */
   --bag-card: calc(var(--bag-cell) * 0.9);                        /* 卡面直径 = 格子 × 0.9（格子位置不动，缝隙变大） */
-  width: calc(var(--bag-cell) * 5 + 8px + 40px + 10px);   /* 一行 5 张 + 4×2 缝 + 内边距 32 + 边框 8 + 滚动条 10 */
+  /* 一行 5 张 + 4×2 缝 + 左右留白 + 滚动条：留白比原来宽（官方背包窗口比卡面宽一圈）。 */
+  width: calc(var(--bag-cell) * 5 + 88px);
   max-height: 70vh;
 }
 /* 格子 = grid 列宽（一行固定 5 张），卡牌再贴满格子 —— 窗口放大/缩小，卡片同比跟着变。 */
@@ -725,12 +726,12 @@ body {
 
 /* 拖拽幽灵 / 飞入动画 */
 .flyghost {
-  position: fixed; z-index: 200; pointer-events: none; width: 80px; height: 80px;
+  position: fixed; z-index: 200; pointer-events: none; width: 54px; height: 54px;
   transform: translate(-50%, -50%);
 }
-/* 拖拽中的卡 = 卡槽中卡牌(80px) × 1.3 × 0.6 × 1.2 = 74.9px，摇晃动画保持不变 */
+/* 拖拽中的卡 = 卡槽中卡牌(54px) × 1.3 × 0.6 × 1.2 = 50.54px，摇晃动画保持不变 */
 #dragGhost {
-  position: fixed; z-index: 200; pointer-events: none; width: 74.9px; height: 74.9px;
+  position: fixed; z-index: 200; pointer-events: none; width: 50.54px; height: 50.54px;
   transform: translate(-50%, -50%);
 }
 /* 小地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方 */
@@ -1159,7 +1160,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #accBtn { width: 45.36px; height: 45.36px; }
 #account {
   left: 26px; top: 78px; bottom: auto;
-  width: 540px; min-height: 0; max-height: 640px;
+  width: 430px; min-height: 0; max-height: 520px;
   background: #B24949; border-color: #8F3A3A;
   /* 圆角 2.5x：.window 基数是 5.4px -> 13.5px（比里面的按钮 2.0x 大一档，
      形成"外框比内件更圆"的层级感）。 */
