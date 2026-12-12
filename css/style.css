@@ -328,41 +328,64 @@ body {
 }
 .craft-top { display: flex; align-items: stretch; gap: 4px; }
 /* 舞台吃满主行剩余宽度（按钮侧栏固定宽），5 槽不再被挤；高度固定，增量全给下方列表 */
-.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 178px; }
-/* 空材料槽：正五边形五个，尺寸与下方卡片一致；点击 = 卸下全部材料 */
+.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 184px; }
+/* 空材料槽：正五边形五个，尺寸与下方卡片一致。
+   官方口径是【比面板深一档的棕色凹槽】，以前用灰色半透明，混在棕底上发灰发脏。 */
 .craft-slot {
-  position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px;
-  border-radius: 3.2px; background: rgba(96, 96, 96, .38); cursor: pointer;
-  z-index: 1;
+  position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px;
+  border-radius: 4.5px; background: #c5843f; cursor: pointer; z-index: 1;
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, .16), inset 0 -2px 0 rgba(255, 255, 255, .07);
+  transition: background-color .12s ease;
+}
+.craft-slot:hover { background: #d18e46; }
+/* 卡落进这个槽：槽本身也弹一下（只有它有卡时才播，空槽保持安静） */
+.craft-slot.land { animation: craft-slot-land .3s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes craft-slot-land {
+  0%   { transform: scale(.84); background: #eab478; }
+  58%  { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+/* 打开窗口：5 个空槽按序号依次弹出（--i 在 _craftBuildTop 里写），别一起跳 */
+.craft-stage.enter .craft-slot {
+  animation: craft-slot-enter .36s cubic-bezier(.2, 1.6, .4, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes craft-slot-enter {
+  0%   { transform: scale(.5); opacity: 0; }
+  62%  { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 .craft-stage.crafting .craft-slot { opacity: .32; }
 /* 待合成卡：每帧直接写 left/top/transform，绝不能加 CSS 过渡（会拖慢聚拢张开） */
 .craft-card {
-  position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px;
+  position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px;
   z-index: 2; cursor: pointer;
 }
 /* 切卡 / 加卡 / 卸下的渐大渐小：只缩放【卡面内容】，绝不动卡片本体的
    left/top/transform —— 那些每帧由合成动画写，CSS 动画会覆盖导致卡片"消失"。 */
 /* 数量角标是 canvas 的兄弟节点，必须和卡面【同一时刻同一曲线】一起渐大/渐小，
    否则会出现"卡没了、xN 才突然消失"。 */
-.craft-card > .card.craft-pop { animation: craft-pop .22s cubic-bezier(.3, 1.5, .5, 1); }
+.craft-card > .card.craft-pop { animation: craft-pop .26s cubic-bezier(.2, 1.7, .4, 1); }
 .craft-card > .card.craft-pop-out { animation: craft-pop-out .22s cubic-bezier(.3, 1.5, .5, 1) forwards; }
 /* 角标自带 rotate(30deg)，必须用它自己的关键帧保住旋转，否则动画期间会突然摆正 */
-.craft-card > .card-count.craft-pop { animation: craft-pop-count .22s cubic-bezier(.3, 1.5, .5, 1); }
+.craft-card > .card-count.craft-pop { animation: craft-pop-count .26s cubic-bezier(.2, 1.7, .4, 1); }
 .craft-card > .card-count.craft-pop-out {
   animation: craft-pop-out-count .22s cubic-bezier(.3, 1.5, .5, 1) forwards;
 }
+/* 出场：小 + 歪一下 -> 过冲 -> 归位，比单纯的等比放大更"弹" */
 @keyframes craft-pop {
-  from { transform: scale(.35); opacity: .4; }
-  to   { transform: scale(1); opacity: 1; }
+  0%   { transform: scale(.42) rotate(-11deg); opacity: .3; }
+  62%  { transform: scale(1.13) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 @keyframes craft-pop-out {
-  from { transform: scale(1); opacity: 1; }
-  to   { transform: scale(.2); opacity: 0; }
+  from { transform: scale(1) rotate(0deg); opacity: 1; }
+  to   { transform: scale(.2) rotate(-14deg); opacity: 0; }
 }
 @keyframes craft-pop-count {
-  from { transform: rotate(30deg) scale(.35); opacity: .4; }
-  to   { transform: rotate(30deg) scale(1); opacity: 1; }
+  0%   { transform: rotate(30deg) scale(.42); opacity: .3; }
+  62%  { transform: rotate(30deg) scale(1.2); opacity: 1; }
+  100% { transform: rotate(30deg) scale(1); opacity: 1; }
 }
 @keyframes craft-pop-out-count {
   from { transform: rotate(30deg) scale(1); opacity: 1; }
@@ -373,15 +396,38 @@ body {
 .craft-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 /* 最终结果：中心渐大一张更大的卡面，点击即"拿下来"（收起 + 5 槽从中心张开） */
 .craft-big {
-  position: absolute; left: 50%; top: 50%; width: 74px; height: 74px;
-  margin: -37px 0 0 -37px; z-index: 5; cursor: pointer;
+  position: absolute; left: 50%; top: 50%; width: 78px; height: 78px;
+  margin: -39px 0 0 -39px; z-index: 5; cursor: pointer;
 }
-.craft-big.grow { animation: craft-grow .42s cubic-bezier(.2, 1.5, .5, 1) both; }
+.craft-big.grow { animation: craft-grow .44s cubic-bezier(.2, 1.35, .35, 1) both; }
 .craft-big .card { width: 100%; height: 100%; pointer-events: none; }
 .craft-big.hidden { display: none !important; }
+/* 结果卡：旋转着弹出来（官方那种"啪一下出现"，不是匀速放大） */
 @keyframes craft-grow {
-  from { transform: scale(.15); opacity: 0; }
-  to   { transform: scale(1); opacity: 1; }
+  0%   { transform: scale(.16) rotate(-16deg); opacity: 0; }
+  64%  { transform: scale(1.14) rotate(5deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+/* 结果卡外面扩散的白方框：纯色边框逐帧变细变淡（不是渐变），给"炸出来"一个冲击波 */
+.craft-ring {
+  position: absolute; left: 50%; top: 50%; width: 78px; height: 78px;
+  margin: -39px 0 0 -39px; border-radius: 6px; box-sizing: border-box;
+  border: 7px solid #fff; pointer-events: none; z-index: 4; opacity: 0;
+}
+.craft-ring.go { animation: craft-ring .46s ease-out both; }
+.craft-ring.go.late { animation-delay: .1s; }
+@keyframes craft-ring {
+  0%   { transform: scale(.62) rotate(-14deg); opacity: .95; border-width: 7px; }
+  100% { transform: scale(2.15) rotate(8deg); opacity: 0; border-width: 1px; }
+}
+/* 失败：上半区左右抖两下（官方式的"没成"反馈），时长与炸卡渐小对齐 */
+.craft-top.shake { animation: craft-shake .34s cubic-bezier(.36, .07, .19, .97); }
+@keyframes craft-shake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-6px); }
+  38% { transform: translateX(5px); }
+  62% { transform: translateX(-3px); }
+  82% { transform: translateX(2px); }
 }
 .craft-card .card { width: 100%; height: 100%; }
 .craft-side {
@@ -396,11 +442,18 @@ body {
   transition: transform .08s;
 }
 .craft-btn:active { transform: scale(.95); }
+/* 凑够 5 张：按钮呼吸（放大 + 一圈白色描边扩散），提示"现在能点了" */
+.craft-btn.ready { animation: craft-ready 1.5s ease-in-out infinite; }
+@keyframes craft-ready {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, .55); }
+  50%      { transform: scale(1.06); box-shadow: 0 0 0 7px rgba(255, 255, 255, 0); }
+}
 /* 不足 5 张或合成中：全灰禁用（与合成完毕后的禁用效果一致） */
 .craft-btn:disabled,
 .craft-btn.crafting {
   cursor: default; background: #5a5a5a; border-color: #6e5030;
   color: #c2c2c2; -webkit-text-stroke-color: #222;
+  animation: none; box-shadow: none;
 }
 .craft-chance {
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-size: 10.4px; font-weight: 800;
@@ -412,11 +465,18 @@ body {
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-size: 11px; font-weight: 800;
   color: #fff; -webkit-text-stroke: 1.4px #000; paint-order: stroke fill;
 }
+/* 补充说明（失败损失 / Shift 批量）：官方窗口里没有这两句，所以压低存在感 —— 字号更小、
+   不抢主说明的视线，但依然可读 */
+.craft-note .craft-note-sub {
+  display: block; font-size: 9.6px; font-weight: 700; opacity: .74; line-height: 1.45;
+}
+/* 出错（服务端拒绝装载/合成）：同一个小字号，但红色 + 不透明，一眼能看到 */
+.craft-note .craft-note-err { color: #ffd3d3; opacity: 1; }
 /* 下半：一种花瓣一行，行内 8 格 = 8 个可合成稀有度（common..super，eternal 不计入）；
-   有货的格上色可点（装 5 张 / 补齐 / 叠加触发自动合成），空槽 = 生物图鉴同款灰槽；
+   有货的格上色可点（装 5 张 / 补齐 / 叠加触发自动合成），空槽 = 同款棕底凹槽；
    Shift+点击 = 全部库存自动多次合成。悬浮只出 tooltip。 */
 /* 【必须抬到 stage 之上】：上半的 .craft-card 是 position:absolute + z-index:2，
-   而 stage 高度固定 178px —— 卡片聚拢/张开时会短暂溢出到下半区域，
+   而 stage 高度固定 184px —— 卡片聚拢/张开时会短暂溢出到下半区域，
    透明地盖住列表（看得见、点不到）。列表是普通流（z-index:auto=0），
    以前就被这些绝对定位的卡片压住。这里显式抬到 3。 */
 .craft-list { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; flex: 1 1 auto; min-height: 0;
@@ -425,13 +485,23 @@ body {
 .craft-list::-webkit-scrollbar-track { background: transparent; }
 .craft-list::-webkit-scrollbar-thumb { background: rgba(226,232,236,.5); border-radius: 8px; }
 .craft-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+/* 空格：与材料槽同一档棕底（比面板深一点），不再用灰色叠色 */
 .craft-cell {
-  position: relative; aspect-ratio: 1 / 1; border-radius: 3.2px;
-  background: rgba(96, 96, 96, .38);
+  position: relative; aspect-ratio: 1 / 1; border-radius: 3.6px;
+  background: rgba(0, 0, 0, .1);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
+  transition: transform .12s ease, background-color .12s ease;
 }
-.craft-cell.on { background: transparent; cursor: pointer; }
+.craft-cell.on { background: transparent; box-shadow: none; cursor: pointer; }
 .craft-cell.off { cursor: default; }
 .craft-cell.off .card { filter: grayscale(.85) brightness(.82); }   /* 凑不齐 5 张：置灰不可点 */
+/* 点一下装料：格子自己缩一下再弹回来（"被拿走"的手感） */
+.craft-cell.tap { animation: craft-cell-tap .3s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes craft-cell-tap {
+  0%   { transform: scale(.84); background: rgba(255, 255, 255, .35); }
+  60%  { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
 .craft-cell .card { position: absolute; inset: 0; }
 /* 分栏标签：四等分的小按钮，选中项用白底深字 */
 .set-tabs { display: flex; gap: 4px; padding: 2px 12px 0; }

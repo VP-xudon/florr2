@@ -26,11 +26,25 @@ _craftTargetOf(r) {
 },
 
 renderCraft() {
-  if (!this.isCraftVisible()) return;
+  if (!this.isCraftVisible()) { this._craftWasOpen = false; return; }
+  const first = !this._craftWasOpen;    // 刚被打开（onOpen -> 这里）而不是库存变化引起的重绘
+  this._craftWasOpen = true;
   this._craftBuildTop();
   this._craftFxResize();
   this._craftSyncTop();
   this._craftSyncList();
+  if (first) this._craftEnter();
+},
+
+// 打开窗口时 5 个空槽依次弹出来（stagger），比"啪一下全在"更有生气
+_craftEnter() {
+  const stage = this._craftStage;
+  if (!stage) return;
+  stage.classList.remove('enter');
+  void stage.offsetWidth;
+  stage.classList.add('enter');
+  clearTimeout(this._craftEnterT);
+  this._craftEnterT = setTimeout(() => stage.classList.remove('enter'), 760);
 },
 
 // 顶区只建一次：5 个槽 + 槽内卡 + UI 粒子画布 + 中心可点击结果卡
@@ -39,6 +53,7 @@ _craftBuildTop() {
   this._craftBuilt = true;
   const stage = this.refs.craftStage;
   stage.innerHTML = '';
+  this._craftStage = stage;
   this._craftSlots = [];
   this._craft.els = [];
   for (let i = 0; i < 5; i++) {
@@ -46,6 +61,7 @@ _craftBuildTop() {
     s.className = 'craft-slot';
     s.style.left = this._CRAFT_SLOTS[i][0] + '%';
     s.style.top = this._CRAFT_SLOTS[i][1] + '%';
+    s.style.setProperty('--i', String(i));    // 依次弹出用的序号（CSS 算 animation-delay）
     s.addEventListener('click', () => this._craftUnload());
     stage.appendChild(s);
     this._craftSlots.push(s);
@@ -80,6 +96,18 @@ _craftBuildTop() {
   big.addEventListener('mouseleave', () => this._hideTip());
   stage.appendChild(big);
   this._craftBigEl = big;
+
+  // 结果卡外面扩散的两道白方框（纯 DOM、纯色边框，见 .craft-ring），
+  // 给"炸出来"一个冲击波；比塞进粒子画布更省，也不影响粒子的 z 序。
+  this._craftRings = [];
+  for (let i = 0; i < 2; i++) {
+    const ring = document.createElement('div');
+    ring.className = 'craft-ring' + (i ? ' late' : '');
+    stage.appendChild(ring);
+    this._craftRings.push(ring);
+  }
+  // 抖动作用在整行（stage + 合成按钮），只抖卡片会显得像掉帧
+  this._craftTopEl = stage.parentNode;
 
   this._craftFxResize();
 },
@@ -163,6 +191,51 @@ _craftSeat(el, i) {
   el.style.left = this._CRAFT_SLOTS[i][0] + '%';
   el.style.top = this._CRAFT_SLOTS[i][1] + '%';
   el.style.transform = '';   // 必须清掉上次合成的旋转/位移，否则"放上去会歪"
+},
+
+// 槽位回到"可见常态"：合成开始时会把槽缩到 scale(0) + 透明（给回位动画留空间），
+// 中途 abort / 卸下若不还原，空凹槽就永久消失 —— 看起来像"合成把槽吃掉了"。
+_craftResetSlots() {
+  if (!this._craftSlots) return;
+  this._craftSlots.forEach((s) => {
+    clearTimeout(s._landT);
+    s.classList.remove('land');
+    s.style.transition = '';
+    s.style.opacity = '';
+    s.style.transform = '';
+  });
+},
+
+// 卡落进第 i 个槽：槽本身也弹一下（与卡面的 craft-pop 同时起，收尾更"落地"）
+_craftLandSlot(i) {
+  const s = this._craftSlots && this._craftSlots[i];
+  if (!s) return;
+  clearTimeout(s._landT);
+  s.classList.remove('land');
+  void s.offsetWidth;
+  s.classList.add('land');
+  s._landT = setTimeout(() => s.classList.remove('land'), 320);
+},
+
+// 合成失败：整个上区（卡片 + 按钮）左右抖两下。官方式反馈 —— 不用弹窗、不打断操作
+_craftShake() {
+  const top = this._craftTopEl;
+  if (!top) return;
+  clearTimeout(top._shakeT);
+  top.classList.remove('shake');
+  void top.offsetWidth;
+  top.classList.add('shake');
+  top._shakeT = setTimeout(() => top.classList.remove('shake'), 360);
+},
+
+// 点下面的库存格装料：格子自己缩一下再弹回（"被拿走"的手感），不依赖 tooltip/文案
+_craftTap(cell) {
+  if (!cell) return;
+  clearTimeout(cell._tapT);
+  cell.classList.remove('tap');
+  void cell.offsetWidth;
+  cell.classList.add('tap');
+  cell._tapT = setTimeout(() => cell.classList.remove('tap'), 320);
 },
 
 // 切换卡 / 加卡 / 卸下：渐大渐小特效。作用于卡片内【所有】子元素：
@@ -261,7 +334,10 @@ _craftSyncCards(pop, mode, skipSet, popSlots) {
         el.style.display = 'none';
       }
     }
-    if (pop && cnt > 0 && (!popSlots || popSlots.indexOf(i) >= 0)) this._craftPop(el);
+    if (pop && cnt > 0 && (!popSlots || popSlots.indexOf(i) >= 0)) {
+      this._craftPop(el);
+      this._craftLandSlot(i);
+    }
     if (mode === 'keep') return;   // 角标已换，位置/过渡由调用方统一处理
     el.style.transition = '';
     el.style.opacity = '1';
@@ -284,6 +360,14 @@ _craftShowFinal(rarity, type, count) {
   big.classList.remove('hidden', 'grow');
   void big.offsetWidth;
   big.classList.add('grow');
+  // 冲击波：两道白方框错开扩散（CSS 纯色边框动画，不碰粒子画布）
+  if (this._craftRings) {
+    this._craftRings.forEach((ring) => {
+      ring.classList.remove('go');
+      void ring.offsetWidth;
+      ring.classList.add('go');
+    });
+  }
 },
 
 // 点击中心结果卡 / 被下一拨替下 = 领取：此刻才让服务端把成品计入背包。
@@ -340,9 +424,15 @@ _craftSyncTop() {
   go.style.background = (ready && showT) ? this._craftColor(showT) : '';
   const pct = showT ? (Math.round((CRAFT_CHANCE[showT] || 0) * 100000) / 1000) : '?';
   this.refs.craftChance.textContent = I18N.tf('UI/Craft/Chance', { 0: pct });
+  // 主说明 = 官方那句；失败损失 / Shift 批量是本站自加的，压成小字附在下面，
+  // 免得三行同样抢眼（官方窗口里只有第一行）
   let note = I18N.t('UI/Craft/Consume');
-  if (st.state === 'loaded') note += '<br>' + I18N.t('UI/Craft/FailNote');
-  note += '<br>' + I18N.t('UI/Craft/ShiftNote');
+  if (st.state === 'loaded') {
+    note += '<span class="craft-note-sub">' + I18N.t('UI/Craft/FailNote') + '</span>';
+  }
+  // 出错提示（装载/合成本身被服务端拒绝）只挂在下面，别顶掉主说明
+  if (st.err) note += '<span class="craft-note-sub craft-note-err">' + st.err + '</span>';
+  note += '<span class="craft-note-sub">' + I18N.t('UI/Craft/ShiftNote') + '</span>';
   this.refs.craftNote.innerHTML = note;
 },
 
@@ -396,9 +486,11 @@ _craftSyncList(force) {
               rarity: r, svg: t.type.svg, count: n, pad: 0.0756, radius: 0.0588
             });
             cell.cell.appendChild(cell.cv);
-            cell.cell.addEventListener('click', (e) =>
+            cell.cell.addEventListener('click', (e) => {
+              this._craftTap(cell.cell);
               this._craftLoad({ key: t.type.key + '|' + r, type: t.type, rarity: r },
-                { shift: !!(e && e.shiftKey) }));
+                { shift: !!(e && e.shiftKey) });
+            });
             this._bindTip(cell.cell, t.type, r);
           } else {
             CardRenderer.setCount(cell.cv, n);
@@ -435,9 +527,11 @@ _craftBuildRow(t) {
         rarity: r, svg: t.type.svg, count: n, pad: 0.0756, radius: 0.0588
       });
       cell.appendChild(rec.cv);
-      cell.addEventListener('click', (e) =>
+      cell.addEventListener('click', (e) => {
+        this._craftTap(cell);
         this._craftLoad({ key: t.type.key + '|' + r, type: t.type, rarity: r },
-          { shift: !!(e && e.shiftKey) }));
+          { shift: !!(e && e.shiftKey) });
+      });
       this._bindTip(cell, t.type, r);
     }
     row.appendChild(cell);
@@ -449,11 +543,11 @@ _craftBuildRow(t) {
 },
 
 // 装载失败：不动已装载状态（服务端没扣料），只把权威库存覆盖回来 + 给可见提示。
+// 【提示走 st.err 而不是直接写 craftNote】：提示文本由 _craftSyncTop 统一重排，
+// 以前先 textContent 再 syncTop，等于写完立刻被覆盖掉 —— 玩家看不到任何错误。
 _craftFail(err) {
   this.syncInventoryFromServer();
-  if (this.refs.craftNote) {
-    this.refs.craftNote.textContent = I18N.t('UI/Craft/Error/' + err, 'Craft failed: ' + err);
-  }
+  this._craft.err = I18N.t('UI/Craft/Error/' + err, 'Craft failed: ' + err);
   this._craftSyncTop();
   this._craftSyncList();
 },
@@ -472,18 +566,18 @@ _craftAbort(err) {
   if (this.refs.craftGo) this.refs.craftGo.classList.remove('crafting');
   if (this._craftBigEl) this._craftBigEl.classList.add('hidden');
   if (st.els) st.els.forEach((el) => { el.style.display = 'none'; });
+  this._craftResetSlots();              // 槽位从"聚拢隐藏态"回到可见
   this.syncInventoryFromServer();       // 用权威库存覆盖镜像
+  st.err = I18N.t('UI/Craft/Error/' + err, 'Craft failed: ' + err);
   this._craftSyncTop();
   this._craftSyncList();
-  if (this.refs.craftNote) {
-    this.refs.craftNote.textContent = I18N.t('UI/Craft/Error/' + err, 'Craft failed: ' + err);
-  }
 },
 
 // 点击槽/卡：卸下全部材料（服务端把已扣的装载返还背包；动画中不可卸）
 _craftUnload() {
   const st = this._craft;
   if (st.state === 'anim') return;
+  st.err = null;
   // 成功结果还挂着时卸下：也算"被替下"，先领取入包再清装载
   if (st.resultPending || st.state === 'result') this._craftTakeResult();
   if (st.kind && st.count > 0) this._invRequest('unload');
@@ -493,6 +587,7 @@ _craftUnload() {
   st.answer = null; st.nextFinal = false; st.final = false;
   if (this._craftBigEl) this._craftBigEl.classList.add('hidden');
   this.refs.craftStage.classList.remove('crafting');
+  this._craftResetSlots();      // 合成中槽位是缩到 0 的，卸下必须还原成可见空槽
   this._craftSyncTop();
   this._craftSyncList();
 },
@@ -505,6 +600,7 @@ _craftStart() {
   const st = this._craft;
   if (st.state !== 'loaded' || !st.kind || !st.target || st.count < 5) return;
   st.state = 'anim';
+  st.err = null;
   st.answer = null;
   st.final = false;
   st.nextFinal = false;
@@ -660,6 +756,8 @@ _craftResolve() {
     st.resultPending = true;
     st.state = st.count > 0 ? 'loaded' : 'idle';
     if (!st.count) { st.kind = null; st.target = null; }
+    // 全灭：先抖一下（官方式"没成"反馈），再播剩余卡回位
+    this._craftShake();
     // 先只换角标（不动位置），再让剩余卡 + 槽 + 炸卡一起飞回
     this._craftSyncCards(false, 'keep', dying);
     // 兜底：保留槽若还留着上一轮的渐小类/透明/display:none，会"剩余卡不显示"，这里强制恢复

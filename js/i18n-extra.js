@@ -134,7 +134,7 @@
     'UI/Craft/Consume': 'Consume 5 identical petals to craft once.',
     'UI/Craft/FailNote': 'On failure 1~4 petals are lost.',
     'UI/Craft/Chance': 'Success rate: {0}%',
-    'UI/Craft/ShiftNote': 'Shift + click: load all leftovers at once (press Craft to start).',
+    'UI/Craft/ShiftNote': 'Shift + click: load all leftovers at once (then press Craft).',
     // ---- 准备页（Loading 之后、入服之前） ----
     'UI/Connect/Connecting': 'Connecting',
     'UI/Connect/Ready': 'Ready',
@@ -580,7 +580,7 @@
     'UI/Craft/Consume': '消耗5个相同的花瓣来进行一次合成',
     'UI/Craft/FailNote': '失败会损失1~4个花瓣',
     'UI/Craft/Chance': '成功率: {0}%',
-    'UI/Craft/ShiftNote': 'Shift + 点击：一次性装入全部剩余卡片（仍需点 Craft 合成）',
+    'UI/Craft/ShiftNote': 'Shift + 点击：一次性装入全部剩余卡片（仍需点「合成」开始）',
     // ---- 准备页（Loading 之后、入服之前） ----
     'UI/Connect/Connecting': 'Connecting',
     'UI/Connect/Ready': 'Ready',

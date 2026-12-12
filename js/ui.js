@@ -1666,7 +1666,7 @@ const UI = {
     n: 0, raf: 0, last: 0, acc: 0, close: 0,
     cycle: 0, cycT: 0, cycDur: 0.8, minCycles: 1,
     answer: null, reqSeq: 0, nextFinal: false, final: false,
-    holdT: 0, holdDur: 0,
+    holdT: 0, holdDur: 0, err: null,
     fx: [], fxRaf: 0, fxLast: 0, fxCtx: null, fxCv: null
   },
   _craftBuilt: false,
@@ -1714,6 +1714,7 @@ const UI = {
     opts = opts || {};
     const st = this._craft;
     if (st.state === 'anim') return;
+    st.err = null;   // 新的一次装料：旧错误提示作废（失败时 _craftFail 会重新写）
     // 上一把结果还挂着：先收起结果并让 5 槽从中心张开（就是"点击下一拨"）
     if (st.state === 'result' || st.resultPending) this._craftTakeResult();
     const same = st.state === 'loaded' && st.kind && st.kind.key === k.key;
