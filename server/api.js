@@ -194,7 +194,9 @@ const LUOGU_DEF = { inst: 'lg', path: '/api/lg', cb: [], qs: 'lg', label: '洛�
 function summary(a) {
   if (!a) return null;
   const o = {
-    id: a.id, name: a.name, kind: a.kind, isAdmin: !!a.isAdmin,
+    // id = 内部主键（接口里所有 id 参数都用它）；uid = 对外展示编号（#0 / #12 / #g7）。
+    // 前端显示一律用 uid，绝不要拿 id 当"玩家看到的编号"——两者在重排后不一样。
+    id: a.id, uid: a.uid, name: a.name, kind: a.kind, isAdmin: !!a.isAdmin,
     level: a.level, xp: a.xp, guild: a.guild || '',
     // 绑定过之后名字定死：客户端据此把改名框换成一行说明
     nameLocked: !!a.nameLocked,
@@ -250,6 +252,10 @@ class AccountApi {
     this._lgHits = new Map();
     // 合法花瓣 key 集合（PETAL_TYPES 在 vm 里，Node 侧看不到）：管理端改槽位时校验用
     this.petalKeys = hooks.petalKeys || null;
+    // slug -> 背包键（type.key）：背包的键【永远是 type.key】（客户端按它查库存）。
+    // 管理端填的是 slug（basic），不转换就会写成 basic|common 这种客户端永远查不到的键
+    // —— 表现就是"管理端加了卡，玩家背包里看不到"。
+    this.petalKeyOf = hooks.petalKeyOf || null;
     // 管理员判定【只有一个来源】：config.json 的 adminIds（账户号）。
     // 传进来的不是一份数组，而是【取名单的函数】（server.js 的 createAdminIds）：
     // 改完配置不用重启，下一次鉴权就按新名单判。
@@ -787,10 +793,24 @@ class AccountApi {
   isAdminId(id) {
     const n = parseInt(id, 10);
     if (!isFinite(n) || n <= 0) return false;
-    if (n === ADMIN_ID) return true;
+    // 【不再有"#1 永远管理员"】：那个内置 Admin 账户登不了（没有 key 能绑上它），
+    // 留着只会让 1 号位变成一个删不掉、改不了、也登不进去的幽灵。
+    // 管理员【只】由 config.json 的 adminIds 决定 —— 所以配了名单才有管理员，
+    // 空名单 = 没有任何管理员（启动日志会明确警告）。
     const fn = this.getAdminIds;
     const set = (typeof fn === 'function') ? fn() : null;
-    return !!(set && set.has && set.has(n));
+    if (!set || !set.has) return false;
+    // 先按【内部 id】比（老配置写的就是 id）
+    if (set.has(n)) return true;
+    // 再按【对外 uid】比：迁移之后玩家/管理员在面板上看到的是 #0 / #12 / #g7，
+    // 他们照着这个填进 adminIds，所以这里必须认 uid，否则"填了也不生效"。
+    const acc = this.store.get(n);
+    if (acc && acc.uid != null && acc.uid !== '') {
+      const u = String(acc.uid);
+      if (set.has(u)) return true;
+      if (/^\d+$/.test(u) && set.has(Number(u))) return true;
+    }
+    return false;
   }
   // 把库里的 is_admin 标记跟配置对齐（客户端摘要读的是这个字段）。
   // 名单里删掉一个账户号 = 下次鉴权就掉权限，所以这里两个方向都要写。
@@ -999,7 +1019,8 @@ class AccountApi {
           // 最近访问 IP：管理端据此"就地封禁这个 IP"
           lastIp: a.lastIp || '',
         })),
-        stats: this.store.stats(),
+        // 统计跟着搜索走（搜了什么就看什么的分布），不是永远显示全服总数
+        stats: this.store.stats(body.q),
       },
     };
   }
@@ -1343,7 +1364,7 @@ class AccountApi {
       if (!/^[A-Za-z0-9_]+$/.test(petal) || !/^[a-z]+$/.test(rarity)) {
         return { code: 400, body: { ok: false, error: 'bad_petal' } };
       }
-      const key = petal + '|' + rarity;
+      const key = ((this.petalKeyOf && this.petalKeyOf(petal)) || petal) + '|' + rarity;
       const n = Math.floor(Number(body.n));
       if (!Number.isFinite(n) || Math.abs(n) > 1e9) return { code: 400, body: { ok: false, error: 'bad_n' } };
       const cur = Number(inv[key]) || 0;

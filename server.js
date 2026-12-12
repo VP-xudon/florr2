@@ -811,6 +811,12 @@ const api = new AccountApi({
     luogu,
     // 合法花瓣 key：管理端改槽位时校验（PETAL_TYPES 只在 vm 里，Node 侧拿不到）
     petalKeys: new Set(vm.runInContext('PETAL_TYPES', ctx).map((t) => t.key)),
+    // slug -> type.key：管理端/指令填的是 slug（basic），背包键必须是 type.key（p1），
+    // 否则写进去的库存客户端永远查不到（"加了卡但背包里没有"）。
+    petalKeyOf: (slug) => {
+      const t = vm.runInContext('PETAL_TYPES', ctx).find((x) => x && x.slug === slug);
+      return t ? t.key : null;
+    },
     adminIds,
     trustProxy: !!args.trustProxy,
     isOnline: (id) => !!connOfAccount(id),
@@ -1898,8 +1904,9 @@ const api = new AccountApi({
       console.log('[server] 洛谷账号登录已关闭（config.json 的 luogu.enabled=false）：按钮不会出现。');
     }
     if (msOauth.enabled || ghOauth.enabled || cpOauth.enabled) {
-      console.log('[server]   管理员（config.json 的 adminIds，账户号）：'
-        + ([...adminIds()].sort((a, b) => a - b).join(', ') || '（空：除 #1 外没有人是管理员）'));
+      console.log('[server]   管理员（config.json 的 adminIds，账户编号）：'
+        + ([...adminIds()].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true })).join(', ')
+          || '（空：现在没有任何管理员！把面板上的账户编号填进 config.json 的 adminIds）'));
     }
   });
 }

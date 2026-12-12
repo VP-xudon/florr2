@@ -71,9 +71,13 @@ class Mob {
     //   蜜蜂追击 1.05 倍（走 S 型所以实际推进更慢）、游荡 = 瓢虫游荡 ×1.2
     const ladybugWander = MOB_WANDER_MULT * PLAYER_BASE_SPEED * rand(MOB_WANDER_RANGE[0], MOB_WANDER_RANGE[1]);
     const chaseMult = (type.chaseMult != null) ? type.chaseMult : MOB_CHASE_MULT;
-    this.chaseSpeed = chaseMult * PLAYER_BASE_SPEED;
+    // 【物种整体速度系数】：追击与游荡【一起】乘同一个 k（用户口径：蚁后两个都 0.6x）。
+    // 用独立的 speedK 而不是去改 chaseMult / wanderFactor 两个字段，
+    // 是为了让"这个物种整体慢一点"只写一个数，且不会影响别人对 chaseMult 的解读。
+    const speedK = (type.speedK != null && type.speedK > 0) ? type.speedK : 1;
+    this.chaseSpeed = chaseMult * PLAYER_BASE_SPEED * speedK;
     this.wanderSpeed = this.obstacle ? 0
-      : (ladybugWander * (type.wanderFactor || 1)) * MOB_WANDER_SCALE;
+      : (ladybugWander * (type.wanderFactor || 1)) * MOB_WANDER_SCALE * speedK;
     this.speed = this.wanderSpeed;
     // 物种自报的游荡速度倍率（× 玩家默认最高移速）：只有自己接管速度口径的 AI 会用
     //（目前是熊蜂，见 ai.js 的 bumble_bee.init）。以前这个数据字段写在 data.js 里却

@@ -617,9 +617,15 @@ body {
    原来 gap 7.2px + cell 55.68px（两侧各 5.57px 空白）在 272px 窗口里只能排 4 张。 */
 /* 背包格子：固定【一行 5 张】（grid 定列数，不靠 flex 换行猜宽度）。
    格子宽度随窗口自适应，窗口又随页面尺寸走（见 #inventory.window）。 */.rar-grid {
-  display: grid; grid-template-columns: repeat(5, var(--bag-cell)); justify-content: center;   /* 一行固定 5 张，列宽 = 装备栏卡槽尺寸 */
-  gap: 2px; justify-items: stretch;   /* 卡与卡之间留 2px 缝隙（再小就糊成一片） */
+  display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start;
+  gap: 2px;
+  width: calc(var(--bag-cell) * 5 + 8px);   /* 5 张 + 4 个 2px 缝：超过这个宽度就换行 */
   margin-left: auto; margin-right: auto;
+}
+.rar-grid > * {
+  flex: 0 0 var(--bag-cell);                /* 宽度定死，不许被 flex 压缩 */
+  width: var(--bag-cell);
+  box-sizing: border-box;
 }
 /* 背包窗口【随页面大小自适应】：宽随视口缩放；高度最多 70vh，超出滚轮。 */
 #inventory.window {

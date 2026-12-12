@@ -411,10 +411,11 @@ const MOVE_DRAG_IDLE = 3.5;    // 松开输入时的阻尼：滑行时间常数 
 // 不再有"单次吸附时长上限"：用户口径是"持续被吸引、持续击退"，
 // 生物死亡 / 被拉太远 / 跑远 才是脱钩条件。
 const PETAL_D = PETAL_R * 2;
-// 【花瓣吸引范围】= 玩家属性（px），默认 22.5（= 15 × 1.5）。口径：花瓣实体到生物
+// 【花瓣吸引范围】= 玩家属性（px），默认 11.25（= 22.5 × 0.5）。口径：花瓣实体到生物
 //【轮廓边缘】（不是中心）的距离 ≤ 该值 -> 受到一个远大于回轨力的吸引，朝生物撞上去。
 // 数值可在 PetalFX.bonus 里加 pullRange 扩展，这里只是默认值。
-const PETAL_PULL_BASE_RANGE = 22.5;
+// 历史：15 -> 22.5（用户要 1.5x）-> 11.25（用户觉得 F3 那个圈太大，要 0.5x）。
+const PETAL_PULL_BASE_RANGE = 11.25;
 // 旧口径（× 花瓣直径）保留给 nearMobs 的预筛余量，不再作为触发距离。
 const PETAL_PULL_RANGE = 0.75;
 const PETAL_PULL_BREAK_K = 4;      // 松手阈值（× 吸引范围）：与【正常轨道目标】的距离超过它即脱钩
@@ -538,6 +539,17 @@ const PORTAL_PULL_R = 86;
 // 引力强度：稳态漂移速度 = PULL_SPEED（0.42 → 0.756 = ×1.8，用户要求"吸力再大一些"）
 const PORTAL_PULL_SPEED = PLAYER_BASE_SPEED * 0.756;
 const PORTAL_PULL_ACC = PORTAL_PULL_SPEED * MOVE_DRAG_ACTIVE;   // 稳态 v = a/drag
-const PORTAL_CORE_TICKS = 50;          // 2s @ 25Hz
-// 到达新地图时落点离门心的距离（× PULL_R）：必须 > 1，否则一落地就被同一个门吸回去
-const PORTAL_ARRIVE_K = 1.45;
+const PORTAL_CORE_TICKS = 50;          // 2s @ 25Hz（小圆里按 1.5x 累计，实际约 1.33s）
+// 【读条速度按圈分档】用户口径：
+//   · 大圆（pullR 内、coreR 外）：0.7x —— 进去就开始读，但比核心慢；
+//   · 小圆（coreR 内）：1.5x —— 站到中心明显更快。
+// 以前大圆内是【回退】(dt*2)，所以"进了大圆完全不计时"，看起来像门没反应。
+const PORTAL_STAY_BIG_K = 0.7;
+const PORTAL_STAY_CORE_K = 1.5;
+// 【落地冷却】传过去之后 5 秒内：不计停留时间、不施加引力。
+// 这是防止"刚出来就被同一道门吸回去"的唯一手段 —— 落点就在门心上，
+// 光靠几何（往外推）挡不住，必须有一个时间窗。
+const PORTAL_COOLDOWN = 5;
+// 到达新地图时的落点：直接落在门【正中心】（用户口径），
+// 靠上面的冷却窗保证不会被立刻吸走，不再需要往外推。
+const PORTAL_ARRIVE_K = 0;

@@ -462,7 +462,14 @@ _bumbleTick(dt) {
 },
 
 // 数据声明的"可穿透"关系（蚁穴）：两边谁的 passWith 含对方物种就跳过推挤。
+// 另外有一条【实体级】规则：蚁后与【它自己产下的】蚁卵之间没有碰撞箱 ——
+// 蛋就生在蚁后尾部（off = r*0.95），一出生必然重叠，有碰撞就会互相顶开：
+// 蚁后被顶走、蛋被弹飞，看起来像"产卵把蚁后自己炸开了"。
+// 判据用 eggOwner（_spawnQueenEgg 写入），不是"蚁后 vs 所有蛋"：
+// 别人家的蛋 / 地上野生的蛋仍然有碰撞（该挡路还是要挡）。
 _passThrough(a, b) {
+  const ea = a && a.eggOwner, eb = b && b.eggOwner;
+  if ((ea && ea === b) || (eb && eb === a)) return true;
   const pa = a.passWith, pb = b.passWith;
   if (!pa && !pb) return false;
   const sa = a.type && a.type.slug, sb = b.type && b.type.slug;

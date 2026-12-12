@@ -337,6 +337,14 @@ class Game {
     // 设置项即时生效（Cookie 的写入在 UI 侧完成，这里只负责应用到运行时）
     UI.onSettingChange = (key, value) => {
       if (key === 'keyboardMove') this.moveMode = value ? 'keyboard' : 'mouse';
+      else if (key === 'lang') {
+        // 【语言必须整页重载】：绝大多数文案是在【加载期】就求值并写进 DOM / 常量的
+        // （PETAL_TYPES 的花瓣名、RARITIES、各窗口 innerHTML、悬浮框模板……）。
+        // 只调 I18N.setLang 的话，只有"之后才新建"的 DOM 会变成新语言，其余全部
+        // 留在旧语言 —— 表现就是"选了中文但大部分还是英文"。
+        // 这里直接重载，保证所有常量与 DOM 都用新语言重建。
+        try { location.reload(); } catch (e) { /* 极端环境（file://）忽略 */ }
+      }
       else if (key === 'debug') {
         // 槽位数量由 slotCount() 读 window.__debug 决定，但玩家的 slots 数组是在建会话时
         // 按当时的数量分配的 —— 只改开关不重建数组，界面就会画出 10 格而玩家只有 5 格。
@@ -618,14 +626,16 @@ class Game {
     //   存成了空 = 长度够的数组里全是 null（玩家自己卸光的），照原样还原。
     if (Array.isArray(st.slots) && st.slots.length > 0) {
       const arr = st.slots.map(card);
-      // 槽位数量随调试模式变化：以本地当前长度为准，缺的补 null、多的截掉
+      // 【不截断】：存档可能比当前槽位数更长（调试模式 10 格存的档，普通模式只显示 5 格）。
+      // 以前这里 slice(0, pl.slots.length) 会把后 5 格的卡直接丢掉 ——
+      // 表现就是"账户不保存 5 槽之后的槽位"。数据全留着，UI 只渲染前 slotCount() 格。
       while (arr.length < pl.slots.length) arr.push(null);
-      pl.slots = arr.slice(0, pl.slots.length);
+      pl.slots = arr;
     }
     if (Array.isArray(st.subSlots) && st.subSlots.length > 0) {
       const arr = st.subSlots.map(card);
       while (arr.length < pl.subSlots.length) arr.push(null);
-      pl.subSlots = arr.slice(0, pl.subSlots.length);
+      pl.subSlots = arr;
     }
     if (Array.isArray(st.invBar) && st.invBar.length > 0) pl.invBar = st.invBar.map(card).filter(Boolean);
     if (Array.isArray(st.backpack) && st.backpack.length > 0) pl.backpack = st.backpack.map(card).filter(Boolean);
@@ -1115,7 +1125,6 @@ class Game {
     }
 
     // —— 上行：把输入意图与最新装备交给服务端；随后推进服务端并收取快照/事件 ——
-    // —— 上行：把输入意图与最新装备交给服务端；随后推进服务端并收取快照/事件 ——
     // 【节流】以前这里每帧都发 loadout + input：60fps 下就是 120 条/秒上行，
     // 网络面板看着像 DDoS（服务端令牌桶上限只有 120/s，正好顶到天花板）。
     //   · input：固定 25Hz（= SNAP_DT，和快照同频）就够；服务端本来就按 tick 消化。
@@ -1127,9 +1136,14 @@ class Game {
       if (sig !== this._upSig) {
         this._upSig = sig;
         // subSlots 是"临时存储"，但同样是持久状态（重进游戏要原样在），必须一起上行。
+        // 【只上行当前模式实际可用的槽位】：p.slots 可能带着调试模式留下的后 5 格数据
+        //（为了切回调试模式时还在），但普通模式只能有 slotCount() 个 —— 全发过去
+        // 服务端会照着建 10 个花瓣实体（玩家凭空多出 5 片花瓣）。
+        const _sn = (typeof slotCount === 'function') ? slotCount() : p.slots.length;
         // slotEpoch = 服务端给的槽位权威版本号：低于服务端那份的上行会被丢弃。
         this.net.send({
-          t: 'loadout', slots: p.slots, subSlots: p.subSlots, hold: p.reloadHold,
+          t: 'loadout', slots: p.slots.slice(0, _sn),
+          subSlots: p.subSlots.slice(0, _sn), hold: p.reloadHold,
           slotEpoch: this._slotEpoch,
         });
       }
@@ -1936,7 +1950,10 @@ class Game {
     }
 
     // /pending crash 1：碰撞箱叠加层（世界坐标系，画在实体之上，不影响任何判定）
-    this._drawHitboxes(ctx, this._visibleMobs);
+    // 【传全量 this.mobs，不是 _visibleMobs】：_visibleMobs 是给渲染用的视口裁剪集合
+    //（半屏余量），拿它画碰撞箱就等于"只看得到视野内的生物"——调试时恰恰要看视野外的
+    //（远处生物的轮廓/半径是否正确、有没有卡在墙里）。F3 是调试工具，全画。
+    this._drawHitboxes(ctx, this.mobs);
 
     ctx.restore();
 
@@ -1963,15 +1980,11 @@ class Game {
     ctx.beginPath();
     let fallback = false;
     const camX = this.camera.x, camY = this.camera.y;
-    const _px = this.W * 2, _py = this.H * 2;
-    const _vw = this.W / (this.camZoom || 1), _vh = this.H / (this.camZoom || 1);
-    const _x0 = camX - _vw / 2 - _px, _x1 = camX + _vw / 2 + _px;
-    const _y0 = camY - _vh / 2 - _py, _y1 = camY + _vh / 2 + _py;
+    // 【不做视口剔除】：F3 要看的是"全部生物"（用户口径），视野外的也要画。
+    // 之前这里按屏幕 ±2 屏剔除，加上外面传的是 _visibleMobs，等于视野外一律不显示。
     for (const m of mobs || []) {
       // 退场播完后不再画碰撞箱（口径与实体渲染一致：EntityFX）
       if (m.dead && EntityFX.done(m)) continue;
-      const mr = (m.r || 0) + 4;
-      if (m.x + mr < _x0 || m.x - mr > _x1 || m.y + mr < _y0 || m.y - mr > _y1) continue;  // 视口剔除：与实体渲染同源
       const sh = m.shape;
       if (!sh || !sh.pts || sh.pts.length < 3) {
         ctx.moveTo(m.x + (m.r || 0), m.y);
@@ -2011,6 +2024,16 @@ class Game {
         for (const b of p.petals || []) {
           if (b.dead) continue;
           if (b.shapePoly || b.anchor) continue;   // 多边形碰撞体另画
+          // 【没有碰撞箱的花瓣不画圈】：Glass / Basil / Shovel 声明了 noPush，
+          // 它们穿过生物、不参与任何分离 —— 画个圈会让人以为它们有实体碰撞箱。
+          // 伤害照算（_combatTick 只看 canBeHit），与这个圈无关。
+          // 判据走 PetalFX.trait，兼容"实体 card 只有 key/rarity"的情况。
+          {
+            const _pt = (b.card && b.card.type) || b.type || null;
+            if (_pt && typeof PetalFX !== 'undefined' && PetalFX.trait
+              ? PetalFX.trait(_pt, 'noPush')
+              : (b.card && b.card.type && b.card.type.noPush)) continue;
+          }
           const isSticky = !!(b.card && b.card.type && PetalFX.trait(b.card.type, 'sticky'));
           if (isSticky !== !!pass) continue;
           const r = b.cr || b.r || PETAL_R;

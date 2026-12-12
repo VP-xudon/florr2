@@ -13,8 +13,9 @@ const InventoryUI = {
 //   这样连续切换多个栏位时，各栏位的入换动画互不打断。
 renderInvBar(p) {
   this._rowsVer++;                       // 行结构可能变化：失效卡槽矩形缓存
-  this._renderRow(this.refs.slotRow, p.slots, 'slot', false);
-  this._renderRow(this.refs.subRow, p.subSlots, 'subslot', true);
+  const n = (typeof slotCount === 'function') ? slotCount() : p.slots.length;
+  this._renderRow(this.refs.slotRow, p.slots.slice(0, n), 'slot', false);
+  this._renderRow(this.refs.subRow, p.subSlots.slice(0, n), 'subslot', true);
 },
 
 // 卡槽"水缸"阴影已改由 _reloadTick 在卡牌 canvas 内板内驱动（cards.js drawHpShadow）。
@@ -180,21 +181,14 @@ _syncInventoryCounts() {
   }
 },
 
-// 末行不足 5 张时【整行居中】而不是靠左。
-// 网格是固定 5 列（grid-template-columns: repeat(5, ...)），自动排布永远从第 1 列开始，
-// 所以只能显式给"末行第一张"指定起始列 —— 后面的卡会自动接着排。
-// display:none 的格子不参与网格排布，所以这里只数可见的。
-// 列数写死 5，与 css 的 .rar-grid（repeat(5, var(--bag-cell))）保持一致。
+// 末行不足 5 张时的居中：现在由 CSS 的 flex-wrap + justify-content:center 完成
+//（容器宽度正好 5 张，末行自然整体居中，卡间距恒定）。
+// 这里只负责把旧实现留下的 gridColumnStart 清掉 —— 布局从 grid 换成 flex 之后，
+// 残留的行内 grid 属性会让卡片错位（在 flex 里它是无效属性，但切换期间可能留下脏值）。
 _centerLastRow(grid) {
-  const COLS = 5;
-  const cells = [];
-  for (const c of grid.children) if (c.style.display !== 'none') cells.push(c);
-  for (const c of cells) c.style.gridColumnStart = '';
-  const n = cells.length;
-  const last = n % COLS;                 // 0 = 正好满行（不用动）
-  if (!last) return;
-  const start = Math.floor((COLS - last) / 2) + 1;   // 2 张 -> 第 2 列起；1 张 -> 第 3 列（正中）
-  cells[n - last].style.gridColumnStart = String(start);
+  for (const c of grid.children) {
+    if (c.style.gridColumnStart) c.style.gridColumnStart = '';
+  }
 },
 
 // 客户端背包 = 服务端库存的【只读镜像】。这里只渲染，不作为权威。

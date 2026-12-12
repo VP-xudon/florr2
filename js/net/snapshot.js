@@ -167,7 +167,10 @@ snapshot(dt, sessId) {
       xp: p.xp || 0, level: p.level || 1, xpNext: p.xpNext || 0,
       // 表现层状态：受伤红闪由服务端置位，必须下发，否则客户端永远不会红闪。
       // deathRot 也在服务端 die() 里随机生成，不下发客户端尸体就不会旋转。
-      hurtT: p.hurtT || 0, deathRot: p.deathRot || 0
+      hurtT: p.hurtT || 0, deathRot: p.deathRot || 0,
+      // 传送落地冷却（秒）：客户端据此在冷却期里不吃门引力，否则本地预测
+      // 会和服务端（冷却中、没引力）抢位置 —— 表现就是刚落地就被拽回门心。
+      portalFreeT: p.portalFreeT || 0
     } : null,
     // 花瓣战斗状态：客户端不跑战斗，只按这里的 hp/hurtT/dead 做表现。
     // 一张卡可能对应多个独立实体（Light 的每个光点）：用 (slot, sub, gen) 唯一定位。

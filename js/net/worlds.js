@@ -208,7 +208,10 @@ class WorldSet {
     p.warpTo(pos);                     // 搬位置 + 清花瓣 + 重新装填（不回血、不清状态）
     sess.world = to.name;
     sess.portalT = 0;
-    sess.portalFree = dest || null;    // 走出引力圈之前不再被这道门吸（否则落地就弹回去）
+    // 落地冷却：落点就在门心，必须给一个时间窗让玩家走出去。
+    // （旧的 sess.portalFree 是"走出引力圈才解禁"，门心落地时永远出不去，已废弃）
+    sess.portalFree = null;
+    if (typeof PORTAL_COOLDOWN === 'number') p.portalFreeT = PORTAL_COOLDOWN;
     // 复活点按新地图重算（检查点是每张图自己的）
     sess.cpOf = null; sess.cpMax = -1; sess.cpIdx = 0;
     sess.cpStays = (typeof CP_RESPAWN_STAYS === 'number') ? CP_RESPAWN_STAYS : 3;

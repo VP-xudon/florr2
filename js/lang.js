@@ -107,6 +107,17 @@ if (typeof window.I18N_ZH_CN !== 'undefined') {
 // 设置的值不可用（包没加载上/写错）时回退英文，绝不留空白。
 (function applySavedLang() {
   const want = (typeof Settings !== 'undefined') ? Settings.get('lang') : 'en_US';
-  if (want && I18N.hasLang(want)) I18N.setLang(want);
+  // 代码归一化：浏览器语言标签常见的 zh-CN / zh_CN / zh / zh-cn 都要能对上目录名 zh_CN。
+  // 老 Cookie 里可能存的是带连字符的写法，直接 hasLang 会失败 -> 静默回退英文
+  //（用户看到的就是"我明明选了中文，界面还是英文"）。
+  const norm = (v) => {
+    const s = String(v == null ? '' : v).trim().replace(/-/g, '_');
+    if (!s) return '';
+    if (/^zh(_cn|_hans|_sg)?$/i.test(s)) return 'zh_CN';
+    if (/^en(_us|_gb)?$/i.test(s)) return 'en_US';
+    return s;
+  };
+  const code = norm(want);
+  if (code && I18N.hasLang(code)) I18N.setLang(code);
   else I18N.setLang('en_US');
 })();

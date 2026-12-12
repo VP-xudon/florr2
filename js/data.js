@@ -1231,6 +1231,9 @@ const MOB_TRAITS = {
   // 产卵参数是【属性】而不是第二套 AI（服务端消费 queenEggReq）。
   queen_ant: {
     speed: 'player',
+    // 追击与游荡【一起】降到 0.6 倍（用户口径）。蚁后体型巨大，
+    // 原速会追着玩家满地图跑，观感像"又一个兵蚁"而不是"坐镇后方的后"。
+    speedK: 0.6,
     sizeTier: -1,
     // 【每个生成区同时只能有 1 只】—— 蚁后是"该区的唯一霸主"，不是按权重刷的普通怪。
     // 语义（用户口径，引擎按此实现）：
@@ -1447,6 +1450,8 @@ function buildMobTypes() {
       immuneStatus: mt.immuneStatus || null,   // 状态免疫（{ web: true } = 不受蛛网减速）
       chaseMult: (mt.chaseMult != null) ? mt.chaseMult : null,   // null = 通用追击倍率
       wanderFactor: (mt.wanderFactor != null) ? mt.wanderFactor : 1,
+      // 物种整体速度系数：追击与游荡【一起】乘它（1 = 不变）。蚁后 0.6。
+      speedK: (mt.speedK != null && mt.speedK > 0) ? mt.speedK : 1,
       hideHpBar: !!mt.hideHpBar,
       // 生命周期钩子：数据表声明"受伤/死亡时调哪个服务端行为"，系统代码按名字分派，
       // 不再写 `m.type.slug === 'xxx'`。新增物种行为 = 数据加一行 + 加一个方法。

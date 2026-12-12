@@ -245,18 +245,24 @@ const GameMapSystem = {
   },
 
   // 本地读条推进（与 sysPortals 同一套规则）：只用于那个黄色进度环。
+  // 【必须与服务端逐条一致】：大圆 0.7x、小圆 1.5x、离开大圆清零、冷却期不计。
+  // 不一致的话进度环会和实际传送对不上（环满了却不走 / 没满就走了）。
   _tickPortalLocal(dt) {
     const p = this.player;
     const list = (this.map && this.map.portals) || [];
     if (!p || p.dead || !list.length) { this._portalT = 0; return; }
     this._preloadNear();
-    let inCore = false;
+    if (p.portalFreeT > 0) { this._portalT = 0; return; }   // 落地冷却：不读条
+    let k = 0;
     for (const pt of list) {
       if (this.map.portalOff && this.map.portalOff(pt)) continue;
-      if (Math.hypot(p.x - pt.x, p.y - pt.y) <= pt.coreR) { inCore = true; break; }
+      const d = Math.hypot(p.x - pt.x, p.y - pt.y);
+      if (d > pt.pullR) continue;
+      k = (d <= pt.coreR) ? PORTAL_STAY_CORE_K : PORTAL_STAY_BIG_K;
+      break;
     }
-    if (inCore) this._portalT = (this._portalT || 0) + dt;
-    else this._portalT = Math.max(0, (this._portalT || 0) - dt * 2);
+    if (k > 0) this._portalT = (this._portalT || 0) + dt * k;
+    else this._portalT = 0;                                  // 离开大圆：清零
   },
 };
 
