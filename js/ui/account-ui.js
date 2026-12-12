@@ -429,6 +429,8 @@ const AccountUI = {
   async _logoutAll() {
     if (this._busy) return;
 
+    // 全设备退出不可撤销（所有设备都要用第三方重新登录）：站内确认框，不用原生 confirm
+    if (!(await UIConfirm.ask(I18N.tf('UI/Account/LogoutAll/Confirm', { 0: (Account.me && Account.me.name) || '' })))) return;
     this._busySet(true);
     this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
     const r = await Account.logoutAll();

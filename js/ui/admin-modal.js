@@ -495,6 +495,8 @@ const AdminModal = {
   },
 
   async _unbind(inst, provider, label) {
+    // 解绑是客服级不可撤销操作：站内确认框（禁止原生 confirm）
+    if (!(await UIConfirm.ask(I18N.tf('UI/Account/Admin/ConfirmUnbindOne', { 0: inst.acc.name, 1: label || provider })))) return;
 
     const r = await Account.adminUnbind(inst.id, provider);
     if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
@@ -905,6 +907,7 @@ const AdminModal = {
 
   // 清空整个背包（不可撤销，所以先 confirm）
   async _clearBag(inst) {
+    if (!(await UIConfirm.ask(I18N.tf('UI/Account/Admin/ConfirmClear', { 0: inst.acc.name })))) return;
 
     const r = await Account.adminInventory(inst.id, 'clear');
     if (!r || !r.ok) { this._msg(inst, Account.errorText((r && r.error) || 'network'), 'err'); return; }
@@ -915,6 +918,7 @@ const AdminModal = {
   },
 
   async _remove(inst) {
+    if (!(await UIConfirm.ask(I18N.tf('UI/Account/Admin/ConfirmDelete', { 0: inst.acc.name })))) return;
 
     const r = await Account.adminRemove(inst.id);
     if (!r.ok) { this._msg(inst, Account.errorText(r.error), 'err'); return; }
