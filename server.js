@@ -787,6 +787,10 @@ const store = new AccountStore(dbFile).open({});
   const srv = vm.runInContext('window.__srv', ctx);
   // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
   srv.accountsEnabled = true;
+  // 【权限的权威判定注入进世界】：HTTP 侧与游戏侧必须用同一个 isAdminId，
+  // 否则撤权只对 HTTP 生效、游戏里照样能 /give（见整改计划 B3）。
+  // 传函数而不是布尔值：config.json 改了名单，下一次调用就是新结果，不用重启。
+  srv.adminCheck = (accountId) => api.isAdminId(accountId);
   srv.defaultWorld = 'garden';
   // 库 -> 世界：profile 请求要能读到库里的权威状态；markDirty 要能立刻写穿。
   // 【必须在 addWorld 之前设】：世界创建时会把这两个回调复制到自己身上。

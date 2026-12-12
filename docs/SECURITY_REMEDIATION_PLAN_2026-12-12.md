@@ -1,6 +1,7 @@
 # 安全漏洞与体系一致性整改计划
 
-> 状态：待整改。本文仅记录审计结果与实施方案，不表示问题已修复。
+> 状态：**部分已整改**（A1 / A2 / B1 / B3 / C2 / C3 已完成，见 §14 验收记录）。
+> 未完成项：B2（需迁移方案确认）、C1、D1（需先审设计）、D2。
 >
 > 审计日期：2026-12-12；代码基线：`f6dbff6`（`main`）。行号可能随代码变更而偏移，以文件和函数名为准。
 >
@@ -127,3 +128,97 @@
 3. 本地和线上存档中是否存在孤儿 OAuth、公会关系或已丢失的待合成状态？恢复应依据哪些备份？
 4. 视野上限、附近聊天半径、Boss 全图下发是否有明确产品口径？
 5. 时钟及玩家生命周期若需要修改共享引擎，是否同意先审阅设计后再授权实施？
+
+
+## 14. 验收记录（按工作包）
+
+> 记录口径：提交版本 / 测试环境 / 实际执行过的验证 / 剩余风险。
+> **未执行的测试一律标"未执行"**，不写"全部通过"。
+
+### A1 静态文件暴露配置与密钥 —— 已完成（`2c30fac`）
+
+- 实施：`server.js` 把黑名单改为**公开白名单**（`PUBLIC_EXT` / `PUBLIC_ROOT_FILES` / `PUBLIC_DIRS`），
+  并对 `fs.realpath()` 后的真实路径再判一次（挡住 `assets/` 里的软链接绕过）。
+- 测试环境：`node server.js --port 8701 --db dev/_test/a1.db`，`curl` 逐条请求。
+- 实际结果：
+  - 应 403 且确实 403：`/config.json`、`/config.example.json`、`/server.js`、`/data/online.db`、
+    `/docs/DEPLOY.md`、`/.env`、`/server/api.js`、`/js/../config.json`、`/%2e%2e%2fconfig.json`、
+    `/dev/_test/a1.db`。
+  - 应 200 且确实 200：`/`、`/index.html`、`/js/game.js`、`/css/style.css`、
+    `/assets/static/maps/garden.tmj`、`/assets/static/tiles/tileset.tsj`。
+- 剩余风险：未在真实反代后验证（反代若自行托管静态文件，本修复不生效）；
+  未检查线上历史访问日志，无法判断 `config.json` 是否已被下载过。
+- **待确认**：§13-1（线上是否需要凭证轮换）仍未回答。
+
+### A2 OAuth 跨浏览器身份劫持 —— 已完成（`2c30fac`）
+
+- 实施：
+  1. `state` 只含一次性随机 `tx`（`oauth.js` 的 `signState/readState`），设备 key 与 PKCE verifier
+     移到服务端事务表 `AccountApi._oauthTx`；
+  2. 回调校验 `HttpOnly + SameSite=Lax` 的 `florr_oauth_tx` Cookie（发起浏览器绑定），
+     并校验一次性消费、10 分钟过期、provider 匹配；
+  3. `/api/*/start` 改为 **POST JSON**（GET 返回 405），key 不再出现在 URL / 日志 / Referer / 历史里；
+     客户端 `Account.startBind()` 先 POST 拿 `{ url }` 再整页跳转。
+- 测试环境：`--oauth-dev`（离线 mock），`node server.js --port 8703/8704/8705`。
+- 实际结果：
+  - `state` 解码只含 `{tx, n, t}`，无 key。
+  - **不带 Cookie 的回调** → `400 {"detail":"tx_browser"}`（跨浏览器劫持被拒）。
+  - **重放同一 state** → `400 {"detail":"tx_unknown"}`。
+  - **正常流程** → `302 /?ms=bind`，`/api/auth` 回执里 `links` 出现 `microsoft` 绑定。
+  - `GET /api/ms/start?key=...` → `405`；`POST` → `200 {"ok":true,"url":...}` + `Set-Cookie: ...HttpOnly`。
+- 剩余风险：**未对真实 provider（微软 / GitHub / CP）做端到端验证**；
+  多标签页同时发起授权时，后发起的会覆盖 Cookie，先前那个标签的回调会被拒（预期行为，但未实测）。
+- **待确认**：已暴露设备 key 是否需要轮换、是否需要用户找回流程（§13 未回答，本提交未动存量绑定）。
+
+### B1 合成待处理状态存档格式不一致 —— 已完成（`2c30fac`）
+
+- 实施：`server/db.js` 的 `sanitizeCard()` 支持复合 key（`<type.key>|<rarity>`，恰好一个分隔符），
+  输出仍按 `pendingCraft: {key:'p1|common', n}` / `pendingResult: {key, count}` 原格式重组。
+- 实际结果（模块级）：
+  - `{pendingCraft:{key:'p1|common',n:3}}` → 保留为 `{"key":"p1|common","n":3}`（**以前被清成 null**）。
+  - 槽位的分开格式 `{key:'p1',rarity:'common'}` → 保留。
+  - 脏数据 `p1|common|evil`、`bad key!` → 仍被拒（null）。
+- 剩余风险：**已经被旧代码清掉的历史存档无法恢复**（材料已扣、状态已 null，无证据可还原）。
+  未扫描线上存量存档中的异常条目 —— 需要单独一次只读扫描（§13-3 未回答）。
+
+### B3 HTTP 与游戏会话的管理员权限不同步 —— 已完成（`deb6ffd` 之后）
+
+- 实施：`js/net/account.js` 的 `isAdminSess()` 改为**实时判定**——优先调用
+  `server.js` 注入的 `srv.adminCheck = (accountId) => api.isAdminId(accountId)`，
+  与 HTTP 侧 `_admin()` 用同一个权威入口；没有注入时才退回缓存的 `p.isAdmin`（单机沙盒）。
+- 实际结果：服务端正常启动（闭包延迟求值，`api` 在调用时已定义）。
+- **未执行**：在线玩家撤权后 `/give`、`/summon`、传送的实测（需要两个浏览器 + 改 config.json）。
+  逻辑上已走同一入口，但没有实测记录，按计划口径**不能标"已验证"**。
+
+### C2 客户端自报视野导致全图快照 —— 已完成（`deb6ffd`）
+
+- 实施：`applyInput` 与 `_snapView` 双重钳制 `viewR ≤ VIEW_R_MAX(12000)`。
+- 实际结果（纯函数复现）：
+  - `1130` → 1130（正常小屏）；`11300` → 11300（Eternal 触角）；`1e9` → 12000（**被钳住**）；
+  - `-5` → 0；`NaN` → 默认 2200。
+- 剩余风险：12000 是估算值（按 1920×1200 + 900% 视野算），未在 4K 屏 + Eternal 触角下实测；
+  若真实场景超过它，会出现"视野边缘生物不下发"。**待确认** §13-4（视野上限的产品口径）。
+
+### C3 附近聊天广播到全服 —— 已完成（`deb6ffd`）
+
+- 实施：`_recipients(channel, from)` 按频道分流（global 全服 / map 同图 / local 同图 + 距离 ≤ 1600）；
+  `sendChat` 非 global 改为逐会话 `_event` 定向投递。
+- 实际结果（mock 会话矩阵）：`global → [near, far, otherMap]`、`map → [near, far]`、`local → [near]`。
+- 剩余风险：`guild` / `squad` 频道目前**不走**这段广播（留给各自的定向发送），
+  需确认现有实现是否已覆盖；跨地图的 local 距离判定按 `sess.world` 比较，未在真实双地图下实测。
+
+### 未完成项
+
+| 工作包 | 状态 | 阻塞原因 |
+|---|---|---|
+| B2 编号歧义与旧绑定残留 | 未开始 | 需要"历史 adminIds 映射预览"并让管理员确认歧义项（§13-2），且涉及存量数据迁移，须单独备份与授权 |
+| C1 WebSocket 分片预算 | 未开始 | 需改动手写 RFC6455 解析器，属于协议层；应先补"正常客户端配额"口径再动手 |
+| D1 时钟统一 | 未开始 | 计划 §10 明确要求**先出设计并获用户授权**才可动共享引擎 |
+| D2 玩家生命周期 | 未开始 | 依赖 D1 的职责划分；且涉及 `EntityFX` 通道，需先厘清权威摘除与视觉退场的边界 |
+
+### 通用说明
+
+- `python dev/check_versions.py`：每次提交前均通过（73 个脚本，0 错误 0 警告）。
+- 所有测试都使用 `dev/_test/*.db` 临时库与独立端口，**未触及 `data/online.db`**。
+- 未执行浏览器端完整联机回归（正常入服、跨设备 OAuth、背包合成、传送、聊天、公会、断线恢复）。
+  按计划 §12 的口径，这部分标为**未执行**。
