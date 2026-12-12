@@ -1022,7 +1022,13 @@ class Player {
       const c = this.slots[i];
       if (!c) { this.reload[i] = null; this.reloadHold[i] = false; continue; }
       const r = this.reload[i];
-      if (!r || r.card !== c) {
+      // 【同一张卡的对象换了 ≠ 换了卡】：换排（R）交换的是卡对象本身，重连重建也会换对象。
+      // 服务端 syncLoadout 按 (key, rarity) 复用旧对象，判定口径是"这一格还是不是同一张卡"，
+      // 所以客户端这里也必须按 key/rarity 判 —— 只认对象身份会让换排被判成"整排换了卡"、
+      // 装填清零、实体下架，而服务端照旧在打：屏幕上那几格就空着（用户报的"洞"）。
+      const sameCard = r && r.card && c.type && r.card.type === c.type && r.card.rarity === c.rarity;
+      if (sameCard) r.card = c;                 // 沿用进度，只把对象换成新的
+      if (!r || (!sameCard && r.card !== c)) {
         // 冷却时长：唯一入口 petalReloadOf（支持按稀有度，Shovel）
         this.reload[i] = { card: c, age: 0, dur: petalReloadOf(c) };
       } else if (this.burrowT > 0) {

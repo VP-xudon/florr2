@@ -216,8 +216,10 @@ _handleCommand(raw, channel, sess) {
     const px = p.x, py = p.y;
     // 摆位用的半径：n 只同物种同稀有度的个体半径完全一样，探一只就够（见 _summonMobR）。
     const mobR = this._summonMobR(type, rarity);
+    // 整批先算好落点：序号逐个吃掉，保证任何两只都不会拿到同一个点
+    const pts = this._summonPoints(n, mobR, px, py);
     for (let i = 0; i < n; i++) {
-      const pt = this._summonPoint(i, mobR, px, py);
+      const pt = pts[i];
       if (chain) {
         // 多节生物：一次生成整条（链头用同一套摆位，其余节由 _spawnChain 沿弧摆）。
         // type=long 强制超长、type=normal 强制短版，不写参数则走自然规则
@@ -305,29 +307,40 @@ _summonMobR(type, rarity) {
 // 其余按黄金角螺旋铺开，间距随生物半径放大。
 // 【禁止生成在墙体内】：每个候选点都过 _canSpawnAt（与自然生成同一个入口）；
 // 压墙就顺着螺旋继续往后找，整整一圈都站不住才退回圆心 —— 宁可挤一点，也绝不生成在墙里。
-_summonPoint(i, mobR, cx, cy) {
+// 一次召唤 n 只的【整批摆位】：从螺旋序号 0 起顺序取点，每只都吃掉一个序号 k，
+// 所以【不同的个体不可能拿到同一个点】（以前每只各自从 k=i 往上扫，i=1 与 i=2 会同时
+// 落到 k=5 这种同一个候选上 → 又叠成一坨）。压墙的点直接跳过、继续往后取，
+// 死路（整片都站不住）时退回"只判禁行瓦片"的宽松检查，也不回圆心。
+_summonPoints(n, mobR, cx, cy) {
   const spiral = (k) => {
     const rad = mobR * SUMMON_GAP_K * Math.sqrt(k + 0.5);
     const ang = k * SUMMON_GOLDEN_ANGLE;
     return { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad };
   };
-  const own = (i === 0) ? { x: cx, y: cy } : spiral(i);
-  if (this._canSpawnAt(own.x, own.y, mobR)) return own;
-  for (let k = i + 1; k < i + SUMMON_PLACE_TRIES; k++) {
-    const pt = spiral(k);
-    if (this._canSpawnAt(pt.x, pt.y, mobR)) return pt;
-  }
-  // 整圈严格判定都站不住（贴着墙 / 水面边缘）：退到只判"禁行瓦片"的宽松检查。
-  // 【绝不退回圆心】：8 只全叠在玩家脚下就是用户报的那个 bug，宁可贴墙也要按螺旋分开。
+  const out = [];
   const wallR = Math.max(2, mobR * 0.5);
-  for (let k = i; k < i + SUMMON_PLACE_TRIES; k++) {
-    const pt = spiral(k);
-    const blocked = this.map && this.map.mobBlockedAt ? this.map.mobBlockedAt(pt.x, pt.y, wallR) : false;
-    if (!blocked) return pt;
+  let k = 0;
+  const maxK = Math.max(64, n * SUMMON_PLACE_TRIES);
+  for (let i = 0; i < n; i++) {
+    let pt = null;
+    while (k < maxK) {
+      const cand = spiral(k);
+      k++;
+      if (this._canSpawnAt(cand.x, cand.y, mobR)) { pt = cand; break; }
+    }
+    if (!pt) {
+      // 严格判定已经找完：宽松一遍（只看禁行瓦片），仍然不共用同一个 k
+      while (k < maxK * 2) {
+        const cand = spiral(k);
+        k++;
+        const blocked = this.map && this.map.mobBlockedAt ? this.map.mobBlockedAt(cand.x, cand.y, wallR) : false;
+        if (!blocked) { pt = cand; break; }
+      }
+    }
+    out.push(pt || spiral(i + n));       // 极端情况：至少每只一个独立序号
   }
-  return (i === 0) ? own : spiral(i);   // 真是孤岛：仍然按螺旋铺开
+  return out;
 },
-
 // ---------------- 传送玩家（管理员，/tp） ----------------
 // 四种写法：
 //   /tp <玩家>        把那【名玩家】传送到我脚下

@@ -31,7 +31,14 @@ const GuildUI = {
     win.id = 'guild';
     win.className = 'window hidden';
     win.innerHTML = `
-      <button class="gd-close" id="gdClose" type="button">✕</button>
+      <!-- 窗口头与其它窗口同一套 chrome（.win-head / .win-title / .win-close） -->
+      <div class="win-head">
+        <span class="win-title"></span>
+        <div class="win-subtitle" id="gdSubtitle"></div>
+        <button class="win-close" id="gdClose" data-close="guild">
+          <img src="assets/ui/btn-close.svg?v=2" alt="">
+        </button>
+      </div>
       <div class="gd-body">
         <!-- ① 无公会：一行说明 + 建会表单 -->
         <div class="gd-none" id="gdNone">${I18N.t('UI/Guild/None')}</div>
@@ -87,6 +94,9 @@ const GuildUI = {
         </button>
         <button class="gd-leave" id="gdLeaveBtn" type="button">${I18N.t('UI/Guild/Leave')}</button>
       </div>`;
+    // 标题走 i18n（模板里那两行是空壳：直接在运行时填，避免模板串被转义）
+    const tw = win.querySelector('.win-title');
+    if (tw) tw.textContent = I18N.t('UI/Guild/Title');
     root.appendChild(win);
 
     // 小队面板：常驻 HUD（不是窗口，不参与互斥），贴左上角、淡入
