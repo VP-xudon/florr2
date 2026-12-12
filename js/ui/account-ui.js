@@ -336,7 +336,13 @@ const AccountUI = {
   _bindOauth(provider) {
     const p = (provider === 'github') ? 'github' : ((provider === 'cpoauth' || provider === 'cp') ? 'cpoauth' : 'microsoft');
     try { localStorage.setItem('florr_oauth_pending', p); } catch (e) { /* 隐私模式：忽略 */ }
-    try { location.href = Account.bindUrl(p); } catch (e) { this._msg('accMsMsg', String(e && e.message || e), 'err'); }
+    try {
+      // startBind 是异步的（先 POST 换授权地址再跳转）；失败时把错误显示在窗口里，
+      // 不能像以前那样同步 catch —— 那时异常根本来不及抛出来。
+      Promise.resolve()
+        .then(() => Account.startBind(p))
+        .catch((e) => this._msg('accMsMsg', String(e && e.message || e), 'err'));
+    } catch (e) { this._msg('accMsMsg', String(e && e.message || e), 'err'); }
   },
 
   async _logoutOthers() {

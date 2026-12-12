@@ -263,8 +263,11 @@ class Player {
     this.invuln = 0; this.invulnSrc = {}; this.invulnTotal = 0; this.invulnA = 0;
     this.age = 0;
     this.dispHp = this.hp; this.ghostHp = this.hp; this.ghostV = 0;
-    // 花瓣实体、世代号、退场表是同一份状态，必须一起清（退场表让旧实体播完再回收）
-    this.petals = []; this._petalGen = [];
+    // 花瓣实体：【走退场通道】而不是直接清空数组。
+    // 以前这里是 this.petals = [] —— 上一世的花瓣瞬间蒸发，玩家点 Continue 重生时
+    // 看到的就是"啪一下没了"，没有渐大渐隐（用户报的"continue 没有按退场动画处理"）。
+    this._clearPetalsAnimated();
+    this._petalGen = [];
     // 场上的网不属于这条命的状态：权威侧由 LocalServer 自己按时长回收，
     // 客户端镜像表 netWebs 只跟随快照，这里都不动。
     this.netPetals = null;                 // 旧快照键映射作废，避免重生瞬间串状态
@@ -281,14 +284,30 @@ class Player {
     return this;
   }
 
+  // 【清空花瓣的唯一通道】：所有"花瓣该下架"的场景（重生 / 换图 / 遁地）都走这里。
+  // 以前三个地方各写一遍，其中两处是 `this.petals = []` 直接抹掉 ——
+  // 那些实体会瞬间消失（没有渐大渐隐退场），玩家看到的就是"啪一下没了"。
+  // 走 EntityFX.despawn + petalExit.adopt 之后，它们会正常播完退场再由 sweep 回收。
+  _clearPetalsAnimated() {
+    for (const b of this.petals) {
+      if (!b || b.dead) continue;
+      b.dead = true;
+      b.exitRot = this._petalExitRot(b);
+      if (typeof EntityFX !== 'undefined') EntityFX.despawn(b);
+      if (this.petalExit) this.petalExit.adopt(b);
+    }
+    this.petals = [];
+  }
+
   // 传送（换地图）的唯一入口：只搬位置 + 清花瓣实体/世代号 + 重新装填。
   // 【刻意不复用 resetForSpawn】：传送不是重生 —— 不能回血、不能清中毒、不能给出生无敌，
   // 否则"穿一道门"就成了免费治疗。走路进新地图和走路进隔壁房间应当完全等价。
   warpTo(pos) {
     if (pos) { this.x = pos.x; this.y = pos.y; }
     this.vx = 0; this.vy = 0;
-    // 花瓣实体属于上一张地图：直接丢弃（新地图从待加载开始，与"换装"同一观感）
-    this.petals = []; this._petalGen = [];
+    // 花瓣实体属于上一张地图：走同一条退场通道（新地图从待加载开始，观感与换装一致）
+    this._clearPetalsAnimated();
+    this._petalGen = [];
     this.netPetals = null;                 // 旧快照键映射作废
     this.portalSpin = 0; this.portalPull = 0;
     // 传送落地冷却（秒）：> 0 时不吃任何门的引力、也不累计读条。
@@ -483,14 +502,7 @@ class Player {
     this.burrowDur = d;
     this.stealth = true;
     // 花瓣全部下架：不是凭空消失 —— 统一走 EntityFX 退场，播完由 petalExit 回收
-    for (const b of this.petals) {
-      if (!b || b.dead) continue;
-      b.dead = true;
-      b.exitRot = this._petalExitRot(b);
-      EntityFX.despawn(b);
-      this.petalExit.adopt(b);
-    }
-    this.petals = [];
+    this._clearPetalsAnimated();
     // 所有槽位从头装填（遁地期间冻结，恢复后重新计时）
     for (let i = 0; i < this.slots.length; i++) {
       this._petalGen[i] = (this._petalGen[i] | 0) + 1;
@@ -1419,6 +1431,14 @@ class Player {
       const cardHp = st.hp > 0 ? st.hp : (card.type.noHealth ? 0 : 30);
       const maxHp = (cnt > 1 && !card.type.formation) ? cardHp / cnt : cardHp;
       const gen = this._petalGen[slotIndex] | 0;
+      // 【匹配同一张卡不能只认对象身份】：换排 / 主副槽互换交换的是卡对象本身，
+      // 服务端 syncLoadout 按 (key, rarity) 复用旧对象、客户端 _tickReload 也按它判，
+      // 只有这里还认 `b.card === card` —— 一旦对象换了，旧实体匹配不上、新实体又建一个，
+      // 结果就是"这一槽占着轨道位却看不见花瓣"（旧实体被当成过期丢掉、新实体刚建还没跟上）。
+      // 与 _tickReload 的 sameCard 同一口径。
+      const sameCardAs = (b) => b.card === card
+        || (b.card && b.card.type && card.type
+          && b.card.type === card.type && b.card.rarity === card.rarity);
       for (let sub = 0; sub < cnt; sub++) {
         let body = null;
         for (const b of this.petals) {
@@ -1426,16 +1446,19 @@ class Player {
           // 权威副本靠它推进 respawnT / holdRespawn，客户端靠它等待快照复活；
           // 退场绘制与计时仍由 petalExit 负责，战斗、运动和正常绘制均跳过 dead。
           if (!b.stationary && (b.gen | 0) === gen
-            && b.slotIndex === slotIndex && b.card === card && b.sub === sub) { body = b; break; }
+            && b.slotIndex === slotIndex && sameCardAs(b) && b.sub === sub) { body = b; break; }
         }
         // 世代号差一拍（客户端预测的脱轨 vs 服务端记录）：退回"同槽同卡同子号的在轨实体"。
         // 少了这一条，同一片花瓣会被再建一个实体 —— 表现就是"一个玩家有两份围绕的花瓣"。
         if (!body) {
           for (const b of this.petals) {
             if (!b.stationary && !b.dead && b.slotIndex === slotIndex
-              && b.card === card && b.sub === sub) { body = b; break; }
+              && sameCardAs(b) && b.sub === sub) { body = b; break; }
           }
         }
+        // 匹配上的是"同一个卡的不同对象"：把实体上的卡指针同步成新的，
+        // 否则后续按 b.card 取数值 / 画图拿到的是旧对象（新卡换了稀有度就会画错）。
+        if (body && body.card !== card) body.card = card;
         if (body && body.dead) { bodies.push(body); continue; }
         if (!body) {
           // 新实体只在服务端确实有它时才生成：本地 reload 可能早一两帧跑完，

@@ -63,12 +63,19 @@ sendChat(channel, text, sessId, target) {
     return;
   }
   if (channel === 'whisper') { this._sendWhisper(sess, name, target, text); return; }
-  // 全局频道：所有人都能收到；Local 频道只按“周围有没有人”判定是否提示无人应答。
-  const heard = this._recipients(channel, p).length;
+  // 按频道决定接收者（见 _recipients 的注释）：
+  //   global = 全服广播；map / local = 只发给筛出来的会话；发送者自己也要看到这句话。
+  const heard = this._recipients(channel, p);
   // sid = 说话者的会话 id：客户端据此把"头顶气泡"挂到对应玩家身上（别人的气泡也要跟人走）。
   // 只发普通聊天；系统消息 / 指令没有 from，自然不会有气泡。
-  this._broadcast({ kind: 'chat', channel, from: name, text, sid: sess ? sess.id : null });
-  if (heard === 0) {
+  const ev = { kind: 'chat', channel, from: name, text, sid: sess ? sess.id : null };
+  if (channel === 'global') {
+    this._broadcast(ev);                       // 全服（含自己）
+  } else {
+    for (let i = 0; i < heard.length; i++) this._event(heard[i], ev);
+    if (sess) this._event(sess, ev);           // 自己那一份
+  }
+  if (heard.length === 0) {
     this._event(sess, { kind: 'sys', channel, text: 'Chat/Alone' });
   }
 },
@@ -108,13 +115,34 @@ _allPlayers() {
   return this.bus ? this.bus.players : this.players;
 },
 
-// 该频道里除发送者以外的接收者（多人会话 = 其它玩家）。
+// 该频道里除发送者以外的接收【会话】。
+// 【C3 修复】以前这里完全忽略 channel，一律返回"所有世界里的所有玩家"，
+// 而 sendChat 拿到它之后直接 _broadcast —— 于是 local（附近）频道实际上全服可见，
+// 隔着半张地图、甚至在别的图上的玩家都能读到你说的话（隐私泄露）。
+// 现在按频道分流：
+//   · global ：全服（管理员频道，权限在 sendChat 里判）；
+//   · map    ：同地图（管理员频道）；
+//   · local  ：同地图 + 距离 ≤ CHAT_LOCAL_R；
+//   · 其它（guild / squad / whisper）：不在这里广播，由各自的定向发送逻辑处理。
 _recipients(channel, from) {
   const out = [];
   const list = this.bus ? this.bus.sessions.values() : this.sessions.values();
+  const ch = String(channel || 'local');
+  // 发送者所在世界：多世界（有 bus）时按 s.world 比较；单世界时恒为同图。
+  const myWorld = (from && from.sess && from.sess.world) || null;
   for (const s of list) {
     const p = s.player;
-    if (p && p !== from) out.push(p);
+    if (!p || p === from) continue;
+    if (ch === 'global') { out.push(s); continue; }
+    if (this.bus && myWorld && s.world && s.world !== myWorld) continue;   // 别的图：听不到
+    if (ch === 'map') { out.push(s); continue; }
+    if (ch === 'local') {
+      const dx = p.x - (from ? from.x : 0), dy = p.y - (from ? from.y : 0);
+      const lim = (typeof CHAT_LOCAL_R === 'number') ? CHAT_LOCAL_R : 1600;
+      if (dx * dx + dy * dy <= lim * lim) out.push(s);
+      continue;
+    }
+    // guild / squad / whisper 等：不参与这里的广播
   }
   return out;
 },

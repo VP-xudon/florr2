@@ -17,12 +17,13 @@ const TouchCtl = {
   // forceOn：强制启用（?touch=1 走这条路），undefined 时按设备能力自动判断
   init(game, forceOn) {
     this.game = game;
-    // 粗指针 / 有触摸点 -> 启用触控层。桌面浏览器（纯鼠标）不创建任何元素。
-    const coarse = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    const touchPoints = (navigator.maxTouchPoints || 0) > 0;
-    // ?touch=1：在桌面浏览器里强制显示触控层（开发预览用，不影响自动判断）
+    // 【输入模式是互斥的，不再"按设备能力自动开"】：
+    //   用户在设置里选了键盘模式，就一个触控元素都不创建 —— 既有触屏又有键盘的
+    //   多媒体设备默认走键盘，正是这条（否则触屏笔记本会莫名其妙冒出摇杆）。
+    //   只有显式选触控（Settings.touchMode）或 ?touch=1 才启用。
     const force = /[?&]touch=1(?:&|$)/.test(location.search);
-    this.on = !!(forceOn === true || coarse || touchPoints || force);
+    const want = (typeof Settings !== 'undefined') && Settings.get('touchMode');
+    this.on = !!(forceOn === true || want === true || force);
     if (!this.on) return;
 
     document.body.classList.add('touch-ui');
@@ -129,7 +130,8 @@ const TouchCtl = {
     };
 
     root.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;            // 桌面鼠标不走摇杆
+      if (this.game && this.game.inputMode !== 'touch') return;   // 键盘模式：摇杆不响应
+      if (e.pointerType === 'mouse') return;            // 鼠标永远不走摇杆
       if (e.target.closest('.t-btn')) return;           // 按钮自己处理
       if (this._stick.id >= 0) return;                  // 已经有手指在摇杆上
       // 只在左 60% / 下方 80% 区域起杆，避免和顶栏、聊天抢手势
@@ -148,6 +150,7 @@ const TouchCtl = {
   // A/B 按钮：按住 = 对应模式（与键盘 Space / Shift 同一条逻辑通路）
   _bindButton(el, key) {
     const down = (e) => {
+      if (this.game && this.game.inputMode !== 'touch') return;   // 键盘模式：按钮不响应
       e.preventDefault();
       e.stopPropagation();
       this.game.keys[key] = true;

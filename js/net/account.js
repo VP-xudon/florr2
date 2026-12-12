@@ -142,10 +142,24 @@ const AccountSystem = {
   // 权限判定：账户体系关闭（单机 LocalNet / python -m http.server）时默认管理员，
   // 那是开发用沙盒；一旦接上账户库（server.js 设 accountsEnabled = true），
   // 就只有账户上的 is_admin 说话。
+  //
+  // 【必须实时判定，不能读缓存】：管理员名单在 config.json 里，改完下次请求就生效
+  // （createAdminIds 按 mtime 重读）。以前这里读 p.isAdmin —— 那是【建会话那一刻】的
+  // 快照，撤权之后在线玩家照样能 /give、/summon、往全服喊话，直到他自己掉线重连才失效。
+  // 现在优先用 server.js 注入的 adminCheck（同一个 isAdminId 权威判定），
+  // 没有注入时才退回缓存值（单机沙盒 / 老调用方）。
   isAdminSess(sessId) {
-    const p = this._playerOf(sessId);
+    if (!this.accountsEnabled) {
+      const p0 = this._playerOf(sessId);
+      return !!p0;                     // 沙盒：有玩家就是管理员（与以前一致）
+    }
+    const sess = this.session(sessId);
+    const p = sess && sess.player;
     if (!p) return false;
-    return this.accountsEnabled ? !!p.isAdmin : true;
+    if (typeof this.adminCheck === 'function' && sess.accountId != null) {
+      return !!this.adminCheck(sess.accountId);
+    }
+    return !!p.isAdmin;
   },
 };
 

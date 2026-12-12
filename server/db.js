@@ -153,10 +153,26 @@ function resolveDbPath(input) {
 
 // 状态形状校验：只接受"我们自己写出去的那种形状"，脏数据一律丢掉而不是写进库。
 // 语义层（卡牌是否真实存在、稀有度是否合法）由服务端在序列化时保证。
+//
+// 【两种卡形状都要认】：
+//   · 槽位/背包里的卡是分开的  { key: 'p1', rarity: 'common' }；
+//   · pendingCraft / pendingResult 存的是复合形式 { key: 'p1|common', n }。
+// 以前这里只认分开的那种，`p1|common` 过不了 CARD_KEY_RE（`|` 不在字符集里），
+// 于是每次 sanitizeState 都把这两项清成 null —— 重启 / 重连 / 库状态重灌之后，
+// 玩家【已经扣掉的合成材料】和【还没领取的成品】凭空消失（见整改计划 B1）。
+// 现在把复合形式拆开再校验，输出仍按各自的既有格式重组，两边契约不变。
 function sanitizeCard(c) {
   if (!c || typeof c !== 'object') return null;
-  const key = typeof c.key === 'string' ? c.key : (c.type && typeof c.type.key === 'string' ? c.type.key : '');
-  const rarity = typeof c.rarity === 'string' ? c.rarity : '';
+  let key = typeof c.key === 'string' ? c.key : (c.type && typeof c.type.key === 'string' ? c.type.key : '');
+  let rarity = typeof c.rarity === 'string' ? c.rarity : '';
+  // 复合 key：'<type.key>|<rarity>'。只接受恰好一个分隔符，多段的一律当脏数据。
+  const bar = key.indexOf('|');
+  if (bar > 0) {
+    const head = key.slice(0, bar), tail = key.slice(bar + 1);
+    if (tail.indexOf('|') >= 0) return null;
+    key = head;
+    if (!rarity) rarity = tail;
+  }
   if (!key || !CARD_KEY_RE.test(key) || !RARITY_RE.test(rarity)) return null;
   return { key, rarity };
 }

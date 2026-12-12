@@ -162,6 +162,45 @@ const MIME = {
 const DENY_DIRS = new Set(['data', 'dev', 'docs', 'server', 'scripts', 'tools', 'node_modules']);
 const DENY_EXT = new Set(['.db', '.sqlite', '.sqlite3', '.log', '.pem', '.key', '.env', '.bak']);
 
+// ---- 公开资源【白名单】----
+// 为什么不是继续加黑名单：黑名单永远漏掉"下一个新文件"。`config.json` 就是这么漏的 ——
+// 它既不在 DENY_DIRS（根目录），`.json` 也不在 DENY_EXT，于是 GET /config.json 能直接
+// 下载走 OAuth client secret（见 docs/SECURITY_REMEDIATION_PLAN 的 A1）。
+// 改成白名单之后，任何新加的文件默认就是不可访问的，要暴露必须显式登记。
+//   ① 根目录只放行页面入口那几个文件；
+//   ② 其余一律必须在 PUBLIC_DIRS 之下；
+//   ③ 扩展名还要在 PUBLIC_EXT 里（双保险：.json 允许，但只有 assets/ 下的才算）。
+const PUBLIC_EXT = new Set([
+  '.html', '.css', '.js', '.mjs',
+  '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.bmp', '.avif',
+  '.txt', '.tmj', '.tsj', '.json',
+  '.ttf', '.otf', '.woff', '.woff2',
+  '.mp3', '.ogg', '.wav',
+]);
+// 根目录允许直接访问的文件（页面入口 + 图标 + 爬虫约定）
+const PUBLIC_ROOT_FILES = new Set(['index.html', 'favicon.ico', 'robots.txt', 'manifest.webmanifest']);
+// 允许公开的顶层目录（注意带斜杠：避免 "assets2/" 这种前缀误判）
+const PUBLIC_DIRS = ['assets/', 'css/', 'js/'];
+
+// 相对路径是否允许对外。rel 必须是已 decode + normalize 的 POSIX 风格相对路径。
+function isPublicPath(rel) {
+  if (!rel || rel.indexOf('\0') >= 0) return false;
+  const segs = rel.split('/');
+  for (const seg of segs) {
+    if (!seg) return false;                          // 空段（// 或结尾斜杠）直接拒
+    if (seg[0] === '.') return false;                // .git / .workbuddy-ai / .env / ..
+    if (DENY_DIRS.has(seg.toLowerCase())) return false;
+  }
+  const ext = path.extname(rel).toLowerCase();
+  if (!ext || !PUBLIC_EXT.has(ext)) return false;
+  if (DENY_EXT.has(ext)) return false;               // 双保险（两个集合理论上不重叠）
+  if (segs.length === 1) return PUBLIC_ROOT_FILES.has(rel.toLowerCase());
+  const top = segs[0].toLowerCase() + '/';
+  return PUBLIC_DIRS.indexOf(top) >= 0;
+}
+
+// 旧的黑名单判定：保留给"动态挡掉数据库所在目录"这类补丁用，
+// 真正的放行判断已经改成上面的白名单。
 function denyRelPath(rel) {
   for (const seg of rel.split('/')) {
     if (!seg) continue;
@@ -222,20 +261,48 @@ function serveStatic(req, res) {
   if (!file.startsWith(ROOT + path.sep) && file !== ROOT) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
-  fs.stat(file, (err, st) => {
-    if (err || !st.isFile()) {
+  // 【白名单 + 真实路径校验】：
+  //   ① 请求路径本身要在公开白名单里；
+  //   ② 解开软链接/目录联接后【真实路径】也必须在项目内、且仍在白名单里 ——
+  //      否则 assets/ 里放一个指向 ../config.json 的符号链接就能绕过第 ① 步。
+  //      这两步都在 stat 之前做，不依赖文件是否存在。
+  if (!isPublicPath(rel)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden');
+    return;
+  }
+  fs.realpath(file, (rpErr, real) => {
+    if (rpErr || !real) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('404 Not Found');
       return;
     }
-    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    res.writeHead(200, Object.assign({
-      'Content-Type': type,
-      'Content-Length': st.size,
-      'Cache-Control': 'no-cache',
-    }, securityHeaders()));
-    if (req.method === 'HEAD') { res.end(); return; }
-    fs.createReadStream(file).pipe(res);
+    if (real !== ROOT && !real.startsWith(ROOT + path.sep)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('403 Forbidden');
+      return;
+    }
+    const realRel = path.relative(ROOT, real).split(path.sep).join('/');
+    if (realRel && !isPublicPath(realRel)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('403 Forbidden');
+      return;
+    }
+    fs.stat(real, (err, st) => {
+      if (err || !st.isFile()) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('404 Not Found');
+        return;
+      }
+      const type = MIME[path.extname(real).toLowerCase()] || 'application/octet-stream';
+      res.writeHead(200, Object.assign({
+        'Content-Type': type,
+        'Content-Length': st.size,
+        'Cache-Control': 'no-cache',
+      }, securityHeaders()));
+      if (req.method === 'HEAD') { res.end(); return; }
+      fs.createReadStream(real).pipe(res);
+    });
   });
 }
 
@@ -720,6 +787,10 @@ const store = new AccountStore(dbFile).open({});
   const srv = vm.runInContext('window.__srv', ctx);
   // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
   srv.accountsEnabled = true;
+  // 【权限的权威判定注入进世界】：HTTP 侧与游戏侧必须用同一个 isAdminId，
+  // 否则撤权只对 HTTP 生效、游戏里照样能 /give（见整改计划 B3）。
+  // 传函数而不是布尔值：config.json 改了名单，下一次调用就是新结果，不用重启。
+  srv.adminCheck = (accountId) => api.isAdminId(accountId);
   srv.defaultWorld = 'garden';
   // 库 -> 世界：profile 请求要能读到库里的权威状态；markDirty 要能立刻写穿。
   // 【必须在 addWorld 之前设】：世界创建时会把这两个回调复制到自己身上。
@@ -1136,6 +1207,13 @@ const api = new AccountApi({
         if (spam > 600) conn.close(4008, 'flood');
         return;
       }
+
+      // 【已离开 / 还没加入的连接，只认 join 与 leave】：
+      // 玩家点叉退出时 state.id 会被置空，但客户端在 close 之前可能还有几条在途消息
+      //（loadout / inv / chat / req）。以前它们会继续往下走，而 session(null) 在多会话时
+      // 指向"某个在线玩家"—— 于是别人的存档被这些消息改写（用户报的"退出再回来账号全没了"）。
+      // 这里直接丢弃：这条连接已经没有会话了，它的任何业务消息都不该产生副作用。
+      if (state.id == null && t !== 'join' && t !== 'leave') return;
 
       if (t === 'join') {
         if (state.id != null) return;      // 一个连接只加入一次

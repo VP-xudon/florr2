@@ -281,7 +281,16 @@ applyInput(input, sessId) {
   sess.input = input || { dx: 0, dy: 0, mode: 'normal' };
   // 视野半径是"客户端知道、服务端不知道"的信息（窗口大小 + 相机缩放 + 相机偏移），
   // 所以由客户端每帧上报。非法值忽略，绝不把醒/睡半径写成 NaN。
-  if (input && Number.isFinite(input.viewR) && input.viewR > 0) sess.viewR = input.viewR;
+  //
+  // 【必须钳上限】——这是安全边界，不是性能优化：以前只判 `> 0`，
+  // 改过的客户端发 viewR = 1e9 就能让服务端把【全图每一个生物】都塞进快照，
+  // 等于免费透视 + 全图坐标（见整改计划 C2）。而且这也是自我 DoS：一次编码几十 MB。
+  // 上限取"正常最大视野 + 余量"：Eternal 触角 900% 视野时 camZoom ≈ 0.1，
+  // 1920×1200 视口半对角线 ≈ 1130px -> 视野约 11300px；再留一点给超宽屏。
+  // 超过上限一律按上限算（不是丢弃）：正常客户端偶尔抖一下也不会突然失去视野。
+  if (input && Number.isFinite(input.viewR) && input.viewR > 0) {
+    sess.viewR = Math.min(VIEW_R_MAX, input.viewR);
+  }
 },
 
 requestRespawn(sessId) {

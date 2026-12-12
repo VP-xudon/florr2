@@ -270,9 +270,28 @@ const Account = {
   // 所以这里只提供跳转地址与解绑。
   // provider 省略 = microsoft（兼容旧调用点）；三个 provider 的接口形状完全一致，
   // 差别只在入口路径（/api/ms|gh|cp/start），由服务端那张 OAUTH_PROVIDERS 表说了算。
-  bindUrl(provider) {
+  // 发起第三方授权。返回 Promise（不再同步返回 URL）：
+  // key 是长期设备凭证，绝不能出现在 URL 里（会进访问日志 / Referer / 浏览器历史），
+  // 所以先 POST 换一个带一次性事务的授权地址，再整页跳过去。
+  // 服务端同时下发 HttpOnly 的 florr_oauth_tx cookie —— 回调必须带着它才认，
+  // 这就是"把授权链接转发给别人也劫持不了"的那道锁（见整改计划 A2）。
+  async startBind(provider) {
     const p = (provider === 'github') ? 'gh' : ((provider === 'cp' || provider === 'cpoauth') ? 'cp' : 'ms');
-    return '/api/' + p + '/start?key=' + encodeURIComponent(this.key());
+    const r = await this._post('/api/' + p + '/start', { key: this.key() });
+    const body = r && r.body;
+    if (!body || !body.ok || !body.url) {
+      const err = (body && body.error) || 'network';
+      throw new Error(err);
+    }
+    location.href = body.url;
+    return body.url;
+  },
+
+  // 旧名保留：仍有调用方按"返回 URL"的语义用它，改成抛错更安全（不会再静默跳一个泄露 key 的地址）。
+  bindUrl(provider) {
+    // eslint-disable-next-line no-console
+    console.warn('[account] bindUrl 已废弃，请改用 startBind(provider)');
+    return this.startBind(provider);
   },
 
   // ---- 洛谷登录（没有官方 OAuth：云剪贴板取证，见 server/luogu.js）----

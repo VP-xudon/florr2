@@ -45,14 +45,22 @@ async function api(p, body, opts) {
   return { status: r.status, body: j };
 }
 
-// 微软登录是 GET 跳转：start -> 302 到授权页 -> 授权页填邮箱 -> callback -> 302 回首页
+// 微软登录：A2 之后 start 是 POST（key 不进 URL），回 { url } + 一枚 HttpOnly 事务 cookie；
+// 回调必须带回同一枚 cookie（浏览器绑定校验）。这里手动扮演浏览器。
 async function msBind(key, email) {
-  const startRes = await fetch(BASE + '/api/ms/start?key=' + encodeURIComponent(key), { redirect: 'manual' });
-  const loc = startRes.headers.get('location') || '';
+  const startRes = await fetch(BASE + '/api/ms/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+  let j = null;
+  try { j = await startRes.json(); } catch (e) { j = null; }
+  const loc = (j && j.url) || '';
+  const cookie = String(startRes.headers.get('set-cookie') || '').split(';')[0];
   const sp = new URL(loc, BASE).searchParams;
   const state = sp.get('state') || '';
   const cb = await fetch(BASE + '/api/ms/callback?state=' + encodeURIComponent(state)
-    + '&email=' + encodeURIComponent(email), { redirect: 'manual' });
+    + '&email=' + encodeURIComponent(email), { redirect: 'manual', headers: { cookie } });
   return { start: startRes.status, loc, callback: cb.status, to: cb.headers.get('location') || '' };
 }
 
@@ -229,7 +237,7 @@ async function main() {
 
   // ---------- 6) 微软账号：绑定 -> 换设备登录 -> 接回同一份存档 ----------
   const bind1 = await msBind(keyA, 'flower@example.com');
-  check('绑定：/api/ms/start 302 到授权页', bind1.start === 302 && /\/api\/ms\/(mock|callback)/.test(bind1.loc), bind1);
+  check('绑定：/api/ms/start 返回授权页地址', bind1.start === 200 && /\/api\/ms\/(mock|callback)/.test(bind1.loc), bind1);
   check('绑定：回调 302 回首页并带 ms=bind', bind1.callback === 302 && /ms=bind/.test(bind1.to), bind1);
   const afterBind = await api('/api/auth', { key: keyA });
   check('绑定后同一枚 key 还是同一个账户', afterBind.body.account.id === accA.id, afterBind.body.account.id);

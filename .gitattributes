@@ -1,0 +1,6 @@
+# 行尾约定：
+#   · 默认按文本处理，存储统一 LF（core.autocrlf 负责工作区）；
+#   · style.css 历史上就是 CRLF 存储，标 -text 让它保持原样 ——
+#     否则每次改动都会被 autocrlf 整文件规范化，diff 变成 3600 行的噪音。
+* text=auto eol=lf
+*.css -text
