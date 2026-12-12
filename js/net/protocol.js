@@ -74,9 +74,23 @@ const MOB_ACTIVE_MIN = 1200;        // 下限：窗口很小 / 客户端还没�
 const MOB_ACTIVE_R = 2200;          // 客户端从未上报视野时的默认半径（等价旧口径）
 // 客户端上报视野的【硬上限】。这是安全边界：viewR 是客户端自报的，
 // 不钳的话改个数字就能让服务端把全图生物塞进快照（免费透视 + 自我 DoS）。
-// 取值依据：Eternal 触角 900% 视野时 camZoom ≈ 0.1，1920×1200 视口半对角线 ≈ 1130px
-// -> 视野约 11300px；再留余量覆盖超宽屏。超过一律按上限算（不丢弃，避免抖动掉视野）。
-const VIEW_R_MAX = 12000;
+//
+// 但"一刀切 12000"还不够：那等于所有玩家都允许看到 12000 半径，
+// 没装触角的人也能报这个数（整改计划 §15.2-5）。所以真正生效的上限是
+// 【按这个玩家服务端权威装备算出来的视野】再留一点屏幕余量，见 viewCapOf()。
+//   · VIEW_R_BASE = 1920×1200 视口的半对角线（camZoom=1 时看到的半径，≈1132px）；
+//   · VIEW_R_SLACK = 相机偏移 / 超宽屏 / 视口圆角的余量；
+//   · VIEW_R_MAX = 绝对天花板（Eternal 触角 900% ≈ 11300，再留余量），防浮点炸掉。
+const VIEW_R_BASE = 1132;
+const VIEW_R_SLACK = 1.4;
+const VIEW_R_MAX = 16000;
+// 视野上限的【唯一口径】：按服务端权威的 sightBonus 算（那是装备算出来的，
+// 客户端改不了）。会话还没建好 / 旧数据没有这个字段时按"没有触角"处理。
+const viewCapOf = (player) => {
+  const sight = Math.max(0, (player && Number(player.sightBonus)) || 0);
+  const cap = VIEW_R_BASE * (1 + sight) * VIEW_R_SLACK;
+  return Math.min(VIEW_R_MAX, Math.max(MOB_ACTIVE_MIN, cap));
+};
 // 附近聊天的接收半径（px）。local 频道只发给【同地图 + 这个距离内】的玩家 ——
 // 以前 _recipients 完全忽略 channel，一律返回全服所有会话，于是"附近聊天"全服可见（C3）。
 // 取值 = 一屏多一点：站在地图中间喊话，隔壁屏幕的人听得见，隔半张图的人听不见。

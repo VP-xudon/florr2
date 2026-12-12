@@ -45,22 +45,36 @@ async function api(p, body, opts) {
   return { status: r.status, body: j };
 }
 
-// 微软登录：A2 之后 start 是 POST（key 不进 URL），回 { url } + 一枚 HttpOnly 事务 cookie；
-// 回调必须带回同一枚 cookie（浏览器绑定校验）。这里手动扮演浏览器。
+// 微软登录链路（整改后的形状）：
+//   POST /api/ms/start {key}  -> 200 {url} + Set-Cookie: florr_oauth_tx=<独立随机秘密>
+//   GET  /api/ms/callback?state=...&email=...  【必须带上面那枚 Cookie】
+//   -> 302 回首页
+// 注意两点（都是安全整改的产物，测试必须跟上，否则会误判成"登录坏了"）：
+//   ① start 不再接受 GET：key 是长期凭证，不能出现在 URL 里；
+//   ② 回调必须带浏览器绑定 Cookie —— 值不等于 state 里的 tx（那是公开的），
+//      所以要原样转发 Set-Cookie，不能自己拼。
 async function msBind(key, email) {
   const startRes = await fetch(BASE + '/api/ms/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key }),
+    redirect: 'manual',
   });
-  let j = null;
-  try { j = await startRes.json(); } catch (e) { j = null; }
-  const loc = (j && j.url) || '';
-  const cookie = String(startRes.headers.get('set-cookie') || '').split(';')[0];
+  let body = {};
+  try { body = await startRes.json(); } catch (e) { body = {}; }
+  const loc = body.url || '';
   const sp = new URL(loc, BASE).searchParams;
   const state = sp.get('state') || '';
+  // 取 Set-Cookie 里的 name=value（fetch 在 Node 里用 getSetCookie() 拿数组）
+  const rawCookies = (typeof startRes.headers.getSetCookie === 'function')
+    ? startRes.headers.getSetCookie()
+    : [startRes.headers.get('set-cookie') || ''];
+  const cookie = rawCookies.map((c) => String(c || '').split(';')[0]).filter(Boolean).join('; ');
   const cb = await fetch(BASE + '/api/ms/callback?state=' + encodeURIComponent(state)
-    + '&email=' + encodeURIComponent(email), { redirect: 'manual', headers: { cookie } });
+    + '&email=' + encodeURIComponent(email), {
+    redirect: 'manual',
+    headers: cookie ? { Cookie: cookie } : {},
+  });
   return { start: startRes.status, loc, callback: cb.status, to: cb.headers.get('location') || '' };
 }
 
@@ -237,7 +251,8 @@ async function main() {
 
   // ---------- 6) 微软账号：绑定 -> 换设备登录 -> 接回同一份存档 ----------
   const bind1 = await msBind(keyA, 'flower@example.com');
-  check('绑定：/api/ms/start 返回授权页地址', bind1.start === 200 && /\/api\/ms\/(mock|callback)/.test(bind1.loc), bind1);
+  // start 现在是 POST -> 200 {url}（不再是 302），URL 里指向 mock/授权页
+  check('绑定：POST /api/ms/start 返回授权地址', bind1.start === 200 && /\/api\/ms\/(mock|callback)/.test(bind1.loc), bind1);
   check('绑定：回调 302 回首页并带 ms=bind', bind1.callback === 302 && /ms=bind/.test(bind1.to), bind1);
   const afterBind = await api('/api/auth', { key: keyA });
   check('绑定后同一枚 key 还是同一个账户', afterBind.body.account.id === accA.id, afterBind.body.account.id);

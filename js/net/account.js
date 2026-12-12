@@ -67,6 +67,20 @@ const AccountSystem = {
         ? { key: String(st.pendingCraft.key), n: Math.max(1, Math.floor(Number(st.pendingCraft.n) || 1)) } : null;
       sess.pendingResult = (st.pendingResult && st.pendingResult.key)
         ? { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) } : null;
+      // 天赋：{ key: level }。非法值在这里就截掉（库里的脏数据不该进运行时），
+      // 上限按天赋表自己的 tiers 长度，不写死数字。
+      sess.talents = {};
+      if (st.talents && typeof st.talents === 'object') {
+        for (const k of Object.keys(st.talents)) {
+          if (typeof Talents === 'undefined') break;
+          const t = Talents.byKey(k);
+          if (!t) continue;
+          const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(st.talents[k])) || 0));
+          if (v > 0) sess.talents[k] = v;
+        }
+      }
+      if (p) p.talents = sess.talents;
+      if (p && typeof p.recompute === 'function') p.recompute();   // 天赋影响血量/伤害，必须重算
     }
     if (p) {
       // 存档里的 level/xp 可能互相不自洽（管理端直接写库、老存档字段漂移），
@@ -117,6 +131,8 @@ const AccountSystem = {
         dex: this._dexWire(sess),
         pendingCraft: sess.pendingCraft || null,
         pendingResult: sess.pendingResult || null,
+        // 天赋只存"买到第几级"；TP 是派生值，不落库（见 js/net/talents.js 的注释）
+        talents: sess.talents || {},
       },
     };
   },
@@ -156,10 +172,17 @@ const AccountSystem = {
     const sess = this.session(sessId);
     const p = sess && sess.player;
     if (!p) return false;
-    if (typeof this.adminCheck === 'function' && sess.accountId != null) {
-      return !!this.adminCheck(sess.accountId);
-    }
-    return !!p.isAdmin;
+    // 【实时回调的取法】：优先本世界自己的，其次问总线（WorldSet）。
+    // 为什么两条都要：server.js 是"先建 WorldSet、注入回调、再 addWorld"，
+    // 正常情况下本世界那份就够；但任何以后新增的建图路径（懒加载、动态加图）
+    // 只要忘了转发，总线这份还能兜住 —— 单点漏配不会直接变成"所有人掉权限"。
+    const check = (typeof this.adminCheck === 'function') ? this.adminCheck
+      : ((this.bus && typeof this.bus.adminCheck === 'function') ? this.bus.adminCheck : null);
+    // 【缺失即拒绝】：没有实时判定就不能退回缓存的 p.isAdmin ——
+    // 那正是"撤权不生效"的成因（整改计划 §15.2-1）。宁可让管理员立刻发现注入漏了，
+    // 也不能静默放行一个已经被撤销权限的人。
+    if (!check || sess.accountId == null) return false;
+    return !!check(sess.accountId);
   },
 };
 

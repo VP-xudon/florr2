@@ -34,6 +34,9 @@ addSession(id, playerTemplate) {
     taken: Object.create(null),
     pendingCraft: null,
     pendingResult: null,
+    // 天赋：{ key: level }。空对象 = 一个都没买。
+    // 不在这里给默认等级，靠 applyAccount 从存档灌；没账户的匿名会话就一直是空的。
+    talents: Object.create(null),
     slotSig: '',
     // 槽位权威版本号：管理端改槽位 / 库被外部改写时由 _slotAuthEvent 递增，
     // 客户端把拿到的号原样回传（loadout 上行里的 slotEpoch），低于它的上行一律不采信 ——
@@ -285,11 +288,14 @@ applyInput(input, sessId) {
   // 【必须钳上限】——这是安全边界，不是性能优化：以前只判 `> 0`，
   // 改过的客户端发 viewR = 1e9 就能让服务端把【全图每一个生物】都塞进快照，
   // 等于免费透视 + 全图坐标（见整改计划 C2）。而且这也是自我 DoS：一次编码几十 MB。
-  // 上限取"正常最大视野 + 余量"：Eternal 触角 900% 视野时 camZoom ≈ 0.1，
-  // 1920×1200 视口半对角线 ≈ 1130px -> 视野约 11300px；再留一点给超宽屏。
-  // 超过上限一律按上限算（不是丢弃）：正常客户端偶尔抖一下也不会突然失去视野。
+  //
+  // 上限【按这个玩家的权威装备算】（viewCapOf）：没触角的人只能看到 ~1580，
+  // 装了 Eternal 触角才放到 ~15800。一刀切 12000 的话，裸装玩家照样能上报 12000
+  // 拿到超远视野（整改计划 §15.2-5）。sightBonus 由服务端 recompute 算，客户端改不了。
+  // 超过上限按上限算（不是丢弃）：正常客户端偶尔抖一下也不会突然失去视野。
   if (input && Number.isFinite(input.viewR) && input.viewR > 0) {
-    sess.viewR = Math.min(VIEW_R_MAX, input.viewR);
+    const cap = (typeof viewCapOf === 'function') ? viewCapOf(sess.player) : VIEW_R_MAX;
+    sess.viewR = Math.min(cap, input.viewR);
   }
 },
 

@@ -174,6 +174,10 @@ const PUBLIC_EXT = new Set([
   '.html', '.css', '.js', '.mjs',
   '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.bmp', '.avif',
   '.txt', '.tmj', '.tsj', '.json',
+  // .crb = 从 SVG 矢量提取的碰撞箱（js/sim/crb.js 运行时按需 fetch）。
+  // 漏了它会让客户端拿不到精确轮廓、退回兜底形状，与服务端碰撞判定不一致
+  // —— 表现为"明明没碰到却被弹开 / 明明碰到了却没伤害"（整改计划 §15.2-2）。
+  '.crb',
   '.ttf', '.otf', '.woff', '.woff2',
   '.mp3', '.ogg', '.wav',
 ]);
@@ -182,9 +186,18 @@ const PUBLIC_ROOT_FILES = new Set(['index.html', 'favicon.ico', 'robots.txt', 'm
 // 允许公开的顶层目录（注意带斜杠：避免 "assets2/" 这种前缀误判）
 const PUBLIC_DIRS = ['assets/', 'css/', 'js/'];
 
+// 【运行时登记的"绝对不可公开"精确路径】（小写、POSIX 风格、相对 ROOT）。
+// 白名单只能按"目录 + 扩展名"放行，管不住"有人把配置文件放进公开目录"这种部署：
+//   `node server.js --config assets/private-config.json`
+// 那样 assets/ 是公开目录、.json 是公开扩展名，配置里的 OAuth secret 就又能下载了。
+// 所以启动时把【实际生效的配置文件】精确登记进来，先于白名单判定（整改计划 §15.2-2）。
+const DENY_EXACT = new Set();
+
 // 相对路径是否允许对外。rel 必须是已 decode + normalize 的 POSIX 风格相对路径。
 function isPublicPath(rel) {
   if (!rel || rel.indexOf('\0') >= 0) return false;
+  // 精确拒绝优先于一切白名单（见 DENY_EXACT 的注释）
+  if (DENY_EXACT.has(rel.toLowerCase())) return false;
   const segs = rel.split('/');
   for (const seg of segs) {
     if (!seg) return false;                          // 空段（// 或结尾斜杠）直接拒
@@ -508,6 +521,8 @@ const WORLD_SCRIPTS = [
   'js/petal-effects.js',
   'js/mob-fx.js',
   'js/sim/mob-shape.js',
+  // 天赋数据表：Player.recompute 要读它（Talents.tier），必须排在 player.js 之前
+  'js/talents-data.js',
   'js/sim/player.js',
   'js/sim/mob.js',
   'js/net/protocol.js',
@@ -518,6 +533,9 @@ const WORLD_SCRIPTS = [
   'js/net/ant.js',
   'js/net/session.js',
   'js/net/account.js',
+  // 天赋系统（服务端权威）：给 LocalServer.prototype 挂 talentsBuy/Refund/Reset/Info，
+  // 必须排在 session.js 之后（要用 this.session()）、account.js 之后（同一批 mixin）
+  'js/net/talents.js',
   'js/net/snapshot.js',
   'js/net/world.js',
   'js/net/sys.js',
@@ -873,6 +891,17 @@ const luogu = new LuoguClient({
 // 管理员名单：只认 config.json 的 adminIds（账户号，不是邮箱/oid，也没有命令行参数）。
 // 交给 createAdminIds()：它按文件 mtime 重读，所以改完配置不用重启。
 const adminIds = createAdminIds({ root: ROOT, file: configFile });
+// 配置文件【无论放在哪】都不能被静态托管读到：把它精确登记进不可公开集合。
+// 只登记"落在项目根内"的情况（根外的本来就不在公开范围里）。
+{
+  try {
+    const cfgAbs = path.resolve(ROOT, configFile || 'config.json');
+    const rel = path.relative(ROOT, cfgAbs);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      DENY_EXACT.add(rel.split(path.sep).join('/').toLowerCase());
+    }
+  } catch (e) { /* 路径异常时忽略：白名单本身仍然拦得住根目录的 config.json */ }
+}
 const api = new AccountApi({
     store,
     levelMath: LevelMath,

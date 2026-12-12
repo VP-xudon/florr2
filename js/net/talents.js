@@ -1,0 +1,161 @@
+// js/net/talents.js — 天赋系统（服务端权威）
+//
+// 挂在 LocalServer 上（与 AccountSystem 同一个 mixin 模式），所有"能不能买 / 花多少 /
+// 退多少"都在服务端算，客户端只负责显示。改过的客户端发一条 buy 也只能按这里的规则走。
+//
+// 【存档只存"买到第几级"】：sess.talents = { key: level }，随账户存档走
+// （serializeSession 的 state.talents / applyAccount 灌回）。
+// TP 不存 —— 它是派生值（累计获得 - 已花）。存了就会和等级/天赋表脱钩，
+// 出现"等级掉了 TP 还在"这种对不上的状态。
+'use strict';
+
+// 升到 level 级时【这一级】发多少 TP（wiki 口径）：
+//   个位 0（整十）-> 10；个位 5 -> 2；其余 -> 1。
+// 注意顺序：整十数优先判，否则 10 会被"个位不是 5"先吃掉。
+function tpGainAtLevel(level) {
+  const l = Math.floor(Number(level) || 0);
+  if (l <= 0) return 0;
+  if (l % 10 === 0) return 10;
+  if (l % 10 === 5) return 2;
+  return 1;
+}
+
+// 从 1 级累计到 level 级一共发了多少 TP（含 level 这一级）。
+// 用公式而不是纯循环：管理端可以给几万级，纯循环会卡住主线程。
+//   每 10 级里有：1 个整十(+10) + 1 个 x5(+2) + 8 个普通(+1) = 20 TP
+function talentPointsForLevel(level) {
+  const l = Math.max(0, Math.floor(Number(level) || 0));
+  if (l <= 0) return 0;
+  const full = Math.floor(l / 10);          // 完整 10 级段数
+  let tp = full * 20;
+  for (let i = full * 10 + 1; i <= l; i++) tp += tpGainAtLevel(i);   // 余数最多 9 级
+  return tp;
+}
+
+const TalentSystem = {
+  // 当前已买的等级表（缺省 = 全 0）。返回新对象，调用方随便改。
+  talentLevels(sessId) {
+    const sess = this.session(sessId);
+    const src = (sess && sess.talents) || {};
+    const out = {};
+    if (typeof Talents === 'undefined') return out;
+    for (const t of Talents.list) {
+      const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(src[t.key]) || 0)));
+      if (v > 0) out[t.key] = v;
+    }
+    return out;
+  },
+
+  // 累计获得的 TP（按当前等级实时算 —— 管理端给等级、掉级都会立刻反映）
+  talentPoints(sessId) {
+    const sess = this.session(sessId);
+    const lv = (sess && sess.player && sess.player.level) || 1;
+    return talentPointsForLevel(lv);
+  },
+
+  // 已经花掉的 TP（= 每个已买天赋的逐级花费之和）
+  talentSpent(sessId) {
+    if (typeof Talents === 'undefined') return 0;
+    const lv = this.talentLevels(sessId);
+    let sum = 0;
+    for (const k of Object.keys(lv)) sum += Talents.costBetween(k, 0, lv[k]);
+    return sum;
+  },
+
+  // 可用 TP（唯一口径：获得 - 已花，永不为负）
+  talentAvailable(sessId) {
+    return Math.max(0, this.talentPoints(sessId) - this.talentSpent(sessId));
+  },
+
+  // 买/升到 targetLevel（1..maxLevel）。返回 { ok, bought, cost, level } 或 { ok:false, error }。
+  // 规则（wiki 口径）：可以一次买多级，逐级累加花费；每一级都要前置满足。
+  talentsBuy(sessId, key, targetLevel) {
+    if (typeof Talents === 'undefined') return { ok: false, error: 'no_data' };
+    const sess = this.session(sessId);
+    if (!sess) return { ok: false, error: 'no_sess' };
+    const t = Talents.byKey(key);
+    if (!t) return { ok: false, error: 'bad_key' };
+    const cur = this.talentLevels(sessId);
+    const from = cur[key] | 0;
+    const to = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(targetLevel) || 0)));
+    if (to <= from) return { ok: false, error: 'no_change' };
+    // 逐级校验前置（不能一口气跳过中间层）。
+    // 【必须用渐进副本 work】：像 Health 这种"每级都依赖自己上一级"的天赋，
+    // 从 L1 一次买到 L3 时，L3 的前置是 "Health >= 2" —— 那是本次购买【过程中】才满足的。
+    // 拿原始快照 cur 去校验会永远看到 health=1，于是 L3 判 need_prereq，
+    // 表现就是"一次买多级只买到第一级"（这条是实测出来的，不是推演）。
+    const work = Object.assign({}, cur);
+    for (let l = from + 1; l <= to; l++) {
+      if (!Talents.reqMet(key, l, work)) return { ok: false, error: 'need_prereq' };
+      work[key] = l;
+    }
+    const cost = Talents.costBetween(key, from, to);
+    if (cost > this.talentAvailable(sessId)) return { ok: false, error: 'no_tp' };
+    cur[key] = to;
+    this._applyTalents(sessId, cur);
+    return { ok: true, bought: to - from, cost, level: to };
+  },
+
+  // 退一级（wiki：点已解锁的天赋就是 refund）。
+  // 【级联】依赖它的天赋必须一起退 —— 否则会出现"前置没了但后继还在"的非法状态。
+  talentsRefund(sessId, key) {
+    if (typeof Talents === 'undefined') return { ok: false, error: 'no_data' };
+    const t = Talents.byKey(key);
+    if (!t) return { ok: false, error: 'bad_key' };
+    const cur = this.talentLevels(sessId);
+    const cur0 = cur[key] | 0;
+    if (cur0 <= 0) return { ok: false, error: 'not_bought' };
+    cur[key] = cur0 - 1;
+    if (cur[key] <= 0) delete cur[key];
+    // 级联：反复扫，直到没有"前置不满足"的天赋为止（依赖链最多 3 层，循环很少）
+    const dropped = [];
+    for (let pass = 0; pass < 8; pass++) {
+      let changed = false;
+      for (const k of Object.keys(cur)) {
+        for (let l = cur[k]; l >= 1; l--) {
+          if (!Talents.reqMet(k, l, cur)) { cur[k] = l - 1; changed = true; }
+          else break;
+        }
+        if (!cur[k] || cur[k] <= 0) { delete cur[k]; if (k !== key) dropped.push(k); }
+      }
+      if (!changed) break;
+    }
+    this._applyTalents(sessId, cur);
+    return { ok: true, level: cur[key] | 0, dropped };
+  },
+
+  // 全部重置（右下角 reset 按钮）：清空 = 全额退回（TP 是派生值，清空即回到"获得"）
+  talentsReset(sessId) {
+    this._applyTalents(sessId, {});
+    return { ok: true };
+  },
+
+  // 写回存档 + 通知客户端。所有改动都走这一个出口（别处不要直接改 sess.talents）。
+  _applyTalents(sessId, levels) {
+    const sess = this.session(sessId);
+    if (!sess) return;
+    sess.talents = levels || {};
+    const p = sess.player;
+    if (p) {
+      p.talents = sess.talents;
+      // 天赋影响 recompute 的字段（血量/伤害/距离/视野/转速…），必须立刻重算，
+      // 否则要等下一次换装才生效。
+      if (typeof p.recompute === 'function') p.recompute();
+    }
+    if (typeof this.markDirty === 'function') this.markDirty(sessId);
+    if (typeof this.talentsPush === 'function') this.talentsPush(sessId);
+  },
+
+  // 给客户端的摘要（UI 全用它，不再自己算 TP）
+  talentsInfo(sessId) {
+    return {
+      levels: this.talentLevels(sessId),
+      tp: this.talentPoints(sessId),
+      spent: this.talentSpent(sessId),
+      available: this.talentAvailable(sessId),
+      level: (() => { const s = this.session(sessId); return (s && s.player && s.player.level) || 1; })(),
+    };
+  },
+};
+
+if (typeof LocalServer !== 'undefined') Object.assign(LocalServer.prototype, TalentSystem);
