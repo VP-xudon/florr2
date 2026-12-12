@@ -134,10 +134,17 @@ const AccountSystem = {
     const sess = this.session(sessId);
     const p = sess && sess.player;
     if (!p) return false;
-    if (typeof this.adminCheck === 'function' && sess.accountId != null) {
-      return !!this.adminCheck(sess.accountId);
-    }
-    return !!p.isAdmin;
+    // 【实时回调的取法】：优先本世界自己的，其次问总线（WorldSet）。
+    // 为什么两条都要：server.js 是"先建 WorldSet、注入回调、再 addWorld"，
+    // 正常情况下本世界那份就够；但任何以后新增的建图路径（懒加载、动态加图）
+    // 只要忘了转发，总线这份还能兜住 —— 单点漏配不会直接变成"所有人掉权限"。
+    const check = (typeof this.adminCheck === 'function') ? this.adminCheck
+      : ((this.bus && typeof this.bus.adminCheck === 'function') ? this.bus.adminCheck : null);
+    // 【缺失即拒绝】：没有实时判定就不能退回缓存的 p.isAdmin ——
+    // 那正是"撤权不生效"的成因（整改计划 §15.2-1）。宁可让管理员立刻发现注入漏了，
+    // 也不能静默放行一个已经被撤销权限的人。
+    if (!check || sess.accountId == null) return false;
+    return !!check(sess.accountId);
   },
 };
 

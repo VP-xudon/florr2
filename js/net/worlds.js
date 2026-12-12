@@ -20,6 +20,12 @@ class WorldSet {
     this.accountsEnabled = false;
     this.loadAccountState = null;
     this.flushDirty = null;
+    // 管理员权限的【实时判定】回调（server.js 注入 api.isAdminId）。
+    // 必须由 WorldSet 转发给每一张图的 LocalServer —— 权限判定是在 LocalServer 上跑的
+    // （isAdminSess 挂在 AccountSystem 里，被 LocalServer 混入），WorldSet 自己不做判定。
+    // 漏了这一步的后果见整改计划 §15.2-1：注入挂在 WorldSet 上，地图里读不到，
+    // 于是 isAdminSess 退回缓存的 p.isAdmin，撤权完全不生效。
+    this.adminCheck = null;
   }
 
   // ---------------- 世界登记 ----------------
@@ -30,6 +36,7 @@ class WorldSet {
     w.accountsEnabled = this.accountsEnabled;
     w.loadAccountState = this.loadAccountState;
     w.flushDirty = this.flushDirty;
+    w.adminCheck = this.adminCheck;   // 权限判定也要跟着进地图（见构造函数里的注释）
     w.attach(map, null);              // 真服务端不建会话；LocalNet 走 addSession
     // 这道门通不通 = 目标地图有没有对应的世界。谓词读的是【实时】的 worlds，
     // 所以后加的图会自动把前面那张图上的门点亮，不需要回填一遍。

@@ -197,6 +197,14 @@ function txCookie(tx, req, clear) {
   return { 'Set-Cookie': v };
 }
 
+// 浏览器绑定秘密的哈希：Cookie 里放的是【独立随机值】，服务端只存它的 sha256。
+// 为什么不直接拿 tx 当 Cookie 值：tx 就在 state 里，而 state 是 URL 的一部分 ——
+// 拿到授权链接的人能解出 tx，于是也能伪造同值 Cookie，"浏览器绑定"就形同虚设
+// （整改计划 §15.2-3 的隔离测试：从 state 构造同值 Cookie 后回调变 302）。
+function sha256hex(v) {
+  return crypto.createHash('sha256').update(String(v)).digest('hex');
+}
+
 function readCookie(req, name) {
   const raw = String((req && req.headers && req.headers.cookie) || '');
   for (const part of raw.split(';')) {
@@ -735,16 +743,21 @@ class AccountApi {
         // 以前 key 直接进 state（base64 可解码），配合"把授权 URL 发给别人"就能
         // 把受害者的第三方身份绑到攻击者的 key 上（见 A2）。
         const tx = crypto.randomBytes(32).toString('base64url');
+        // 浏览器绑定用【独立于 tx 的随机秘密】：tx 会出现在 state（= URL）里，
+        // 不能同时充当"只有发起浏览器知道"的凭证。这里生成的 secret 只写进
+        // HttpOnly Cookie，服务端只留 sha256，连日志/内存快照里都拿不到原值。
+        const browserSecret = crypto.randomBytes(32).toString('base64url');
         const started = oa.startUrl(tx, this.publicBase(req, provider));
         this._oauthTx.set(tx, {
           key, provider,
           verifier: (started && started.verifier) || '',
+          bind: sha256hex(browserSecret),
           exp: Date.now() + OAUTH_TX_TTL_MS,
         });
         this._oauthTxSweep();
         // 返回 JSON + 事务 cookie：客户端拿到 url 后自己 location.href 跳过去。
         // 这样 key 既不在 URL 里，也不出现在 302 的 Location 里。
-        send(res, 200, { ok: true, url: started.url }, txCookie(tx, req));
+        send(res, 200, { ok: true, url: started.url }, txCookie(browserSecret, req));
         return true;
       }
       if (p === def.path + '/mock') {
@@ -771,7 +784,10 @@ class AccountApi {
         if (rec.provider !== provider) throw new Error('tx_provider');
         // 【浏览器绑定】：发起授权的浏览器会带上这枚 HttpOnly Cookie。
         // 受害者被诱导打开攻击者的授权 URL 时，浏览器里没有它 -> 这里直接拒。
-        if (readCookie(req, TX_COOKIE) !== peek.tx) throw new Error('tx_browser');
+        // 比较的是 sha256(Cookie) 与事务里存的 bind —— Cookie 值本身不是 tx，
+        // 所以"从 state 解出 tx 再伪造同值 Cookie"这条路也走不通（§15.2-3）。
+        const bindCookie = readCookie(req, TX_COOKIE);
+        if (!bindCookie || !rec.bind || sha256hex(bindCookie) !== rec.bind) throw new Error('tx_browser');
         rec.used = true;                                  // 一次性：先占位再兑换，防并发重放
         const info = await oa.exchange(code, state, this.publicBase(req, provider), rec.verifier);
         if (!info || info.tx !== peek.tx) throw new Error('tx_mismatch');

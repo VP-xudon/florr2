@@ -129,8 +129,10 @@ _snapView(sess, p) {
   const raw = (sess && Number.isFinite(sess.viewR)) ? sess.viewR : MOB_ACTIVE_R;
   // 【双保险】：applyInput 已经把 viewR 钳过一遍，但快照裁剪是"一条消息能膨胀到多大"的
   // 最后一道闸 —— 任何绕过 applyInput 的写入路径（旧存档恢复、调试注入、以后新增的入口）
-  // 都在这里被截住。超上限按上限算，不是丢弃：正常客户端不受影响。
-  const vr = Math.min((typeof VIEW_R_MAX === 'number') ? VIEW_R_MAX : 12000, Math.max(0, raw));
+  // 都在这里被截住。这里同样按【这个玩家的权威装备】算上限（viewCapOf），
+  // 而不是一个所有人共用的常数。超上限按上限算，不是丢弃：正常客户端不受影响。
+  const cap = (typeof viewCapOf === 'function') ? viewCapOf(p) : VIEW_R_MAX;
+  const vr = Math.min(cap, Math.max(0, raw));
   const r = Math.max(SNAP_NEAR_MIN, vr + SNAP_NEAR_PAD);
   return { x: p.x, y: p.y, r, r2: r * r };
 },
