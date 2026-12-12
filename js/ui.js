@@ -257,20 +257,11 @@ const UI = {
              点开的是贴右上角的青色公会浮层（见 js/ui/guild-ui.js）。 -->
         <button id="guildBtn" class="dockbtn" aria-label="Guild">
           <svg class="guildbtn-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <!-- 照官方那颗按钮：圆角方形底板（不是直角小圆角）+ 白色「车」。
-                 车的形状也是官方的比例：三个平顶城垛、肩部外扩、塔身、底部外张的基座，
-                 全部直角几何（官方就是硬边），只有底板是圆角。 -->
-            <rect x="2" y="2" width="60" height="60" rx="13" fill="#22c3d0"/>
-            <rect x="2.5" y="2.5" width="59" height="59" rx="12.6" fill="none" stroke="#17a3ae" stroke-width="1.6"/>
-            <g fill="#ffffff">
-              <rect x="17" y="13" width="8" height="10"/>
-              <rect x="28" y="13" width="8" height="10"/>
-              <rect x="39" y="13" width="8" height="10"/>
-              <rect x="15" y="20" width="34" height="7"/>
-              <rect x="20.5" y="26" width="23" height="13"/>
-              <rect x="16.5" y="38" width="31" height="6"/>
-              <rect x="14" y="43" width="36" height="8"/>
-            </g></svg>
+            <!-- 官方那颗公会按钮：圆角方形青底 + 白色象棋「车」。
+                 车的轮廓照官方：三个平顶城垛（凹槽窄、深度约城垛一半）、一道额带（肩部比塔身宽）、
+                 塔身收窄、底部一整块外张的基座。纯色，无渐变。 -->
+            <rect x="1" y="1" width="62" height="62" rx="14" fill="#25c2cf"/>
+            <path fill="#ffffff" d="M16 11 25 11 25 20 28 20 28 11 36 11 36 20 39 20 39 11 48 11 48 26 45 26 45 39 50 39 50 53 14 53 14 39 19 39 19 26 16 26Z"/></svg>
         </button>
         <button id="dexBtn" class="dockbtn">
           <img src="assets/ui/btn-bee.svg?v=2" alt="">
