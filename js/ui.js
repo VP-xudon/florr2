@@ -257,18 +257,19 @@ const UI = {
              点开的是贴右上角的青色公会浮层（见 js/ui/guild-ui.js）。 -->
         <button id="guildBtn" class="dockbtn" aria-label="Guild">
           <svg class="guildbtn-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <!-- 底板与设置按钮同一套几何：外层深色圆角矩形 + 内层亮色，只是主色换成公会青 -->
-            <path fill="#198f98" fill-rule="evenodd" d="M7 3 H57 A4 4 0 0 1 61 7 V57 A4 4 0 0 1 57 61 H7 A4 4 0 0 1 3 57 V7 A4 4 0 0 1 7 3 Z"/>
-            <path fill="#1fb8c4" fill-rule="evenodd" d="M9 7 H55 A2 2 0 0 1 57 9 V55 A2 2 0 0 1 55 57 H9 A2 2 0 0 1 7 55 V9 A2 2 0 0 1 9 7 Z"/>
-            <!-- 车（rook）图标用【全圆角】：三个带圆顶的城垛 + 颈部 + 塔身 + 底座，
-                 全部同色叠加成一体，没有直角尖角（用户口径：原来那版太有棱角） -->
-            <g fill="#fefefe">
-              <rect x="16.5" y="13" width="9.5" height="15" rx="3.6"/>
-              <rect x="27.2" y="13" width="9.5" height="15" rx="3.6"/>
-              <rect x="38" y="13" width="9.5" height="15" rx="3.6"/>
-              <rect x="19" y="22.5" width="26" height="11" rx="3.4"/>
-              <rect x="22" y="29.5" width="20" height="15" rx="3.8"/>
-              <rect x="15.5" y="41.5" width="33" height="10.5" rx="4.6"/>
+            <!-- 照官方那颗按钮：圆角方形底板（不是直角小圆角）+ 白色「车」。
+                 车的形状也是官方的比例：三个平顶城垛、肩部外扩、塔身、底部外张的基座，
+                 全部直角几何（官方就是硬边），只有底板是圆角。 -->
+            <rect x="2" y="2" width="60" height="60" rx="13" fill="#22c3d0"/>
+            <rect x="2.5" y="2.5" width="59" height="59" rx="12.6" fill="none" stroke="#17a3ae" stroke-width="1.6"/>
+            <g fill="#ffffff">
+              <rect x="17" y="13" width="8" height="10"/>
+              <rect x="28" y="13" width="8" height="10"/>
+              <rect x="39" y="13" width="8" height="10"/>
+              <rect x="15" y="20" width="34" height="7"/>
+              <rect x="20.5" y="26" width="23" height="13"/>
+              <rect x="16.5" y="38" width="31" height="6"/>
+              <rect x="14" y="43" width="36" height="8"/>
             </g></svg>
         </button>
         <button id="dexBtn" class="dockbtn">
