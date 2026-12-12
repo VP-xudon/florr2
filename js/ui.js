@@ -1269,15 +1269,19 @@ const UI = {
         btn.dataset.bound = '1';
         btn.addEventListener('click', () => {
           btn.disabled = true;
-          try { location.href = url(); } catch (e) { btn.disabled = false; }
+          // url() 现在返回 Promise（内部 POST 换授权地址再跳转）。
+          // 失败要把按钮放回去，否则用户看到的是一个永远点不动的按钮。
+          Promise.resolve()
+            .then(() => url())
+            .catch(() => { btn.disabled = false; });
         });
       }
     };
-    wire('#connectGh', me && me.ghEnabled, gh, () => Account.bindUrl('github'),
+    wire('#connectGh', me && me.ghEnabled, gh, () => Account.startBind('github'),
       'UI/Connect/Gh', 'UI/Connect/Gh/Add');
-    wire('#connectMs', me && me.msEnabled, ms, () => Account.bindUrl('microsoft'),
+    wire('#connectMs', me && me.msEnabled, ms, () => Account.startBind('microsoft'),
       'UI/Connect/Ms', 'UI/Connect/Ms/Add');
-    wire('#connectCp', me && me.cpEnabled, cp, () => Account.bindUrl('cpoauth'),
+    wire('#connectCp', me && me.cpEnabled, cp, () => Account.startBind('cpoauth'),
       'UI/Connect/Cp', 'UI/Connect/Cp/Add');
     // 洛谷不跳转授权页：点它弹自己的窗口（云剪贴板取证，见 js/ui/luogu-ui.js）
     {

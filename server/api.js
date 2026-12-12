@@ -16,6 +16,12 @@ const { ADMIN_ID, nameSkeleton } = require('./db');
 // 洛谷登录：10 位代码用 CSPRNG 生成；取剪贴板/判定代码的纯函数在 server/luogu.js
 const crypto = require('node:crypto');
 const { parsePasteId, hasCode } = require('./luogu');
+// 只用到 readState：解 state 拿一次性事务号（state 里已经不含设备 key，见 oauth.js）
+const { readState } = require('./oauth');
+
+// OAuth 授权事务的有效期：10 分钟（用户从点按钮到第三方授权完成，正常远小于这个）。
+// 与 oauth.js 里 state 自带的 10 分钟 TTL 一致 —— 两边任意一个先过期都算失效。
+const OAUTH_TX_TTL_MS = 10 * 60 * 1000;
 
 const RATE = {
   windowMs: 5 * 60 * 1000,      // 统计窗口
@@ -104,8 +110,8 @@ function readJson(req) {
 }
 
 // 整页跳转（OAuth 用）
-function redirect(res, to) {
-  res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' });
+function redirect(res, to, extraHeaders) {
+  res.writeHead(302, Object.assign({ Location: to, 'Cache-Control': 'no-store' }, extraHeaders || {}));
   res.end();
 }
 
@@ -170,6 +176,38 @@ function keyCookie(res, key, req) {
   return { 'Set-Cookie': v };
 }
 
+// ---- OAuth 授权事务的浏览器绑定 Cookie ----
+// 这是 A2 修复的核心：state 里只放一次性事务号，而"这个事务属于哪个浏览器"
+// 靠这枚 HttpOnly Cookie 证明。攻击者把自己的授权 URL 发给受害者时，
+// 受害者的浏览器里【没有】这枚 cookie，回调会被拒 —— 身份不会被绑到攻击者的 key 上。
+const TX_COOKIE = 'florr_oauth_tx';
+
+function isHttpsReq(req) {
+  return !!(req && (req.socket && req.socket.encrypted
+    || String(req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https'));
+}
+
+// HttpOnly：脚本读不到（XSS 也偷不走）；SameSite=Lax：跨站 POST 不带，但顶层跳转带上 ——
+// OAuth 回调是 302 顶层跳转，Lax 正好放行。Path=/ 让三个 provider 共用。
+function txCookie(tx, req, clear) {
+  const https = isHttpsReq(req);
+  const v = TX_COOKIE + '=' + (clear ? '' : encodeURIComponent(tx))
+    + '; Path=/; Max-Age=' + (clear ? 0 : 600) + '; SameSite=Lax; HttpOnly'
+    + (https ? '; Secure' : '');
+  return { 'Set-Cookie': v };
+}
+
+function readCookie(req, name) {
+  const raw = String((req && req.headers && req.headers.cookie) || '');
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() !== name) continue;
+    try { return decodeURIComponent(part.slice(i + 1).trim()); } catch (e) { return ''; }
+  }
+  return '';
+}
+
 // 第三方登录 provider 登记表 —— 【加一个平台 = 只在这里加一行】。
 // 三个平台（微软 / GitHub / CP）的对外接口完全一致（enabled / startUrl / exchange），
 // 所以 start / mock / callback 三条路由、落库、踢人、跳回首页全都是同一段代码。
@@ -225,6 +263,10 @@ class AccountApi {
   //             必传：等级和经验是强关联的，写库前必须用它把两者拉成一致。
   constructor(hooks) {
     this.store = hooks.store;
+    // 【OAuth 一次性授权事务】：tx -> { key, provider, verifier, exp, used }。
+    // state 里只放 tx；设备 key 与 PKCE verifier 留在这里，外加 HttpOnly Cookie 绑定浏览器。
+    // 只放内存：进程重启后正在进行的登录失效（与 oauth.js 的 HMAC secret 同一策略）。
+    this._oauthTx = new Map();
     this.isOnline = hooks.isOnline || (() => false);
     this.kick = hooks.kick || (() => {});
     // 断开某个 IP 上的全部连接（IP 封禁要立刻生效，不能等对方自己掉线）
@@ -320,6 +362,17 @@ class AccountApi {
     // 两个 provider 共用 _oauth，靠路径里的 provider 名区分；GitHub 的回调路径
     // 必须与 GitHub 后台登记的 Authorization callback URL 完全一致，所以是
     // /api/auth/callback/github（不是 /api/gh/callback）。
+    // 【发起授权必须 POST】：key 是长期设备凭证，放 URL 里会进访问日志、Referer、
+    // 反代日志和浏览器历史。以前 /start?key=... 就是这样泄露的（见 A2）。
+    // 客户端改成先 POST 拿 { url }，再整页跳过去；回调与 mock 页仍是 GET 跳转。
+    if (/^\/api\/(ms|gh|cp)\/start$/.test(p)) {
+      if (req.method !== 'POST') { send(res, 405, { ok: false, error: 'method' }); return true; }
+      const ctype0 = String(req.headers['content-type'] || '').toLowerCase();
+      if (ctype0.indexOf('application/json') !== 0) { send(res, 415, { ok: false, error: 'bad_type' }); return true; }
+      const body0 = await readJson(req);
+      const prov0 = (p.indexOf('/api/gh/') === 0) ? 'github' : (p.indexOf('/api/cp/') === 0 ? 'cpoauth' : 'microsoft');
+      return this._oauth(req, res, p, url, prov0, body0);
+    }
     if (p.indexOf('/api/ms/') === 0) return this._oauth(req, res, p, url, 'microsoft');
     if (p.indexOf('/api/gh/') === 0) return this._oauth(req, res, p, url, 'github');
     if (p.indexOf('/api/cp/') === 0) return this._oauth(req, res, p, url, 'cpoauth');
@@ -664,7 +717,7 @@ class AccountApi {
   // 【一个账户可以绑多个平台】：同一个账户再绑第二个平台时，cur 命中、linked 为空，
   // 于是 bindSubject 直接往同一个 account_id 上再插一行 —— 存档不会分裂。
   // 平台差异（路径 / 回调 / 参数名）全部来自 OAUTH_PROVIDERS 那张表，这里不写死任何一家。
-  async _oauth(req, res, p, url, provider) {
+  async _oauth(req, res, p, url, provider, body) {
     const def = OAUTH_PROVIDERS[provider];
     const oa = def ? this[def.inst] : null;
     const q = new URL('http://x' + (url || '')).searchParams;
@@ -674,9 +727,24 @@ class AccountApi {
     if (this._tooMany(ip)) return jsonOrText(res, 429, { ok: false, error: 'rate_limited' });
     try {
       if (p === def.path + '/start') {
-        const key = q.get('key');
+        // key 只从 POST body 读（见 handle 里的注释）；URL 参数一律不认，
+        // 免得"兼容旧写法"把泄露路径又留回来。
+        const key = String((body && body.key) || '');
         if (!key || !KEY_RE.test(key)) return jsonOrText(res, 400, { ok: false, error: 'bad_key' });
-        redirect(res, oa.startUrl(key, this.publicBase(req, provider)));
+        // 【一次性授权事务】：state 里只放这个随机号，key 与 PKCE verifier 留在服务端。
+        // 以前 key 直接进 state（base64 可解码），配合"把授权 URL 发给别人"就能
+        // 把受害者的第三方身份绑到攻击者的 key 上（见 A2）。
+        const tx = crypto.randomBytes(32).toString('base64url');
+        const started = oa.startUrl(tx, this.publicBase(req, provider));
+        this._oauthTx.set(tx, {
+          key, provider,
+          verifier: (started && started.verifier) || '',
+          exp: Date.now() + OAUTH_TX_TTL_MS,
+        });
+        this._oauthTxSweep();
+        // 返回 JSON + 事务 cookie：客户端拿到 url 后自己 location.href 跳过去。
+        // 这样 key 既不在 URL 里，也不出现在 302 的 Location 里。
+        send(res, 200, { ok: true, url: started.url }, txCookie(tx, req));
         return true;
       }
       if (p === def.path + '/mock') {
@@ -692,15 +760,46 @@ class AccountApi {
           : String(q.get('code') || '');
         // 用户拒绝授权时会带 ?error=access_denied，此时没有 code
         if (!oa.dev && q.get('error')) throw new Error('denied ' + q.get('error'));
-        const info = await oa.exchange(code, state, this.publicBase(req, provider));
+        // 先解出 tx 才能拿到 verifier（它已经不在 state 里了）
+        const peek = readState(oa.secret, state);
+        const rec = peek ? this._oauthTx.get(peek.tx) : null;
+        // 【事务校验】：必须存在、未过期、未使用、provider 对得上。
+        // 任何一条不满足都不再往下走 —— 尤其是"已使用"这条，它挡住了重放。
+        if (!rec) throw new Error('tx_unknown');
+        if (rec.used) throw new Error('tx_used');
+        if (rec.exp < Date.now()) { this._oauthTx.delete(peek.tx); throw new Error('tx_expired'); }
+        if (rec.provider !== provider) throw new Error('tx_provider');
+        // 【浏览器绑定】：发起授权的浏览器会带上这枚 HttpOnly Cookie。
+        // 受害者被诱导打开攻击者的授权 URL 时，浏览器里没有它 -> 这里直接拒。
+        if (readCookie(req, TX_COOKIE) !== peek.tx) throw new Error('tx_browser');
+        rec.used = true;                                  // 一次性：先占位再兑换，防并发重放
+        const info = await oa.exchange(code, state, this.publicBase(req, provider), rec.verifier);
+        if (!info || info.tx !== peek.tx) throw new Error('tx_mismatch');
+        this._oauthTx.delete(peek.tx);
         const ua = String(req.headers['user-agent'] || '').slice(0, 200);
-        this._finishOauth(info, ua, res, provider);
+        this._finishOauth({ key: rec.key, subject: info.subject, email: info.email, name: info.name },
+          ua, res, provider, txCookie('', req, true));
         return true;
       }
       return jsonOrText(res, 404, { ok: false, error: 'no_route' });
     } catch (e) {
       this.log('[oauth] ' + provider + ' 失败：' + (e && e.message || e));
       return jsonOrText(res, 400, { ok: false, error: 'oauth_failed', detail: String(e && e.message || e).slice(0, 120) });
+    }
+  }
+
+  // 事务表清理：过期条目没人来取就永远留着（内存泄漏 + 潜在的旧事务可用）。
+  // 每次 /start 顺手扫一遍，O(n) 但 n 极小（正常并发登录数），不值得上定时器。
+  _oauthTxSweep() {
+    const now = Date.now();
+    for (const [tx, rec] of this._oauthTx) {
+      if (!rec || rec.exp < now) this._oauthTx.delete(tx);
+    }
+    // 上限保护：被刷 /start 时最多留 2000 条，超了丢最早的（Map 保持插入顺序）
+    while (this._oauthTx.size > 2000) {
+      const first = this._oauthTx.keys().next();
+      if (first.done) break;
+      this._oauthTx.delete(first.value);
     }
   }
 
@@ -780,11 +879,12 @@ class AccountApi {
   }
 
   // OAuth 回调专用：落库完把页面跳回首页（页面重新 /api/auth 就会看到新身份）。
-  _finishOauth(info, ua, res, provider) {
+  _finishOauth(info, ua, res, provider, extraHeaders) {
     const def = OAUTH_PROVIDERS[provider] || LUOGU_DEF;
     const r = this._applyIdentity(info, ua, provider);
-    if (r && r.merge) { redirect(res, '/?' + def.qs + '=merge'); return; }
-    redirect(res, '/?' + def.qs + '=' + ((r && r.mode) || 'bind'));
+    // extraHeaders 用来顺手清掉事务 cookie（回调成功即失效，避免留在浏览器里被复用）
+    if (r && r.merge) { redirect(res, '/?' + def.qs + '=merge', extraHeaders); return; }
+    redirect(res, '/?' + def.qs + '=' + ((r && r.mode) || 'bind'), extraHeaders);
   }
 
   // ---- 管理员判定（唯一入口）----

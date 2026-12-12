@@ -93,9 +93,17 @@ async function verifyJwt(idToken, opts) {
   return payload;
 }
 
-// state = base64url(JSON{key, n, t}) + '.' + HMAC(secret)
-function signState(secret, key) {
-  const body = b64u(JSON.stringify({ key, n: crypto.randomBytes(8).toString('hex'), t: Date.now() }));
+// state = base64url(JSON{tx, n, t}) + '.' + HMAC(secret)
+//
+// 【为什么 state 里不再放设备 key】以前 state 直接携带浏览器设备 key，
+// 而它只是 base64（不是加密）—— 拿到授权 URL 的人就能解出 key。
+// 更严重的是【跨浏览器劫持】：攻击者用自己的 key 发起授权，把 URL 发给受害者，
+// 受害者用自己的微软/GitHub 账号登录后，回调会把【受害者的第三方身份绑到攻击者的 key】上，
+// 攻击者随后用自己的 key 就能登进受害者的账户（见 docs/SECURITY_REMEDIATION_PLAN 的 A2）。
+// 现在 state 里只有一个不可猜测的一次性事务号 tx，真正的 key 与 PKCE verifier
+// 存在服务端事务表里（见 AccountApi 的 _oauthTx），并且用 HttpOnly Cookie 绑定发起浏览器。
+function signState(secret, tx) {
+  const body = b64u(JSON.stringify({ tx, n: crypto.randomBytes(8).toString('hex'), t: Date.now() }));
   const sig = b64u(crypto.createHmac('sha256', secret).update(body).digest());
   return body + '.' + sig;
 }
@@ -108,7 +116,7 @@ function readState(secret, state, ttlMs) {
   if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
   let p;
   try { p = JSON.parse(fromB64u(body).toString('utf8')); } catch (e) { return null; }
-  if (!p || typeof p.key !== 'string') return null;
+  if (!p || typeof p.tx !== 'string' || !p.tx) return null;
   if (!Number.isFinite(p.t) || Date.now() - p.t > (ttlMs || 10 * 60 * 1000)) return null;
   return p;
 }
@@ -139,12 +147,14 @@ class MicrosoftOAuth {
   // 回调地址：优先用显式配置的 --public-url，否则用本次请求的 Host（反代后面也能对上）
   redirectUri(base) { return normBaseUrl(base || this.baseUrl) + '/api/ms/callback'; }
 
-  // 生成跳转地址（dev 模式下走本站的 mock 授权页）
-  startUrl(key, base) {
+  // 生成跳转地址（dev 模式下走本站的 mock 授权页）。
+  // 返回 { url, verifier }：verifier 由调用方（AccountApi 的事务表）保存，
+  // 不再塞进 state —— state 里只留不可猜测的 tx。
+  startUrl(tx, base) {
     const pk = newPkce();
-    const state = signState(this.secret, key) + '~' + pk.verifier;
+    const state = signState(this.secret, tx);
     if (this.dev) {
-      return '/api/ms/mock?state=' + encodeURIComponent(state);
+      return { url: '/api/ms/mock?state=' + encodeURIComponent(state), verifier: pk.verifier };
     }
     const q = new URLSearchParams({
       client_id: this.clientId,
@@ -157,22 +167,18 @@ class MicrosoftOAuth {
       code_challenge_method: 'S256',
       prompt: 'select_account',
     });
-    return AUTH_HOST + '/' + this.tenant + '/oauth2/v2.0/authorize?' + q.toString();
+    return { url: AUTH_HOST + '/' + this.tenant + '/oauth2/v2.0/authorize?' + q.toString(), verifier: pk.verifier };
   }
 
-  // 用 code 换身份。返回 { subject, email, name }。
-  async exchange(code, state, base) {
-    const s = String(state || '');
-    const cut = s.lastIndexOf('~');
-    const signed = cut > 0 ? s.slice(0, cut) : s;
-    const verifier = cut > 0 ? s.slice(cut + 1) : '';
-    const st = readState(this.secret, signed);
+  // 用 code 换身份。返回 { tx, subject, email, name }（tx 由调用方拿去查事务表拿 key）。
+  async exchange(code, state, base, verifier) {
+    const st = readState(this.secret, state);
     if (!st) throw new Error('bad state');
     if (this.dev) {
       // mock 分支：code 本身就是 "email=<邮箱>"，不联外网
       const email = decodeURIComponent(String(code || '').replace(/^email=/, ''));
       if (!email || !/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error('bad mock email');
-      return { key: st.key, subject: 'dev:' + email.toLowerCase(), email, name: email.split('@')[0] };
+      return { tx: st.tx, subject: 'dev:' + email.toLowerCase(), email, name: email.split('@')[0] };
     }
     const body = new URLSearchParams({
       client_id: this.clientId,
@@ -195,7 +201,7 @@ class MicrosoftOAuth {
     if (!tok.id_token) throw new Error('no id_token');
     const p = await verifyJwt(tok.id_token, { clientId: this.clientId, tenant: this.tenant });
     return {
-      key: st.key,
+      tx: st.tx,
       subject: String(p.oid || p.sub),
       email: String(p.email || p.preferred_username || ''),
       name: String(p.name || ''),
@@ -237,9 +243,9 @@ class GitHubOAuth {
 
   redirectUri(base) { return normBaseUrl(base || this.baseUrl) + GH_REDIRECT_PATH; }
 
-  startUrl(key, base) {
-    const state = signState(this.secret, key);
-    if (this.dev) return '/api/gh/mock?state=' + encodeURIComponent(state);
+  startUrl(tx, base) {
+    const state = signState(this.secret, tx);
+    if (this.dev) return { url: '/api/gh/mock?state=' + encodeURIComponent(state), verifier: '' };
     const q = new URLSearchParams({
       client_id: this.clientId,
       redirect_uri: this.redirectUri(base),
@@ -247,18 +253,18 @@ class GitHubOAuth {
       state,
       allow_signup: 'true',
     });
-    return GH_AUTH + '?' + q.toString();
+    return { url: GH_AUTH + '?' + q.toString(), verifier: '' };
   }
 
-  // 用 code 换身份。返回 { key, subject, email, name }。
-  async exchange(code, state, base) {
+  // 用 code 换身份。返回 { tx, subject, email, name }。
+  async exchange(code, state, base, verifier) {
     const st = readState(this.secret, state);
     if (!st) throw new Error('bad state');
     if (this.dev) {
       // mock 分支：code 本身就是 "login=<用户名>"，不联外网（离线跑通整条链路）
       const login = decodeURIComponent(String(code || '').replace(/^login=/, '')).trim();
       if (!login || !/^[A-Za-z0-9_-]{1,39}$/.test(login)) throw new Error('bad mock login');
-      return { key: st.key, subject: 'github:dev:' + login.toLowerCase(), email: '', name: login };
+      return { tx: st.tx, subject: 'github:dev:' + login.toLowerCase(), email: '', name: login };
     }
     const body = new URLSearchParams({
       client_id: this.clientId,
@@ -291,7 +297,7 @@ class GitHubOAuth {
     const id = (u && u.id != null) ? String(u.id) : '';
     if (!id) throw new Error('no user id');
     return {
-      key: st.key,
+      tx: st.tx,
       // 前缀区分 provider：同一个数字 id 在微软和 GitHub 上是两个人
       subject: 'github:' + id,
       email: String(u.email || ''),
@@ -353,10 +359,10 @@ class CpOAuth {
 
   redirectUri(base) { return normBaseUrl(base || this.baseUrl) + CP_REDIRECT_PATH; }
 
-  startUrl(key, base) {
+  startUrl(tx, base) {
     const pk = newPkce();
-    const state = signState(this.secret, key) + '~' + pk.verifier;
-    if (this.dev) return '/api/cp/mock?state=' + encodeURIComponent(state);
+    const state = signState(this.secret, tx);
+    if (this.dev) return { url: '/api/cp/mock?state=' + encodeURIComponent(state), verifier: pk.verifier };
     const q = new URLSearchParams({
       client_id: this.clientId,
       response_type: 'code',
@@ -366,22 +372,18 @@ class CpOAuth {
       code_challenge: pk.challenge,
       code_challenge_method: 'S256',
     });
-    return CP_AUTH + '?' + q.toString();
+    return { url: CP_AUTH + '?' + q.toString(), verifier: pk.verifier };
   }
 
-  // 用 code 换身份。返回 { key, subject, email, name }。
-  async exchange(code, state, base) {
-    const s = String(state || '');
-    const cut = s.lastIndexOf('~');
-    const signed = cut > 0 ? s.slice(0, cut) : s;
-    const verifier = cut > 0 ? s.slice(cut + 1) : '';
-    const st = readState(this.secret, signed);
+  // 用 code 换身份。返回 { tx, subject, email, name }。
+  async exchange(code, state, base, verifier) {
+    const st = readState(this.secret, state);
     if (!st) throw new Error('bad state');
     if (this.dev) {
       // mock 分支：code 本身就是 "account=<账号>"，不联外网（离线跑通整条链路）
       const acc = decodeURIComponent(String(code || '').replace(/^account=/, '')).trim();
       if (!acc || !/^[A-Za-z0-9_-]{1,40}$/.test(acc)) throw new Error('bad mock account');
-      return { key: st.key, subject: 'cp:dev:' + acc.toLowerCase(), email: acc + '@example.com', name: acc };
+      return { tx: st.tx, subject: 'cp:dev:' + acc.toLowerCase(), email: acc + '@example.com', name: acc };
     }
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -414,7 +416,7 @@ class CpOAuth {
     const sub = (u && (u.sub || u.id || u.account_id)) ? String(u.sub || u.id || u.account_id) : '';
     if (!sub) throw new Error('no account id');
     return {
-      key: st.key,
+      tx: st.tx,
       subject: 'cp:' + sub,
       email: String(u.email || ''),
       // 名字兜底顺序按 discovery 里 claims_supported 的顺序排：
