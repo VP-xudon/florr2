@@ -213,6 +213,22 @@ function sanitizeState(raw) {
     if (out.length) dex[id] = out;
   }  const pc = sanitizeCard(s.pendingCraft);
   const pr = sanitizeCard(s.pendingResult);
+  // 天赋：{ key: level }。key 必须在天赋表里（白名单，不能是任意字符串 ——
+  // 否则库里能塞进几万个假键，每次进服都要遍历一遍）；level 钳到该天赋的层数。
+  // 【注意】server/db.js 不 require 前端的 talents-data.js（它是浏览器脚本），
+  // 所以这里只做"形状"校验（合法标识符 + 正整数 + 数量上限），
+  // 语义校验（这个 key 真不真实、层数对不对）在 applyAccount 里按天赋表再做一次。
+  const talents = {};
+  if (s.talents && typeof s.talents === 'object') {
+    let tn = 0;
+    for (const k of Object.keys(s.talents)) {
+      if (tn++ >= 64) break;                      // 天赋总数就 20 出头，64 是宽松上限
+      if (typeof k !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(k)) continue;
+      const v = Math.floor(Number(s.talents[k]));
+      if (!Number.isFinite(v) || v <= 0) continue;
+      talents[k] = Math.min(v, 99);
+    }
+  }
   return {
     inventory: inv,
     dex,
@@ -222,6 +238,7 @@ function sanitizeState(raw) {
     backpack: sanitizeCardArray(s.backpack, STATE_LIMITS.backpack),
     pendingCraft: pc ? { key: pc.key + '|' + pc.rarity, n: Math.max(1, Math.min(1e6, Math.floor(Number(s.pendingCraft.n) || 1))) } : null,
     pendingResult: pr ? { key: pr.key + '|' + pr.rarity, count: Math.max(1, Math.min(1e6, Math.floor(Number(s.pendingResult.count) || 1))) } : null,
+    talents,
   };
 }
 

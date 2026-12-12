@@ -231,10 +231,14 @@ const UI = {
     root.innerHTML = `
       <div id="hud"></div>
 
-      <!-- 左下角图标列：背包 + 合成（合成在背包下方；列从底部向上堆叠，背包因此整体上移一格） -->
+      <!-- 左下角图标列：背包 / 天赋 / 合成（自上而下；列从底部向上堆叠，
+           所以背包始终在最上面一格，天赋插在两者中间） -->
       <div id="dockBtns">
         <button id="bagBtn" class="dockbtn">
           <img src="assets/ui/btn-bag.svg?v=2" alt="">
+        </button>
+        <button id="talentsBtn" class="dockbtn">
+          <img src="assets/ui/btn-spiral.svg?v=3" alt="">
         </button>
         <button id="craftBtn" class="dockbtn">
           <img src="assets/ui/btn-party.svg?v=2" alt="">
@@ -405,7 +409,7 @@ const UI = {
 
     const $ = (id) => root.querySelector('#' + id);
     this.refs = {
-      bagBtn: $('bagBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'), quitBtn: $('quitBtn'),
+      bagBtn: $('bagBtn'), talentsBtn: $('talentsBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'), quitBtn: $('quitBtn'),
       topBtns: $('topBtns'),
       guildBtn: $('guildBtn'),
       craftBtn: $('craftBtn'),
@@ -430,6 +434,13 @@ const UI = {
     this._initChatKeys();
 
     this.refs.bagBtn.addEventListener('click', () => { if (this.onBagToggle) this.onBagToggle(); });
+    // 天赋：窗口自己管开关（TalentsUI 内部有 open_ 状态），不走 UI 的窗口互斥表 ——
+    // 它是整屏大图，和背包/合成不是同一类窗口，同时开着也不打架。
+    if (this.refs.talentsBtn) {
+      this.refs.talentsBtn.addEventListener('click', () => {
+        if (typeof TalentsUI !== 'undefined' && TalentsUI.toggle) TalentsUI.toggle();
+      });
+    }
     this.refs.craftBtn.addEventListener('click', () => { if (this.onCraftToggle) this.onCraftToggle(); });
     this.refs.craftGo.addEventListener('click', () => this._craftStart());
     this.refs.dexBtn.addEventListener('click', () => { if (this.onDexToggle) this.onDexToggle(); });
@@ -452,11 +463,12 @@ const UI = {
     }
     // 硬窗口风格：左下角按钮不接收键盘焦点，避免按空格（reach）误触发其默认 click /
     // 回车等，导致非主动的焦点交互（如空格开关 Mob Gallery）。鼠标点击不受影响。
-    [this.refs.bagBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn,
+    [this.refs.bagBtn, this.refs.talentsBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn,
       this.refs.guildBtn]
       .forEach(b => { if (b) b.tabIndex = -1; });
     // 按钮悬浮提示：使用与卡牌同款式的 canvas 悬浮框，不用原生 title
     this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title'));
+    this._bindSimpleTip(this.refs.talentsBtn, () => I18N.t('UI/Talents/Title'));
     this._bindSimpleTip(this.refs.craftBtn, () => I18N.t('UI/Craft/Title'));
     this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title'));
     if (this.refs.guildBtn) this._bindSimpleTip(this.refs.guildBtn, () => I18N.t('UI/Guild/Btn'));

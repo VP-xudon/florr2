@@ -410,6 +410,8 @@ class Game {
     if (typeof DebugScreen !== 'undefined') DebugScreen.init(this);
     // 屏幕顶部 Boss 血条（Super 生物，视野内或外扩 150% 内才显示）
     if (typeof BossBar !== 'undefined') BossBar.init(this);
+    // 天赋窗口：整屏可拖动大图，数据/账目都走服务端（req 'talents'）
+    if (typeof TalentsUI !== 'undefined') TalentsUI.init(this);
 
     // 花瓣特效（如玫瑰回血）的文字输出口：统一走 spawnText，样式与攻击飘字一致
     PetalFX.textSink = (x, y, text, color) => this.spawnText(x, y, text, color);

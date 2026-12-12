@@ -1871,3 +1871,129 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #topBtns.mode-game #guildBtn { transition-delay: .04s; }
 #topBtns.mode-game #dexBtn { transition-delay: .09s; }
 #topBtns.mode-menu #accBtn { transition-delay: .06s; }
+/* ================= 天赋窗口（js/ui/talents-ui.js） =================
+   形态：整屏遮罩 + 一张可拖动的大平面图。
+   配色跟账户窗口同一套红（#B24949 主体 / #8F3A3A 描边），因为天赋按钮用的就是那个色。
+   硬规则：全部纯色，不用任何渐变。 */
+.talents-win { position: fixed; inset: 0; z-index: 200; }
+.talents-win.hidden { display: none; }
+.talents-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .58); }
+.talents-shell {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(1180px, 92vw); height: min(760px, 86vh);
+  background: #B24949; border: 5px solid #8F3A3A; border-radius: 16px;
+  overflow: hidden; box-sizing: border-box;
+}
+/* 视口：只负责裁剪与手势，里面的 .talents-plane 才是"那张图" */
+.talents-viewport {
+  position: absolute; inset: 0; overflow: hidden; cursor: grab;
+  touch-action: none;          /* 手机上拖动不要触发页面滚动 */
+}
+.talents-viewport.dragging { cursor: grabbing; }
+.talents-plane { position: absolute; left: 0; top: 0; will-change: transform; }
+.talents-links { position: absolute; left: 0; top: 0; pointer-events: none; }
+.tal-link { stroke: rgba(0, 0, 0, .28); stroke-width: 3; }
+.tal-link.on { stroke: #fdfefd; stroke-width: 4; }
+
+/* 花心：天赋图的中心，纯装饰 */
+.talents-core {
+  position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px;
+  border-radius: 50%; background: #fdfefd; border: 5px solid #8F3A3A;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 40px; color: #B24949; user-select: none;
+}
+
+/* 天赋图标：圆形 + 描边 + 稀有度标志色（--tal-color 由 JS 按等级写进来） */
+.tal-node {
+  position: absolute; width: 66px; height: 66px; margin: -33px 0 0 -33px;
+  border-radius: 50%; border: 4px solid #2b2b33;
+  background: var(--tal-color, #cccccc);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; padding: 0; outline: none;
+  transition: transform .12s ease, filter .12s ease;
+}
+.tal-node:hover { transform: scale(1.12); z-index: 5; }
+/* 已买：满色（就是 --tal-color 原色） */
+.tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .85); }
+/* 买得起但没买：同色偏暗（压亮度 + 去饱和） */
+.tal-node.afford { filter: brightness(.62) saturate(.75); }
+/* 买不起 / 前置没满足：完全灰 */
+.tal-node.poor { filter: grayscale(1) brightness(.55); }
+.tal-node.maxed { border-color: #fdfefd; }
+.tal-glyph {
+  font-size: 28px; line-height: 1; color: #1a1a1a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .45);
+  user-select: none; pointer-events: none;
+}
+.tal-node.owned .tal-glyph { color: #111; }
+/* 等级角标：右下角 */
+.tal-lv {
+  position: absolute; right: -6px; bottom: -6px;
+  min-width: 26px; padding: 0 4px; height: 18px; box-sizing: border-box;
+  background: #2b2b33; color: #fdfefd; border-radius: 9px;
+  font: 700 11px/18px 'Ubuntu', sans-serif; text-align: center;
+  pointer-events: none;
+}
+.tal-node:not(.owned) .tal-lv { display: none; }
+/* 名字：图标下方，小字 */
+.tal-name {
+  position: absolute; left: 50%; top: 72px; transform: translateX(-50%);
+  white-space: nowrap; font: 700 12px 'Ubuntu', sans-serif; color: #fdfefd;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .6); pointer-events: none;
+}
+
+/* 右上角 TP 数字栏 */
+.talents-tp {
+  position: absolute; right: 14px; top: 12px; z-index: 3;
+  display: flex; align-items: baseline; gap: 4px;
+  padding: 6px 14px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 10px;
+  pointer-events: none;
+}
+.talents-tp b { font: 800 24px/1 'Ubuntu', sans-serif; color: #fdfefd; }
+.talents-tp span { font: 700 13px/1 'Ubuntu', sans-serif; color: #f3d9d9; }
+
+/* 右下角 reset */
+.talents-reset {
+  position: absolute; right: 14px; bottom: 12px; z-index: 3;
+  padding: 8px 20px; background: #d02a2a; color: #fdfefd;
+  border: 3px solid #8F3A3A; border-radius: 10px; cursor: pointer;
+  font: 800 14px 'Ubuntu', sans-serif; letter-spacing: .5px;
+}
+.talents-reset:hover { background: #e03535; }
+.talents-reset:active { transform: translateY(1px); }
+
+/* 右上关闭 */
+.talents-close {
+  position: absolute; right: 14px; top: 62px; z-index: 3;
+  width: 32px; height: 32px; padding: 0;
+  background: #8F3A3A; color: #fdfefd; border: 3px solid #fdfefd; border-radius: 8px;
+  cursor: pointer; font: 700 15px/1 'Ubuntu', sans-serif;
+}
+.talents-close:hover { background: #a24545; }
+
+/* 操作提示（错误/无 TP） */
+.talents-hint {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  padding: 7px 16px; background: #2b2b33; color: #fdfefd; border-radius: 9px;
+  font: 700 13px 'Ubuntu', sans-serif; opacity: 0; transition: opacity .2s ease;
+  pointer-events: none; z-index: 3;
+}
+.talents-hint.on { opacity: 1; }
+
+/* 悬浮说明 */
+.talents-tip {
+  position: fixed; z-index: 300; max-width: 300px;
+  background: #fdfefd; border: 3px solid #2b2b33; border-radius: 8px;
+  padding: 9px 11px; pointer-events: none; opacity: 0;
+  transition: opacity .12s ease;
+}
+.talents-tip.on { opacity: 1; }
+.tal-tip-name { font: 800 14px 'Ubuntu', sans-serif; color: #1a1a1a; margin-bottom: 2px; }
+.tal-tip-lv { font: 700 12px 'Ubuntu', sans-serif; color: #8F3A3A; margin-bottom: 5px; }
+.tal-tip-cur, .tal-tip-next { font: 12px/1.45 'Ubuntu', sans-serif; color: #333; margin-bottom: 4px; }
+.tal-tip-next { color: #555; }
+.tal-tip-cost { font: 800 12px 'Ubuntu', sans-serif; color: #1f6f1f; }
+.tal-tip-req { font: 12px 'Ubuntu', sans-serif; color: #1f6f1f; }
+.tal-tip-req.bad { color: #b02a2a; }
+.tal-tip-max { font: 700 12px 'Ubuntu', sans-serif; color: #8F3A3A; }
+.tal-tip-warn { margin-top: 5px; font: 12px 'Ubuntu', sans-serif; color: #b06a00; }

@@ -34,6 +34,9 @@ addSession(id, playerTemplate) {
     taken: Object.create(null),
     pendingCraft: null,
     pendingResult: null,
+    // 天赋：{ key: level }。空对象 = 一个都没买。
+    // 不在这里给默认等级，靠 applyAccount 从存档灌；没账户的匿名会话就一直是空的。
+    talents: Object.create(null),
     slotSig: '',
     // 槽位权威版本号：管理端改槽位 / 库被外部改写时由 _slotAuthEvent 递增，
     // 客户端把拿到的号原样回传（loadout 上行里的 slotEpoch），低于它的上行一律不采信 ——

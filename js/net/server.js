@@ -271,6 +271,25 @@ class LocalServer {
       }
       case 'pickup':
         return this.pickup(a.ids, sessId);
+      // 天赋：读摘要 / 买（可一次多级）/ 退一级 / 全重置。
+      // 全部走 TalentSystem（服务端权威），客户端只发"我想买到第几级"。
+      case 'talents': {
+        const op = String(a.op || 'info');
+        if (op === 'info') return this.talentsInfo(sessId);
+        if (op === 'buy') {
+          const r = this.talentsBuy(sessId, String(a.key || ''), a.level);
+          return Object.assign({}, r, this.talentsInfo(sessId));
+        }
+        if (op === 'refund') {
+          const r = this.talentsRefund(sessId, String(a.key || ''));
+          return Object.assign({}, r, this.talentsInfo(sessId));
+        }
+        if (op === 'reset') {
+          const r = this.talentsReset(sessId);
+          return Object.assign({}, r, this.talentsInfo(sessId));
+        }
+        return { error: 'bad op' };
+      }
       // 完整账户状态：客户端入服后拉一次，用来重建装备/物品栏/背包/合成槽。
       // 只读：写回永远走各自的权威入口（inv / loadout），客户端不能整份覆盖。
       case 'profile': {

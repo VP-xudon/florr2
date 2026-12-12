@@ -521,6 +521,8 @@ const WORLD_SCRIPTS = [
   'js/petal-effects.js',
   'js/mob-fx.js',
   'js/sim/mob-shape.js',
+  // 天赋数据表：Player.recompute 要读它（Talents.tier），必须排在 player.js 之前
+  'js/talents-data.js',
   'js/sim/player.js',
   'js/sim/mob.js',
   'js/net/protocol.js',
@@ -531,6 +533,9 @@ const WORLD_SCRIPTS = [
   'js/net/ant.js',
   'js/net/session.js',
   'js/net/account.js',
+  // 天赋系统（服务端权威）：给 LocalServer.prototype 挂 talentsBuy/Refund/Reset/Info，
+  // 必须排在 session.js 之后（要用 this.session()）、account.js 之后（同一批 mixin）
+  'js/net/talents.js',
   'js/net/snapshot.js',
   'js/net/world.js',
   'js/net/sys.js',

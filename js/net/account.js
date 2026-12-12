@@ -67,6 +67,20 @@ const AccountSystem = {
         ? { key: String(st.pendingCraft.key), n: Math.max(1, Math.floor(Number(st.pendingCraft.n) || 1)) } : null;
       sess.pendingResult = (st.pendingResult && st.pendingResult.key)
         ? { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) } : null;
+      // 天赋：{ key: level }。非法值在这里就截掉（库里的脏数据不该进运行时），
+      // 上限按天赋表自己的 tiers 长度，不写死数字。
+      sess.talents = {};
+      if (st.talents && typeof st.talents === 'object') {
+        for (const k of Object.keys(st.talents)) {
+          if (typeof Talents === 'undefined') break;
+          const t = Talents.byKey(k);
+          if (!t) continue;
+          const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(st.talents[k])) || 0));
+          if (v > 0) sess.talents[k] = v;
+        }
+      }
+      if (p) p.talents = sess.talents;
+      if (p && typeof p.recompute === 'function') p.recompute();   // 天赋影响血量/伤害，必须重算
     }
     if (p) {
       // 存档里的 level/xp 可能互相不自洽（管理端直接写库、老存档字段漂移），
@@ -117,6 +131,8 @@ const AccountSystem = {
         dex: this._dexWire(sess),
         pendingCraft: sess.pendingCraft || null,
         pendingResult: sess.pendingResult || null,
+        // 天赋只存"买到第几级"；TP 是派生值，不落库（见 js/net/talents.js 的注释）
+        talents: sess.talents || {},
       },
     };
   },

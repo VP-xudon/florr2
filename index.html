@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=159" />
+  <link rel="stylesheet" href="css/style.css?v=160" />
   <!-- 语言不再由 URL 决定：所有语言包都在下方【同步】加载，具体用哪个由
        用户设置（Cookie，见 util.js -> window.Settings）在 lang.js 里选定。
        语言包必须在 data.js 之前注册（RARITIES/花瓣名在加载时就要取到译文）。 -->
@@ -32,7 +32,7 @@
   <script src="js/lang.js?v=16"></script>
   <!-- 项目自建文案必须在 data.js 之前注册：花瓣/生物名称在 data.js 构建类型表时就会取译文，
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
-  <script src="js/i18n-extra.js?v=70"></script>
+  <script src="js/i18n-extra.js?v=71"></script>
   <script src="js/account.js?v=20"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=17"></script>
@@ -41,11 +41,12 @@
   <script src="js/sim/portals.js?v=2"></script>
   <script src="js/sim/scheduler.js?v=3"></script>
   <script src="js/data.js?v=145"></script>
+  <script src="js/talents-data.js?v=2"></script>
   <!-- 等级<->经验换算：依赖 data.js 的 LEVEL_XP / xpForLevel，必须在其后加载 -->
   <script src="js/sim/level.js?v=1"></script>
   <script src="assets/petal-metrics.js?v=5"></script>
   <script src="js/cards.js?v=107"></script>
-  <script src="js/ui.js?v=212"></script>
+  <script src="js/ui.js?v=213"></script>
   <script src="js/ui/craft-ui.js?v=1"></script>
   <script src="js/ui/dex-ui.js?v=13"></script>
   <script src="js/ui/status-ui.js?v=1"></script>
@@ -71,20 +72,21 @@
   <script src="js/sim/physics.js?v=20"></script>
   <script src="js/sim/crb.js?v=6"></script>
   <script src="js/sim/mob-shape.js?v=15"></script>
-  <script src="js/sim/player.js?v=107"></script>
+  <script src="js/sim/player.js?v=108"></script>
   <script src="js/sim/mob.js?v=98"></script>
   <script src="js/sim/drops.js?v=6"></script>
   <script src="js/render/fx.js?v=4"></script>
   <!-- 网络层：协议 / 权威服务端 / 客户端传输 三层分离 -->
   <script src="js/net/protocol.js?v=14"></script>
   <script src="js/net/interp.js?v=1"></script>
-  <script src="js/net/server.js?v=114"></script>
+  <script src="js/net/server.js?v=115"></script>
   <script src="js/net/inventory.js?v=6"></script>
   <script src="js/net/spawn.js?v=4"></script>
   <script src="js/net/combat.js?v=11"></script>
   <script src="js/net/ant.js?v=2"></script>
-  <script src="js/net/session.js?v=11"></script>
-  <script src="js/net/account.js?v=5"></script>
+  <script src="js/net/session.js?v=12"></script>
+  <script src="js/net/account.js?v=6"></script>
+  <script src="js/net/talents.js?v=2"></script>
   <script src="js/net/snapshot.js?v=11"></script>
   <script src="js/net/world.js?v=5"></script>
   <script src="js/net/sys.js?v=7"></script>
@@ -96,6 +98,7 @@
   <script src="js/chat.js?v=37"></script>
   <!-- 移动端触控：自缩放摇杆 + A(reach)/B(detect) -->
   <script src="js/ui/touch.js?v=6"></script>
+  <script src="js/ui/talents-ui.js?v=2"></script>
   <!-- F3 调试屏幕：取代原 /pending crash、/show-coord 指令 -->
   <script src="js/ui/debug-screen.js?v=9"></script>
   <script src="js/ui/name-screen.js?v=5"></script>
@@ -114,7 +117,7 @@
   <script src="js/ui/transition.js?v=15"></script>
   <!-- 封禁整屏提示（盖在一切之上，含 Loading 蒙版） -->
   <script src="js/ui/ban-screen.js?v=2"></script>
-  <script src="js/game.js?v=211"></script>
+  <script src="js/game.js?v=212"></script>
   <script src="js/game-net.js?v=5"></script>
   <script src="js/game-snap.js?v=11"></script>
   <script src="js/game-map.js?v=3"></script>

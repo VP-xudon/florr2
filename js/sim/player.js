@@ -158,6 +158,57 @@ class Player {
     // 花瓣吸引范围（px）：花瓣【到生物轮廓边缘】的距离 ≤ 这个值就被强吸引过去。
     // 默认 PETAL_PULL_BASE_RANGE，数据/能力可加成（PetalFX.bonus 的 pullRange）。
     this.pullRange = Math.max(0, PETAL_PULL_BASE_RANGE + pullBonus);
+
+    // ---------------- 天赋加成（唯一入口）----------------
+    // 天赋是"账户级永久加成"，和装备加成一样在 recompute 里【叠加到同一个字段】，
+    // 不另开第二套属性通道。数值口径见 js/talents-data.js 的 effect 字段。
+    //   · 倍率类（血量/伤害）与装备加成【相乘】：两者来源不同，都该生效；
+    //   · 加算类（距离/视野/转速）直接加到对应字段。
+    const tal = (this.talents && typeof Talents !== 'undefined') ? this.talents : null;
+    if (tal) {
+      const lvOf = (k) => (typeof tal[k] === 'number' ? tal[k] : 0);
+      const effOf = (k) => {
+        const l = lvOf(k);
+        if (l <= 0) return null;
+        const t = Talents.tier(k, l);
+        return (t && typeof t.effect === 'number') ? t.effect : null;
+      };
+      // 花朵基础血量倍率（Health）：作用在"最终 maxHp"上，由 _tickSoil 的平滑逻辑消费
+      const hpMul = effOf('health');
+      if (hpMul) this.talentHpMul = hpMul; else this.talentHpMul = 1;
+      // 花瓣血量倍率（Petal Health）：生成实体时乘到 maxHp 上
+      const phMul = effOf('petalHealth');
+      this.talentPetalHpMul = phMul || 1;
+      // 身体伤害倍率（Sharp Edges）
+      const bdMul = effOf('sharpEdges');
+      if (bdMul) this.bodyDmg = this.bodyDmg * bdMul;
+      // 攻击距离（Reach，px 加算）
+      const reachAdd = effOf('reach');
+      if (reachAdd) this.reachBonus = (this.reachBonus || 0) + reachAdd;
+      // 视野（Antennae，倍率加算到 sightBonus）
+      const sightAdd = effOf('antennae');
+      if (sightAdd) this.sightBonus = (this.sightBonus || 0) + sightAdd;
+      // 花瓣转速（Petal Rotation，rad/s 绝对值：天赋直接定死上限）
+      const rotAbs = effOf('petalRotation');
+      if (rotAbs) this.rotMax = Math.max(this.rotMax, rotAbs);
+      // 装填时间缩减（Reload，比例）：存成倍率，petalReloadOf 消费
+      const rl = effOf('reload');
+      this.talentReloadMul = rl ? Math.max(0.05, 1 - rl) : 1;
+      // 幸运（Luck）：目前只存值，具体花瓣的幸运结算另接
+      const luckV = effOf('luck');
+      if (luckV) this.luck = (this.luck || 0) + luckV;
+      // 花瓣拾取范围（Magnetism，px 加算）
+      const magAdd = effOf('magnetism');
+      if (magAdd) this.pullRange = (this.pullRange || 0) + magAdd;
+      // 额外主槽（Loadout）：由槽位数量入口消费（见 Game._resizeSlots / 服务端 slotsOf）
+      const slotAdd = effOf('loadout');
+      this.talentExtraSlots = slotAdd || 0;
+    } else {
+      this.talentHpMul = 1;
+      this.talentPetalHpMul = 1;
+      this.talentReloadMul = 1;
+      this.talentExtraSlots = 0;
+    }
   }
 
   // 受击结算：返回本次是否真正扣血（护甲已在调用方扣减），
