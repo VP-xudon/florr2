@@ -21,6 +21,25 @@ sysCombat(dt) {
 // src = 伤害来源（缺省 = 玩家）。仇恨是按"谁打的"记账的：花瓣/花朵本体的伤害就是玩家，
 // 但召唤物打敌人时来源是那只召唤物、敌人打召唤物时来源是那只敌人 ——
 // 一律记在玩家头上会让召唤物把自己的主人当成最恨的目标（真正的"莫名丢仇恨"）。
+  // 图鉴记账（服务端权威）：谁杀的记到谁头上；召唤物杀的算主人。
+  // 一人一份，随账户存档（serializeSession 的 state.dex）落库，换设备/重登都在。
+  _dexRecord(from, m) {
+    let owner = from;
+    while (owner && owner.isSummon && owner.owner) owner = owner.owner;
+    const sess = owner && owner.sess;
+    if (!sess || !m || !m.type) return;
+    const id = (m.type.id != null) ? m.type.id : m.type.slug;
+    const rar = m.rarity;
+    if (id == null || !rar) return;
+    if (!sess.dex) sess.dex = Object.create(null);
+    let set = sess.dex[id];
+    if (!set) set = sess.dex[id] = new Set();
+    if (set.has(rar)) return;
+    set.add(rar);
+    if (sess.id != null) this.markDirty(sess.id);
+    this._event(sess, { kind: 'dex', mobId: id, rarity: rar });
+  },
+
 _hitMob(m, toMob, src) {
   if (toMob <= 0) return false;
   const from = src || this.player;
@@ -55,6 +74,8 @@ _hitMob(m, toMob, src) {
   if (r.killed) {
     // 击杀：立刻把累计真实伤害作为一条飘字弹出（不等聚合窗口），再发击杀事件
     this._flushDmg(m);
+    // 图鉴：记在【击杀者】的账户存档上（一人一份，随 state 落库）
+    this._dexRecord(from, m);
     // 经验：击杀【敌对】生物给 XP（玩家阵营的召唤物不给）。等级/经验是服务端权威，
     // 客户端只读快照里的 xp/level/xpNext 渲染进度条。
     if (from && from.sess && factionOf(m) !== FACTION.PLAYER && !m.isSummon) this._grantXp(from, m);
