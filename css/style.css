@@ -157,11 +157,11 @@ body {
   white-space: nowrap; line-height: 1; pointer-events: none;
 }
 /* 空卡槽：用 .qinner::after 画"空 eternal 卡"灰白外观；装卡后 .card 绝对铺满完全覆盖，无痕迹 */
-.qslot { width: 54px; height: 54px; border-radius: 4px; position: relative; }
+.qslot { width: 64px; height: 64px; border-radius: 5px; position: relative; }
 .qinner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .qinner::after {
   content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  border-radius: 4px; background: #ededed; border: 3.4px solid #c3c3c3; box-sizing: border-box;
+  border-radius: 5px; background: #ededed; border: 3.8px solid #c3c3c3; box-sizing: border-box;
 }
 .qslot .card { position: absolute; inset: 0; z-index: 1; }
 /* 拾取落槽：卡牌凭空出现在槽里时"快速渐大"（无位移，只有缩放 + 淡入） */
@@ -277,7 +277,7 @@ body {
 
 /* 窗口：左下角背包窗口（宽 = 原 0.8 倍；主色 = 捕获.png 背包按钮棕，描边 = darken(0.18)） */
 .window {
-  position: absolute; left: 80px; bottom: 16px;
+  position: absolute; left: 92px; bottom: 26px;
   width: 272.16px;                         /* 背包宽度 = 原 0.5 倍×1.05 = 259.2×0.5×1.05 */
   height: auto; min-height: 120px; max-height: 408px;   /* 纵向自适应：最多 1.5×宽，多了滚轮 */
   background: #5A9FDB; border: 4px solid #4981B1; border-radius: 5.4px;  /* 背包主色 #5A9FDB，边框 #4981B1 */
@@ -296,7 +296,7 @@ body {
    主色 = 图鉴按钮（btn-bee.svg）的黄 #dbd74b，描边同背包算法（darken 0.18 = #b3b03d）。
    动画与背包完全一致（.window 上的 0.3s transform/opacity），只是方向改为从左上角弹出。 */
 #dex {
-  left: 16px; top: 64px; bottom: auto;      /* 紧贴左上角按钮组（top 12 + 45.36 高）下方，避免盖住按钮 */
+  left: 26px; top: 78px; bottom: auto;      /* 左上角按钮组（top 12 + 45.36 高）下方留白，避免贴边/压按钮 */
   width: 530.7px;                                 /* 上一版 408.24 × 1.3；每格约 51.9px */
   min-height: 0;
   max-height: 408px;                              /* 与背包窗口同高，行多了在框内滚动 */
@@ -310,7 +310,7 @@ body {
    主色 = 设置按钮（btn-gear-settings.svg）的内板灰 #aaaaaa，
    描边 #8c8c8c（正是该素材的外框色），动效与图鉴一致：从左上角按钮位置弹出。 */
 #settings {
-  left: 16px; top: 68px; bottom: auto;
+  left: 26px; top: 82px; bottom: auto;
   width: 306px; min-height: 0; max-height: 380px;
   background: #aaaaaa; border-color: #8c8c8c;
   transform-origin: left top;
@@ -321,14 +321,14 @@ body {
    主色 = 合成按钮（btn-party.svg）的内板 #db9d5a，描边 = darken 0.18 = #b17f49。
    位置/动效与背包窗口一致，宽度 = 背包 1.5×（288 → 432）；
    上半是 5 个材料槽 + 合成按钮，下半是背包卡按种类分行（同种不同稀有度同一行）。 */
-#craft { width: 432px; max-height: 530px; background: #db9d5a; border-color: #b17f49; }
+#craft { width: 452px; max-height: 540px; background: #db9d5a; border-color: #b17f49; }
 #craft .win-body {
   display: flex; flex-direction: column; overflow: hidden;
   padding: 0 8px 8px; gap: 2px;
 }
 .craft-top { display: flex; align-items: stretch; gap: 4px; }
 /* 舞台吃满主行剩余宽度（按钮侧栏固定宽），5 槽不再被挤；高度固定，增量全给下方列表 */
-.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 184px; }
+.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 202px; }
 /* 空材料槽：正五边形五个，尺寸与下方卡片一致。
    官方口径是【比面板深一档的棕色凹槽】，以前用灰色半透明，混在棕底上发灰发脏。 */
 .craft-slot {
@@ -431,7 +431,7 @@ body {
 }
 .craft-card .card { width: 100%; height: 100%; }
 .craft-side {
-  flex: 0 0 112px; display: flex; flex-direction: column;
+  flex: 0 0 104px; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 5px;
 }
 .craft-btn {
@@ -711,7 +711,7 @@ body {
 }
 /* 背包窗口【随页面大小自适应】：宽随视口缩放；高度最多 70vh，超出滚轮。 */
 #inventory.window {
-  --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9 */
+  --bag-cell: min(calc(64px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 64px × #slotRow 的 zoom 0.9 */
   --bag-card: calc(var(--bag-cell) * 0.9);                        /* 卡面直径 = 格子 × 0.9（格子位置不动，缝隙变大） */
   width: calc(var(--bag-cell) * 5 + 8px + 40px + 10px);   /* 一行 5 张 + 4×2 缝 + 内边距 32 + 边框 8 + 滚动条 10 */
   max-height: 70vh;
@@ -721,12 +721,12 @@ body {
 
 /* 拖拽幽灵 / 飞入动画 */
 .flyghost {
-  position: fixed; z-index: 200; pointer-events: none; width: 54px; height: 54px;
+  position: fixed; z-index: 200; pointer-events: none; width: 64px; height: 64px;
   transform: translate(-50%, -50%);
 }
-/* 拖拽中的卡 = 卡槽中卡牌(54px) × 1.3 × 0.6 × 1.2 = 50.54px，摇晃动画保持不变 */
+/* 拖拽中的卡 = 卡槽中卡牌(64px) × 1.3 × 0.6 × 1.2 = 59.9px，摇晃动画保持不变 */
 #dragGhost {
-  position: fixed; z-index: 200; pointer-events: none; width: 50.54px; height: 50.54px;
+  position: fixed; z-index: 200; pointer-events: none; width: 59.9px; height: 59.9px;
   transform: translate(-50%, -50%);
 }
 /* 小地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方 */
@@ -1154,7 +1154,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
    ============================================================================ */
 #accBtn { width: 45.36px; height: 45.36px; }
 #account {
-  left: 16px; top: 64px; bottom: auto;
+  left: 26px; top: 78px; bottom: auto;
   width: 430px; min-height: 0; max-height: 520px;
   background: #B24949; border-color: #8F3A3A;
   /* 圆角 2.5x：.window 基数是 5.4px -> 13.5px（比里面的按钮 2.0x 大一档，
@@ -1693,7 +1693,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* ---- 公会面板：贴右上角（不是居中窗口，互斥逻辑仍走 UI.setWindow） ---- */
 #guild {
-  left: 16px; top: 64px; bottom: auto; right: auto;
+  left: 26px; top: 78px; bottom: auto; right: auto;
   width: 300px; min-height: 0; max-height: 430px;
   background: #1fb8c4; border-color: #198f98;
   transform-origin: left top;
