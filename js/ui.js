@@ -400,6 +400,7 @@ const UI = {
     const $ = (id) => root.querySelector('#' + id);
     this.refs = {
       bagBtn: $('bagBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'), quitBtn: $('quitBtn'),
+      topBtns: $('topBtns'),
       guildBtn: $('guildBtn'),
       craftBtn: $('craftBtn'),
       inv: $('inventory'), invGallery: $('invGallery'),
@@ -453,6 +454,7 @@ const UI = {
     this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title'));
     if (this.refs.guildBtn) this._bindSimpleTip(this.refs.guildBtn, () => I18N.t('UI/Guild/Btn'));
     if (this.refs.quitBtn) this._bindSimpleTip(this.refs.quitBtn, () => I18N.t('UI/Quit/Title'));
+    this.setTopBtnsMode('menu');
     this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title'));
     this._initSettings();
     // 红色矢量叉 -> 关闭对应窗口
@@ -778,9 +780,23 @@ const UI = {
 
   // 退出按钮（左上角红叉）的显隐：只有【真正进入游戏后】才出现。
   // 由 Game.joinServer() 打开、Game.returnToStartScreen() 关闭（两处各一句）。
+  // 左上角按钮的【两套阵容】：
+  //   准备页（还没进游戏） = 设置 + 账户
+  //   游戏内               = 设置 + 公会 + 图鉴
+  // 退出按钮跟着"进没进游戏"走，所以这里用同一个入口一起切（setQuitVisible 是
+  // 入服/退出时唯一会被调到的地方）。切换用 CSS 过渡 + 逐颗延迟，见 #topBtns .dockbtn。
   setQuitVisible(v) {
     const b = this.refs && this.refs.quitBtn;
     if (b) b.classList.toggle('on', !!v);
+    this.setTopBtnsMode(v ? 'game' : 'menu');
+  },
+
+  setTopBtnsMode(mode) {
+    const row = this.refs && this.refs.topBtns;
+    if (!row || this._topMode === mode) return;
+    this._topMode = mode;
+    row.classList.toggle('mode-menu', mode !== 'game');
+    row.classList.toggle('mode-game', mode === 'game');
   },
 
   // 加载完成后的退场序列（蒙版【先不撤】）：

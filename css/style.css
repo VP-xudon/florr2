@@ -1835,3 +1835,27 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .uicf-btn.uicf-cancel { background: #5a5f66; border-color: #33373c; }
 .uicf-btn:hover { filter: brightness(1.08); }
 .uicf-btn:active { transform: translateY(1px); }
+/* ---- 左上角按钮：两套阵容 + 灵动切换 ----
+   准备页 = 设置 + 账户；游戏内 = 设置 + 公会 + 图鉴。
+   切换用「宽度 + 缩放 + 透明度」三条一起过渡，并逐颗错开延迟：
+   收起时先缩后塌、展开时先弹后稳，按钮像"弹出来"而不是硬切（用户口径：要灵动）。
+   宽度参与过渡是为了让后面的按钮平滑平移，而不是跳一格。 */
+#topBtns .dockbtn {
+  transition: width .2s cubic-bezier(.2, 1.5, .4, 1),
+              margin-left .2s cubic-bezier(.2, 1.5, .4, 1),
+              opacity .16s linear,
+              transform .22s cubic-bezier(.2, 1.6, .4, 1);
+}
+#topBtns.mode-menu #guildBtn,
+#topBtns.mode-menu #dexBtn,
+#topBtns.mode-game #accBtn {
+  width: 0 !important;
+  margin-left: -3px;                      /* 抵掉 flex 的 gap，收起后不留空缝 */
+  opacity: 0;
+  transform: scale(.35) translateY(-7px); /* 往上弹走 */
+  pointer-events: none;
+}
+/* 逐颗错开：展开时从左到右依次弹出 */
+#topBtns.mode-game #guildBtn { transition-delay: .04s; }
+#topBtns.mode-game #dexBtn { transition-delay: .09s; }
+#topBtns.mode-menu #accBtn { transition-delay: .06s; }
