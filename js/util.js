@@ -1,4 +1,4 @@
-﻿// util.js — 数学/随机/角度工具
+// util.js — 数学/随机/角度工具
 'use strict';
 const TAU = Math.PI * 2;
 
@@ -29,7 +29,8 @@ window.Settings = (function () {
     keyboardMove: false,  // false = 鼠标移动（默认），true = 键盘移动
     debug: false,         // 开发者模式（原 ?mode=debug）
     showMobHpBar: true,   // 图像：显示生物血量条（含顶部 Boss 血条）
-    showFeedback: true    // 图像：显示反馈数值（伤害 / 回血飘字）
+    showFeedback: true,   // 图像：显示反馈数值（伤害 / 回血飘字）
+    autoJoinSquads: false // 游戏：靠近等级相近的玩家时自动组队（官方 Auto-join squads）
   };
   function load() {
     let raw = '';

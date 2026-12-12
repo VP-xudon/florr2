@@ -516,6 +516,16 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 **回归**：`node dev/_test_guild.js`（29 项：建会/唯一性/邀请/权限/转让/解散 + 同平台只留一个绑定）、
 `node dev/_test_squad.js`（14 项：两个真实 WS 会话的建队/邀请/接受/队内频道/公会频道/名牌标签）。
 
+**自动组队（Auto-join squads）**：设置里的开关（`Settings.autoJoinSquads`）只上行"意愿"
+（`{t:'squadauto', on}`，存 `state.autoSquad`），配对完全在服务端：每 60 tick 扫一次，
+同图 + 双方都开着 + 距离 ≤ 260px + 等级差 ≤ 15（双方都 < 125 级）→ 直接建队（与 `/squad-invite`
+同一张 `squads` 表、同一条 `squadLeave`）。自动加入的队伍带 `sq.auto = true`，成员离所有队友
+超过 1400px 自动退出。
+
+**换排（R）不重装、也不留洞**：客户端 `_tickReload` 判"这一格换了卡"必须按 **key + rarity**
+而不是卡对象身份 —— 换排交换的是卡对象，按身份判会让整排装填清零、实体下架，
+而服务端 `syncLoadout` 是按 `(key, rarity)` 复用旧对象的（它判成"没变"、照旧生成花瓣），
+两边对不上就表现为"屏幕上那几格空着、世界里花瓣还在打人"。
 **一个账户在同一平台只留一个绑定**：`AccountStore.bindSubject()` 落库前先删掉这个账户在该 provider
 上的其它行（= 换绑），`_migrate()` 启动时也按 `last_used` 收敛历史数据。
 主键 `(provider, subject)` 只保证"一个第三方号不会被两个账户拿走"，反方向以前没人管。

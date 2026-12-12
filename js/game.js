@@ -507,6 +507,8 @@ class Game {
       return this._pullProfile().catch(() => null);
     }).then(() => {
       this.joined = true;
+      // 自动组队（Auto-join squads）的意愿：入服即上报一次，判定在服务端
+      this.sendSquadAuto();
       // 退出按钮（左上角红叉）只在【真正进入游戏之后】出现：准备页上没有退出可言。
       if (UI && typeof UI.setQuitVisible === 'function') UI.setQuitVisible(true);
       // 背包是服务端权威：入服后拉一次镜像
@@ -521,6 +523,17 @@ class Game {
 
   // 装备签名：用来判断"要不要重发 loadout"。只拼卡的身份（key|rarity）与 hold 标记，
   // 不拼对象引用 —— 同一个卡换了对象也算同签名，避免无意义的上行。
+  // 自动组队（官方 Auto-join squads）的【意愿上行】：判定完全在服务端（同图 + 等级相近 + 双方都开）。
+  sendSquadAuto(on) {
+    if (!this.joined || !this.net) return;
+    const v = (on === undefined)
+      ? (typeof Settings !== 'undefined' && !!Settings.get('autoJoinSquads'))
+      : !!on;
+    if (this._sqAutoSent === v) return;
+    this._sqAutoSent = v;
+    this.net.send({ t: 'squadauto', on: v ? 1 : 0 });
+  }
+
   _loadoutSig(p) {
     if (!p) return '';
     let s = p.reloadHold ? '1' : '0';

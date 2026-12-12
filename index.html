@@ -24,7 +24,7 @@
   <canvas id="game"></canvas>
 
   <!-- 所有 HUD/面板均由 js/ui.js 动态生成，不在此写死固定元素 -->
-  <script src="js/util.js?v=49"></script>
+  <script src="js/util.js?v=50"></script>
   <script src="js/assets.js?v=31"></script>
   <!-- 语言包：直接读官方 assets/i18n/<code>/*.txt（同步 XHR，见 js/i18n-load.js），
        不生成任何中间 json/js。必须在 lang.js 之前，data.js 解析期就要用译文。 -->
@@ -32,7 +32,7 @@
   <script src="js/lang.js?v=15"></script>
   <!-- 项目自建文案必须在 data.js 之前注册：花瓣/生物名称在 data.js 构建类型表时就会取译文，
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
-  <script src="js/i18n-extra.js?v=68"></script>
+  <script src="js/i18n-extra.js?v=69"></script>
   <script src="js/account.js?v=19"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=17"></script>
@@ -45,7 +45,7 @@
   <script src="js/sim/level.js?v=1"></script>
   <script src="assets/petal-metrics.js?v=5"></script>
   <script src="js/cards.js?v=107"></script>
-  <script src="js/ui.js?v=204"></script>
+  <script src="js/ui.js?v=205"></script>
   <script src="js/ui/craft-ui.js?v=1"></script>
   <script src="js/ui/dex-ui.js?v=1"></script>
   <script src="js/ui/status-ui.js?v=1"></script>
@@ -70,7 +70,7 @@
   <script src="js/sim/physics.js?v=20"></script>
   <script src="js/sim/crb.js?v=6"></script>
   <script src="js/sim/mob-shape.js?v=15"></script>
-  <script src="js/sim/player.js?v=104"></script>
+  <script src="js/sim/player.js?v=105"></script>
   <script src="js/sim/mob.js?v=96"></script>
   <script src="js/sim/drops.js?v=6"></script>
   <script src="js/render/fx.js?v=4"></script>
@@ -87,7 +87,7 @@
   <script src="js/net/snapshot.js?v=9"></script>
   <script src="js/net/world.js?v=5"></script>
   <script src="js/net/sys.js?v=5"></script>
-  <script src="js/net/chat-server.js?v=7"></script>
+  <script src="js/net/chat-server.js?v=9"></script>
   <!-- 多地图：每张图一个 LocalServer 世界 + 传送门读条 -->
   <script src="js/net/worlds.js?v=2"></script>
   <script src="js/net/portals.js?v=1"></script>
@@ -101,7 +101,7 @@
   <script src="js/ui/account-ui.js?v=24"></script>
   <!-- 公会面板 + 小队面板：DOM 由它自建、窗口互斥登记到 UI._windowTable()；
        必须在 ui.js 之后、game.js 之前（渲染时读 Game.sq / 名牌公会标签） -->
-  <script src="js/ui/guild-ui.js?v=1"></script>
+  <script src="js/ui/guild-ui.js?v=3"></script>
   <!-- 管理端「玩家详情」大弹窗（独立于窗口互斥体系，遮罩独占鼠标） -->
   <script src="js/ui/admin-modal.js?v=9"></script>
   <!-- 洛谷登录弹窗（云剪贴板取证）：要在 account-ui 之后（按钮点它）、game.js 之前 -->
@@ -113,7 +113,7 @@
   <script src="js/ui/transition.js?v=15"></script>
   <!-- 封禁整屏提示（盖在一切之上，含 Loading 蒙版） -->
   <script src="js/ui/ban-screen.js?v=2"></script>
-  <script src="js/game.js?v=208"></script>
+  <script src="js/game.js?v=209"></script>
   <script src="js/game-net.js?v=5"></script>
   <script src="js/game-snap.js?v=11"></script>
   <script src="js/game-map.js?v=1"></script>

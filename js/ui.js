@@ -257,11 +257,10 @@ const UI = {
              点开的是贴右上角的青色公会浮层（见 js/ui/guild-ui.js）。 -->
         <button id="guildBtn" class="dockbtn" aria-label="Guild">
           <svg class="guildbtn-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="1" y="1" width="62" height="62" rx="11" fill="#1fb8c4"/>
-            <rect x="1" y="1" width="62" height="62" rx="11" fill="none" stroke="#13808a" stroke-width="2"/>
-            <path fill="#fefefe" fill-rule="evenodd"
-              d="M17 14 23 14 23 20 27 20 27 14 37 14 37 20 41 20 41 14 47 14 47 27 43 27 43 42 47 42 47 51 17 51 17 42 21 42 21 27 17 27Z"/>
-          </svg>
+            <!-- 底板与设置按钮同一套几何：外层深色圆角矩形 + 内层亮色，只是主色换成公会青 -->
+            <path fill="#198f98" fill-rule="evenodd" d="M7 3 H57 A4 4 0 0 1 61 7 V57 A4 4 0 0 1 57 61 H7 A4 4 0 0 1 3 57 V7 A4 4 0 0 1 7 3 Z"/>
+            <path fill="#1fb8c4" fill-rule="evenodd" d="M9 7 H55 A2 2 0 0 1 57 9 V55 A2 2 0 0 1 55 57 H9 A2 2 0 0 1 7 55 V9 A2 2 0 0 1 9 7 Z"/>
+            <path fill="#fefefe" fill-rule="evenodd" d="M17 15 23 15 23 21 27 21 27 15 37 15 37 21 41 21 41 15 47 15 47 28 43 28 43 42 47 42 47 50 17 50 17 42 21 42 21 28 17 28Z"/></svg>
         </button>
         <button id="dexBtn" class="dockbtn">
           <img src="assets/ui/btn-bee.svg?v=2" alt="">
@@ -368,6 +367,11 @@ const UI = {
               <span>${I18N.t('UI/Settings/KeyboardMove')}</span>
               <span class="set-check" id="setKeyboard"><i class="set-box"><b class="set-fill"></b></i></span>
             </label>
+            <!-- 官方 Auto-join squads：靠近等级相近的玩家时自动组队（服务端权威判定） -->
+            <label class="set-row">
+              <span>${I18N.t('UI/Settings/AutoJoinSquad')}</span>
+              <span class="set-check" id="setAutoSquad"><i class="set-box"><b class="set-fill"></b></i></span>
+            </label>
             <div class="set-note">${I18N.t('UI/Settings/MouseNote')}</div>
           </div>
           <div class="set-panel hidden" data-panel="graphics">
@@ -408,7 +412,7 @@ const UI = {
       dex: $('dex'), dexBody: $('dexBody'), dexCount: $('dexCount'),
       settings: $('settings'),
       setLang: $('setLang'), setDebug: $('setDebug'), setKeyboard: $('setKeyboard'),
-      setShowHpBar: $('setShowHpBar'), setShowFeedback: $('setShowFeedback'),
+      setShowHpBar: $('setShowHpBar'), setShowFeedback: $('setShowFeedback'), setAutoSquad: $('setAutoSquad'),
       slotRow: $('slotRow'), subRow: $('subRow'), statusRow: $('statusRow'),
       loading: $('loading'), loadAnim: $('loadAnim'), loadText: $('loadText'),
       studioLogo: $('studioLogo')
@@ -667,6 +671,11 @@ const UI = {
     this._bindCheck(r.setKeyboard, !!cur.keyboardMove, (v) => this._setSetting('keyboardMove', v));
     // 图像开关：默认开启；老存档缺键时 !== false 同样视为开，切换立即由绘制层读取
     this._bindCheck(r.setShowHpBar, cur.showMobHpBar !== false, (v) => this._setSetting('showMobHpBar', v));
+    // 自动组队：设置一变就上行给服务端（真正的判定在服务端，客户端只报意愿）
+    this._bindCheck(r.setAutoSquad, !!cur.autoJoinSquads, (v) => {
+      this._setSetting('autoJoinSquads', v);
+      if (window.__game && window.__game.sendSquadAuto) window.__game.sendSquadAuto(v);
+    });
     this._bindCheck(r.setShowFeedback, cur.showFeedback !== false, (v) => this._setSetting('showFeedback', v));
   },
 

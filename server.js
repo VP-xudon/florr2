@@ -1295,6 +1295,10 @@ const api = new AccountApi({
           srv.sendChat(msg.channel, msg.text, sid, target);
           break;
         }
+        // 自动组队意愿（官方 Auto-join squads）：客户端只报开关，配对/离队全在服务端
+        case 'squadauto':
+          state.autoSquad = !!msg.on;
+          break;
         case 'respawn':
           srv.requestRespawn(sid);
           break;
@@ -1329,7 +1333,12 @@ const api = new AccountApi({
   let simClock = 0;
   const sched = vm.runInContext('createScheduler', ctx)({
     hz: 60, maxSteps: 3, maxDt: 0.25,
-    onStep: (dt) => { srv.step(dt); simClock += dt; }
+    onStep: (dt) => {
+      srv.step(dt);
+      simClock += dt;
+      // 自动组队：每 60 tick（= 60 步 ≈ 1s）扫一次，和 AI/物理同一个 tick 口径
+      if (++squadAutoTick >= 60) { squadAutoTick = 0; squadAutoPass(); }
+    }
   });
   setInterval(() => {
     const now = performance.now();
@@ -1445,6 +1454,74 @@ const api = new AccountApi({
     }
   }
 
+  // ---- 自动组队（官方 Auto-join squads）----
+  // 规则（wiki）：双方都开着 auto、在同一张地图、距离够近、等级相差不大，就自动成队。
+  // 等级差上限 15（未满 125 时），125 级以上不再自由组队。
+  const SQUAD_AUTO_R = 260;        // 触发距离（px）：比小队面板的"过远"阈值小得多，走近才组
+  const SQUAD_AUTO_LEAVE_R = 1400; // 自动加入的队伍，离所有队友这么远就自动退出
+  const SQUAD_AUTO_LEVEL_GAP = 15;
+  const SQUAD_AUTO_LEVEL_CAP = 125;
+  let squadAutoTick = 0;
+
+  function squadAutoPass() {
+    // 先把所有在线会话按地图分堆，只在同一张图里配对
+    const byWorld = new Map();
+    for (const [conn, st] of clients) {
+      if (!st || st.id == null || !st.accountId || conn.closed || !st.autoSquad) continue;
+      const sess = srv.session(st.id);
+      const p = sess && sess.player;
+      if (!p || p.dead) continue;
+      const w = String(sess.world || '');
+      if (!byWorld.has(w)) byWorld.set(w, []);
+      byWorld.get(w).push({ accId: st.accountId, sid: st.id, p, sess });
+    }
+    for (const [, list] of byWorld) {
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (squadOf(a.accId)) continue;
+        if ((a.p.level || 1) >= SQUAD_AUTO_LEVEL_CAP) continue;
+        for (let j = i + 1; j < list.length; j++) {
+          const b = list[j];
+          if (squadOf(b.accId)) continue;
+          if ((b.p.level || 1) >= SQUAD_AUTO_LEVEL_CAP) continue;
+          if (Math.abs((a.p.level || 1) - (b.p.level || 1)) > SQUAD_AUTO_LEVEL_GAP) continue;
+          const dx = a.p.x - b.p.x, dy = a.p.y - b.p.y;
+          if (dx * dx + dy * dy > SQUAD_AUTO_R * SQUAD_AUTO_R) continue;
+          // 成队：a 当队长；两个人都走同一个 squads 表，和 /squad-invite 完全同构
+          const sq = { id: squadSeq++, map: String(a.sess.world || ''), leader: a.accId, members: new Set([a.accId, b.accId]), auto: true };
+          squads.set(a.accId, sq);
+          squads.set(b.accId, sq);
+          sysTo(a.sid, 'Chat/Squad/Welcome');
+          sysTo(b.sid, 'Chat/Squad/Welcome');
+          break;
+        }
+      }
+    }
+    // 自动加入的队伍：离所有队友都太远就自动退出（wiki 口径）
+    const seen = new Set();
+    for (const sq of squads.values()) {
+      if (!sq.auto || seen.has(sq.id)) continue;
+      seen.add(sq.id);
+      const list = [];
+      for (const id of sq.members) {
+        const s = sessOfAccount(id);
+        if (s && s.player) list.push({ id, p: s.player, sid: s.id });
+      }
+      if (list.length < 2) continue;
+      for (const me of list) {
+        let near = false;
+        for (const other of list) {
+          if (other === me) continue;
+          const dx = me.p.x - other.p.x, dy = me.p.y - other.p.y;
+          if (dx * dx + dy * dy <= SQUAD_AUTO_LEAVE_R * SQUAD_AUTO_LEAVE_R) { near = true; break; }
+        }
+        if (!near) {
+          squadLeave(me.id, true);
+          sysTo(me.sid, 'Chat/Squad/Left');
+        }
+      }
+    }
+  }
   function squadOf(accountId) { return squads.get(accountId) || null; }
   function squadLeave(accountId, silent) {
     const sq = squads.get(accountId);

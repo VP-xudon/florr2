@@ -1605,21 +1605,12 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* ---- 公会面板：贴右上角（不是居中窗口，互斥逻辑仍走 UI.setWindow） ---- */
 #guild {
-  left: auto; right: 16px; top: 12px; bottom: auto;
-  width: 292px; min-height: 0; max-height: 430px;
-  background: #1fb8c4; border-color: #13808a; border-radius: 9px;
-  transform-origin: right top;
+  left: 16px; top: 64px; bottom: auto; right: auto;
+  width: 300px; min-height: 0; max-height: 430px;
+  background: #1fb8c4; border-color: #198f98;
+  transform-origin: left top;
   overflow: hidden;
 }
-/* 从右侧水平弹入/收回（与其它左上角窗口的做法一致，只是方向相反） */
-#guild.window.hidden { transform: translateX(20px); opacity: 0; }
-.gd-close {
-  position: absolute; right: 8px; top: 6px; z-index: 2;
-  width: 22px; height: 22px; padding: 0; cursor: pointer;
-  background: none; border: none; color: #fff;
-  font: 900 16px/1 'Ubuntu', sans-serif; -webkit-text-stroke: 0;
-}
-.gd-close:hover { color: #d8fbff; }
 .gd-body {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   display: flex; flex-direction: column; gap: 6px;
