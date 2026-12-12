@@ -221,7 +221,7 @@ syncInventoryFromServer() { return this._invRequest('get'); },
 _galleryCount(key) {
   // 调试模式统一走 ∞：服务端回执里的真实数字会覆盖镜像，
   // 不能再让它把"调试库存"压成有限值 —— 否则合成列表会显示 x1、连 5 张都装不进去。
-  if (window.__debug) return Infinity;
+  if (typeof Account !== 'undefined' && Account.offline) return Infinity;
   if (!this._gc) this._gc = {};
   return this._gc[key] || 0;
 },
@@ -229,7 +229,7 @@ _galleryCount(key) {
 // 装备取卡：预判只看镜像；实际扣除由服务端核实，回执纠正镜像。
 _decGallery(card) {
   const key = card.type.key + '|' + card.rarity;
-  if (window.__debug) return true;
+  if (typeof Account !== 'undefined' && Account.offline) return true;
   if (this._galleryCount(key) <= 0) return false;
   this._invRequest('take', key, 1);
   return true;
@@ -237,13 +237,13 @@ _decGallery(card) {
 
 // 取消拖拽 / 装备失败回滚：由服务端加回，客户端不改镜像。
 _incGallery(card) {
-  if (window.__debug) return;
+  if (typeof Account !== 'undefined' && Account.offline) return;
   this._invRequest('return', card.type.key + '|' + card.rarity, 1);
 },
 
 // 拾取掉落 / 指令赠卡：服务端 +n，客户端只渲染它的回执。
 addGalleryCount(type, rarity, n) {
-  if (window.__debug) return;
+  if (typeof Account !== 'undefined' && Account.offline) return;
   this._invRequest('add', type.key + '|' + rarity, n > 0 ? n : 1);
 },
 

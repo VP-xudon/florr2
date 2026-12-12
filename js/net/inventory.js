@@ -35,7 +35,13 @@ const InventorySystem = {
   },
   // 调试开关是【用户设置】，运行中随时可能切换，所以这里必须实时读 window.__debug：
   // 缓存成字段的话“开过调试再关掉”会让此后所有扣料/损耗都变成空操作（合成失败看不到消耗）。
-  _invDebug() { return !!(typeof window !== 'undefined' && window.__debug); },
+  // 无限库存【只】给没有账户体系的场景（静态托管 / 单机调试）。
+  // 联机服上管理员也是真实数量 —— 用户口径：管理员背包不能是 ∞。
+  _invDebug() {
+    if (typeof window === 'undefined') return false;
+    if (typeof Account !== 'undefined' && Account.offline) return true;
+    return false;
+  },
   _invCount(sess, key) {
     if (this._invDebug()) return Infinity;
     if (!sess) return 0;

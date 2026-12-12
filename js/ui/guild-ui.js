@@ -384,7 +384,7 @@ const GuildUI = {
   _leave() {
     const g = Account && Account.me && Account.me.guild;
     if (!g) return;
-    if (!window.confirm(I18N.t('UI/Guild/LeaveConfirm'))) return;
+
     this._act('guildLeave');
   },
 

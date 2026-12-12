@@ -167,6 +167,7 @@ const EVT_HANDLERS = {
     // 用这份刷新上行签名：槽位已经是服务端那份了，下一帧不要再把同一份发一遍。
     this._upSig = this._loadoutSig(p);
     if (typeof UI !== 'undefined') {
+      if (UI.renderInvBar) UI.renderInvBar(p);   // 底部两行卡槽一起重画
       if (UI.renderInventory) UI.renderInventory();
       if (UI.renderCraft && UI.isCraftVisible && UI.isCraftVisible()) UI.renderCraft();
     }

@@ -428,7 +428,7 @@ const AccountUI = {
   // 全设备退出：所有 key 作废（含本机），第三方绑定保留 —— 之后可用第三方登录回到这个号。
   async _logoutAll() {
     if (this._busy) return;
-    if (!window.confirm(I18N.tf('UI/Account/LogoutAll/Confirm', { 0: (Account.me && Account.me.name) || '' }))) return;
+
     this._busySet(true);
     this._msg('accLoginMsg', I18N.t('UI/Account/Busy'));
     const r = await Account.logoutAll();
