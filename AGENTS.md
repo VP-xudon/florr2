@@ -435,7 +435,6 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   （Cloudflare / Nginx）之后；**直接把端口暴露到公网时，客户端可以伪造这个头绕过 IP 封禁**。
 
 ### 6.5 多窗口 / 同一枚 key 的一致性
-
 同一浏览器里所有窗口共享 `localStorage` 的那枚 key，因此它们指向**同一个账户**。
 身份一变，所有窗口必须立刻一致 —— 否则旧窗口会拿着失效身份继续写存档。
 
@@ -473,6 +472,53 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 - `Transition._seq` 同理：遮罩与黑边是全局单例，旧动画晚到时**不能**调 `_hideVeil/_hideRing`，
   否则会把正在跑的新转场的底板一起抹掉。
 
+### 6.6 公会与小隊（Guild / Squad）
+
+**公会**（官方口径，见 wiki「Guilds」/「公会」）
+- 落库：`guilds`（name / name_key / tag / tag_key 全唯一 + motd + leader_id）+ `guild_members`（`account_id` 是主键 = 一人一会）。
+- 门槛：**已取名**（`nameLocked`）且 **等级 ≥ 25** 才能建会；管理员豁免（方便调试）。
+  名字 3~13 字符（允许空格与 `-_`）、标签 2~4 个字母数字，**都不分大小写地唯一**。
+- 权限：会长邀请 / 踢人 / 改公告 / 转让；会长还有成员时**不能退会**（`leader_cannot_leave`）；
+  最后一个人退会 -> 公会解散（删行）；会长退会时若还有人，自动把会长交给最早入会的人。
+- 接口：`/api/guild/{create,leave,invite,accept,decline,motd,transfer,kick,info}`，
+  邀请放内存 `_guildInv`（10 分钟过期），摘要里随 `/api/auth` 下发 `guild` 与 `guildInvite`。
+- 运行时（只有 Node 知道）：`server.js` 的 `locate()` 钩子给成员列表补「在线 + 所在地图」；
+  `pokeGuildRef()` 在入会/退会/换会长/改公告后戳相关账户重拉摘要。
+- 频道：`channel:'guild'` 的聊天**跨地图**投给同会所有人（`chatToGroup`）；
+  指令 `/guild-create`、`/guild-invite`、`/guild-leave`、`/guild-motd`、`/guild-transfer-leader`、
+  `/guild-kick`、`/guild-accept`、`/guild-decline` 全部在 `cmdGuildSquad()` 里权威处理
+  （返回 true = 已消费，不再当聊天发出去）。
+- 快照：`snap.gd = [{name,x,y}]`（同图会友，小地图蓝点）、`snap.players[].gt`（名牌旁的标签）。
+
+**小队**（Squad）
+- **不进库**：官方要求「同一张地图、在线」，本质是会话级状态，重启即散。
+- 现代版本是**邀请制**（2025-10 后公开/私密被邀请取代），上限 **4 人**：
+  `/squad-create`（自建单人队）、`/squad-invite <名>`、`/squad-accept`、`/squad-decline`、`/squad-leave`。
+- 加入时校验：不同队、未满 4 人、**同一张地图**（`session.world` 相同）。
+  掉线（`conn.onclose`）与主动退出（`t:'leave'`）都 `squadLeave()`；队长走了自动顺位。
+- 频道：`channel:'squad'` 只投给同队会话；快照 `snap.sq = {id, leader, members:[{sid,name,x,y,hp,maxHp,dead,me}]}`
+  给 HUD 面板与粉点用（≤4 条，可忽略带宽）。
+- 掉落本来就是"地上谁都能捡"，所以官方那套「按队伍平均伤害算 loot 阈值」没有额外实现。
+
+**永恒触角（sight 9 → camZoom 0.1）会让「醒着半径」涨到全图**：`viewR` 上行 8491px，
+`activeR()` 几乎等于整张花园醒着（实测 660 只）→ 单步 96ms，而调度器是 `hz:60, maxSteps:3`
+（一帧预算约 5.5ms）→ **权威模拟只跑到墙钟的 12~16%，所有按 tick 计的东西（装填/复活/冷却）
+一起慢 6~8 倍**。表现就是"换排后两组花瓣十几秒不出现，卸下触角立刻回来"。
+修法：`js/net/snapshot.js` 加 `MOB_ACTIVE_CAP = 3000`（醒/睡半径上限，含 PAD），
+`activeR()` 与 `_isAwake()` 共用 `activeRFor()`；**快照裁剪 `_snapView()` 不设上限** ——
+远处个体照发照画，只是不跑 AI（与"超出半径就休眠"的既有口径一致）。
+
+**`reloadHold` 的放行拍会被上行去重吞掉**：拖动换卡时客户端只在"槽位签名变了"那一帧发
+`loadout`（带 hold），0.22s 后动画结束置回 false，但签名没变就不再发 → 权威副本的
+`reloadHold[i]` 永久 true → `_tickReload` 里 `age` 恒 0 → 该槽一片花瓣都不生成（"有时候"消失）。
+修法：`RELOAD_HOLD_TICKS = 10`（0.4s，tick 口径）+ `Player._reloadHeld()`，连续冻结超过上限
+就判定放行拍丢了、照常计时，等它真的变回 false 才重新武装。回归见 `dev/_test_light_stress.js`。
+**回归**：`node dev/_test_guild.js`（29 项：建会/唯一性/邀请/权限/转让/解散 + 同平台只留一个绑定）、
+`node dev/_test_squad.js`（14 项：两个真实 WS 会话的建队/邀请/接受/队内频道/公会频道/名牌标签）。
+
+**一个账户在同一平台只留一个绑定**：`AccountStore.bindSubject()` 落库前先删掉这个账户在该 provider
+上的其它行（= 换绑），`_migrate()` 启动时也按 `last_used` 收敛历史数据。
+主键 `(provider, subject)` 只保证"一个第三方号不会被两个账户拿走"，反方向以前没人管。
 ## 7. 实体层
 
 ### 7.1 生命周期契约（`js/sim/exit.js`）

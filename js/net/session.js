@@ -35,6 +35,10 @@ addSession(id, playerTemplate) {
     pendingCraft: null,
     pendingResult: null,
     slotSig: '',
+    // 槽位权威版本号：管理端改槽位 / 库被外部改写时由 _slotAuthEvent 递增，
+    // 客户端把拿到的号原样回传（loadout 上行里的 slotEpoch），低于它的上行一律不采信 ——
+    // 否则"改完之后客户端那条在途的旧 loadout"会把管理员的修改整份覆盖回去。
+    slotEpoch: 0,
     events: [],
     cpOf: null, cpMax: -1, cpIdx: 0, cpStays: CP_RESPAWN_STAYS, cpAcc: 0,
   };
@@ -160,10 +164,20 @@ attach(map, playerTemplate) {
 // 客户端装备发生变化时把最新 slots / subSlots 同步给权威副本（按签名去重，避免每帧 recompute）。
 // subSlots 是"临时存储，不参与装备"，但它同样是持久状态（重进游戏要原样在），
 // 而且主槽 <-> 副槽互换时只有把两者【合起来】算差额，才不会把同一张卡既退进背包又留在副槽。
-syncLoadout(slots, hold, sessId, subSlots) {
+// epoch = 客户端手上的槽位权威版本号（joined / slotsAuth 事件里拿到的那个）：
+// 低于会话当前版本的这份上行来自"管理员改库之前就在路上的旧镜像"，直接丢弃。
+syncLoadout(slots, hold, sessId, subSlots, epoch) {
   const sess = this.session(sessId);
   const p = sess && sess.player;
   if (!p || !slots) return;
+  // 【管理员改槽位之后，客户端那条在途的旧 loadout 不许把修改覆盖回去】：
+  // 版本号更旧 = 这份上行是改库之前的镜像，重新把权威槽位推给客户端，等它下一次带新号上行。
+  const ep = Number(epoch);
+  if (Number.isFinite(ep) && ep < (sess.slotEpoch || 0)) {
+    const ev = this._slotAuthEvent(sess);
+    if (ev) this._event(sess, ev);
+    return;
+  }
   // 换卡动画期间的"装填暂停"是客户端表现层状态，必须上行同步给权威副本，
   // 否则两端装填进度不一致。
   if (hold && p.reloadHold) {
@@ -220,6 +234,25 @@ syncLoadout(slots, hold, sessId, subSlots) {
   p.recompute();
   this.markDirty(sessId);      // 装备属于持久状态（重进游戏要原样恢复）
   if (refunded) this._event(sess, { kind: 'invSync', inventory: this._invSnapshot(sess) });
+},
+
+// 权威槽位下发（管理端改槽位 / 库被外部改写时走它）：
+// 把会话里【服务端刚采信的那份槽位】连同新版本号打成一条事件，客户端收到就整体覆盖
+// 本地镜像并重算花瓣 —— 不必等它回拉 profile，也就没有"客户端还拿旧槽位"的空窗。
+// 只返回事件对象，投递由调用方负责（本世界用 _event，Node 侧用 sess.events 队列）。
+_slotAuthEvent(sess) {
+  const p = sess && sess.player;
+  if (!p) return null;
+  const wire = (arr) => (Array.isArray(arr)
+    ? arr.map((c) => ((c && c.type && c.type.key) ? { key: c.type.key, rarity: c.rarity } : null))
+    : []);
+  sess.slotEpoch = (sess.slotEpoch || 0) + 1;
+  return {
+    kind: 'slotsAuth',
+    epoch: sess.slotEpoch,
+    slots: wire(p.slots),
+    subSlots: wire(p.subSlots),
+  };
 },
 
 // 把 before/after 当多重集做差：add = 新增的（必须能从 take 台账扣），
@@ -317,18 +350,25 @@ _respawnPos(sess) {
 },
 
 // /tp 确认后调用：只有"真正能站人"的坐标才传送，否则返回错误文案键（不挪人）。
-teleport(x, y, sessId) {
+// opts.toPlayer = true（落点是【另一个玩家脚下】）：只校验"在图内"，跳过地形判定 ——
+//   那个点本来就站着一个玩家，拿整圆 canStandAt 再判一次会因为"这人刚好贴着墙/卡在角落里"
+//   而无理由地拒绝（实测：明明两个人都在正常行走，传送照样报 Walk there）。
+//   落点重叠由客户端/服务端的推挤解决（玩家之间本来就有 physicsPush）。
+teleport(x, y, sessId, opts) {
   const sess = this.session(sessId);
   const p = sess && sess.player;
   if (!p || !this.map) return 'Chat/CommandError/InternalError';
   const fx = Number(x), fy = Number(y);
   if (!isFinite(fx) || !isFinite(fy)) return 'Chat/Command/tp/Usage';
   if (this.map.isInside && !this.map.isInside(fx, fy)) return 'Chat/Command/tp/Blocked';
-  if (this.map.solidAtPoint && this.map.solidAtPoint(fx, fy)) return 'Chat/Command/tp/Blocked';
-  // 半径内压墙也算"到不了"：collide 会把圆心推开，推得明显就说明目标位置嵌在墙里
-  // （map.collide 返回的是 [x, y] 数组，不是对象）
-  if (this.map.canStandAt && !this.map.canStandAt(fx, fy, p.r || 22)) {
-    return 'Chat/Command/tp/Blocked';
+  const toPlayer = !!(opts && opts.toPlayer);
+  if (!toPlayer) {
+    if (this.map.solidAtPoint && this.map.solidAtPoint(fx, fy)) return 'Chat/Command/tp/Blocked';
+    // 半径内压墙也算"到不了"：collide 会把圆心推开，推得明显就说明目标位置嵌在墙里
+    // （map.collide 返回的是 [x, y] 数组，不是对象）
+    if (this.map.canStandAt && !this.map.canStandAt(fx, fy, p.r || 22)) {
+      return 'Chat/Command/tp/Blocked';
+    }
   }
   p.x = fx; p.y = fy; p.vx = 0; p.vy = 0;
   if (p.petals) for (const b of p.petals) { b.x = fx; b.y = fy; b.vx = 0; b.vy = 0; }

@@ -48,6 +48,8 @@ const GUEST_MIN = 2;
 const GUEST_MAX = 9999;
 const USER_MIN = 10000;
 const ADMIN_ID = 1;
+// 公会人数上限（官方口径 100 人）
+const GUILD_MAX = 100;
 // 库结构版本：加列/加表时 +1，_migrate() 负责把老库补到当前版本（只加不改，不动数据）。
 const SCHEMA_VERSION = 8;
 
@@ -372,6 +374,27 @@ class AccountStore {
       );
       CREATE INDEX IF NOT EXISTS idx_links_account ON oauth_links(account_id);
     `);
+    // 公会（Guild）：官方口径 100 人上限、25 级才能建、名字与标签都不许重名。
+    // 关系存【账户 ↔ 公会】一张表（一个账户同一时间只在一个公会里，所以 account_id 就是主键）。
+    // 小队不进库：它要求"同一张地图、在线"，本质是运行时状态，重启即散（见 js/net/server.js）。
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS guilds (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT    NOT NULL,
+        name_key   TEXT    NOT NULL UNIQUE,
+        tag        TEXT    NOT NULL,
+        tag_key    TEXT    NOT NULL UNIQUE,
+        motd       TEXT    NOT NULL DEFAULT '',
+        leader_id  INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS guild_members (
+        account_id INTEGER PRIMARY KEY,
+        guild_id   INTEGER NOT NULL,
+        joined_at  INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_gm_guild ON guild_members(guild_id);
+    `);
     this._migrate();
   }
 
@@ -418,6 +441,19 @@ class AccountStore {
       // 老库一次性把 uid 补齐（幂等：只填空的）。规则见 _assignUids()。
       try { this._assignUids(); } catch (e) { /* 结构异常时跳过，下次启动再试 */ }
     }
+    // 【一个账户在同一平台只留一个绑定】。主键是 (provider, subject)，所以同一个第三方号
+    // 不可能绑到两个账户上；但反方向一直没管：一个账户可以攒出好几个同平台的绑定
+    // （微软 A + 微软 B），界面上却只显示一条 —— 换绑时看着像"绑上了另一个"，实际两个都在。
+    // 这里把历史数据收敛成一条：每个 (account_id, provider) 只留 last_used 最新的那条。
+    try {
+      this.db.exec(`DELETE FROM oauth_links WHERE rowid NOT IN (
+        SELECT rowid FROM (
+          SELECT rowid AS rid, ROW_NUMBER() OVER (
+            PARTITION BY account_id, provider ORDER BY last_used DESC, created_at DESC, rowid DESC
+          ) AS n FROM oauth_links
+        ) WHERE n = 1
+      )`);
+    } catch (e) { /* 老 SQLite 没有窗口函数：忽略（运行时 bindSubject 仍会保证唯一） */ }
     this._setMeta('schema_version', String(SCHEMA_VERSION));
   }
 
@@ -473,18 +509,13 @@ class AccountStore {
     return s;
   }
 
-  // 内置管理员 id=1：不可删除、不可封禁、不可降权（最后一把钥匙）。
-  // 官方式账号体系里【没有密码】：管理员就是绑定了指定微软账号的那个账户（见 server.js 的
-  // 管理员 allowlist）。这一行先建出来占住 #1；第一次用管理员的微软账号登录时会绑到它上面。
-  _seedAdmin() {
-    const exists = this._q('SELECT id FROM accounts WHERE id = ?').get(ADMIN_ID);
-    if (exists) return;
-    const t = nowSec();
-    this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(ADMIN_ID, 'Admin', 'a#' + ADMIN_ID, 'bound', null, null, 1, 1, 0, t, t, '{}');
-    console.log('[db] 已创建内置管理员账户 #1（无密码；#1 恒为管理员，其他人看 config.json 的 adminIds）');
-  }
+  // 【不再自动创建内置 Admin（#1）】：用户口径 —— 这个账户根本登不了
+  // （没有 key 能绑到它身上，也没有密码），留着只会占住 1 号位，还让
+  // "不可删除 / 不可封禁 / 不可降权" 那一整套保护逻辑永远指向一个幽灵。
+  // 管理员现在【只】认 config.json 的 adminIds（见 AccountApi.isAdminId）。
+  // 老库里如果已经有这个空壳，用 scripts/migrate_uids.js --apply --drop-admin 清掉。
+  // 方法保留为空实现：open() 仍会调用它（幂等无副作用），以后要恢复只改这里。
+  _seedAdmin() { /* 故意留空：见上面的注释 */ }
 
   close() {
     if (this.db) { try { this.db.close(); } catch (e) { /* ignore */ } }
@@ -726,6 +757,11 @@ class AccountStore {
     if (own && own.id !== accountId) return { ok: true, conflict: own };
     const t = nowSec();
     const i = info || {};
+    // 【同一平台只留一个】：这个账户在 p 上已经有别的号了 —— 那是"换绑"，先把旧的删掉。
+    // 不删的话一个账户会攒出多条同平台绑定（主键约束只管 subject 那一边，管不到这里），
+    // 界面上还只显示一条，出了事（比如想解绑发现解不掉某个）根本查不出来。
+    const dropped = this._q('DELETE FROM oauth_links WHERE account_id = ? AND provider = ? AND subject <> ?')
+      .run(accountId, p, s);
     this._q(`INSERT INTO oauth_links(provider, subject, account_id, email, name, created_at, last_used)
              VALUES(?,?,?,?,?,?,?)
              ON CONFLICT(provider, subject) DO UPDATE SET
@@ -736,7 +772,7 @@ class AccountStore {
     // 【名字先不锁】：官方是绑完之后弹「This pretty little flower is called...」让玩家取一次名字，
     // 取名那一刻才锁死（见 rename()）。以前在这里直接锁，玩家就被永久钉在 Guest #1234 上了。
     this._q("UPDATE accounts SET kind = 'bound' WHERE id = ? AND kind = 'guest'").run(accountId);
-    return { ok: true, account: this.get(accountId) };
+    return { ok: true, account: this.get(accountId), replaced: Number(dropped && dropped.changes) || 0 };
   }
 
   // 账号合并：把 dropId 整个并进 keepId，然后删掉 dropId。
@@ -821,6 +857,128 @@ class AccountStore {
       this._q("UPDATE accounts SET kind = 'guest' WHERE id = ? AND kind = 'bound'").run(accountId);
     }
     return { ok: true, removed: Number(n && n.changes) || 0, account: this.get(accountId) };
+  }
+
+  // ---- 公会（Guild）----
+  // 规则照官方：100 人上限、25 级才能建、名字与标签都不许重名（标签是"别人看到你名字下面那串"）。
+  // 一个账户同一时间只能在一个公会里（guild_members.account_id 是主键）。
+
+  // 名字 / 标签的合法性：名字 3~13 个字符（允许空格与 -_），标签 2~4 个字母数字。
+  static checkGuildName(name) {
+    const n = String(name || '').trim().replace(/\s+/g, ' ');
+    if (n.length < 3 || n.length > 13) return { ok: false, error: 'name_len' };
+    if (!/^[A-Za-z0-9 _-]+$/.test(n)) return { ok: false, error: 'name_chars' };
+    return { ok: true, name: n };
+  }
+  static checkGuildTag(tag) {
+    const t = String(tag || '').trim();
+    if (t.length < 2 || t.length > 4) return { ok: false, error: 'tag_len' };
+    if (!/^[A-Za-z0-9]+$/.test(t)) return { ok: false, error: 'tag_chars' };
+    return { ok: true, tag: t.toUpperCase() };
+  }
+
+  guildOf(accountId) {
+    const m = this._q('SELECT guild_id FROM guild_members WHERE account_id = ?').get(accountId);
+    if (!m) return null;
+    const g = this.guildRow(m.guild_id);
+    return g || null;
+  }
+
+  guildRow(id) {
+    const r = this._q('SELECT * FROM guilds WHERE id = ?').get(id);
+    if (!r) return null;
+    const n = this._q('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?').get(id);
+    return {
+      id: Number(r.id), name: r.name, tag: r.tag, motd: r.motd || '',
+      leaderId: Number(r.leader_id), createdAt: Number(r.created_at) || 0,
+      count: Number(n && n.n) || 0,
+    };
+  }
+
+  // 公会摘要（给客户端 /api/auth 用）：只有玩家在公会里才返回。
+  guildInfo(accountId) {
+    const g = this.guildOf(accountId);
+    if (!g) return null;
+    return { id: g.id, name: g.name, tag: g.tag, motd: g.motd, leader: g.leaderId === Number(accountId), count: g.count };
+  }
+
+  // 建会：调用方负责校验等级；这里只管唯一性与落库。
+  createGuild(name, tag, leaderId) {
+    const nv = AccountStore.checkGuildName(name);
+    if (!nv.ok) return nv;
+    const tv = AccountStore.checkGuildTag(tag);
+    if (!tv.ok) return tv;
+    if (this.guildOf(leaderId)) return { ok: false, error: 'already_in_guild' };
+    const nk = nv.name.toLowerCase(), tk = tv.tag.toLowerCase();
+    if (this._q('SELECT 1 AS x FROM guilds WHERE name_key = ?').get(nk)) return { ok: false, error: 'name_taken' };
+    if (this._q('SELECT 1 AS x FROM guilds WHERE tag_key = ?').get(tk)) return { ok: false, error: 'tag_taken' };
+    const t = nowSec();
+    const ins = this._q('INSERT INTO guilds(name, name_key, tag, tag_key, motd, leader_id, created_at) VALUES(?,?,?,?,?,?,?)')
+      .run(nv.name, nk, tv.tag, tk, '', leaderId, t);
+    const id = Number(ins.lastInsertRowid) || 0;
+    this._q('INSERT INTO guild_members(account_id, guild_id, joined_at) VALUES(?,?,?)').run(leaderId, id, t);
+    return { ok: true, guild: this.guildRow(id) };
+  }
+
+  // 加入：满 100 人就不让进（官方上限）。
+  addGuildMember(guildId, accountId) {
+    const g = this.guildRow(guildId);
+    if (!g) return { ok: false, error: 'no_guild' };
+    if (this.guildOf(accountId)) return { ok: false, error: 'already_in_guild' };
+    if (g.count >= GUILD_MAX) return { ok: false, error: 'guild_full' };
+    this._q('INSERT INTO guild_members(account_id, guild_id, joined_at) VALUES(?,?,?)').run(accountId, guildId, nowSec());
+    return { ok: true, guild: this.guildRow(guildId) };
+  }
+
+  // 退会：最后一个人走了就把公会一起删掉（空公会没有存在意义，还会占着名字和标签）。
+  removeGuildMember(accountId) {
+    const g = this.guildOf(accountId);
+    if (!g) return { ok: false, error: 'no_guild' };
+    this._q('DELETE FROM guild_members WHERE account_id = ?').run(accountId);
+    if (g.count <= 1) {
+      this._q('DELETE FROM guilds WHERE id = ?').run(g.id);
+      return { ok: true, removed: true };
+    }
+    // 会长自己跑了：把会长交给最早入会的那个人，避免公会没有会长（转让 / 邀请 / 公告全废）。
+    if (g.leaderId === Number(accountId)) {
+      const nx = this._q('SELECT account_id FROM guild_members WHERE guild_id = ? ORDER BY joined_at ASC, account_id ASC LIMIT 1')
+        .get(g.id);
+      if (nx) this._q('UPDATE guilds SET leader_id = ? WHERE id = ?').run(Number(nx.account_id), g.id);
+    }
+    return { ok: true, removed: false };
+  }
+
+  setGuildMotd(guildId, motd) {
+    this._q('UPDATE guilds SET motd = ? WHERE id = ?').run(String(motd || '').slice(0, 140), guildId);
+    return { ok: true, guild: this.guildRow(guildId) };
+  }
+
+  setGuildLeader(guildId, accountId) {
+    const m = this._q('SELECT 1 AS x FROM guild_members WHERE account_id = ? AND guild_id = ?').get(accountId, guildId);
+    if (!m) return { ok: false, error: 'not_member' };
+    this._q('UPDATE guilds SET leader_id = ? WHERE id = ?').run(accountId, guildId);
+    return { ok: true, guild: this.guildRow(guildId) };
+  }
+
+  // 成员列表：带上账户的基本信息（名字 / 等级 / 最近在线）。
+  // 在线状态与所在地图只有服务端知道（内存里的会话），由 server.js 负责补。
+  guildMembers(guildId) {
+    return this._q(`SELECT m.account_id AS id, m.joined_at AS joinedAt, a.name, a.level, a.last_seen AS lastSeen
+                    FROM guild_members m JOIN accounts a ON a.id = m.account_id
+                    WHERE m.guild_id = ? ORDER BY m.joined_at ASC, m.account_id ASC`)
+      .all(guildId)
+      .map((r) => ({
+        id: Number(r.id), name: r.name, level: Number(r.level) || 1,
+        joinedAt: Number(r.joinedAt) || 0, lastSeen: Number(r.lastSeen) || 0,
+      }));
+  }
+
+  // 按名字找公会（邀请时管理员/会长输入的是玩家名 -> 先找账户）。
+  accountByName(name) {
+    const nv = String(name || '').trim();
+    if (!nv) return null;
+    const r = this._q('SELECT * FROM accounts WHERE name = ? AND kind <> ? ORDER BY id ASC LIMIT 1').get(nv, 'guest');
+    return r ? AccountStore.row(r) : null;
   }
 
   // 把某枚 key 接到某个账户上（登录 / 绑定时用）：原游客号没别的 key 就顺手回收。

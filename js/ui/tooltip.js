@@ -469,7 +469,8 @@ Object.assign(UI, {
         // 【数值紧跟在标签冒号后面】，不做右对齐：官方就是一句 "伤害：12"，
         // 右对齐会把它拉到框的另一端，读起来像表格而不是一句话（用户口径）。
         // 标签宽度用与 text() 完全相同的字体量出来，所以不会压字。
-        // 数值颜色默认黄色（官方 {0:tooltip} 的口径）；显式给了 valueColor 的（如稀有度名）用它自己的。
+        // 数值颜色默认【白字】：与标签同一档亮度，整行读起来是一句话
+        // （官方 {0:tooltip} 里数值与冒号同色）。显式给了 valueColor 的（如稀有度名）用它自己的。
         const gapPx = L.STAT_GAP * S;
         for (let i = 0; i < L.rows.length; i++) {
           const row = L.rows[i];
@@ -479,7 +480,7 @@ Object.assign(UI, {
           const ty = y + L.statY[i] * S;
           text(row.label, bx, ty, L.FS_STAT, L.W_ALL, row.labelColor || '#ffffff');
           text(typeof row.value === 'number' ? fmtNum(row.value) : String(row.value),
-            bx + lw + gapPx, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffe14d');
+            bx + lw + gapPx, ty, L.FS_STAT, L.W_ALL, row.valueColor || '#ffffff');
         }
         // 附注行（官方 Petal/Attribute/ExtraDropChance）：整句金色说明，
         // 与数值行同栏、贴在数值行下方 —— 传奇幸运草的"1% 概率额外掉落"就是这一行。

@@ -157,7 +157,8 @@ class WorldSet {
 
   // ---------------- 业务转发（按会话所在世界） ----------------
   applyInput(input, sessId) { const w = this.worldOf(sessId); if (w) w.applyInput(input, sessId); }
-  syncLoadout(slots, hold, sessId, sub) { const w = this.worldOf(sessId); if (w) w.syncLoadout(slots, hold, sessId, sub); }
+  // epoch = 客户端的槽位权威版本号（原样转给世界，判失效只在 syncLoadout 一处）
+  syncLoadout(slots, hold, sessId, sub, epoch) { const w = this.worldOf(sessId); if (w) w.syncLoadout(slots, hold, sessId, sub, epoch); }
   requestRespawn(sessId) { const w = this.worldOf(sessId); return w ? w.requestRespawn(sessId) : null; }
   sendChat(channel, text, sessId, target) { const w = this.worldOf(sessId); if (w) w.sendChat(channel, text, sessId, target); }
   handleRequest(kind, payload, sessId) { const w = this.worldOf(sessId); return w ? w.handleRequest(kind, payload, sessId) : null; }

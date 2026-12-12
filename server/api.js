@@ -264,6 +264,13 @@ class AccountApi {
     this.trustProxy = !!hooks.trustProxy;
     this.sync = hooks.sync || (() => {});
     this.levelMath = hooks.levelMath || null;
+    // 公会运行时信息：这个账户在哪张图上（管理端/公会成员列表要显示"所在地图"）。
+    // 返回 { online, map, sid } 或 null；server.js 注入（内存里的会话只有它知道）。
+    this.locate = hooks.locate || (() => null);
+    // 公会成员所在会话变动（加入 / 离开 / 会长换人 / 公告改了）时通知客户端重拉摘要
+    this.pokeGuild = hooks.pokeGuild || (() => {});
+    // 待接受的公会邀请：accountId -> { guildId, fromId, at }（只放内存，10 分钟有效）
+    this._guildInv = new Map();
     this.log = hooks.log || (() => {});
     this.buckets = new Map();     // ip -> { t, n, guests }
     this.locks = new Map();       // 名字键|ip -> { fails, until }（配对锁，不再按名字锁全局）
@@ -351,6 +358,16 @@ class AccountApi {
       // 洛谷登录两步：start 出代码，verify 去抓云剪贴板（见 server/luogu.js）
       case '/api/lg/start': return this._lgStart(res, body);
       case '/api/lg/verify': return this._lgVerify(res, body, ip, ua);
+      // 公会（Guild）：成员关系落库，在线状态/所在地图由 server.js 现查
+      case '/api/guild/create': return this._guildCreate(res, body);
+      case '/api/guild/leave': return this._guildLeave(res, body);
+      case '/api/guild/invite': return this._guildInvite(res, body);
+      case '/api/guild/accept': return this._guildAccept(res, body);
+      case '/api/guild/decline': return this._guildDecline(res, body);
+      case '/api/guild/motd': return this._guildMotd(res, body);
+      case '/api/guild/transfer': return this._guildTransfer(res, body);
+      case '/api/guild/kick': return this._guildKick(res, body);
+      case '/api/guild/info': return this._guildInfo(res, body);
         case '/api/admin/list': return this._admin(res, body, (s) => this._adminList(s, body));
         case '/api/admin/stats': return this._admin(res, body, (s) => this._adminStats(s));
         case '/api/admin/get': return this._admin(res, body, (s) => this._adminGet(s, body));
@@ -513,8 +530,7 @@ class AccountApi {
   }
 
   // 摘要 + 绑定信息（前端靠它决定显示「绑定 GitHub」还是「已绑定 @user」）
-  withLinks(acc) {
-    if (!acc) return null;
+  withLinks(acc) {  if (!acc) return null;
     const o = summary(acc);
     o.links = this.store.linksOf(acc.id);
     o.msEnabled = !!(this.ms && this.ms.enabled);
@@ -523,6 +539,15 @@ class AccountApi {
     o.cpEnabled = !!(this.cp && this.cp.enabled);
     // 洛谷：没有跳转授权页，前端弹自己的窗口（见 js/ui/luogu-ui.js）
     o.lgEnabled = !!(this.lg && this.lg.enabled);
+    // 公会：{id,name,tag,motd,leader,count} 或 null。客户端据此在账户窗口/名牌上显示标签。
+    o.guild = this.store.guildInfo ? this.store.guildInfo(acc.id) : null;
+    // 待接受的邀请（只带名字与标签，够弹一行提示就行）
+    const inv = this._guildInv.get(acc.id);
+    if (inv) {
+      const g = this.store.guildRow(inv.guildId);
+      if (g) o.guildInvite = { guildId: g.id, name: g.name, tag: g.tag, from: inv.fromName || '' };
+      else this._guildInv.delete(acc.id);
+    }
     return o;
   }
 
@@ -774,7 +799,18 @@ class AccountApi {
     // 空名单 = 没有任何管理员（启动日志会明确警告）。
     const fn = this.getAdminIds;
     const set = (typeof fn === 'function') ? fn() : null;
-    return !!(set && set.has && set.has(n));
+    if (!set || !set.has) return false;
+    // 先按【内部 id】比（老配置写的就是 id）
+    if (set.has(n)) return true;
+    // 再按【对外 uid】比：迁移之后玩家/管理员在面板上看到的是 #0 / #12 / #g7，
+    // 他们照着这个填进 adminIds，所以这里必须认 uid，否则"填了也不生效"。
+    const acc = this.store.get(n);
+    if (acc && acc.uid != null && acc.uid !== '') {
+      const u = String(acc.uid);
+      if (set.has(u)) return true;
+      if (/^\d+$/.test(u) && set.has(Number(u))) return true;
+    }
+    return false;
   }
   // 把库里的 is_admin 标记跟配置对齐（客户端摘要读的是这个字段）。
   // 名单里删掉一个账户号 = 下次鉴权就掉权限，所以这里两个方向都要写。
@@ -786,6 +822,175 @@ class AccountApi {
       acc.isAdmin = !!want;
     }
     return acc;
+  }
+
+  // ---------------- 公会（Guild） ----------------
+  // 官方口径（见 wiki「Guilds」/「公会」）：
+  //   · 名字 3~13 字符、标签 2~4 字符，两者全服唯一（标签显示在名字旁边）；
+  //   · 建会门槛：绑过第三方账号 + 已取名，或游客到 10 级能取名、25 级能建会；
+  //   · 会长能邀请 / 踢人 / 改公告 / 转让；会长不能直接退会（要先转让）；
+  //   · 成员能随时退会；最后一个人退会 = 公会解散；
+  //   · 邀请 10 分钟过期。
+  static get GUILD_INVITE_MS() { return 10 * 60 * 1000; }
+
+  _guildAcc(body) {
+    const key = this._key(body);
+    if (!key) return { error: 'bad_key', code: 400 };
+    const acc = this.store.accountByKey(key);
+    if (!acc) return { error: 'no_account', code: 401 };
+    return { acc };
+  }
+
+  // 建会门槛：游客要有名字（官方：MustHaveNameToCreateGuild），等级 25（管理员豁免，方便调试）
+  _guildCreateGate(acc) {
+    if (!acc.nameLocked && !this.isAdminId(acc.id)) return 'must_have_name';
+    if ((acc.level | 0) < 25 && !this.isAdminId(acc.id)) return 'must_level';
+    return null;
+  }
+
+  _guildErr(res, code, error) { send(res, code, { ok: false, error }); return true; }
+
+  _guildCreate(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const acc = g.acc;
+    if (this.store.guildOf(acc.id)) return this._guildErr(res, 409, 'already_in_guild');
+    const gate = this._guildCreateGate(acc);
+    if (gate) return this._guildErr(res, 403, gate);
+    const r = this.store.createGuild(body.name, body.tag, acc.id);
+    if (!r.ok) return this._guildErr(res, 400, r.error);
+    this.log('[db] ' + acc.name + ' 创建公会「' + r.guild.name + '」[' + r.guild.tag + '] #' + r.guild.id);
+    this.pokeGuild(r.guild.id);
+    return send(res, 200, { ok: true, guild: r.guild, account: this.withLinks(this.store.get(acc.id)) }), true;
+  }
+
+  _guildLeave(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const acc = g.acc;
+    const cur = this.store.guildOf(acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    // 会长还有别人时不能直接退（官方：CannotLeaveGuildAsLeader）
+    if (cur.leaderId === acc.id && cur.count > 1) return this._guildErr(res, 409, 'leader_cannot_leave');
+    const r = this.store.removeGuildMember(acc.id);
+    if (!r.ok) return this._guildErr(res, 400, r.error);
+    this.log('[db] ' + acc.name + ' 退出公会「' + cur.name + '」' + (r.removed ? '（公会已解散）' : ''));
+    this.pokeGuild(cur.id);
+    return send(res, 200, { ok: true, account: this.withLinks(this.store.get(acc.id)) }), true;
+  }
+
+  _guildInvite(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const acc = g.acc;
+    const cur = this.store.guildOf(acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    const name = String(body.name || '').trim();
+    const target = this.store.accountByName(name);
+    if (!target) return this._guildErr(res, 404, 'player_not_found');
+    if (target.id === acc.id) return this._guildErr(res, 400, 'self');
+    if (this.store.guildOf(target.id)) return this._guildErr(res, 409, 'player_already_in_guild');
+    const old = this._guildInv.get(target.id);
+    if (old && Date.now() - old.at < AccountApi.GUILD_INVITE_MS && old.guildId !== cur.id) {
+      return this._guildErr(res, 409, 'player_has_pending_invite');
+    }
+    this._guildInv.set(target.id, { guildId: cur.id, fromName: acc.name, at: Date.now() });
+    this.pokeGuild(target.id);
+    this.log('[db] ' + acc.name + ' 邀请 ' + target.name + ' 加入公会「' + cur.name + '」');
+    return send(res, 200, { ok: true }), true;
+  }
+
+  _guildAccept(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const acc = g.acc;
+    const inv = this._guildInv.get(acc.id);
+    if (!inv) return this._guildErr(res, 404, 'no_invite');
+    if (Date.now() - inv.at > AccountApi.GUILD_INVITE_MS) {
+      this._guildInv.delete(acc.id);
+      return this._guildErr(res, 410, 'invite_expired');
+    }
+    const r = this.store.addGuildMember(inv.guildId, acc.id);
+    if (!r.ok) return this._guildErr(res, 400, r.error);
+    this._guildInv.delete(acc.id);
+    this.log('[db] ' + acc.name + ' 加入公会「' + r.guild.name + '」');
+    this.pokeGuild(r.guild.id);
+    return send(res, 200, { ok: true, guild: r.guild, account: this.withLinks(this.store.get(acc.id)) }), true;
+  }
+
+  _guildDecline(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    this._guildInv.delete(g.acc.id);
+    return send(res, 200, {
+      ok: true, account: this.withLinks(this.store.get(g.acc.id)),
+    }), true;
+  }
+
+  _guildMotd(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const cur = this.store.guildOf(g.acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== g.acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    const r = this.store.setGuildMotd(cur.id, body.text);
+    this.pokeGuild(cur.id);
+    return send(res, 200, { ok: true, guild: r.guild }), true;
+  }
+
+  _guildTransfer(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const acc = g.acc;
+    const cur = this.store.guildOf(acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    const target = this.store.accountByName(String(body.name || '').trim());
+    if (!target) return this._guildErr(res, 404, 'player_not_found');
+    const r = this.store.setGuildLeader(cur.id, target.id);
+    if (!r.ok) return this._guildErr(res, 400, r.error);
+    this.log('[db] ' + acc.name + ' 把公会「' + cur.name + '」转给 ' + target.name);
+    this.pokeGuild(cur.id);
+    return send(res, 200, { ok: true, guild: r.guild, account: this.withLinks(this.store.get(acc.id)) }), true;
+  }
+
+  // 踢人（官方只有会长能踢，且不能踢自己）
+  _guildKick(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const acc = g.acc;
+    const cur = this.store.guildOf(acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    const target = this.store.accountByName(String(body.name || '').trim());
+    if (!target) return this._guildErr(res, 404, 'player_not_found');
+    if (target.id === acc.id) return this._guildErr(res, 400, 'cannot_kick_self');
+    const tg = this.store.guildOf(target.id);
+    if (!tg || tg.id !== cur.id) return this._guildErr(res, 400, 'not_member');
+    this.store.removeGuildMember(target.id);
+    this.log('[db] ' + acc.name + ' 把 ' + target.name + ' 踢出公会「' + cur.name + '」');
+    this.pokeGuild(cur.id);
+    return send(res, 200, { ok: true, guild: this.store.guildRow(cur.id) }), true;
+  }
+
+  // 公会详情：成员列表 + 在线状态 + 所在地图（在线状态只有 server.js 知道，走 locate 钩子）
+  _guildInfo(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const cur = this.store.guildOf(g.acc.id);
+    if (!cur) return send(res, 200, { ok: true, guild: null, members: [] }), true;
+    const members = this.store.guildMembers(cur.id).map((m) => {
+      const loc = this.locate(m.id) || null;
+      return Object.assign({}, m, {
+        online: !!(loc && loc.online),
+        map: (loc && loc.map) || '',
+        leader: m.id === cur.leaderId,
+      });
+    });
+    // 会长永远排最上面（官方口径），其余按入会时间
+    members.sort((a, b) => (b.leader ? 1 : 0) - (a.leader ? 1 : 0) || a.joinedAt - b.joinedAt);
+    return send(res, 200, { ok: true, guild: cur, members }), true;
   }
 
   // ---- 管理员 ----
@@ -978,7 +1183,11 @@ class AccountApi {
     }
     st.state.slots = slots;
     this.store.saveState(id, st.state, st.level, st.xp);
-    if (this.isOnline(id)) this.sync(id);
+    // 【无条件 sync】：在线时它把库灌回会话、下发权威槽位（客户端当场覆盖本地镜像，
+    // 见 js/net/session.js 的 _slotAuthEvent / js/game.js 的 slotsAuth）；
+    // 掉线保留期内的会话（isOnline = false，但会话还在世界里等重连）也必须灌，
+    // 否则重连回来的还是内存里的旧槽位，客户端一上行就把这次修改顶回去了。
+    this.sync(id);
     this.log('[db] 管理员 ' + acc.name + ' 修改 #' + id + ' 的槽位 ' + slot
       + (op === 'clear' ? '（清空）' : (' -> ' + body.petal + '|' + body.rarity)));
     return { body: { ok: true, slots } };

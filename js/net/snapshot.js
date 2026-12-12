@@ -3,16 +3,37 @@
 // 快照组装（其他玩家/花瓣/网/生物/投射物）、客户端可见半径 activeR、醒睡分区与就近唤醒。
 // 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例（逐行等价搬迁）。
 
+// 醒/睡半径的【上限】（px，含 MOB_ACTIVE_PAD 之后的总半径）。
+// 为什么必须有：Antennae（尤其 eternal，sight 9）把 camZoom 压到 0.1，
+// 客户端的 viewRadius() = 视口半对角线 / camZoom ≈ 8500px，随 input.viewR 一路上行。
+// 照单全收 = "整张花园都醒着"，而服务端每步成本随醒着的个体数线性上升（实测本机）：
+//   醒 39 只 1.5ms ／ 77 只 2.4ms ／ 120 只 3.9ms ／ 149 只 5.6ms ／
+//   245 只 10.9ms ／ 315 只 23ms ／ 660 只 96ms（一步）
+// 固定步长调度器一帧最多补 3 步（server.js 的 createScheduler maxSteps: 3），
+// 单步一旦超过约 5ms 就再也追不上墙钟 —— 实测"永恒触角在身"时
+// 权威模拟只跑到墙钟的 12~16%（2.0s 墙钟只推进 0.3s 模拟时间）。
+// 后果不是"掉帧"，而是【所有按 tick 计的东西一起变慢】：花瓣装填、被打碎后的复活、
+// 生物 AI、冷却……用户报的"两次 R 换排后两组 Light 半天不出现、一卸下永恒触角立刻出现"
+// 就是这一条（0.8s 的装填 = 5~7s 墙钟；一卸下 viewR 骤降 -> 立刻补完 -> 看起来"当帧回来"）。
+// 上限 3000 = 醒着约 130 只、单步约 4.5ms（留足余量）：超过这个半径的个体照旧休眠，
+// 与没有触角时完全一样；它们仍然进快照（_snapView 不设上限），所以是"看得见、但不跑 AI"。
+const MOB_ACTIVE_CAP = 3000;
+// 视野半径 -> 醒/睡半径（唯一口径）：钳下限、也钳上限。
+const activeRFor = (viewR) => {
+  const v = Number.isFinite(viewR) ? viewR : MOB_ACTIVE_R;
+  return Math.min(MOB_ACTIVE_CAP, Math.max(MOB_ACTIVE_MIN, Math.max(0, v) + MOB_ACTIVE_PAD));
+};
+
 const SnapshotSystem = {
 // ---------------- 醒/睡分区 ----------------
 // 权威列表 this.ents 是【全图人口】（要进快照给小地图看），只有玩家【看得见】的个体
 // 需要跑 AI/物理。拆成两张表：_act（醒着）/ _rest（睡着）。
-//   · 半径 = 客户端上报的视野半径 + MOB_ACTIVE_PAD（见 activeR）——
-//     不是固定常量：Antennae 拉远镜头后视野里的生物必须继续算 AI；
+//   · 半径 = 客户端上报的视野半径 + MOB_ACTIVE_PAD，并钳在 MOB_ACTIVE_CAP 以内（见 activeRFor）——
+//     Antennae 拉远镜头后视野里的生物必须继续算 AI，但【上限】保证模拟时间不会掉出墙钟；
 //   · 每步只遍历 _act；
 //   · _rest 每 0.2s 扫一次，把够近的叫醒（_wakeNearby）；
 //   · 数量对不上时自动重建（_rebuildPartition）—— 兜住"外部直接往 ents 塞个体"。
-// 当前醒/睡半径（px）：视野半径 + 余量，钳下限。多会话取最大（分区自愈用）。
+// 当前醒/睡半径（px）：视野半径 + 余量，钳下限与上限。多会话取最大（分区自愈用）。
 activeR() {
   let v = 0;
   for (const s of this.sessions.values()) {
@@ -20,7 +41,7 @@ activeR() {
     if (r > v) v = r;
   }
   if (!(v > 0)) v = MOB_ACTIVE_R;
-  return Math.max(MOB_ACTIVE_MIN, v + MOB_ACTIVE_PAD);
+  return activeRFor(v);
 },
 
 // 单只生物"是否醒着"的【唯一判据】（分区 / 周期唤醒 / 每步休眠都读它）。
@@ -44,7 +65,7 @@ _isAwake(m) {
     if (!p) continue;
     if (s.detachedAt) continue;          // 掉线中的人不再唤醒远处的生物
     const v = Number.isFinite(s.viewR) ? s.viewR : MOB_ACTIVE_R;
-    const R = Math.max(MOB_ACTIVE_MIN, v + MOB_ACTIVE_PAD);
+    const R = activeRFor(v);
     const lim = R + chain;
     if (dist2(head.x, head.y, p.x, p.y) <= lim * lim) return true;
   }

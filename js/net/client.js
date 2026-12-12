@@ -83,7 +83,12 @@ class LocalNet extends Net {
     this._server.start();
     this.playerId = 0;
     this.playerName = (o.playerTemplate && o.playerTemplate.name) || null;
-    return Promise.resolve({ ok: true, local: true, id: 0, name: this.playerName, resumed });
+    // 槽位权威版本号（单机没有账户/管理端改库，恒为 0，但口径与联机一致）
+    const sess0 = this._server.session(0);
+    return Promise.resolve({
+      ok: true, local: true, id: 0, name: this.playerName, resumed,
+      slotEpoch: (sess0 && sess0.slotEpoch) || 0,
+    });
   }
 
   // 上行：输入意图（每帧调用，内容为纯数据，可 JSON 序列化）
@@ -92,7 +97,7 @@ class LocalNet extends Net {
     // WorldSet 没有 .map（每张图各有一个世界），就位判据是"有没有会话"。
     if (!this._server || !this._server.sessions.size) return;
     if (msg && msg.t === 'input') this._server.applyInput(msg.input);
-    else if (msg && msg.t === 'loadout') this._server.syncLoadout(msg.slots, msg.hold, undefined, msg.subSlots);
+    else if (msg && msg.t === 'loadout') this._server.syncLoadout(msg.slots, msg.hold, undefined, msg.subSlots, msg.slotEpoch);
     else if (msg && msg.t === 'chat') this._server.sendChat(msg.channel, msg.text, null, msg.target);
     else if (msg && msg.t === 'respawn') this._server.requestRespawn();
   }
@@ -265,7 +270,9 @@ class WebSocketNet extends Net {
       this._connected = true;
       const waiters = this._joinWaiters || [];
       this._joinWaiters = null;
-      for (const w of waiters) w({ ok: true, id: msg.id, name: msg.name, players: msg.players });
+      for (const w of waiters) {
+        w({ ok: true, id: msg.id, name: msg.name, players: msg.players, slotEpoch: msg.slotEpoch });
+      }
       return;
     }
     if (msg.t === 'ack') {
@@ -361,6 +368,8 @@ class WebSocketNet extends Net {
         hold: msg.hold,
         slots: msg.slots.map(slim),
         subSlots: Array.isArray(msg.subSlots) ? msg.subSlots.map(slim) : undefined,
+        // 槽位权威版本号：服务端据此丢弃"改库之前在途的旧镜像"（见 js/net/session.js）
+        slotEpoch: msg.slotEpoch,
       };
     }
     this._ws.send(JSON.stringify(msg));
@@ -396,13 +405,15 @@ class WebSocketNet extends Net {
       const opts = this._joinOpts || this._opts || {};
       this.connect(opts).then(() => {
         if (this._fallback || !this._ws) return;
-        this.join(opts).then(() => {
+        this.join(opts).then((r) => {
           this._retryMs = 1000;
           if (this._fallback) return;      // 退化成单机了：不当成"接回原玩家"
           // gone = 服务端没能接回原会话（保留期已过 / 玩家已离开）-> 上层回开始界面
           const gone = !this._lastResumed;
           if (typeof this.onReconnect === 'function') {
-            try { this.onReconnect({ gone }); } catch (e) { /* ignore */ }
+            // slotEpoch：接回原会话时服务端会重发一次槽位权威版本号（掉线期间被管理端改过的话
+            // 会比客户端手上那份新），上层据此更新，别让第一条 loadout 被当成旧镜像丢掉。
+            try { this.onReconnect({ gone, slotEpoch: r && r.slotEpoch }); } catch (e) { /* ignore */ }
           }
         }).catch(() => {});
       }).catch(() => { this._scheduleReconnect(); });

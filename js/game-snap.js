@@ -341,6 +341,11 @@ _applySnap(snap) {
   }
   // 其它玩家（多人）：轻量视图，位置/花瓣全部来自服务端
   this._applyRemotePlayers(snap.players);
+  // 公会 / 小队（服务端 attachSocial 附加的字段）：只做镜像，权威状态仍在服务端
+  //   snap.sq = 自己的小队 { id, leader, members:[{sid,name,x,y,hp,maxHp,dead,me}] }
+  //   snap.gd = 同一张图里的会友位置 [{name,x,y}]
+  //   snap.players[].gt = 名牌右侧的公会标签
+  this._applySocial(snap);
 
   // 消失：服务端已回收的个体 -> 播放完退场渐隐再移除
   this._farN = 0;   // 服务端不再下发远处坐标，F3 小地图只画视野内的

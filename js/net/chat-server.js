@@ -5,8 +5,26 @@
 
 // 只有管理员能用的指令。客户端也会拦（提示里根本不列出来），但真正的闸门在这里：
 // 改过的客户端照样能发这条上行消息，服务端必须自己判权限。
+// /tp 的三种写法都在这里一道闸：/tp <玩家>（对方传到我脚下）、/tp <玩家> me（同上，显式）、
+// /tp me <玩家>（我传到对方脚下）、/tp <x> <y>（我传到坐标）；参数语义见 _tpCommand。
 const ADMIN_COMMANDS = new Set(['/init', '/speed', '/rot-speed', '/summon', '/kill', '/kill-mob',
   '/reload', '/resphere', '/tp', '/give']);
+
+// /kill-mob 的"这一击伤害"。不能用 Infinity：_hitMob 只给【有限数】记伤害榜
+// （Number.isFinite(toMob)），Infinity 会被跳过 -> dmgByPlayer 空 -> _distributeDrops 一份都发不出来
+//（表现是"杀了但什么也不掉"）。1e15 远高于任何物种的 eternal 血量（最高约 1e9 量级），
+// 而 hurt() 的 Math.min(dmg, hp) 会把它截成"本击实际伤害"，飘字与掉落门槛都按真实血量算。
+const KILL_MOB_HIT_DMG = 1e15;
+
+// ---------------- /summon 的摆位参数（黄金角螺旋） ----------------
+// 以前是"随机角度 + 固定 20~45px 半径"，与生物体型无关：召唤 Rock / 蚁穴这种大家伙时，
+// 几十只全挤在同一个圆心附近 —— 表现就是"召唤出来叠成一坨"。
+// 现在按【生物自己的碰撞半径】拉开，且完全确定性（同一个 /summon 每次落到同一组相对位置）：
+//   ri = mobR × 2.05 × √(i + 0.5)，ai = i × 黄金角
+// 黄金角螺旋的相邻间距 ≈ 3 × mobR（远大于直径 2×mobR），所以既不重叠也不会散得到处都是。
+const SUMMON_GOLDEN_ANGLE = 2.399963229728653;   // 2π/φ² ≈ 137.5°
+const SUMMON_GAP_K = 2.05;        // 螺旋半径系数（× 生物碰撞半径）
+const SUMMON_PLACE_TRIES = 24;    // 一个落点压墙时，顺螺旋继续找的最大次数
 
 const ChatServerSystem = {
 // 全服公告：合成出 Super / Eternal 成品。
@@ -196,15 +214,17 @@ _handleCommand(raw, channel, sess) {
     }
     const n = Math.max(1, Math.min(count, 50));   // 上限保护，避免一次刷太多
     const px = p.x, py = p.y;
+    // 摆位用的半径：n 只同物种同稀有度的个体半径完全一样，探一只就够（见 _summonMobR）。
+    const mobR = this._summonMobR(type, rarity);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU;
-      const r = n > 1 ? 20 + Math.random() * 25 : 0;
+      const pt = this._summonPoint(i, mobR, px, py);
       if (chain) {
-        // 多节生物：一次生成整条。type=long 强制超长、type=normal 强制短版，
-        // 不写参数则走自然规则（只有 common 有 0.3% 概率长成超长个体）。
-        this._spawnChain(type, px + Math.cos(a) * r, py + Math.sin(a) * r, rarity, null, opts.type);
+        // 多节生物：一次生成整条（链头用同一套摆位，其余节由 _spawnChain 沿弧摆）。
+        // type=long 强制超长、type=normal 强制短版，不写参数则走自然规则
+        //（只有 common 有 0.3% 概率长成超长个体）。
+        this._spawnChain(type, pt.x, pt.y, rarity, null, opts.type);
       } else {
-        this.addEnt('mob', mobId, rarity, 1, px + Math.cos(a) * r, py + Math.sin(a) * r);
+        this.addEnt('mob', mobId, rarity, 1, pt.x, pt.y);
       }
     }
     InvulnFX.add(p, 'summon', 4);
@@ -218,6 +238,7 @@ _handleCommand(raw, channel, sess) {
     this._event(sess, { kind: 'sys', channel, text: I18N.tf('Chat/Command/kill/Done', { 0: target.name }) });
   } else if (cmd === '/kill-mob') {
     // /kill-mob <mob_id> <rarity|all> <near|all> [count]：count 仅 near 时必填
+    // count = 击杀的【实体数】（多节生物的每一节都算一只，与快照里的粒数一致）。
     const mobId = parseInt(parts[1], 10);
     const rarity = (parts[2] || '').toLowerCase();
     const scope = (parts[3] || '').toLowerCase();
@@ -234,18 +255,27 @@ _handleCommand(raw, channel, sess) {
     }
     const NEAR_R = 900, px = p.x, py = p.y;
     let killed = 0;
-    for (const m of this.ents) {
-      if (m.dead) continue;
+    // 遍历副本：死亡钩子（蚁卵 onDeath 召幼蚁等）会往 this.ents 里加新实体，
+    // 直接迭代 live 数组会把这一批也扫进去（"杀了 3 只却连带清了刚刷出来的"）。
+    const list = this.ents.slice();
+    for (const m of list) {
+      if (!m || m.dead || !m.type) continue;
       if (m.type.id !== mobId) continue;
       if (rarity !== 'all' && m.rarity !== rarity) continue;
       if (scope === 'near' && (m.x - px) * (m.x - px) + (m.y - py) * (m.y - py) > NEAR_R * NEAR_R) continue;
-      // 伤害给【无穷大】：1e9 打不动 eternal（血量 9.18e8 只是蜜蜂一例，
-      // 其它物种的 eternal 血量会超过它），于是"指令说杀了但怪还在"。
-      // Infinity 会经过 hurt() 的 Math.min(dmg, hp) 截断成"本击实际伤害"，不会溢出。
-      if (this._hitMob(m, Infinity)) killed++;   // 只在真正死亡时计入，避免假报成功
+      // 伤害来源必须是【发指令的那个人】：
+      //   · 不传 src 时 _hitMob 默认为 this.player —— 那是本世界的【第一个会话】，
+      //     多会话下等于把经验发给了别人（实测：A 先入服、B 发指令，经验全进 A 的账）。
+      //   · 传 p 之后 _hitMob 的同一套阵营闸门依然生效：玩家阵营的召唤物（蚁卵幼蚁）
+      //     与 p 同阵营 -> 直接跳过，不会被指令误杀；不同阵营（含 team=2 的机械区）照杀。
+      // 伤害要给【有限大数】：Infinity 会让 _hitMob 跳过伤害榜记账 -> 掉落一份都发不出来。
+      if (this._hitMob(m, KILL_MOB_HIT_DMG, p)) killed++;   // 只在真正死亡时计入，避免假报成功
       if (killed >= count) break;
     }
     this._event(sess, { kind: 'sys', channel, text: I18N.tf('Chat/Command/kill-mob/Done', { 0: killed }) });
+  } else if (cmd === '/tp') {
+    // /tp <玩家> | /tp <玩家> me | /tp me <玩家> | /tp <x> <y>（管理员）
+    this._tpCommand(parts.slice(1), channel, sess);
   } else if (cmd === '/reload') {
     // /reload <done|redo|pause>：只改【自己】带装填属性的花瓣计时。
     // 静默执行：回执统一由客户端 chat.js 打一条，服务端不再重复发系统消息。
@@ -257,6 +287,117 @@ _handleCommand(raw, channel, sess) {
     this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/resphere/Done' });
   } else {
     this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/Unknown' });
+  }
+},
+
+// /summon 摆位用到的两个函数（半径 + 落点）。都只读既有引擎口径，不新增尺寸表。
+//
+// 权威半径 = Mob 构造里算出来的 r（= collSize / 2，见 js/sim/mob.js —— 绘制、伤害、
+// 推挤全部用这一个数）。这里探一只出来读它，绝不在本文件里另写一套 "视觉直径 × 稀有度"
+// 的公式 —— 那样迟早和引擎的体型口径漂移。
+_summonMobR(type, rarity) {
+  const probe = new Mob(type, 0, 0, 1, rarity);
+  const r = (probe && Number.isFinite(probe.r) && probe.r > 0) ? probe.r : 24;
+  return r;
+},
+
+// 第 i 只的落点。i = 0 就是圆心（= 玩家脚下，单只召唤与旧行为一致）；
+// 其余按黄金角螺旋铺开，间距随生物半径放大。
+// 【禁止生成在墙体内】：每个候选点都过 _canSpawnAt（与自然生成同一个入口）；
+// 压墙就顺着螺旋继续往后找，整整一圈都站不住才退回圆心 —— 宁可挤一点，也绝不生成在墙里。
+_summonPoint(i, mobR, cx, cy) {
+  const spiral = (k) => {
+    const rad = mobR * SUMMON_GAP_K * Math.sqrt(k + 0.5);
+    const ang = k * SUMMON_GOLDEN_ANGLE;
+    return { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad };
+  };
+  const own = (i === 0) ? { x: cx, y: cy } : spiral(i);
+  if (this._canSpawnAt(own.x, own.y, mobR)) return own;
+  for (let k = i + 1; k < i + SUMMON_PLACE_TRIES; k++) {
+    const pt = spiral(k);
+    if (this._canSpawnAt(pt.x, pt.y, mobR)) return pt;
+  }
+  // 整圈严格判定都站不住（贴着墙 / 水面边缘）：退到只判"禁行瓦片"的宽松检查。
+  // 【绝不退回圆心】：8 只全叠在玩家脚下就是用户报的那个 bug，宁可贴墙也要按螺旋分开。
+  const wallR = Math.max(2, mobR * 0.5);
+  for (let k = i; k < i + SUMMON_PLACE_TRIES; k++) {
+    const pt = spiral(k);
+    const blocked = this.map && this.map.mobBlockedAt ? this.map.mobBlockedAt(pt.x, pt.y, wallR) : false;
+    if (!blocked) return pt;
+  }
+  return (i === 0) ? own : spiral(i);   // 真是孤岛：仍然按螺旋铺开
+},
+
+// ---------------- 传送玩家（管理员，/tp） ----------------
+// 四种写法：
+//   /tp <玩家>        把那【名玩家】传送到我脚下
+//   /tp <玩家> me     同上（显式写法，语义完全一致）
+//   /tp me <玩家>     把【我】传送到那名玩家脚下
+//   /tp <x> <y>       把【我】传送到坐标（客户端已本地实现同样语义，服务端保留权威版）
+// 传送只有一条实现：session.js 的 teleport() —— 同一套"能不能站人"校验、
+// 同一个 teleported 事件（客户端据此清预测位置/相机跳过去），绝不新写第二套移动。
+_tpCommand(args, channel, sess) {
+  const p = sess && sess.player;
+  if (!p) return;
+  // 回执统一走 i18n；新键在 js/i18n-extra.js 里补齐之前用英文兜底，不会显示成 <键名>。
+  const say = (key, params, fallback) => {
+    if (params) this._event(sess, { kind: 'sys', channel, text: I18N.tf(key, params, fallback) });
+    else this._event(sess, { kind: 'sys', channel, text: I18N.t(key, fallback) });
+  };
+  const usage = () => say('Chat/Command/tp/Usage', null,
+    'Usage: /tp <player> | /tp <player> me | /tp me <player> | /tp <x> <y>');
+  const a0 = String(args[0] || '').trim();
+  const a1 = String(args[1] || '').trim();
+  const isMe = (s) => s.toLowerCase() === 'me';
+  if (!a0) return usage();
+
+  // 坐标形式：两个参数都是有限数（玩家名不允许纯数字，不会和坐标冲突）
+  const nx = Number(a0), ny = Number(a1);
+  if (a1 && Number.isFinite(nx) && Number.isFinite(ny)) {
+    const err = this.teleport(nx, ny, sess.id);
+    if (err) return say(err, null, 'Walk there if you can.');
+    return say('Chat/Command/tp/Done', { 0: Math.round(nx), 1: Math.round(ny) },
+      'Teleported to ({0}, {1}).');
+  }
+
+  // 玩家形式：解析成"谁 移动到 谁 脚下"。anchor = 目的地那个人，moved = 被搬走的那个人。
+  let moved = null, anchor = null;
+  if (isMe(a0)) {
+    if (!a1) return usage();
+    moved = p;
+    anchor = this._matchPlayer(a1);
+  } else {
+    if (a1 && !isMe(a1)) return usage();          // /tp A B 没有意义（A、B 谁是目的地？）
+    anchor = p;
+    moved = this._matchPlayer(a0);
+  }
+  if (!anchor || !moved) {
+    return say('Chat/CommandError/TargetNotFound', null, 'Target not found.');
+  }
+  if (moved === anchor) return say('Chat/Command/tp/Self', null, 'That would be you.');
+  // 目标必须在线：掉线保留期里的会话（detachedAt）人不在，搬了也没人看得到
+  const msess = this._sessionOfPlayer(moved);
+  if (!msess || msess.detachedAt) {
+    return say('Chat/Command/tp/NotOnline', { 0: moved.name }, '{0} is not online.');
+  }
+  // 跨图拒绝：每个地图是各自独立的权威世界，"搬到另一张图"不是传送，是走传送门。
+  if (sess.world && msess.world && msess.world !== sess.world) {
+    return say('Chat/Command/tp/DifferentMap', { 0: moved.name, 1: String(msess.world) },
+      '{0} is on another map ({1}).');
+  }
+  // 落点 = anchor 当前脚下。toPlayer：那个点本来就站着人，不再拿整圆 canStandAt 判地形
+  //（玩家贴着墙时会被无理由拒绝）；重叠由两端已有的玩家推挤解决。
+  const err = this.teleport(anchor.x, anchor.y, msess.id, { toPlayer: true });
+  if (err) return say(err, null, 'Walk there if you can.');
+  if (moved === p) {
+    say('Chat/Command/tp/ToTarget', { 0: anchor.name }, 'Teleported to {0}.');
+  } else {
+    say('Chat/Command/tp/ToMe', { 0: moved.name }, 'Teleported {0} to you.');
+    // 被搬走的人也要知道是谁干的（否则就是"毫无征兆地瞬移"）
+    this._event(msess, {
+      kind: 'sys', channel,
+      text: I18N.tf('Chat/Command/tp/Received', { 0: p.name }, '{0} teleported you.'),
+    });
   }
 },
 

@@ -4,6 +4,11 @@
 // 花朵本体的红闪强度：比花瓣淡一点（时长与曲线仍由 sim/exit.js 统一给）。
 const PLAYER_HURT_A = 0.4;
 const PLAYER_POISON_HURT_T = 0.08;
+// 换卡动画期间"装填暂停"（reloadHold）的冻结上限：0.4s = 10 tick（25Hz × 10）。
+// 必须 > UI 的换卡动画时长（飞入 / 翻转各 0.22s），又要远小于任何装填时间，
+// 这样"上行丢了放行那一拍"的权威副本最多多吃 0.4s，不会永久卡死。
+// 详细来龙去脉见 Player._reloadHeld。
+const RELOAD_HOLD_TICKS = 10;
 
 // 颜色插值（中毒脸的平滑过渡用）：#rrggbb -> #rrggbb
 function lerpHex(a, b, t) {
@@ -1009,6 +1014,7 @@ class Player {
   // 必须重新结算（没装填完就被替换下去 -> 新上来的卡从头开始装填）。
   // reloadHold[i] = true 时暂停计时：卡牌"换上来"的动画（互换翻转 / 飞入卡槽）播放期间不结算冷却，
   // 等卡牌完全落进卡槽后才开始（由 UI 在动画结束时置回 false）。
+  // 【hold 必须有界，见 _reloadHeld】：放行那一拍的上行会丢，权威副本会永久冻死这个槽。
   _tickReload(dt) {
     for (let i = 0; i < this.slots.length; i++) {
       const c = this.slots[i];
@@ -1031,7 +1037,7 @@ class Player {
         // 所有"待加载 -> 正常"的转换都遵循这条规则（不保留、不继承旧进度）。
         r.frozen = false;
         r.age = 0;
-      } else if (!this.reloadHold[i] && !r.hold && !r.paused) {
+      } else if (!this._reloadHeld(i, r, dt) && !r.hold && !r.paused) {
         // r.paused：/reload pause 冻结该槽的装填计时（再执行一次 resume）
         r.age += dt;
       }
@@ -1047,6 +1053,28 @@ class Player {
       }
     }
   }
+  // ---- 换卡动画的"装填暂停"是有界的（重要，别改回无限）----
+  // reloadHold[i] 是【客户端表现层状态】：拖卡/翻转入槽的动画（0.22s）期间暂停该槽装填。
+  // 它随 loadout 上行同步给权威副本，但客户端【只在槽位签名变化时】才上行（js/game.js 的 _upSig）——
+  // 动画结束那一拍的 hold=false 永远不会再发一次，于是权威副本的 reloadHold[i] 永久停在 true：
+  //   · 权威副本该槽 reload.age 恒为 0 -> 世界里一片花瓣都不生成（战斗也真的没有那片花瓣）；
+  //   · 客户端按 _netSlotHasLive 拒绝本地预测 -> 画面上也没有。
+  // 表现 = "拖一张卡进卡槽之后，这个槽有时候一片花瓣都没有；点着装进来就正常；
+  //         之后随便动一下别的槽位（签名变了，hold 全 false 重发）又会自己好"。
+  // 根因是【上行去重把放行那一拍吞掉了】，不是装填逻辑错。这里按 tick 有界：
+  // 连续冻结超过 RELOAD_HOLD_TICKS 就当作动画早已结束，两端各自照常计时（两端同一份规则，不会跑偏）。
+  // 数值 > 最长换卡动画（飞入 / 翻转 0.22s = 5.5 tick），所以正常路径的手感完全不变。
+  _reloadHeld(i, r, dt) {
+    const on = !!(this.reloadHold && this.reloadHold[i]);
+    // 放行（false）-> 重新武装：下一次换卡的动画照样能暂停装填
+    if (!on) { r.holdTicks = 0; r.holdExpired = false; return false; }
+    // 已经判定"这次 hold 失效"（放行那一拍被上行去重吞了）-> 不再冻结，直到它真的变回 false
+    if (r.holdExpired) return false;
+    r.holdTicks = (r.holdTicks || 0) + dt * TICK_HZ;   // dt -> tick 的唯一换算点
+    if (r.holdTicks > RELOAD_HOLD_TICKS) { r.holdExpired = true; return false; }
+    return true;
+  }
+
   // /reload <done|redo|pause>：直接操作自己的装填计时（客户端预测副本与服务端权威副本共用）。
   //   done  = 所有带装填的花瓣剩余时间归零（立刻加载好）
   //   redo  = 重新计算装填时间（按当前稀有度重取 dur，并从 0 重新计时）

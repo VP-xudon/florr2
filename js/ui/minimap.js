@@ -146,8 +146,13 @@ Object.assign(UI, {
     // 远端个体不在 g.mobs 里（只留了坐标），单独交给小地图补画。
     const far = dbg && g._farN ? { x: g._farX, y: g._farY, n: g._farN } : null;
     // 位置/尺寸全部来自 _mmTick 的动画状态，坐标口径 = CSS 像素（与 window.innerWidth 一致）
+    // 小队 / 公会：粉色点（同队成员）+ 蓝色点（同图会友），数据来自快照 snap.sq / snap.gd。
+    const social = {
+      sq: (g.sq && g.sq.members) ? g.sq.members : null,
+      gd: g.gd || null,
+    };
     this.drawMinimap(ctx, window.innerWidth, window.innerHeight,
-      g.map, g.player, dots, g.tpTarget, far);
+      g.map, g.player, dots, g.tpTarget, far, social);
     return true;
   },
 
@@ -194,7 +199,7 @@ Object.assign(UI, {
 
   // 画在 UI 覆盖层上（位置/尺寸/缩放均由 _mmTick 动画驱动）。
   // ctx 的坐标口径必须是 CSS 像素（调用方已做 dpr 变换），与 _mmTick 的 window.innerWidth 一致。
-  drawMinimap(ctx, viewW, viewH, map, player, mobs, tp, far) {
+  drawMinimap(ctx, viewW, viewH, map, player, mobs, tp, far, social) {
     const half = map.R || (map.width * (map.tile || 1)) / 2;
     const m = this._mm;
     if (!(half > 0) || !m || !(m.size > 0)) return;
@@ -278,6 +283,29 @@ Object.assign(UI, {
         const mx = x0 + (far.x[i] - vx) / span * S, my = y0 + (far.y[i] - vy) / span * S;
         if (mx < x0 - dotR || mx > x0 + S + dotR || my < y0 - dotR || my > y0 + S + dotR) continue;
         ctx.beginPath(); ctx.arc(mx, my, r2, 0, TAU); ctx.fill();
+      }
+    }
+    // 小队成员（粉色）/ 同图会友（蓝色）：快照给的坐标，画法与生物点/玩家点同一套
+    // （纯色小圆 + 等比缩放）。自己那一行不画（白点就是自己）。
+    if (social) {
+      const sr = Math.max(2.2, dotR * 0.82);
+      if (social.sq && social.sq.length) {
+        ctx.fillStyle = '#ff9fd6';
+        for (const m of social.sq) {
+          if (!m || m.me) continue;
+          const mx = x0 + (m.x - vx) / span * S, my = y0 + (m.y - vy) / span * S;
+          if (mx < x0 - sr || mx > x0 + S + sr || my < y0 - sr || my > y0 + S + sr) continue;
+          ctx.beginPath(); ctx.arc(mx, my, sr, 0, TAU); ctx.fill();
+        }
+      }
+      if (social.gd && social.gd.length) {
+        ctx.fillStyle = '#5aa9ff';
+        for (const m of social.gd) {
+          if (!m) continue;
+          const mx = x0 + (m.x - vx) / span * S, my = y0 + (m.y - vy) / span * S;
+          if (mx < x0 - sr || mx > x0 + S + sr || my < y0 - sr || my > y0 + S + sr) continue;
+          ctx.beginPath(); ctx.arc(mx, my, sr, 0, TAU); ctx.fill();
+        }
       }
     }
     // /tp 目标红点：在小地图视野内 -> 实心红点；在视野外 -> 贴边画空心环（不会"看不见"）

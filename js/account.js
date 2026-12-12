@@ -405,6 +405,43 @@ const Account = {
     return this.me;
   },
 
+  // ---- 公会（Guild）----
+  //
+  // 公会成员关系落库（服务端 server/db.js 的 guilds / guild_members），摘要随 /api/auth 下发：
+  //   Account.me.guild       = null 或 { id, name, tag, motd, leader(我是不是会长), count }
+  //   Account.me.guildInvite = null 或 { guildId, name, tag, from }（10 分钟过期）
+  // 所以每次成功回执之后都要把摘要刷新一次，界面（ui/guild-ui.js）只读摘要与 /api/guild/info。
+  // 统一的返回形状与其它接口一致：{ ok, … } 或 { ok:false, error }。
+  async _guild(path, body) {
+    if (this.offline) return { ok: false, error: 'offline' };
+    try {
+      const r = await this._post('/api/guild/' + path, Object.assign({ key: this.key() }, body || {}));
+      const b = r.body || {};
+      if (b.ok) {
+        if (b.account) this.me = b.account;
+        this._emit();
+        return b;
+      }
+      return { ok: false, error: b.error || 'network' };
+    } catch (e) {
+      return { ok: false, error: 'network' };
+    }
+  },
+  // 建会：名字 3~13（可含空格与 -_）、标签 2~4 个字母数字；门槛 = 已取名且等级 ≥ 25。
+  guildCreate(name, tag) { return this._guild('create', { name, tag }); },
+  // 退会：会长还有别人时服务端回 409 leader_cannot_leave（必须先转让）。
+  guildLeave() { return this._guild('leave', {}); },
+  // 邀请 / 踢人 / 转让 / 改公告：都只有会长能做。
+  guildInvite(name) { return this._guild('invite', { name }); },
+  guildKick(name) { return this._guild('kick', { name }); },
+  guildTransfer(name) { return this._guild('transfer', { name }); },
+  guildMotd(text) { return this._guild('motd', { text }); },
+  // 接受 / 拒绝别人发来的邀请
+  guildAccept() { return this._guild('accept', {}); },
+  guildDecline() { return this._guild('decline', {}); },
+  // 成员列表（在线状态与所在地图只有服务端知道）：{ ok, guild, members:[…] }
+  guildInfo() { return this._guild('info', {}); },
+
   // ---- 管理员接口 ----
   async _admin(path, body) {
     if (!this.isAdmin()) return { ok: false, error: 'no_permission' };

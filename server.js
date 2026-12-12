@@ -820,6 +820,13 @@ const api = new AccountApi({
     adminIds,
     trustProxy: !!args.trustProxy,
     isOnline: (id) => !!connOfAccount(id),
+    // 公会成员列表要显示"所在地图 + 在线/离线"：这些只有内存在知道
+    locate: (id) => {
+      const s = sessOfAccount(id);
+      return { online: !!s, map: s ? String(s.world || '') : '' };
+    },
+    // 公会状态变了（入会/退会/换会长/改公告）：戳相关账户重新拉一次摘要
+    pokeGuild: (ref) => pokeGuildRef(ref),
     // 踢下线：先发一条明确的 kick（客户端据此重新加载），再关连接，
     // 最后把这个账户的会话【移出世界】—— 只关连接会走"掉线保留"，
     // 玩家还会在世界里站 30s（管理端删号/改名之后也会看到这个鬼影）。
@@ -896,6 +903,10 @@ const api = new AccountApi({
   }
 
   // 库 -> 在线会话：库被外部改过时用它纠正内存副本，并让客户端重拉权威状态。
+  // 槽位额外【直接下发】：profileChanged 要客户端再回拉一次（一个往返），
+  // 这一帧它还拿旧槽位；若此时它正好上行 loadout（例如玩家同时在拖卡），
+  // 旧镜像会把刚改的槽位整份覆盖回去。所以把权威槽位连同版本号一起塞进事件，
+  // 客户端收到就当场覆盖（见 js/game.js 的 slotsAuth），版本号靠后的上行一律丢弃。
   function reloadAccountState(accountId, why) {
     const row = store.get(accountId);
     if (!row) return;
@@ -908,6 +919,11 @@ const api = new AccountApi({
         xp: st ? st.xp : row.xp,
         rev: st ? st.rev : 0,
       }));
+      const world = srv.worldOf ? srv.worldOf(sess.id) : null;
+      const ev = (world && typeof world._slotAuthEvent === 'function')
+        ? world._slotAuthEvent(sess) : null;
+      // 掉线保留中的会话也要收（连不上就不发，事件留在队列里，重连时一次性补上）
+      if (ev) pushEvent(sess.id, ev);
       const conn = connOfAccount(accountId);
       if (conn) { try { conn.send({ t: 'evt', ev: { kind: 'profileChanged' } }); } catch (e) { /* ignore */ } }
     }
@@ -1086,6 +1102,8 @@ const api = new AccountApi({
 
     conn.onclose = () => {
       clients.delete(conn);
+      // 掉线 = 离开小队（官方口径要求小队成员在线；重连回来重新邀请即可）
+      if (state.accountId) squadLeave(state.accountId);
       if (state.id != null) {
         // 掉线先落库：会话还会保留 30s 等重连，但这段时间进程崩了也不该丢进度
         flushSession(state.id, state.accountId);
@@ -1240,6 +1258,9 @@ const api = new AccountApi({
           resumed,
           bin: conn.bin ? 1 : 0,
           rt: sess.resumeToken,
+          // 槽位权威版本号：客户端每条 loadout 上行都带回来，低于服务端那份的一律丢弃
+          //（管理端改槽位之后，在途的旧镜像不许把修改覆盖回去）
+          slotEpoch: sess.slotEpoch || 0,
           account: acc ? { id: acc.id, name: acc.name, kind: acc.kind, isAdmin: !!acc.isAdmin } : null,
           players: srv.players.map((p) => ({ id: p.sess ? p.sess.id : null, name: p.name })),
         });
@@ -1256,17 +1277,27 @@ const api = new AccountApi({
           srv.applyInput(msg.input, sid);
           break;
         case 'loadout':
-          srv.syncLoadout(slimSlots(msg.slots), msg.hold, sid, slimSlots(msg.subSlots));
+          // 第 5 个参数 slotEpoch：客户端手上的权威槽位版本号（见 syncLoadout）
+          srv.syncLoadout(slimSlots(msg.slots), msg.hold, sid, slimSlots(msg.subSlots), msg.slotEpoch);
           break;
         case 'chat': {
           // 长度上限 200（与输入框 maxlength 一致）：全局频道是广播，
           // 一条 2MB 的"聊天"就能把所有人的带宽和内存打爆。
           if (typeof msg.text !== 'string' || !msg.text) break;
           if (msg.text.length > 200) break;
+          // 公会 / 小队：这两条频道要跨地图路由，而且小队指令是权威状态机，
+          // 全部由服务端处理（见下面的 guildCmd / squadCmd）。
+          if (msg.channel === 'guild' || msg.channel === 'squad') {
+            if (!chatAllowed()) break;
+            chatToGroup(msg.channel, msg.text, state, sid);
+            break;
+          }
           if (msg.channel !== 'local' && msg.channel !== 'map'
             && msg.channel !== 'global' && msg.channel !== 'whisper') break;
           if (!chatAllowed()) break;
           const target = (typeof msg.target === 'string') ? msg.target.slice(0, 32) : null;
+          // 指令：/guild-* 与 /squad-* 由服务端权威处理；其余照旧交给世界里的指令处理器。
+          if (msg.text[0] === '/' && cmdGuildSquad(msg.text, state, sid)) break;
           srv.sendChat(msg.channel, msg.text, sid, target);
           break;
         }
@@ -1278,6 +1309,8 @@ const api = new AccountApi({
         case 'leave':
           if (state.id != null) {
             flushSession(state.id, state.accountId);
+            // 主动退出 = 离开小队（小队是会话级状态，人走了就该摘掉）
+            if (state.accountId) squadLeave(state.accountId);
             try { srv.removeSession(state.id); } catch (e) { /* ignore */ }
             state.id = null; state.session = null;
           }
@@ -1321,6 +1354,8 @@ const api = new AccountApi({
         try {
           const snap = srv.snapshot(span, st.id);
           compactSnapshot(snap, srv, st.id, conn);
+          // 公会标签 / 会友点位 / 自己的小队（面板 + 小地图粉点）
+          attachSocial(snap, st.id, st.accountId);
           // 事件与快照走【同一帧】：以前是 snap + evt 两条帧，每 tick 两包，
           // 现在合成一条（顺序不变：客户端先吃 snap 再吃 evs）。
           const evs = srv.drainEvents(st.id);
@@ -1332,6 +1367,336 @@ const api = new AccountApi({
       }
     }
   }, TICK_MS);
+
+  // ================= 公会 / 小队（运行时） =================
+  //
+  // 公会成员关系落库（server/db.js 的 guilds / guild_members），这里只负责三件库管不了的事：
+  //   ① 谁在线、在哪张图（成员列表的"所在地图 + 绿/红点"、小地图上的会友点）；
+  //   ② 跨地图的公会聊天（官方口径：works across different servers and realms）；
+  //   ③ 小队的运行时状态机。
+  //
+  // 小队【不进库】：官方要求"同一张地图、在线"，本质是会话级状态，重启即散。
+  // 现代版本的小队是【邀请制】（2025-10 之后公开/私密被邀请取代），上限 4 人。
+  const SQUAD_MAX = 4;
+  const SQUAD_INVITE_MS = 2 * 60 * 1000;
+  // accountId -> squad（一人在一个小队里）；squad = {id, map, leader, members:Set<accountId>}
+  const squads = new Map();
+  let squadSeq = 1;
+  // 待接受的小队邀请：accountId -> { squadId, from, at }
+  const squadInv = new Map();
+
+  function sessOfAccount(accountId) {
+    for (const s of srv.sessions.values()) if (s && s.accountId === accountId) return s;
+    return null;
+  }
+  function accountOfSess(sessId) {
+    const s = srv.session(sessId);
+    return (s && s.accountId) || 0;
+  }
+  function accName(accountId) {
+    const a = store.get(accountId);
+    return (a && a.name) || '';
+  }
+  // 这个账户的公会（没有就是 null）；公会聊天/徽标都从这里取
+  function guildOfAccount(accountId) {
+    if (!accountId) return null;
+    return store.guildOf(accountId);
+  }
+  function pokeAccount(accountId) {
+    const conn = connOfAccount(accountId);
+    if (conn) { try { conn.send({ t: 'evt', ev: { kind: 'profileChanged' } }); } catch (e) { /* ignore */ } }
+  }
+  // API 那边的 pokeGuild：参数可能是公会 id，也可能是账户 id（邀请时只戳一个人）
+  function pokeGuildRef(ref) {
+    const g = store.guildRow(ref);
+    if (g) { for (const m of store.guildMembers(g.id)) pokeAccount(m.id); return; }
+    pokeAccount(ref);
+  }
+  // 系统提示 / 组内聊天：直接把事件塞进该会话的待投递队列。
+  // 注意 WorldSet 上没有 _event（那套方法在"每个世界"的 LocalServer 上），
+  // 所以这里统一走 session.events —— drainEvents 就是从这里取的。
+  function pushEvent(sessId, ev) {
+    const sess = srv.session(sessId);
+    if (!sess || !ev) return;
+    if (Array.isArray(sess.events)) { sess.events.push(ev); return; }
+    const w = srv.worldOf ? srv.worldOf(sessId) : null;
+    if (w && typeof w._event === 'function') { try { w._event(sess, ev); } catch (e) { /* ignore */ } }
+  }
+  function sysTo(sessId, text) {
+    pushEvent(sessId, { kind: 'sys', text });
+  }
+  function chatEvent(sessId, channel, from, text) {
+    pushEvent(sessId, { kind: 'chat', channel, from, text, sid: null });
+  }
+  // 公会 / 小队频道：只投给同组的人；发送者自己也要收到一条（回显）
+  function chatToGroup(channel, text, state, sid) {
+    const accId = state.accountId;
+    if (!accId) { sysTo(sid, 'Chat/CommandError/NoPermission'); return; }
+    if (text[0] === '/') { cmdGuildSquad(text, state, sid); return; }
+    const name = accName(accId) || (srv.session(sid) && srv.session(sid).name) || 'Guest';
+    if (channel === 'guild') {
+      const g = guildOfAccount(accId);
+      if (!g) { sysTo(sid, 'Chat/Guild/None'); return; }
+      for (const m of store.guildMembers(g.id)) {
+        const s = sessOfAccount(m.id);
+        if (s) chatEvent(s.id, 'guild', name, text);
+      }
+      return;
+    }
+    const sq = squads.get(accId);
+    if (!sq) { sysTo(sid, 'Chat/Squad/None'); return; }
+    for (const id of sq.members) {
+      const s = sessOfAccount(id);
+      if (s) chatEvent(s.id, 'squad', name, text);
+    }
+  }
+
+  function squadOf(accountId) { return squads.get(accountId) || null; }
+  function squadLeave(accountId, silent) {
+    const sq = squads.get(accountId);
+    if (!sq) return false;
+    sq.members.delete(accountId);
+    if (!sq.leader || !sq.members.has(sq.leader)) {
+      const next = sq.members.values().next();
+      sq.leader = next.done ? 0 : next.value;
+    }
+    if (!sq.members.size) {
+      for (const id of Array.from(squads.keys())) if (squads.get(id) === sq) squads.delete(id);
+    }
+    if (!silent) {
+      for (const id of sq.members) {
+        const s = sessOfAccount(id);
+        if (s) sysTo(s.id, 'Chat/Squad/PlayerLeft');
+      }
+    }
+    return true;
+  }
+
+  // 小队指令 + 公会指令（服务端权威）。返回 true = 这条已经处理完，别再当聊天发出去。
+  function cmdGuildSquad(raw, state, sid) {
+    const parts = String(raw).slice(1).split(/\s+/);
+    const cmd = (parts.shift() || '').toLowerCase();
+    const arg = parts.join(' ');
+    const accId = state.accountId;
+    if (!accId) return false;
+    const sess = srv.session(sid);
+    const map = (sess && sess.world) || '';
+    const myName = accName(accId) || (sess && sess.name) || 'Guest';
+
+    // ---- 小队 ----
+    if (cmd === 'squad-invite') {
+      const sq = squadOf(accId);
+      if (!sq) { sysTo(sid, 'Chat/Squad/None'); return true; }
+      if (sq.leader !== accId) { sysTo(sid, 'Chat/CommandError/MustBeSquadLeader'); return true; }
+      const t = store.accountByName(arg.trim());
+      if (!t) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
+      if (t.id === accId) { sysTo(sid, 'Chat/CommandError/SquadCannotInviteSelf'); return true; }
+      if (squadOf(t.id)) { sysTo(sid, 'Chat/CommandError/PlayerAlreadyInSquad'); return true; }
+      if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/CommandError/SquadFull'); return true; }
+      const old = squadInv.get(t.id);
+      if (old && Date.now() - old.at < SQUAD_INVITE_MS) {
+        sysTo(sid, 'Chat/CommandError/PlayerHasPendingSquadInvite'); return true;
+      }
+      squadInv.set(t.id, { squadId: sq.id, from: myName, at: Date.now() });
+      const ts = sessOfAccount(t.id);
+      if (ts) sysTo(ts.id, 'Chat/Squad/Invited');
+      sysTo(sid, 'Chat/Squad/InviteSent');
+      return true;
+    }
+    if (cmd === 'squad-accept') {
+      const inv = squadInv.get(accId);
+      if (!inv) { sysTo(sid, 'Chat/CommandError/NoSquadInvite'); return true; }
+      squadInv.delete(accId);
+      const sq = Array.from(squads.values()).find((x) => x.id === inv.squadId);
+      if (!sq || Date.now() - inv.at > SQUAD_INVITE_MS) { sysTo(sid, 'Chat/CommandError/SquadInviteExpired'); return true; }
+      if (squadOf(accId)) { sysTo(sid, 'Chat/CommandError/AlreadyInSquad'); return true; }
+      if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/CommandError/SquadFull'); return true; }
+      // 官方口径：小队必须在同一张地图里
+      if (sq.map && map && sq.map !== map) { sysTo(sid, 'Chat/CommandError/SquadDifferentMap'); return true; }
+      sq.members.add(accId);
+      squads.set(accId, sq);
+      sysTo(sid, 'Chat/Squad/Welcome');
+      for (const id of sq.members) {
+        if (id === accId) continue;
+        const s = sessOfAccount(id);
+        if (s) sysTo(s.id, 'Chat/Squad/PlayerJoined');
+      }
+      return true;
+    }
+    if (cmd === 'squad-decline') {
+      squadInv.delete(accId);
+      sysTo(sid, 'Chat/Squad/Declined');
+      return true;
+    }
+    if (cmd === 'squad-leave') {
+      if (!squadLeave(accId)) sysTo(sid, 'Chat/Squad/None');
+      else sysTo(sid, 'Chat/Squad/Left');
+      return true;
+    }
+    if (cmd === 'squad-create') {
+      // 官方现在没有创建指令（邀请制），这里保留一条"自建并邀请"的口子：创建一个只有自己的小队
+      if (squadOf(accId)) { sysTo(sid, 'Chat/CommandError/AlreadyInSquad'); return true; }
+      const sq = { id: squadSeq++, map, leader: accId, members: new Set([accId]) };
+      squads.set(accId, sq);
+      sysTo(sid, 'Chat/Squad/Welcome');
+      return true;
+    }
+    if (cmd === 'squad') { return false; }   // /squad <消息> 由上层按频道处理
+
+    // ---- 公会 ----
+    if (cmd === 'guild-create') {
+      // 指令形式：/guild-create <name> <tag>（名字可能带空格，标签取最后一段）
+      const m = /^(.*)\s+(\S+)$/.exec(arg.trim());
+      if (!m) { sysTo(sid, 'Chat/CommandError/InvalidGuildName'); return true; }
+      const gate = api._guildCreateGate(store.get(accId));
+      if (gate) { sysTo(sid, gate === 'must_level' ? 'Chat/CommandError/MustLevelToCreateGuild' : 'Chat/CommandError/MustHaveNameToCreateGuild'); return true; }
+      if (store.guildOf(accId)) { sysTo(sid, 'Chat/CommandError/AlreadyInGuild'); return true; }
+      const r = store.createGuild(m[1], m[2], accId);
+      if (!r.ok) {
+        const k = { name_len: 'InvalidGuildName', name_chars: 'InvalidGuildName', tag_len: 'InvalidGuildTag', tag_chars: 'InvalidGuildTag', tag_taken: 'GuildTagAlreadyInUse', name_taken: 'GuildCreateFailed' }[r.error] || 'GuildCreateFailed';
+        sysTo(sid, 'Chat/CommandError/' + k);
+        return true;
+      }
+      sysTo(sid, 'Chat/Guild/Created');
+      pokeGuildRef(r.guild.id);
+      return true;
+    }
+    if (cmd === 'guild-invite') {
+      const g = guildOfAccount(accId);
+      if (!g) { sysTo(sid, 'Chat/Guild/None'); return true; }
+      if (g.leaderId !== accId) { sysTo(sid, 'Chat/CommandError/MustBeLeaderToInvite'); return true; }
+      const t = store.accountByName(arg.trim());
+      if (!t) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
+      if (store.guildOf(t.id)) { sysTo(sid, 'Chat/CommandError/PlayerAlreadyInGuild'); return true; }
+      api._guildInv.set(t.id, { guildId: g.id, fromName: myName, at: Date.now() });
+      const ts = sessOfAccount(t.id);
+      if (ts) sysTo(ts.id, 'Chat/Guild/Invited');
+      sysTo(sid, 'Chat/Guild/InviteSent');
+      pokeAccount(t.id);
+      return true;
+    }
+    if (cmd === 'guild-leave') {
+      const g = guildOfAccount(accId);
+      if (!g) { sysTo(sid, 'Chat/Guild/None'); return true; }
+      if (g.leaderId === accId && g.count > 1) { sysTo(sid, 'Chat/CommandError/CannotLeaveGuildAsLeader'); return true; }
+      store.removeGuildMember(accId);
+      sysTo(sid, 'Chat/Guild/Left');
+      pokeGuildRef(g.id);
+      return true;
+    }
+    if (cmd === 'guild-motd') {
+      const g = guildOfAccount(accId);
+      if (!g) { sysTo(sid, 'Chat/Guild/None'); return true; }
+      if (g.leaderId !== accId) { sysTo(sid, 'Chat/CommandError/MustBeLeaderToDoThat'); return true; }
+      store.setGuildMotd(g.id, arg);
+      sysTo(sid, 'Chat/Guild/MOTDUpdated');
+      pokeGuildRef(g.id);
+      return true;
+    }
+    if (cmd === 'guild-transfer-leader') {
+      const g = guildOfAccount(accId);
+      if (!g) { sysTo(sid, 'Chat/Guild/None'); return true; }
+      if (g.leaderId !== accId) { sysTo(sid, 'Chat/CommandError/MustBeLeaderToDoThat'); return true; }
+      const t = store.accountByName(arg.trim());
+      if (!t) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
+      const r = store.setGuildLeader(g.id, t.id);
+      if (!r.ok) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
+      sysTo(sid, 'Chat/Guild/LeadershipTransferred');
+      for (const mm of store.guildMembers(g.id)) {
+        const s2 = sessOfAccount(mm.id);
+        if (s2) sysTo(s2.id, 'Chat/Guild/NewLeader');
+      }
+      pokeGuildRef(g.id);
+      return true;
+    }
+    if (cmd === 'guild-kick') {
+      const g = guildOfAccount(accId);
+      if (!g) { sysTo(sid, 'Chat/Guild/None'); return true; }
+      if (g.leaderId !== accId) { sysTo(sid, 'Chat/CommandError/MustBeLeaderToDoThat'); return true; }
+      const t = store.accountByName(arg.trim());
+      if (!t) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
+      if (t.id === accId) { sysTo(sid, 'Chat/CommandError/GuildCannotKickSelf'); return true; }
+      const tg = store.guildOf(t.id);
+      if (!tg || tg.id !== g.id) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
+      store.removeGuildMember(t.id);
+      sysTo(sid, 'Chat/Guild/Kicked');
+      const ts = sessOfAccount(t.id);
+      if (ts) sysTo(ts.id, 'Chat/Guild/KickedSelf');
+      pokeGuildRef(g.id);
+      return true;
+    }
+    if (cmd === 'guild-accept' || cmd === 'guild-decline') {
+      const inv = api._guildInv.get(accId);
+      if (!inv) { sysTo(sid, 'Chat/CommandError/NoGuildInvite'); return true; }
+      if (cmd === 'guild-decline') {
+        api._guildInv.delete(accId);
+        syncAccountSummary(accId);
+        return true;
+      }
+      if (Date.now() - inv.at > 10 * 60 * 1000) {
+        api._guildInv.delete(accId);
+        sysTo(sid, 'Chat/CommandError/GuildInviteExpired');
+        return true;
+      }
+      const r = store.addGuildMember(inv.guildId, accId);
+      api._guildInv.delete(accId);
+      if (!r.ok) { sysTo(sid, 'Chat/CommandError/' + (r.error === 'guild_full' ? 'GuildFull' : 'GuildCreateFailed')); return true; }
+      sysTo(sid, 'Chat/Guild/Welcome');
+      for (const mm of store.guildMembers(r.guild.id)) {
+        if (mm.id === accId) continue;
+        const s2 = sessOfAccount(mm.id);
+        if (s2) sysTo(s2.id, 'Chat/Guild/PlayerJoined');
+      }
+      pokeGuildRef(r.guild.id);
+      return true;
+    }
+    return false;   // 不是公会/小队指令：交回原来的指令处理器
+  }
+
+  // 公会摘要变了（入会/退会/换会长）之后让客户端重拉一次 /api/auth
+  function syncAccountSummary(accountId) { pokeAccount(accountId); }
+
+  // 快照里的组队/公会字段（只给客户端做面板与圆点用）：
+  //   sq = { id, leader, members:[{sid,name,x,y,hp,maxHp,dead,me}] }  自己的小队（≤4 人）
+  //   gd = [{name,x,y}]   同一张图里的会友位置（小地图蓝点）
+  //   players[].gt = 公会标签（名牌右侧）
+  function attachSocial(snap, sessId, accountId) {
+    const sess = srv.session(sessId);
+    const myGuild = guildOfAccount(accountId);
+    if (myGuild) {
+      const dots = [];
+      for (const m of store.guildMembers(myGuild.id)) {
+        if (m.id === accountId) continue;
+        const s = sessOfAccount(m.id);
+        if (!s || !s.player) continue;
+        if (String(s.world || '') !== String((sess && sess.world) || '')) continue;   // 只画同图的
+        dots.push({ name: s.player.name, x: Math.round(s.player.x), y: Math.round(s.player.y) });
+      }
+      snap.gd = dots;
+    }
+    // 名牌旁的标签：players[] 里带的是会话 id，换算成公会标签
+    if (Array.isArray(snap.players) && snap.players.length) {
+      for (const o of snap.players) {
+        const s = srv.session(o.id);
+        const g = s ? guildOfAccount(s.accountId) : null;
+        o.gt = g ? g.tag : '';
+      }
+    }
+    const sq = squadOf(accountId);
+    if (!sq) return;
+    const list = [];
+    for (const id of sq.members) {
+      const s = sessOfAccount(id);
+      if (!s || !s.player) continue;
+      const p = s.player;
+      list.push({
+        sid: s.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y),
+        hp: Math.round(p.hp), maxHp: Math.round(p.maxHp), dead: !!p.dead,
+        me: id === accountId,
+      });
+    }
+    snap.sq = { id: sq.id, leader: accName(sq.leader), members: list };
+  }
 
   // ---- 落库：脏标记每秒写一次；另外每 15s 无条件写一次兜底（经验/等级只在战斗里变，
   //      那里不一定记得标脏）。32 个在线玩家 = 每秒几十条 UPDATE，WAL 下开销可忽略。----
@@ -1462,8 +1827,9 @@ const api = new AccountApi({
       console.log('[server] 洛谷账号登录已关闭（config.json 的 luogu.enabled=false）：按钮不会出现。');
     }
     if (msOauth.enabled || ghOauth.enabled || cpOauth.enabled) {
-      console.log('[server]   管理员（config.json 的 adminIds，账户号）：'
-        + ([...adminIds()].sort((a, b) => a - b).join(', ') || '（空：除 #1 外没有人是管理员）'));
+      console.log('[server]   管理员（config.json 的 adminIds，账户编号）：'
+        + ([...adminIds()].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true })).join(', ')
+          || '（空：现在没有任何管理员！把面板上的账户编号填进 config.json 的 adminIds）'));
     }
   });
 }

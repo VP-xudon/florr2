@@ -55,8 +55,18 @@ function pickIds(v) {
     : (typeof v === 'string' || typeof v === 'number') ? String(v).split(/[,\s]+/) : [];
   const out = [];
   for (const x of list) {
-    const n = parseInt(String(x).trim(), 10);
-    if (isFinite(n) && n > 0 && out.indexOf(n) < 0) out.push(n);
+    const s = String(x).trim();
+    if (!s) continue;
+    // 【两种编号都要收】：内部 id（老配置写的 1234）和对外 uid（迁移后的 0 / 12 / g7）。
+    // 以前只 parseInt，于是 "g1" 直接变 NaN 被丢掉、"0"（VP_xudon）因为 n>0 也被丢掉 ——
+    // 用户按面板上看到的编号填进去，结果静默失效，排查起来毫无线索。
+    if (/^\d+$/.test(s)) {
+      const n = Number(s);
+      if (out.indexOf(n) < 0) out.push(n);
+    } else if (/^g\d+$/i.test(s)) {
+      const u = s.toLowerCase();
+      if (out.indexOf(u) < 0) out.push(u);
+    }
   }
   return out;
 }
