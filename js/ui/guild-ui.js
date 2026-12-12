@@ -415,8 +415,8 @@ const GuildUI = {
       no_guild: 'Chat/Guild/None',
     };
     const key = map[code] || 'Chat/CommandError/InternalError';
-    // 建会等级门槛：服务端文案带 {0}，客户端按规格里的 25 级填
-    return I18N.tf(key, { 0: 25 });
+    // 建会等级门槛：服务端文案带 {0}，客户端按规格里的 50 级填
+    return I18N.tf(key, { 0: 50 });
   },
 
   // ---------------- 公会聊天开关 ----------------

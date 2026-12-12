@@ -503,7 +503,7 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 
 **公会**（官方口径，见 wiki「Guilds」/「公会」）
 - 落库：`guilds`（name / name_key / tag / tag_key 全唯一 + motd + leader_id）+ `guild_members`（`account_id` 是主键 = 一人一会）。
-- 门槛：**已取名**（`nameLocked`）且 **等级 ≥ 25** 才能建会；管理员豁免（方便调试）。
+- 门槛：**已取名**（`nameLocked`）且 **等级 ≥ 50** 才能建会；管理员豁免（方便调试）。
   名字 3~13 字符（允许空格与 `-_`）、标签 2~4 个字母数字，**都不分大小写地唯一**。
 - 权限：会长邀请 / 踢人 / 改公告 / 转让；会长还有成员时**不能退会**（`leader_cannot_leave`）；
   最后一个人退会 -> 公会解散（删行）；会长退会时若还有人，自动把会长交给最早入会的人。

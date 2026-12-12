@@ -927,7 +927,7 @@ class AccountApi {
   // ---------------- 公会（Guild） ----------------
   // 官方口径（见 wiki「Guilds」/「公会」）：
   //   · 名字 3~13 字符、标签 2~4 字符，两者全服唯一（标签显示在名字旁边）；
-  //   · 建会门槛：绑过第三方账号 + 已取名，或游客到 10 级能取名、25 级能建会；
+  //   · 建会门槛：绑过第三方账号 + 已取名，或游客到 10 级能取名、50 级能建会；
   //   · 会长能邀请 / 踢人 / 改公告 / 转让；会长不能直接退会（要先转让）；
   //   · 成员能随时退会；最后一个人退会 = 公会解散；
   //   · 邀请 10 分钟过期。
@@ -941,10 +941,10 @@ class AccountApi {
     return { acc };
   }
 
-  // 建会门槛：游客要有名字（官方：MustHaveNameToCreateGuild），等级 25（管理员豁免，方便调试）
+  // 建会门槛：游客要有名字（官方：MustHaveNameToCreateGuild），等级 50（管理员豁免，方便调试）
   _guildCreateGate(acc) {
     if (!acc.nameLocked && !this.isAdminId(acc.id)) return 'must_have_name';
-    if ((acc.level | 0) < 25 && !this.isAdminId(acc.id)) return 'must_level';
+    if ((acc.level | 0) < 50 && !this.isAdminId(acc.id)) return 'must_level';
     return null;
   }
 
