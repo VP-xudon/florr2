@@ -260,7 +260,16 @@ const UI = {
             <!-- 底板与设置按钮同一套几何：外层深色圆角矩形 + 内层亮色，只是主色换成公会青 -->
             <path fill="#198f98" fill-rule="evenodd" d="M7 3 H57 A4 4 0 0 1 61 7 V57 A4 4 0 0 1 57 61 H7 A4 4 0 0 1 3 57 V7 A4 4 0 0 1 7 3 Z"/>
             <path fill="#1fb8c4" fill-rule="evenodd" d="M9 7 H55 A2 2 0 0 1 57 9 V55 A2 2 0 0 1 55 57 H9 A2 2 0 0 1 7 55 V9 A2 2 0 0 1 9 7 Z"/>
-            <path fill="#fefefe" fill-rule="evenodd" d="M17 15 23 15 23 21 27 21 27 15 37 15 37 21 41 21 41 15 47 15 47 28 43 28 43 42 47 42 47 50 17 50 17 42 21 42 21 28 17 28Z"/></svg>
+            <!-- 车（rook）图标用【全圆角】：三个带圆顶的城垛 + 颈部 + 塔身 + 底座，
+                 全部同色叠加成一体，没有直角尖角（用户口径：原来那版太有棱角） -->
+            <g fill="#fefefe">
+              <rect x="16.5" y="13" width="9.5" height="15" rx="3.6"/>
+              <rect x="27.2" y="13" width="9.5" height="15" rx="3.6"/>
+              <rect x="38" y="13" width="9.5" height="15" rx="3.6"/>
+              <rect x="19" y="22.5" width="26" height="11" rx="3.4"/>
+              <rect x="22" y="29.5" width="20" height="15" rx="3.8"/>
+              <rect x="15.5" y="41.5" width="33" height="10.5" rx="4.6"/>
+            </g></svg>
         </button>
         <button id="dexBtn" class="dockbtn">
           <img src="assets/ui/btn-bee.svg?v=2" alt="">
