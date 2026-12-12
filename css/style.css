@@ -1816,3 +1816,58 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 .sq-invite.hidden { display: none !important; }
 .sq-inv-text { font-size: 12px; }
+
+/* ---- 站内确认框（ui/confirm.js）：危险操作专用，禁止原生 window.confirm ---- */
+.uicf-mask {
+  position: fixed; inset: 0; z-index: 1200;          /* 压在管理弹窗(700)与死亡界面(900)之上 */
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .45);
+}
+.uicf-panel {
+  width: min(420px, 86vw);
+  background: #2f333a; border: 4px solid #1e2126; border-radius: 8px;
+  box-shadow: 0 14px 42px rgba(0, 0, 0, .5);
+  padding: 18px 18px 14px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.uicf-text {
+  font: 700 14px/1.5 'Ubuntu', 'Segoe UI', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+  text-align: center;
+}
+.uicf-row { display: flex; gap: 10px; justify-content: center; }
+.uicf-btn {
+  min-width: 96px; padding: 8px 14px; cursor: pointer;
+  font: 800 13px/1.2 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 1.2px #000; paint-order: stroke fill;
+  border: 3px solid #16452a; border-bottom-width: 4px; border-radius: 6px;
+  background: #2f7d4f;                                     /* 默认=确定：绿 */
+}
+.uicf-btn.uicf-ok { background: #2f7d4f; border-color: #16452a; }
+.uicf-btn.uicf-cancel { background: #5a5f66; border-color: #33373c; }
+.uicf-btn:hover { filter: brightness(1.08); }
+.uicf-btn:active { transform: translateY(1px); }
+/* ---- 左上角按钮：两套阵容 + 灵动切换 ----
+   准备页 = 设置 + 账户；游戏内 = 设置 + 公会 + 图鉴。
+   切换用「宽度 + 缩放 + 透明度」三条一起过渡，并逐颗错开延迟：
+   收起时先缩后塌、展开时先弹后稳，按钮像"弹出来"而不是硬切（用户口径：要灵动）。
+   宽度参与过渡是为了让后面的按钮平滑平移，而不是跳一格。 */
+#topBtns .dockbtn {
+  transition: width .2s cubic-bezier(.2, 1.5, .4, 1),
+              margin-left .2s cubic-bezier(.2, 1.5, .4, 1),
+              opacity .16s linear,
+              transform .22s cubic-bezier(.2, 1.6, .4, 1);
+}
+#topBtns.mode-menu #guildBtn,
+#topBtns.mode-menu #dexBtn,
+#topBtns.mode-game #accBtn {
+  width: 0 !important;
+  margin-left: -3px;                      /* 抵掉 flex 的 gap，收起后不留空缝 */
+  opacity: 0;
+  transform: scale(.35) translateY(-7px); /* 往上弹走 */
+  pointer-events: none;
+}
+/* 逐颗错开：展开时从左到右依次弹出 */
+#topBtns.mode-game #guildBtn { transition-delay: .04s; }
+#topBtns.mode-game #dexBtn { transition-delay: .09s; }
+#topBtns.mode-menu #accBtn { transition-delay: .06s; }

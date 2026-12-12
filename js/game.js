@@ -60,7 +60,6 @@ const EVT_HANDLERS = {
     this.spawnText(ev.x + rand(-ev.r * 0.2, ev.r * 0.2), ev.y, ev.text, ev.color);
   },
   kill(ev) {
-    this.recordDefeat(ev.mobId, ev.rarity);
     // 掉落不在这里：每人的掉落由服务端【单独掷骰】后私发（见 'drops'）
   },
   drops(ev) {
@@ -121,6 +120,12 @@ const EVT_HANDLERS = {
       if (typeof Account !== 'undefined' && Account.refresh) Account.refresh();
     });
   },
+  // 图鉴：服务端权威记录（谁杀的记谁），客户端只负责刷界面
+  dex(ev) {
+    if (!ev || ev.mobId == null) return;
+    this.recordDefeat(ev.mobId, ev.rarity);
+  },
+
   invSync(ev) {
     // 服务端结算过背包（卸下装备退回、管理员发卡）：整份覆盖本地镜像
     if (ev && ev.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
@@ -167,6 +172,7 @@ const EVT_HANDLERS = {
     // 用这份刷新上行签名：槽位已经是服务端那份了，下一帧不要再把同一份发一遍。
     this._upSig = this._loadoutSig(p);
     if (typeof UI !== 'undefined') {
+      if (UI.renderInvBar) UI.renderInvBar(p);   // 底部两行卡槽一起重画
       if (UI.renderInventory) UI.renderInventory();
       if (UI.renderCraft && UI.isCraftVisible && UI.isCraftVisible()) UI.renderCraft();
     }
@@ -659,6 +665,15 @@ class Game {
       const arr = st.subSlots.map(card);
       while (arr.length < pl.subSlots.length) arr.push(null);
       pl.subSlots = arr;
+    }
+    // 图鉴（服务端权威、一人一份）：整体覆盖本地镜像
+    if (st.dex && typeof st.dex === 'object') {
+      this.dex = {};
+      for (const id of Object.keys(st.dex)) {
+        const arr = Array.isArray(st.dex[id]) ? st.dex[id] : [];
+        if (arr.length) this.dex[id] = new Set(arr);
+      }
+      if (typeof UI !== 'undefined' && UI.isDexVisible && UI.isDexVisible()) UI.renderDex(this);
     }
     if (Array.isArray(st.invBar) && st.invBar.length > 0) pl.invBar = st.invBar.map(card).filter(Boolean);
     if (Array.isArray(st.backpack) && st.backpack.length > 0) pl.backpack = st.backpack.map(card).filter(Boolean);

@@ -15,11 +15,13 @@ renderDex(game) {
   if (!body) return;
   body.innerHTML = '';
   const dex = (g && g.dex) ? g.dex : {};
-  // 只留有记录的生物
-  const rowMobs = MOB_TYPES.filter((m) => {
-    const s = dex[m.id];
-    return !!(s && s.size);
-  });
+  // 【列出全部可打到的生物】，没打过的那几格留灰 —— 以前只列"已击败"的，
+  // 新号打开整片空白、多打几种才发现少了几种（用户口径：图鉴有极大问题）。
+  // 池子只取真正会生成的物种（SPAWNABLE_MOB_SLUGS），否则分母会把花瓣/二创条目也算进去。
+  const pool = (typeof SPAWNABLE_MOB_SLUGS !== 'undefined')
+    ? MOB_TYPES.filter((m) => m && SPAWNABLE_MOB_SLUGS.has(m.slug))
+    : MOB_TYPES.slice();
+  const rowMobs = pool.slice();
   // 字典序：按当前语言显示名排序（同分按 id 稳定）
   rowMobs.sort((a, b) => String(a.name).localeCompare(String(b.name)) || (a.id - b.id));
 
@@ -47,7 +49,7 @@ renderDex(game) {
   }
   if (this.refs.dexCount) {
     this.refs.dexCount.textContent = I18N.tf('UI/MobGallery/Count',
-      { 0: fmtNum(rowMobs.length), 1: fmtNum(MOB_TYPES.length) });
+      { 0: fmtNum(rowMobs.filter((m) => dex[m.id] && dex[m.id].size).length), 1: fmtNum(rowMobs.length) });
   }
   this._dexBuilt = true;
 },
@@ -60,10 +62,12 @@ renderDex(game) {
 _paintMobArt(cv, mob, rarity, tries) {
   const S = 96;
   if (cv.width !== S) { cv.width = S; cv.height = S; }
-  const key = 'mob' + mob.svg;
+  // SAME sprite key as the scene: prefer artSvg (ants use mob7_body), else svg.
+  const key = 'mob' + (mob.artSvg || mob.svg);
   // 用裁剪到图案包围盒的版本：条纹/斑点/轮廓都按实际图案等比铺开（不做非等比拉伸）
-  const body = (typeof SpriteStore !== 'undefined' && SpriteStore.artCanvas)
+  let body = (typeof SpriteStore !== 'undefined' && SpriteStore.artCanvas)
     ? SpriteStore.artCanvas(key, S) : null;
+  if (!body && mob.artSvg && mob.svg != null) body = SpriteStore.artCanvas('mob' + mob.svg, S);
   if (!body) {
     // 素材还没解码好：稍后重试（最多 25 次 ≈ 3s，避免无谓的空转）
     const n = (tries || 0) + 1;

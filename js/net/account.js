@@ -46,6 +46,15 @@ const AccountSystem = {
       if (sub && p) p.subSlots = sub;
       if (p && Array.isArray(st.invBar)) p.invBar = st.invBar.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
       if (p && Array.isArray(st.backpack)) p.backpack = st.backpack.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
+      // 图鉴：一人一份，跟账户存档一起走（不落本地内存）。
+      sess.dex = Object.create(null);
+      if (st.dex && typeof st.dex === 'object') {
+        for (const id of Object.keys(st.dex)) {
+          const arr = Array.isArray(st.dex[id]) ? st.dex[id] : [];
+          const set = new Set(arr.filter((r) => typeof r === 'string'));
+          if (set.size) sess.dex[id] = set;
+        }
+      }
       if (st.inventory && typeof st.inventory === 'object') {
         sess.inventory = Object.create(null);
         for (const k of Object.keys(st.inventory)) {
@@ -71,6 +80,18 @@ const AccountSystem = {
     return sess;
   },
 
+  // 图鉴的线上形态：{ mobId: [rarity, ...] }（Set 不能直接 JSON 序列化）
+  _dexWire(sess) {
+    const out = {};
+    const src = sess && sess.dex;
+    if (!src) return out;
+    for (const id of Object.keys(src)) {
+      const set = src[id];
+      if (set && set.size) out[id] = Array.from(set);
+    }
+    return out;
+  },
+
   // 会话 -> 纯数据（可 JSON 序列化）。服务端拿它写库，客户端拿它重建界面。
   serializeSession(sessId) {
     const sess = this.session(sessId);
@@ -93,6 +114,7 @@ const AccountSystem = {
         subSlots: p && Array.isArray(p.subSlots) ? p.subSlots.map(card) : [],
         invBar: p && Array.isArray(p.invBar) ? p.invBar.map(card).filter(Boolean) : [],
         backpack: p && Array.isArray(p.backpack) ? p.backpack.map(card).filter(Boolean) : [],
+        dex: this._dexWire(sess),
         pendingCraft: sess.pendingCraft || null,
         pendingResult: sess.pendingResult || null,
       },

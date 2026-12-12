@@ -54,7 +54,7 @@ const GUILD_MAX = 100;
 const SCHEMA_VERSION = 8;
 
 // 状态容量上限：与 Player 的容量一致（调试模式槽位 10），留一点余量
-const STATE_LIMITS = { slots: 10, subSlots: 10, invBar: 16, backpack: 48, inventory: 4096 };
+const STATE_LIMITS = { slots: 10, subSlots: 10, invBar: 16, backpack: 48, inventory: 4096, dex: 512, dexRar: 12 };
 
 const RARITY_RE = /^[a-z]+$/;
 const CARD_KEY_RE = /^[A-Za-z0-9_]+$/;
@@ -200,10 +200,22 @@ function sanitizeState(raw) {
     if (!Number.isFinite(v) || v <= 0) continue;
     inv[k] = Math.min(v, 1e9);
   }
-  const pc = sanitizeCard(s.pendingCraft);
+  // 图鉴（一人一份，随账户存档）：{ mobId: [rarity,...] }。白名单之外的键会被丢掉，
+  // 所以这里必须显式收一次 —— 少了它，客户端辛苦刷出来的图鉴写回库时就蒸发了。
+  const dex = {};
+  let dn = 0;
+  const dsrc = (s.dex && typeof s.dex === 'object') ? s.dex : {};
+  for (const id of Object.keys(dsrc)) {
+    if (dn++ >= STATE_LIMITS.dex) break;
+    if (typeof id !== 'string' || id.length > 32) continue;
+    const arr = Array.isArray(dsrc[id]) ? dsrc[id] : [];
+    const out = arr.filter((r) => typeof r === 'string' && RARITY_RE.test(r)).slice(0, STATE_LIMITS.dexRar);
+    if (out.length) dex[id] = out;
+  }  const pc = sanitizeCard(s.pendingCraft);
   const pr = sanitizeCard(s.pendingResult);
   return {
     inventory: inv,
+    dex,
     slots: sanitizeCardArray(s.slots, STATE_LIMITS.slots),
     subSlots: sanitizeCardArray(s.subSlots, STATE_LIMITS.subSlots),
     invBar: sanitizeCardArray(s.invBar, STATE_LIMITS.invBar),
