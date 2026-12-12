@@ -283,7 +283,7 @@ const AdminModal = {
     const a = inst.acc;
     const e = inst.el;
     e.name.textContent = a.name || '';
-    e.id.textContent = '#' + a.id;
+    e.id.textContent = '#' + (a.uid != null ? a.uid : a.id);
     e.kind.textContent = a.kind === 'guest'
       ? I18N.t('UI/Account/Kind/Guest') : I18N.t('UI/Account/Kind/User');
     e.online.textContent = inst.online ? I18N.t('UI/Account/Admin/Online') : '';

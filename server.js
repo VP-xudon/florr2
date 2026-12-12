@@ -811,6 +811,12 @@ const api = new AccountApi({
     luogu,
     // 合法花瓣 key：管理端改槽位时校验（PETAL_TYPES 只在 vm 里，Node 侧拿不到）
     petalKeys: new Set(vm.runInContext('PETAL_TYPES', ctx).map((t) => t.key)),
+    // slug -> type.key：管理端/指令填的是 slug（basic），背包键必须是 type.key（p1），
+    // 否则写进去的库存客户端永远查不到（"加了卡但背包里没有"）。
+    petalKeyOf: (slug) => {
+      const t = vm.runInContext('PETAL_TYPES', ctx).find((x) => x && x.slug === slug);
+      return t ? t.key : null;
+    },
     adminIds,
     trustProxy: !!args.trustProxy,
     isOnline: (id) => !!connOfAccount(id),

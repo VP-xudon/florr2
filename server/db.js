@@ -412,8 +412,51 @@ class AccountStore {
       try {
         this.db.exec("UPDATE accounts SET name_key = 'a#' || id WHERE name_key NOT LIKE 'a#%'");
       } catch (e) { /* 老库没有 name_key 列：忽略 */ }
+      // 对外展示的账户 ID（uid）：主键 id 保持整数不动（外键 auth_keys/oauth_links 都指它），
+      // 展示用的编号单独一列，这样"重排编号"不需要动任何外键 —— 零迁移风险。
+      add('uid', "uid TEXT NOT NULL DEFAULT ''", '对外展示的账户 ID');
+      // 老库一次性把 uid 补齐（幂等：只填空的）。规则见 _assignUids()。
+      try { this._assignUids(); } catch (e) { /* 结构异常时跳过，下次启动再试 */ }
     }
     this._setMeta('schema_version', String(SCHEMA_VERSION));
+  }
+
+  // 给 uid 为空的行分配对外编号（幂等，只填空的）：
+  //   · VP_xudon 固定 0（用户口径）；
+  //   · 管理员优先靠前，顺次 1,2,3…
+  //   · 其余正式账户接着顺次递增；
+  //   · 游客用 g 前缀（g1,g2,g3…）排在后方。
+  // 数字段与 g 段各自独立编号，互不影响。已有 uid 的行一律不动 ——
+  // 玩家记住的是自己的编号，重排会让所有人"账号变了"。
+  _assignUids() {
+    const rows = this._q('SELECT id, name, kind, is_admin, uid FROM accounts ORDER BY id ASC').all();
+    const usedNum = new Set();
+    const usedG = new Set();
+    const empty = [];
+    for (const r of rows) {
+      const u = String(r.uid || '');
+      if (!u) { empty.push(r); continue; }
+      if (/^\d+$/.test(u)) usedNum.add(Number(u));
+      else if (/^g\d+$/.test(u)) usedG.add(Number(u.slice(1)));
+    }
+    if (!empty.length) return;
+    const nextNum = () => { let n = 0; while (usedNum.has(n)) n++; usedNum.add(n); return String(n); };
+    const nextG = () => { let n = 1; while (usedG.has(n)) n++; usedG.add(n); return 'g' + n; };
+    // 先按"优先级"排序再发号：VP_xudon > 管理员 > 正式账户 > 游客
+    const rank = (r) => {
+      if (String(r.name || '') === 'VP_xudon') return 0;
+      if (Number(r.is_admin)) return 1;
+      if (String(r.kind) === 'guest') return 3;
+      return 2;
+    };
+    empty.sort((a, b) => (rank(a) - rank(b)) || (Number(a.id) - Number(b.id)));
+    for (const r of empty) {
+      let uid;
+      if (String(r.name || '') === 'VP_xudon' && !usedNum.has(0)) { usedNum.add(0); uid = '0'; }
+      else if (String(r.kind) === 'guest') uid = nextG();
+      else uid = nextNum();
+      this._q('UPDATE accounts SET uid = ? WHERE id = ?').run(uid, r.id);
+    }
   }
 
   _meta(k, def) {
@@ -457,6 +500,9 @@ class AccountStore {
     const banUntil = Number(r.ban_until) || 0;
     return {
       id: Number(r.id),
+      // 对外展示的账户 ID（"#0" / "#12" / "#g7"）：玩家和管理端看到的都是这个。
+      // id 是内部主键（外键都指它），uid 是可以重排的展示编号 —— 两者不要混用。
+      uid: (r.uid == null || r.uid === '') ? String(Number(r.id) || 0) : String(r.uid),
       name: r.name,
       kind: r.kind,
       isAdmin: !!r.is_admin,
@@ -529,28 +575,35 @@ class AccountStore {
   }
 
   // ---- 游客 ----
-  // 号段 2..9999：在【空号】里随机挑一个（不按顺序发放 —— 顺序发放等于把在线人数
-  // 和账号总量暴露成一个可枚举的连号）。号段真的占满才覆盖最久没上线的游客（连同它的 key）。
+  // 号段 2..9999，【顺次取最小空号】（用户口径：账户 id 分配改为顺次递增，不再随机）。
+  // 号段真的占满才覆盖最久没上线的游客（连同它的 key）。
   // skip(id) = 这个号【不许被覆盖】（调用方传 isOnline：在线的人不能被一个刷号的挤掉）。
   createGuest(skip) {
     this._evicted = 0;
     const used = new Set(this._q('SELECT id FROM accounts WHERE id BETWEEN ? AND ?').all(GUEST_MIN, GUEST_MAX)
       .map((r) => Number(r.id)));
-    const free = [];
-    for (let i = GUEST_MIN; i <= GUEST_MAX; i++) if (!used.has(i)) free.push(i);
     let id = 0;
-    if (free.length) id = free[crypto.randomInt(free.length)];
-    else {
+    for (let i = GUEST_MIN; i <= GUEST_MAX; i++) if (!used.has(i)) { id = i; break; }
+    if (!id) {
       id = this._evictOldestGuest(skip);
       // 号段满且【所有】游客都在线/都还很新：宁可不发号，也不能把人家的存档删掉。
       if (!id) return null;
     }
     const t = nowSec();
+    // 对外编号：取最小的 gN（g 段与数字段互不影响，见 _assignUids）。
+    let uid = '';
+    try {
+      const gs = new Set(this._q("SELECT uid FROM accounts WHERE uid LIKE 'g%'").all()
+        .map((r) => Number(String(r.uid).slice(1))).filter((n) => Number.isFinite(n) && n > 0));
+      let g = 1;
+      while (gs.has(g)) g++;
+      uid = 'g' + g;
+    } catch (e) { uid = ''; }
     // name_key 用合成键而不是名字骨架：游客名字不唯一、随时可改（官方口径），
     // 拿名字当键的话第二个游客叫同一个名字就会被 UNIQUE 索引挡掉。
-    this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, guestName(id), 'g#' + id, 'guest', null, null, 0, 1, 0, t, t, '{}');
+    this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data,uid)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, guestName(id), 'a#' + id, 'guest', null, null, 0, 1, 0, t, t, '{}', uid);
     return this.get(id);
   }
 
@@ -890,20 +943,32 @@ class AccountStore {
   list({ q, limit, offset }) {
     const lim = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
     const off = Math.max(0, parseInt(offset, 10) || 0);
-    const like = q ? '%' + String(q).toLowerCase() + '%' : null;
-    const rows = like
-      ? this._q(`SELECT * FROM accounts WHERE name_key LIKE ? ORDER BY id ASC LIMIT ? OFFSET ?`).all(like, lim, off)
-      : this._q(`SELECT * FROM accounts ORDER BY id ASC LIMIT ? OFFSET ?`).all(lim, off);
-    const total = like
-      ? Number(this._q('SELECT COUNT(*) AS n FROM accounts WHERE name_key LIKE ?').get(like).n)
-      : Number(this._q('SELECT COUNT(*) AS n FROM accounts').get().n);
+    // 【搜索按显示名，不是 name_key】：name_key 是防仿冒的合成键 a#<id>
+    //（见 update() 的注释），跟玩家看到的名字毫无关系 —— 以前这里只 LIKE name_key，
+    // 等于"搜玩家名永远搜不到"，搜出来的东西全是因为 a#<id> 里恰好含那几个字符。
+    // 现在按 name 搜（LOWER 保证大小写不敏感），也支持按 #1234 / 1234 搜账户号。
+    const raw = q ? String(q).trim().replace(/^#/, '') : '';
+    const like = raw ? '%' + raw.toLowerCase() + '%' : null;
+    const where = like ? 'WHERE LOWER(name) LIKE ? OR CAST(id AS TEXT) LIKE ?' : '';
+    const wargs = like ? [like, like] : [];
+    const rows = this._q('SELECT * FROM accounts ' + where + ' ORDER BY id ASC LIMIT ? OFFSET ?')
+      .all(...wargs, lim, off);
+    const total = Number(this._q('SELECT COUNT(*) AS n FROM accounts ' + where).get(...wargs).n);
     return { total, rows: rows.map((r) => AccountStore.row(r)) };
   }
 
-  stats() {
-    const g = this._q("SELECT COUNT(*) AS n FROM accounts WHERE kind='guest'").get();
+  // 分类计数。【q 可选】：给了就只统计搜索结果 —— 管理端那行"游客 N / 正式 M"
+  // 必须跟着搜索变，否则搜完之后统计还显示全服总数，等于没有信息量。
+  stats(q) {
+    const raw = q ? String(q).trim().replace(/^#/, '') : '';
+    const like = raw ? '%' + raw.toLowerCase() + '%' : null;
+    const where = like
+      ? 'WHERE (LOWER(name) LIKE ? OR CAST(id AS TEXT) LIKE ?) AND kind'
+      : 'WHERE kind';
+    const wargs = like ? [like, like] : [];
+    const g = this._q('SELECT COUNT(*) AS n FROM accounts ' + where + "='guest'").get(...wargs);
     // 正式账户 = 绑定了第三方账号的（kind='bound'）；老库里的 'user' 也算（历史密码账户）
-    const u = this._q("SELECT COUNT(*) AS n FROM accounts WHERE kind IN ('bound','user')").get();
+    const u = this._q('SELECT COUNT(*) AS n FROM accounts ' + where + " IN ('bound','user')").get(...wargs);
     const k = this._q('SELECT COUNT(*) AS n FROM auth_keys').get();
     return { guests: Number(g.n), users: Number(u.n), keys: Number(k.n) };
   }

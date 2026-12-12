@@ -270,6 +270,8 @@ class Player {
       dur: petalReloadOf(c)
     } : null);
     this.reloadHold = this.slots.map(() => false);
+    // 传送门状态不属于"下一条命"：重生/换图后不该带着上一次的冷却与旋转
+    this.portalSpin = 0; this.portalPull = 0; this.portalFreeT = 0;
     InvulnFX.add(this, 'spawn', FLOWER_SPAWN_INVULN);
     return this;
   }
@@ -284,6 +286,10 @@ class Player {
     this.petals = []; this._petalGen = [];
     this.netPetals = null;                 // 旧快照键映射作废
     this.portalSpin = 0; this.portalPull = 0;
+    // 传送落地冷却（秒）：> 0 时不吃任何门的引力、也不累计读条。
+    // 落点就在门心，没有这个时间窗就会被同一道门立刻吸回去。
+    // 服务端 warp 时置成 PORTAL_COOLDOWN，随快照同步到客户端。
+    this.portalFreeT = 0;
     this.reload = this.slots.map((c) => c ? {
       card: c, age: 0,
       dur: petalReloadOf(c)
@@ -328,8 +334,11 @@ class Player {
     this.modeT = damp(this.modeT || 0, targetT, 1 / 0.15, dt);
     // 传送门自转：远端玩家不走 update()，但他们的"被卷住"必须看得见。
     // 强度由服务端已同步的坐标推出（同一个纯函数），不需要额外的网络字段。
+    // 冷却期内的玩家不显示"被吸"（与服务端一致）。
+    if (this.portalFreeT > 0) this.portalFreeT = Math.max(0, this.portalFreeT - dt);
     const mp = this._mapRef;
-    const pt = (mp && mp.portals && mp.portals.length) ? portalNearest(mp, this.x, this.y) : null;
+    const pt = (this.portalFreeT > 0) ? null
+      : ((mp && mp.portals && mp.portals.length) ? portalNearest(mp, this.x, this.y) : null);
     this.portalPull = pt ? portalPull01(pt.portal, pt.dist) : 0;
     if (this.portalPull > 0) {
       this.portalSpin = (this.portalSpin || 0) + dt * (2.4 + 9 * this.portalPull);
@@ -397,8 +406,11 @@ class Player {
     // 传送门引力：外部场力，与输入加速度走【同一套积分】—— 稳态速度 = 加速度 / 阻尼。
     // 只作用于玩家（生物不受影响）。两端（本地预测 / 服务端权威）读同一份 map.portals，
     // 所以不会出现"客户端觉得被吸、服务端觉得没有"的拉扯。
-    const pt = (map && map.portals && map.portals.length)
-      ? portalNearest(map, this.x, this.y) : null;
+    // 【落地冷却】期间完全不吃引力（portalFreeT 由服务端在传送时置位并同步）。
+    if (this.portalFreeT > 0) this.portalFreeT = Math.max(0, this.portalFreeT - dt);
+    const pt = (this.portalFreeT > 0) ? null
+      : ((map && map.portals && map.portals.length)
+        ? portalNearest(map, this.x, this.y) : null);
     if (pt) {
       const f = portalAccel(pt.portal, this.x, this.y);
       ax += f.x; ay += f.y;
@@ -1197,8 +1209,14 @@ class Player {
     if (!mobs || !mobs.length) return;
     // 没有碰撞箱的实体（Web 落地后的那张网）：只是"一块场地"，不参与任何分离
     if (b.noCollide) return;
-    // 穿透型花瓣（Glass）：没有碰撞箱，直接穿过生物
-    if (b.card && b.card.type && b.card.type.noPush) return;
+    // 穿透型花瓣（Glass / Basil / Shovel）：没有碰撞箱，直接穿过生物。
+    // 判据走 PetalFX.trait（注册项 traits > type 字段），不要直接读 b.card.type.noPush ——
+    // 客户端的花瓣实体是从快照重建的，card 可能只有 {key, rarity} 而没有完整 type，
+    // 那样直接读属性会漏判，表现就是"glass 又长出碰撞箱了"。
+    const _pt = (b.card && b.card.type) || b.type || null;
+    if (_pt && typeof PetalFX !== 'undefined' && PetalFX.trait) {
+      if (PetalFX.trait(_pt, 'noPush')) return;
+    } else if (b.card && b.card.type && b.card.type.noPush) return;
     for (const m of mobs) {
       if (!m || m.dead) continue;
       // 先用【轮廓外接圆】做一次廉价排除：nearMobs 是按"吸附范围"筛的，比真实接触范围大一圈，

@@ -52,6 +52,14 @@ const GameSnapSystem = {
 // 预测位置 -> 权威位置的软校正。
 // 客户端预测"自主移动 + 击退"（零延迟手感），接触推挤由服务端权威结算，
 // 两者每帧相差几像素；按速率收敛把这个偏差吃掉，只有极端偏差才直接吸附。
+//
+// 【沿速度方向不硬拉】：服务端用的是"上行延迟之后"的输入（1~2 帧），
+// 所以权威位置永远比客户端预测【落后一点】。这个落后量 ∝ 速度：
+// 1 帧 @ 232px/s ≈ 4px，@ 2320px/s（/speed 10）≈ 39px。
+// 以前对所有方向一视同仁地收敛，高速时等于"每帧被往回拽 39×21% ≈ 8px"，
+// 每帧拽一次就是"一卡一卡、位置突然变换"。沿运动方向的那个偏差不是错误，是延迟。
+// 正确做法：只校正【垂直于速度】的分量（那才是真走偏：被推挤 / 撞墙 / 击退），
+// 沿速度方向只留极小的收敛量，防止长期漂移。
 _reconcile(dt) {
   const p = this.player, t = this._netPos;
   if (!t || p.dead) return;
@@ -60,7 +68,17 @@ _reconcile(dt) {
   if (d2 > RECONCILE_SNAP * RECONCILE_SNAP) { p.x = t.x; p.y = t.y; return; }
   if (d2 < 0.0025) return;                       // <0.05px：视为重合，省掉无意义的写入
   const k = 1 - Math.exp(-RECONCILE_RATE * dt);
-  p.x += dx * k; p.y += dy * k;
+  const sp = Math.hypot(p.vx || 0, p.vy || 0);
+  if (sp > 1) {
+    const ux = p.vx / sp, uy = p.vy / sp;
+    const along = dx * ux + dy * uy;             // 沿运动方向的偏差（主要是延迟）
+    const perpX = dx - along * ux;               // 垂直分量（真正的走偏）
+    const perpY = dy - along * uy;
+    p.x += perpX * k + along * ux * k * 0.12;
+    p.y += perpY * k + along * uy * k * 0.12;
+  } else {
+    p.x += dx * k; p.y += dy * k;
+  }
 },
 
 // ---------------- 快照 / 事件：客户端与"服务端"的唯一下行入口 ----------------
@@ -97,6 +115,11 @@ _applySnap(snap) {
     const sHp = Number.isFinite(sp.hp) ? sp.hp : p.hp;
     const sMax = Number.isFinite(sp.maxHp) && sp.maxHp > 0 ? sp.maxHp : p.maxHp;
     p.hp = Math.min(sHp, sMax); p.maxHp = sMax; p.dead = sp.dead; p.killedBy = sp.killedBy;
+    // 传送落地冷却以服务端为准：客户端只做"本地递减 + 取较大值"，
+    // 避免自己算到 0 了服务端还在冷却（那一瞬间两边引力不一致 = 位置互拽）。
+    if (Number.isFinite(sp.portalFreeT) && sp.portalFreeT > (p.portalFreeT || 0)) {
+      p.portalFreeT = sp.portalFreeT;
+    }
     // 经验 / 等级：服务端权威，左上角状态框的等级条读这三个字段
     if (Number.isFinite(sp.level)) p.level = sp.level;
     if (Number.isFinite(sp.xp)) p.xp = sp.xp;

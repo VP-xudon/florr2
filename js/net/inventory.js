@@ -8,17 +8,51 @@
 
 const InventorySystem = {
   // 客户端只能发 op，不能自带数量：所有增减在这里算完，回传【整份】新背包让客户端覆盖镜像。
+  //
+  // 【键必须归一成 type.key】：背包的键是 "<type.key>|<rarity>"（如 p1|common），
+  // 客户端按 type.key 查库存。但历史数据 / 管理端手填用的是 slug（basic|common）——
+  // 同一个键写错一个形式，客户端就永远查不到那张卡（"捡到了但背包里没有"）。
+  // 这里在【读】的时候把 slug 形式合并到 type.key 上，老库自动修好，不需要迁移脚本。
+  _invNormKey(k) {
+    if (typeof k !== 'string') return k;
+    const bar = k.indexOf('|');
+    if (bar <= 0) return k;
+    const head = k.slice(0, bar), tail = k.slice(bar + 1);
+    if (typeof PETAL_TYPES === 'undefined') return k;
+    const t = PETAL_TYPES.find((x) => x && (x.key === head || x.slug === head));
+    return t ? (t.key + '|' + tail) : k;
+  },
   _invSnapshot(sess) {
     const o = {};
     const inv = sess ? sess.inventory : this.inventory;
-    for (const k in inv) o[k] = inv[k];
+    for (const k in inv) {
+      const key = this._invNormKey(k);
+      const n = Number(inv[k]) || 0;
+      if (!(n > 0)) continue;
+      o[key] = (o[key] || 0) + n;      // 同一个卡的两个写法合并成一份
+    }
     return o;
   },
   // 调试开关是【用户设置】，运行中随时可能切换，所以这里必须实时读 window.__debug：
   // 缓存成字段的话“开过调试再关掉”会让此后所有扣料/损耗都变成空操作（合成失败看不到消耗）。
   _invDebug() { return !!(typeof window !== 'undefined' && window.__debug); },
-  _invCount(sess, key) { return this._invDebug() ? Infinity : ((sess && sess.inventory[key]) || 0); },
-  _invSet(sess, key, n) { if (!this._invDebug() && sess) sess.inventory[key] = Math.max(0, n); },
+  _invCount(sess, key) {
+    if (this._invDebug()) return Infinity;
+    if (!sess) return 0;
+    // 两种写法都要算上（写入永远用归一后的键，但老数据可能还是 slug 形式）
+    const norm = this._invNormKey(key);
+    let n = Number(sess.inventory[norm]) || 0;
+    if (norm !== key) n += Number(sess.inventory[key]) || 0;
+    return n;
+  },
+  _invSet(sess, key, n) {
+    if (this._invDebug() || !sess) return;
+    const norm = this._invNormKey(key);
+    const v = Math.max(0, n);
+    if (v > 0) sess.inventory[norm] = v; else delete sess.inventory[norm];
+    // 旧写法的那一份清掉：否则归一后会出现"同一个卡两份库存"（扣了新的、旧的还在）
+    if (norm !== key) delete sess.inventory[key];
+  },
   // take 台账：记录"已经从背包取走、还没落进装备槽"的卡。装备上行靠它证明卡是自己的
   // （见 session.js 的 _consumeTaken）。上限 64 只是防止长期累积成一张无限信用卡。
   _takenAdd(sess, key, n) {

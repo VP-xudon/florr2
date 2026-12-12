@@ -48,29 +48,30 @@ function portalAccel(portal, x, y) {
   return { x: dx / d * a, y: dy / d * a };
 }
 
-// 门的落点：从门心朝【地图中心】方向外推 PORTAL_ARRIVE_K × PULL_R，
-// 找一个"人站得下"的位置（整圈试 16 个方向，优先朝向地图内部）。
-// 这是"从门里出来"的唯一口径：服务端传送与 /tp 校验都读它。
+// 门的落点：用户口径是【门正中心】。
+// 以前是朝地图中心外推 PORTAL_ARRIVE_K × PULL_R 找"站得下"的位置，
+// 但玩家看到的就是"从门旁边冒出来"，而且几何上永远算不准（门可能贴着墙）。
+// 现在直接落在门心，靠 PORTAL_COOLDOWN 的 5 秒时间窗保证不会被立刻吸回去 ——
+// 时间窗比几何可靠得多，也不依赖地图形状。
 function portalArrival(map, portal, radius) {
-  const r = (radius > 0) ? radius : 22;
-  const d0 = portal.pullR * PORTAL_ARRIVE_K;
-  const toCenter = Math.atan2(-portal.y, -portal.x);      // 门 -> 地图原点（大致是内部）
-  let fallback = null;
-  for (let i = 0; i < 16; i++) {
-    // 0, ±1, ±2 … 交替向两侧偏，第一个能站人的方向就收
-    const off = (i === 0) ? 0 : ((i % 2) ? 1 : -1) * Math.ceil(i / 2) * (TAU / 16);
-    const a = toCenter + off;
-    const x = portal.x + Math.cos(a) * d0;
-    const y = portal.y + Math.sin(a) * d0;
-    if (map && map.isInside && !map.isInside(x, y)) continue;
-    if (map && map.canStandAt && !map.canStandAt(x, y, r)) continue;
-    return { x, y };
+  if (!portal) return { x: 0, y: 0 };
+  // 极少数门被摆在不该站人的位置（嵌在墙里）：退回"门心往外挪一点"的老逻辑，
+  // 否则玩家会卡在墙里出不来。判定只在这里做一次，正常地图永远走上面的直落。
+  const x = portal.x, y = portal.y;
+  if (map && map.canStandAt && !map.canStandAt(x, y, (radius > 0) ? radius : 22)) {
+    const r = (radius > 0) ? radius : 22;
+    const a = Math.atan2(-portal.y, -portal.x);       // 门 -> 地图原点（大致是内部）
+    for (let i = 0; i < 16; i++) {
+      const off = (i === 0) ? 0 : ((i % 2) ? 1 : -1) * Math.ceil(i / 2) * (TAU / 16);
+      const ang = a + off;
+      const px = portal.x + Math.cos(ang) * (r + 6);
+      const py = portal.y + Math.sin(ang) * (r + 6);
+      if (map.isInside && !map.isInside(px, py)) continue;
+      if (map.canStandAt && !map.canStandAt(px, py, r)) continue;
+      return { x: px, y: py };
+    }
   }
-  // 兜底：贴着门心往外挪一点（宁可站得近，也不能把人塞进墙里）
-  const a = toCenter;
-  const x = portal.x + Math.cos(a) * (portal.pullR + r + 8);
-  const y = portal.y + Math.sin(a) * (portal.pullR + r + 8);
-  return fallback || { x, y };
+  return { x, y };
 }
 
 // 外环半径的缓慢呼吸（纯视觉）：±6%，两个门用各自的相位，看起来不会整齐划一。
