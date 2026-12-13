@@ -869,16 +869,18 @@ class Game {
         SpriteStore.artRedCache = {};
       }
     }
-    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布）乘同一个系数，
-    // 保证"在任何屏幕上占的比例一样"。基准 = 1920x1080（最常见的 16:9）：
-    //   1920x1080 -> 1.00（绝大多数玩家看到的和以前完全一致，不再有"变小"）
-    //   2560x1440 -> 1.33；3840x2160 -> 1.60（夹住）；1366x768 -> 0.80（夹住）
+    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布 / 准备页）乘同一个系数，
+    // 保证"在任何屏幕上占的比例一样"。基准 = 1920x1080（→ 1.00，即当前这套尺寸）：
+    //   1280x720  -> 0.67     1600x900  -> 0.83     1920x1080 -> 1.00
+    //   2560x1440 -> 1.33     3840x2160 -> 2.00
+    // 【不要再收窄范围】：以前夹在 0.8~1.6，导致 1536~1920 这一段拉窗口几乎看不出变化
+    // （玩家感知成"大小完全不变"）。现在范围放到 0.55~2.2，拉窗口是连续、可见的等比缩放。
     // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
-    const uiK = Math.max(0.8, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
+    const uiK = Math.max(0.55, Math.min(2.2, Math.min(this.W / 1920, this.H / 1080)));
     try {
       document.documentElement.style.setProperty('--ui-k', String(uiK));
-      // 准备页只在“大屏”时放大（不缩小）：开始界面本来就该醒目，缩到 1 以下没意义。
-      document.documentElement.style.setProperty('--ui-kb', String(Math.max(1, uiK)));
+      // 准备页复用同一个系数（老代码里叫 --ui-kb，保留避免样式读不到）。
+      document.documentElement.style.setProperty('--ui-kb', String(uiK));
     } catch (e) { /* 无 document */ }
     // 缩放变了：所有"clientWidth × dpr"建缓冲的画布都要按新倍率重画一遍
     // （canvas 的后备缓冲不会跟着 CSS zoom 变大，见 util.js 的 canvasPix）。
