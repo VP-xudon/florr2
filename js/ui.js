@@ -477,15 +477,19 @@ const UI = {
     this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title'));
     this._initSettings();
     // 红色矢量叉 -> 关闭对应窗口
-    root.querySelectorAll('.win-close').forEach((b) => {
-      this._bindSimpleTip(b, () => I18N.t('UI/Close'));
-      b.addEventListener('click', () => {
-        const t = b.dataset.close;
-        if (t === 'bag') { if (this.onBagToggle) this.onBagToggle(); }
-        else if (t === 'craft') { if (this.onCraftToggle) this.onCraftToggle(); }
-        else if (t === 'dex') { if (this.onDexToggle) this.onDexToggle(); }
-        else if (t === 'settings') { if (this.onSettingsToggle) this.onSettingsToggle(); }
-      });
+    // 【关闭按钮只走 setWindow】：以前是一条 if-else 链，只认 bag/craft/dex/settings ——
+    // 公会窗口（guild-ui.js 建的）和天赋窗口都不在链上，于是各自又绑了一遍自己的关闭逻辑，
+    // 位置/行为就慢慢分叉了。现在只要元素带 data-close="<窗口名>"，
+    // 并且窗口登记进了 _windowTable，就自动能关；新增窗口不需要再改这里。
+    // 注意用 root.querySelectorAll 会漏掉【后建】的窗口（公会/天赋/账户都在 init 之后 append
+    // 到 body），所以挂在 document 上做一次委托。
+    document.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('.win-close[data-close]') : null;
+      if (!b) return;
+      const t = b.dataset.close;
+      if (!t) return;
+      // 只关"当前开着"的那个：重复点不会把别的窗口顺手打开
+      if (this.isWindowOpen(t)) this.setWindow(t, false);
     });
     // 兜底：窗口失焦/右键菜单时，清掉可能残留的拖拽幽灵
     window.addEventListener('blur', () => this._removeGhost());
@@ -578,6 +582,13 @@ const UI = {
       guild: {
         el: () => ((typeof GuildUI !== 'undefined' && GuildUI.refs) ? GuildUI.refs.win : null),
         onOpen: () => { if (typeof GuildUI !== 'undefined') { GuildUI._render(); GuildUI._pullInfo(); } }
+      },
+      // 天赋：和别的窗口同一套引擎（互斥 / 点空白关闭 / data-close 关闭 / 左侧划入）。
+      // 之前它自己管开关、自己画叉叉，所以叉叉位置和入场方向都和别的不一样。
+      talents: {
+        el: () => ((typeof TalentsUI !== 'undefined' && TalentsUI.refs) ? TalentsUI.refs.root : null),
+        onOpen: () => { if (typeof TalentsUI !== 'undefined') TalentsUI.open(); },
+        onClose: () => { if (typeof TalentsUI !== 'undefined') TalentsUI.close(); }
       }
     };
     return this._windows;
@@ -626,7 +637,9 @@ const UI = {
       if (hid) this._hideTip();       // 被关掉的窗口里的悬浮框不能留在屏幕上
     }
     el.classList.toggle('hidden', !v);
-    if (!v) { this._hideTip(); return; }
+    // 关闭时通知窗口自己收尾（天赋要停掉低频刷新定时器、收悬浮框）。
+    // 少了这一步，setWindow(false) 只是把元素藏起来，窗口内部状态还以为自己开着。
+    if (!v) { this._hideTip(); if (w.onClose) w.onClose(); return; }
     if (w.onOpen) w.onOpen();
   },
   isWindowOpen(name) {

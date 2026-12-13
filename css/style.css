@@ -77,6 +77,8 @@ body {
 #bagBtn { width: 55.2px; height: 55.2px; }
 /* 合成按钮：与背包按钮同尺寸，排在背包正下方（列从底部锚定 -> 背包整体上移一格） */
 #craftBtn { width: 55.2px; height: 55.2px; }
+/* 天赋按钮：与背包/合成同一尺寸（它在左下角那一列里，不能比邻居大或小） */
+#talentsBtn { width: 55.2px; height: 55.2px; }
 /* 左上角按钮组：设置（最左）+ 生物图鉴（右移一格） */
 #topBtns {
   position: absolute; left: 16px; top: 12px;
@@ -290,7 +292,11 @@ body {
   transition: transform .3s ease, opacity .3s ease;   /* 打开从下方冒出 / 关闭滑回下方 0.3s */
 }
 /* 关闭态：完全滑回屏幕下方外并淡出（保持 flex 布局，仅覆盖全局 .hidden 的 display:none） */
-.window.hidden { display: flex !important; opacity: 0; transform: translateY(100%); pointer-events: none; }
+/* 【统一入场方向】：所有窗口一律从左侧划入（位移 18px + 淡入）。
+   以前这里默认是 translateY(100%)（从下方冒出），而 dex/settings/account 各自又覆盖成
+   translateX —— 于是同一批窗口有两个方向，公会窗口忘了覆盖就从下面冒出来。
+   现在方向只在这一条里定义，各窗口不要再写自己的 .hidden 覆盖。 */
+.window.hidden { display: flex !important; opacity: 0; transform: translateX(-18px); pointer-events: none; }
 /* 关闭的窗口【连同内部所有元素】都不许再接收鼠标事件。
    仅靠父级 pointer-events:none 不够：内部卡牌 canvas 自带 pointer-events:auto（见 .card），
    会把命中测试重新打开 —— 于是窗口关掉后，鼠标扫过原位置仍会弹出格子的悬浮框。 */
@@ -308,7 +314,6 @@ body {
   transform-origin: left top;
 }
 /* 左上角窗口一律【水平】弹入/收回（只做 X 位移，绝不斜向移动） */
-#dex.window.hidden { transform: translateX(-26px); opacity: 0; }
 
 /* ---- 设置窗口 ----
    主色 = 设置按钮（btn-gear-settings.svg）的内板灰 #aaaaaa，
@@ -319,7 +324,6 @@ body {
   background: #aaaaaa; border-color: #8c8c8c;
   transform-origin: left top;
 }
-#settings.window.hidden { transform: translateX(-18px); opacity: 0; }   /* 水平弹入 */
 /* 窗口整体放大后，纯文字面板（设置/公会/账户）里的字号显得偏小 —— 这些窗口里没有
    canvas 卡面，直接给内容区一个 zoom 即可等比放大（背包/图鉴/合成里是 canvas，
    它们各自按容器尺寸重绘，不能用 zoom 硬放）。 */
@@ -1171,10 +1175,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
   border-radius: 13.5px;
   transform-origin: left top;
 }
-/* 左上角的窗口一律【水平】弹入/收回。
-   少了这一条就会继承 .window.hidden 的 translateY(100%) —— 窗口明明钉在左上角，
-   却从屏幕底部往上冒（用户看到的就是这个）。 */
-#account.window.hidden { transform: translateX(-18px); opacity: 0; }
+/* 入场方向统一在 .window.hidden 里定义（一律从左侧划入），这里不再覆盖。 */
 #account .set-tab.on { background: #fefefe; color: #8F3A3A; }
 /* 高度自适应：内容少（例如刚绑定、还没有任何按钮）时窗口就短，不留空白 */
 #account { height: auto; }
@@ -1951,115 +1952,104 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #topBtns.mode-game #dexBtn { transition-delay: .09s; }
 #topBtns.mode-menu #accBtn { transition-delay: .06s; }
 /* ================= 天赋窗口（js/ui/talents-ui.js） =================
-   形态：整屏遮罩 + 一张可拖动的大平面图。
-   配色跟账户窗口同一套红（#B24949 主体 / #8F3A3A 描边），因为天赋按钮用的就是那个色。
+   它是一个【标准窗口】：#talents 带 .window / .win-head / .win-close，
+   入场方向、互斥、点空白关闭、叉叉位置全部继承 .window 那一套（见文件上方）。
+   这里只写"窗口里面那张图"特有的东西。
    硬规则：全部纯色，不用任何渐变。 */
-.talents-win { position: fixed; inset: 0; z-index: 200; }
-.talents-win.hidden { display: none; }
-.talents-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .58); }
-.talents-shell {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(1180px, 92vw); height: min(760px, 86vh);
-  background: #B24949; border: 5px solid #8F3A3A; border-radius: 16px;
-  overflow: hidden; box-sizing: border-box;
+#talents {
+  /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
+  left: 80px; bottom: 16px;
+  width: min(760px, calc(100vw - 120px));
+  height: min(560px, calc(100vh - 90px));
+  max-height: none;
+  background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
+  transform-origin: left bottom;
+  overflow: hidden;
 }
-/* 视口：只负责裁剪与手势，里面的 .talents-plane 才是"那张图" */
-.talents-viewport {
-  position: absolute; inset: 0; overflow: hidden; cursor: grab;
-  touch-action: none;          /* 手机上拖动不要触发页面滚动 */
-}
-.talents-viewport.dragging { cursor: grabbing; }
-.talents-plane { position: absolute; left: 0; top: 0; will-change: transform; }
-.talents-links { position: absolute; left: 0; top: 0; pointer-events: none; }
-.tal-link { stroke: rgba(0, 0, 0, .28); stroke-width: 3; }
-.tal-link.on { stroke: #fdfefd; stroke-width: 4; }
+#talents .win-head { flex: 0 0 auto; }
+#talents .win-body { display: none; }   /* 这个窗口没有 .win-body，内容是下面的 viewport */
 
-/* 花心：天赋图的中心，纯装饰 */
-.talents-core {
-  position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px;
+/* 视口：只负责裁剪与手势 */
+.tal-viewport {
+  position: relative; flex: 1 1 auto; min-height: 0;
+  overflow: hidden; cursor: grab; touch-action: none;
+  background: #B24949;
+  border-radius: 0 0 10px 10px;
+}
+.tal-viewport.dragging { cursor: grabbing; }
+.tal-plane { position: absolute; left: 0; top: 0; will-change: transform; }
+.tal-links { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* 连线：默认灰，两端都买过 = 白（一眼看出点了哪条线） */
+.tal-link { stroke: rgba(0, 0, 0, .30); stroke-width: 4; fill: none; stroke-linecap: round; }
+.tal-link.on { stroke: #fdfefd; stroke-width: 5; }
+.tal-link-root { stroke: rgba(0, 0, 0, .42); stroke-width: 6; }
+
+/* 根节点 = 天赋窗口的图标（花心）：树从这里往下长 */
+.tal-root {
+  position: absolute; width: 78px; height: 78px; margin: -39px 0 0 -39px;
   border-radius: 50%; background: #fdfefd; border: 5px solid #8F3A3A;
   display: flex; align-items: center; justify-content: center;
-  font-size: 40px; color: #B24949; user-select: none;
+  font-size: 34px; color: #B24949; user-select: none; z-index: 2;
 }
 
-/* 天赋图标：圆形 + 描边 + 稀有度标志色（--tal-color 由 JS 按等级写进来） */
+/* 每个等级一个圆：三态靠 --tal-color + filter 区分 */
 .tal-node {
-  position: absolute; width: 66px; height: 66px; margin: -33px 0 0 -33px;
+  position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px;
   border-radius: 50%; border: 4px solid #2b2b33;
   background: var(--tal-color, #cccccc);
   display: flex; align-items: center; justify-content: center;
-  cursor: pointer; padding: 0; outline: none;
+  padding: 0; cursor: pointer; outline: none;
   transition: transform .12s ease, filter .12s ease;
 }
-.tal-node:hover { transform: scale(1.12); z-index: 5; }
-/* 已买：满色（就是 --tal-color 原色） */
-.tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .85); }
-/* 买得起但没买：同色偏暗（压亮度 + 去饱和） */
-.tal-node.afford { filter: brightness(.62) saturate(.75); }
-/* 买不起 / 前置没满足：完全灰 */
-.tal-node.poor { filter: grayscale(1) brightness(.55); }
-.tal-node.maxed { border-color: #fdfefd; }
+.tal-node:hover { transform: scale(1.14); z-index: 6; }
+/* 已买：满色 + 白圈，和"未买"一眼分开 */
+.tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .9); }
+/* 下一级且买得起：同色偏暗 */
+.tal-node.next { filter: brightness(.62) saturate(.72); }
+/* 买不起 / 还没轮到：纯灰 */
+.tal-node.locked { filter: grayscale(1) brightness(.5); }
 .tal-glyph {
-  font-size: 28px; line-height: 1; color: #1a1a1a;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, .45);
+  font-size: 22px; line-height: 1; color: #111;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .4);
   user-select: none; pointer-events: none;
 }
-.tal-node.owned .tal-glyph { color: #111; }
-/* 等级角标：右下角 */
-.tal-lv {
-  position: absolute; right: -6px; bottom: -6px;
-  min-width: 26px; padding: 0 4px; height: 18px; box-sizing: border-box;
-  background: #2b2b33; color: #fdfefd; border-radius: 9px;
-  font: 700 11px/18px 'Ubuntu', sans-serif; text-align: center;
-  pointer-events: none;
-}
-.tal-node:not(.owned) .tal-lv { display: none; }
-/* 名字：图标下方，小字 */
-.tal-name {
-  position: absolute; left: 50%; top: 72px; transform: translateX(-50%);
+/* 列名：贴在每个天赋第 1 级上方，一列一个 */
+.tal-col-name {
+  position: absolute; transform: translateX(-50%);
   white-space: nowrap; font: 700 12px 'Ubuntu', sans-serif; color: #fdfefd;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .6); pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .7); pointer-events: none;
 }
 
-/* 右上角 TP 数字栏 */
-.talents-tp {
-  position: absolute; right: 14px; top: 12px; z-index: 3;
+/* 右上角 TP（在 .win-head 下方，不挡标题与叉叉） */
+.tal-tp {
+  position: absolute; right: 12px; top: 46px; z-index: 4;
   display: flex; align-items: baseline; gap: 4px;
-  padding: 6px 14px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 10px;
+  padding: 4px 12px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 9px;
   pointer-events: none;
 }
-.talents-tp b { font: 800 24px/1 'Ubuntu', sans-serif; color: #fdfefd; }
-.talents-tp span { font: 700 13px/1 'Ubuntu', sans-serif; color: #f3d9d9; }
+.tal-tp b { font: 800 20px/1 'Ubuntu', sans-serif; color: #fdfefd; }
+.tal-tp span { font: 700 12px/1 'Ubuntu', sans-serif; color: #f3d9d9; }
 
-/* 右下角 reset */
-.talents-reset {
-  position: absolute; right: 14px; bottom: 12px; z-index: 3;
-  padding: 8px 20px; background: #d02a2a; color: #fdfefd;
-  border: 3px solid #8F3A3A; border-radius: 10px; cursor: pointer;
-  font: 800 14px 'Ubuntu', sans-serif; letter-spacing: .5px;
+/* 右下角 RESET */
+.tal-reset {
+  position: absolute; right: 12px; bottom: 12px; z-index: 4;
+  padding: 7px 18px; background: #d02a2a; color: #fdfefd;
+  border: 3px solid #8F3A3A; border-radius: 9px; cursor: pointer;
+  font: 800 13px 'Ubuntu', sans-serif; letter-spacing: .5px;
 }
-.talents-reset:hover { background: #e03535; }
-.talents-reset:active { transform: translateY(1px); }
+.tal-reset:hover { background: #e03535; }
+.tal-reset:active { transform: translateY(1px); }
 
-/* 右上关闭 */
-.talents-close {
-  position: absolute; right: 14px; top: 62px; z-index: 3;
-  width: 32px; height: 32px; padding: 0;
-  background: #8F3A3A; color: #fdfefd; border: 3px solid #fdfefd; border-radius: 8px;
-  cursor: pointer; font: 700 15px/1 'Ubuntu', sans-serif;
+/* 操作提示（错误 / 无 TP） */
+.tal-hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  padding: 6px 14px; background: #2b2b33; color: #fdfefd; border-radius: 8px;
+  font: 700 12px 'Ubuntu', sans-serif; opacity: 0; transition: opacity .2s ease;
+  pointer-events: none; z-index: 4;
 }
-.talents-close:hover { background: #a24545; }
+.tal-hint.on { opacity: 1; }
 
-/* 操作提示（错误/无 TP） */
-.talents-hint {
-  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
-  padding: 7px 16px; background: #2b2b33; color: #fdfefd; border-radius: 9px;
-  font: 700 13px 'Ubuntu', sans-serif; opacity: 0; transition: opacity .2s ease;
-  pointer-events: none; z-index: 3;
-}
-.talents-hint.on { opacity: 1; }
-
-/* 悬浮说明 */
+/* 悬浮说明（挂在 body 上，不受窗口裁剪影响） */
 .talents-tip {
   position: fixed; z-index: 300; max-width: 300px;
   background: #fdfefd; border: 3px solid #2b2b33; border-radius: 8px;

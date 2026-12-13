@@ -22,8 +22,8 @@ const TALENTS = [
  {
   "key": "petalHealth",
   "name": "Petal Health",
-  "x": -470,
-  "y": -60,
+  "x": -1368,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -118,8 +118,8 @@ const TALENTS = [
  {
   "key": "loadout",
   "name": "Loadout",
-  "x": 0,
-  "y": -420,
+  "x": -912,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -174,8 +174,8 @@ const TALENTS = [
  {
   "key": "antennae",
   "name": "Antennae",
-  "x": 210,
-  "y": -330,
+  "x": -760,
+  "y": 96,
   "wired": true,
   "tiers": [
    {
@@ -213,8 +213,8 @@ const TALENTS = [
  {
   "key": "reach",
   "name": "Reach",
-  "x": 60,
-  "y": -250,
+  "x": -608,
+  "y": 96,
   "wired": true,
   "tiers": [
    {
@@ -252,8 +252,8 @@ const TALENTS = [
  {
   "key": "duplicator",
   "name": "Duplicator",
-  "x": 330,
-  "y": -190,
+  "x": -456,
+  "y": 96,
   "wired": false,
   "tiers": [
    {
@@ -297,8 +297,8 @@ const TALENTS = [
  {
   "key": "magnetism",
   "name": "Magnetism",
-  "x": 200,
-  "y": -90,
+  "x": -304,
+  "y": 96,
   "wired": true,
   "tiers": [
    {
@@ -316,8 +316,8 @@ const TALENTS = [
  {
   "key": "reload",
   "name": "Reload",
-  "x": 470,
-  "y": 280,
+  "x": 304,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -412,8 +412,8 @@ const TALENTS = [
  {
   "key": "petalRotation",
   "name": "Petal Rotation",
-  "x": 330,
-  "y": 160,
+  "x": 152,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -468,8 +468,8 @@ const TALENTS = [
  {
   "key": "health",
   "name": "Health",
-  "x": -300,
-  "y": -180,
+  "x": -1520,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -564,8 +564,8 @@ const TALENTS = [
  {
   "key": "secondChance",
   "name": "Second Chance",
-  "x": -300,
-  "y": 60,
+  "x": -1216,
+  "y": 96,
   "wired": false,
   "tiers": [
    {
@@ -591,8 +591,8 @@ const TALENTS = [
  {
   "key": "medic",
   "name": "Medic",
-  "x": -470,
-  "y": 180,
+  "x": -1064,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -678,8 +678,8 @@ const TALENTS = [
  {
   "key": "summoner",
   "name": "Summoner",
-  "x": 0,
-  "y": 30,
+  "x": 1520,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -765,8 +765,8 @@ const TALENTS = [
  {
   "key": "sharpEdges",
   "name": "Sharp Edges",
-  "x": 470,
-  "y": 40,
+  "x": -152,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -851,8 +851,8 @@ const TALENTS = [
  {
   "key": "bodyToxicity",
   "name": "Body Toxicity",
-  "x": -40,
-  "y": 530,
+  "x": 912,
+  "y": 96,
   "wired": false,
   "tiers": [
    {
@@ -869,8 +869,8 @@ const TALENTS = [
  {
   "key": "luck",
   "name": "Luck",
-  "x": 300,
-  "y": 340,
+  "x": 456,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -965,8 +965,8 @@ const TALENTS = [
  {
   "key": "poison",
   "name": "Poison",
-  "x": -180,
-  "y": 430,
+  "x": 608,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -998,8 +998,8 @@ const TALENTS = [
  {
   "key": "concentratedPoison",
   "name": "Concentrated Poison",
-  "x": -320,
-  "y": 530,
+  "x": 760,
+  "y": 96,
   "wired": false,
   "tiers": [
    {
@@ -1016,8 +1016,8 @@ const TALENTS = [
  {
   "key": "salvaging",
   "name": "Salvaging",
-  "x": 30,
-  "y": 600,
+  "x": 1368,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1070,8 +1070,8 @@ const TALENTS = [
  {
   "key": "crafting",
   "name": "Crafting",
-  "x": 120,
-  "y": 430,
+  "x": 1064,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1139,8 +1139,8 @@ const TALENTS = [
  {
   "key": "talentedCrafting",
   "name": "Talented Crafting",
-  "x": 250,
-  "y": 530,
+  "x": 1216,
+  "y": 96,
   "wired": false,
   "tiers": [
    {
@@ -1166,8 +1166,8 @@ const TALENTS = [
  {
   "key": "rigidBody",
   "name": "Rigid Body",
-  "x": -300,
-  "y": 300,
+  "x": 0,
+  "y": 96,
   "wired": false,
   "tiers": [
    {
@@ -1186,6 +1186,9 @@ const TALENTS = [
 // ---- 统一查询入口（所有消费方只走这几个函数，别自己去翻数组）----
 const Talents = {
   list: TALENTS,
+  // 同一天赋相邻等级的纵向间距（UI 渲染每个等级的圆时用同一个数，
+  // 改这里 = 整棵树的行距一起变，不用去改 CSS）
+  LEVEL_GAP: 84,
   byKey(key) {
     for (let i = 0; i < TALENTS.length; i++) if (TALENTS[i].key === key) return TALENTS[i];
     return null;

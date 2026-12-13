@@ -1,31 +1,28 @@
 // js/ui/talents-ui.js — 天赋窗口
 //
-// 形态（用户口径）：一张很大的平面图，天赋图标按坐标铺在上面，按住空白处拖动查看。
-// 不是列表、不是分页 —— 就是一整张图。
+// 形态（用户口径）：
+//   · 就是一个【标准窗口】：.window + .win-head + .win-close，和背包/合成/公会完全同一套引擎
+//     （入场方向、互斥、点空白关闭、关闭按钮位置全部继承，不再自己写一套）；
+//   · 窗口里是一张可拖动的平面图；
+//   · 【每个等级是单独一个圆】，同一个天赋的等级沿一条竖线往下排；
+//   · 天赋之间只用水平/垂直/45° 线段连接，从顶部的根节点（天赋窗口图标）往下长成一棵树。
 //
-// 数据流：
-//   · 静态数据 TALENTS（js/talents-data.js）：名字、坐标、每级花费/前置/说明；
-//   · 动态状态走服务端 req('talents')：已买等级 + TP（服务端权威，客户端不算账）。
-//
-// 颜色规则（用户口径）：
-//   · 已买         = 该级稀有度的标志色（满色）
-//   · 买得起未买   = 标志色偏暗（还能看出是什么颜色）
-//   · 买不起       = 完全灰
-//   另外：前置没满足的也按"完全灰"处理（点了也没用）。
+// 数据：TALENTS（js/talents-data.js，x/y = 该天赋【第 1 级】的位置，每级向下 +Talents.LEVEL_GAP）
+// 状态：服务端 req('talents')（已买等级 + TP，服务端权威）
 'use strict';
 
 const TalentsUI = {
   game: null,
   refs: null,
   open_: false,
-  info: null,          // 服务端摘要 { levels, tp, spent, available, level }
+  info: null,
   _drag: null,
   _pan: { x: 0, y: 0 },
-  _nodes: null,        // key -> DOM 节点
+  _nodes: null,       // "key:level" -> DOM
   _busy: false,
   _tip: null,
+  _tick: null,
 
-  // 每个天赋一个图标符号（不引外部图片：素材里没有天赋图标，用符号最稳）
   GLYPH: {
     health: '♥', petalHealth: '✿', sharpEdges: '⚔', reach: '➶',
     loadout: '▦', antennae: '👁', duplicator: '⧉', magnetism: '◎',
@@ -38,127 +35,172 @@ const TalentsUI = {
   init(game) {
     this.game = game;
     const root = document.createElement('div');
-    root.id = 'talentsWin';
-    root.className = 'talents-win hidden';
+    root.id = 'talents';
+    root.className = 'window hidden';
     root.innerHTML = `
-      <div class="talents-mask"></div>
-      <div class="talents-shell">
-        <div class="talents-viewport" id="talViewport">
-          <div class="talents-plane" id="talPlane">
-            <svg class="talents-links" id="talLinks"></svg>
-            <div class="talents-core" id="talCore"><span>✿</span></div>
-          </div>
+      <div class="win-head">
+        <span class="win-title"></span>
+        <button class="win-close" data-close="talents">
+          <img src="assets/ui/btn-close.svg?v=2" alt="">
+        </button>
+      </div>
+      <div class="tal-viewport" id="talViewport">
+        <div class="tal-plane" id="talPlane">
+          <svg class="tal-links" id="talLinks"></svg>
+          <div class="tal-root" id="talRoot"><span>✿</span></div>
         </div>
-        <div class="talents-tp">
-          <b id="talTp">0</b><span>TP</span>
-        </div>
-        <div class="talents-hint" id="talHint"></div>
-        <button class="talents-reset" id="talReset">RESET</button>
-        <button class="talents-close" id="talClose">✕</button>
-      </div>`;
+      </div>
+      <div class="tal-tp"><b id="talTp">0</b><span>TP</span></div>
+      <button class="tal-reset" id="talReset"></button>
+      <div class="tal-hint" id="talHint"></div>`;
     document.body.appendChild(root);
     this.refs = {
       root,
       viewport: root.querySelector('#talViewport'),
       plane: root.querySelector('#talPlane'),
       links: root.querySelector('#talLinks'),
-      core: root.querySelector('#talCore'),
+      rootNode: root.querySelector('#talRoot'),
       tp: root.querySelector('#talTp'),
       reset: root.querySelector('#talReset'),
-      close: root.querySelector('#talClose'),
       hint: root.querySelector('#talHint'),
+      title: root.querySelector('.win-title'),
     };
     this._build();
     this._bindPan();
-    this.refs.close.addEventListener('click', () => this.close());
-    this.refs.root.querySelector('.talents-mask').addEventListener('click', () => this.close());
     this.refs.reset.addEventListener('click', () => this._reset());
+    // 关闭按钮统一由 UI 的 data-close 机制处理（与其它窗口同一个入口）
   },
 
-  // ---------------- 构建大图（只做一次，之后只改颜色/数字） ----------------
+  // 窗口是懒建的，init 时语言包可能还没加载完，所以每次打开刷一次文案
+  _localize() {
+    if (this.refs.title) this.refs.title.textContent = I18N.t('UI/Talents/Title');
+    if (this.refs.reset) this.refs.reset.textContent = I18N.t('UI/Talents/Reset');
+  },
+
+  // ---------------- 构建（只做一次；之后只改状态色） ----------------
   _build() {
     const plane = this.refs.plane;
     const links = this.refs.links;
     this._nodes = Object.create(null);
-    // 平面尺寸：按所有坐标的外接框 + 余量（加天赋不用改这里）
+    const GAP = Talents.LEVEL_GAP;
+    const NODE_R = 26;
+
+    // 平面尺寸：按所有"第 N 级"的实际坐标算外接框
     let minX = 0, maxX = 0, minY = 0, maxY = 0;
+    const posOf = (t, lv) => ({ x: t.x, y: t.y + (lv - 1) * GAP });
     for (const t of TALENTS) {
-      minX = Math.min(minX, t.x); maxX = Math.max(maxX, t.x);
-      minY = Math.min(minY, t.y); maxY = Math.max(maxY, t.y);
+      for (let lv = 1; lv <= t.tiers.length; lv++) {
+        const p = posOf(t, lv);
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      }
     }
-    const PAD = 260;
-    const W = (maxX - minX) + PAD * 2;
-    const H = (maxY - minY) + PAD * 2;
-    this._origin = { x: -minX + PAD, y: -minY + PAD };
+    const PADX = 130, PADY = 130, ROOT_H = 150;
+    const W = (maxX - minX) + PADX * 2;
+    const H = (maxY - minY) + PADY * 2 + ROOT_H;
+    this._origin = { x: -minX + PADX, y: -minY + PADY + ROOT_H };
     plane.style.width = W + 'px';
     plane.style.height = H + 'px';
     links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     links.setAttribute('width', W);
     links.setAttribute('height', H);
 
-    // 前置连线：从"前置天赋"连到"依赖它的天赋"
-    const paths = [];
+    const at = (t, lv) => {
+      const p = posOf(t, lv);
+      return { x: this._origin.x + p.x, y: this._origin.y + p.y };
+    };
+
+    // ---- 连线：只用水平 / 垂直 / 45° ----
+    // ① 天赋内：L(n) -> L(n+1)，纯垂直线
+    // ② 跨天赋：前置的 L(req.level) -> 本天赋 L1，"水平 → 45° → 垂直"
+    // ③ 根节点 -> 没有跨天赋前置的 L1，"垂直 → 水平 → 垂直"
+    const rootPos = { x: this._origin.x, y: this._origin.y - ROOT_H + 40 };
+    this._rootPos = rootPos;
+    const segs = [];
+    const line = (x1, y1, x2, y2, cls, d) => {
+      segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
+    };
+
     for (const t of TALENTS) {
-      for (const tier of t.tiers) {
-        if (!tier.req) continue;
-        const pre = Talents.byKey(tier.req.key);
-        if (!pre) continue;
-        const a = this._pos(pre), b = this._pos(t);
-        paths.push(`<line class="tal-link" data-from="${pre.key}" data-to="${t.key}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`);
+      // ① 内部竖线
+      for (let lv = 1; lv < t.tiers.length; lv++) {
+        const a = at(t, lv), b = at(t, lv + 1);
+        line(a.x, a.y + NODE_R, b.x, b.y - NODE_R, 'tal-link', t.key + ':' + (lv + 1));
+      }
+      // ② / ③
+      const first = t.tiers[0];
+      if (first.req) {
+        const pre = Talents.byKey(first.req.key);
+        if (pre) {
+          const from = at(pre, Math.min(first.req.level, pre.tiers.length));
+          const to = at(t, 1);
+          const dir = (to.x >= from.x) ? 1 : -1;
+          const midX = from.x + dir * Math.abs(to.x - from.x) * 0.5;
+          const midY = to.y - NODE_R - Math.abs(to.x - midX);
+          segs.push(`<path class="tal-link" data-d="${t.key}:1" d="M ${from.x + dir * NODE_R} ${from.y} H ${midX} L ${to.x} ${midY} V ${to.y - NODE_R}"/>`);
+        }
+      } else {
+        const to = at(t, 1);
+        const busY = rootPos.y + 46;
+        segs.push(`<path class="tal-link tal-link-root" data-d="${t.key}:1" d="M ${rootPos.x} ${rootPos.y + NODE_R} V ${busY} H ${to.x} V ${to.y - NODE_R}"/>`);
       }
     }
-    links.innerHTML = paths.join('');
+    links.innerHTML = segs.join('');
 
-    // 花心
-    const c = this._pos({ x: 0, y: 0 });
-    this.refs.core.style.left = c.x + 'px';
-    this.refs.core.style.top = c.y + 'px';
+    this.refs.rootNode.style.left = rootPos.x + 'px';
+    this.refs.rootNode.style.top = rootPos.y + 'px';
 
-    // 图标
+    // ---- 每个等级一个圆 ----
     for (const t of TALENTS) {
-      const p = this._pos(t);
-      const el = document.createElement('button');
-      el.className = 'tal-node';
-      el.style.left = p.x + 'px';
-      el.style.top = p.y + 'px';
-      el.dataset.key = t.key;
-      el.innerHTML = `<span class="tal-glyph">${this.GLYPH[t.key] || '◆'}</span>`
-        + `<span class="tal-lv"></span>`
-        + `<span class="tal-name">${t.name}</span>`;
-      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); });   // 不触发拖动
-      el.addEventListener('click', (e) => { e.stopPropagation(); this._onClick(t, e); });
-      el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._onRefund(t); });
-      el.addEventListener('pointerenter', () => this._showTip(t, el));
-      el.addEventListener('pointerleave', () => this._hideTip());
-      plane.appendChild(el);
-      this._nodes[t.key] = el;
+      for (let lv = 1; lv <= t.tiers.length; lv++) {
+        const p = at(t, lv);
+        const tier = t.tiers[lv - 1];
+        const el = document.createElement('button');
+        el.className = 'tal-node';
+        el.style.left = p.x + 'px';
+        el.style.top = p.y + 'px';
+        el.dataset.key = t.key;
+        el.dataset.level = String(lv);
+        el.dataset.rarity = tier.rarity;
+        el.innerHTML = `<span class="tal-glyph">${this.GLYPH[t.key] || '◆'}</span>`;
+        el.addEventListener('pointerdown', (e) => e.stopPropagation());
+        el.addEventListener('click', (e) => { e.stopPropagation(); this._onClick(t, lv); });
+        el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._onRefund(t); });
+        el.addEventListener('pointerenter', () => this._showTip(t, lv, el));
+        el.addEventListener('pointerleave', () => this._hideTip());
+        plane.appendChild(el);
+        this._nodes[t.key + ':' + lv] = el;
+      }
+      // 天赋名贴在 L1 上方（只一个，避免 9 个名字重叠）
+      const p1 = at(t, 1);
+      const nameEl = document.createElement('div');
+      nameEl.className = 'tal-col-name';
+      nameEl.textContent = t.name;
+      nameEl.style.left = p1.x + 'px';
+      nameEl.style.top = (p1.y - NODE_R - 26) + 'px';
+      plane.appendChild(nameEl);
     }
   },
 
-  _pos(t) {
-    return { x: this._origin.x + t.x, y: this._origin.y + t.y };
+  _pos(key, lv) {
+    const t = Talents.byKey(key);
+    if (!t) return null;
+    return { x: this._origin.x + t.x, y: this._origin.y + t.y + (lv - 1) * Talents.LEVEL_GAP };
   },
 
   // ---------------- 拖动 ----------------
   _bindPan() {
     const vp = this.refs.viewport;
-    const plane = this.refs.plane;
     vp.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this._drag = {
-        id: e.pointerId,
-        sx: e.clientX, sy: e.clientY,
-        ox: this._pan.x, oy: this._pan.y,
-      };
+      this._drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: this._pan.x, oy: this._pan.y };
       vp.classList.add('dragging');
       try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       e.preventDefault();
     });
     vp.addEventListener('pointermove', (e) => {
       if (!this._drag || e.pointerId !== this._drag.id) return;
-      const dx = e.clientX - this._drag.sx;
-      const dy = e.clientY - this._drag.sy;
-      this._setPan(this._drag.ox + dx, this._drag.oy + dy);
+      this._setPan(this._drag.ox + (e.clientX - this._drag.sx), this._drag.oy + (e.clientY - this._drag.sy));
     });
     const end = (e) => {
       if (!this._drag || e.pointerId !== this._drag.id) return;
@@ -168,10 +210,9 @@ const TalentsUI = {
     };
     vp.addEventListener('pointerup', end);
     vp.addEventListener('pointercancel', end);
-    // 滚轮也能平移（触控板习惯），横向用 shift
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const k = e.shiftKey ? 1 : 0.6;
+      const k = e.shiftKey ? 1 : 0.7;
       this._setPan(this._pan.x - e.deltaX * k, this._pan.y - e.deltaY * k);
     }, { passive: false });
   },
@@ -179,21 +220,18 @@ const TalentsUI = {
   _setPan(x, y) {
     const vp = this.refs.viewport;
     const plane = this.refs.plane;
-    // 夹住：图比视口大时不许拖出边界；图比视口小时居中
-    const maxX = 0, maxY = 0;
     const minX = Math.min(0, vp.clientWidth - plane.offsetWidth);
     const minY = Math.min(0, vp.clientHeight - plane.offsetHeight);
-    this._pan.x = Math.max(minX, Math.min(maxX, x));
-    this._pan.y = Math.max(minY, Math.min(maxY, y));
+    this._pan.x = Math.max(minX, Math.min(0, x));
+    this._pan.y = Math.max(minY, Math.min(0, y));
     plane.style.transform = 'translate(' + this._pan.x + 'px,' + this._pan.y + 'px)';
   },
 
-  // 打开时把花心放到视口中央
+  // 打开时：根节点水平居中、贴近顶部（树是往下长的，先看树根）
   _center() {
     const vp = this.refs.viewport;
-    const plane = this.refs.plane;
-    const c = this._pos({ x: 0, y: 0 });
-    this._setPan(vp.clientWidth / 2 - c.x, vp.clientHeight / 2 - c.y);
+    if (!this._rootPos) return;
+    this._setPan(vp.clientWidth / 2 - this._rootPos.x, 24 - (this._rootPos.y - 60));
   },
 
   // ---------------- 与服务端同步 ----------------
@@ -203,46 +241,43 @@ const TalentsUI = {
     try {
       const r = await g.net.request('talents', { op: 'info' });
       if (r && !r.error) this._apply(r);
-    } catch (e) { /* 离线/单机：保持上一次的显示 */ }
+    } catch (e) { /* 离线：保持上一次显示 */ }
   },
 
   _apply(info) {
     this.info = info;
     if (this.refs.tp) this.refs.tp.textContent = String(info.available | 0);
     const levels = info.levels || {};
-    // 图标三态着色
+    const avail = info.available | 0;
     for (const t of TALENTS) {
-      const el = this._nodes[t.key];
-      if (!el) continue;
-      const lv = levels[t.key] | 0;
-      const max = t.tiers.length;
-      const lvEl = el.querySelector('.tal-lv');
-      lvEl.textContent = lv > 0 ? (lv + '/' + max) : '';
-      // 下一级（已满级就看当前级）的稀有度决定颜色
-      const showIdx = Math.min(max, lv > 0 ? lv : 1) - 1;
-      const rarity = t.tiers[Math.max(0, showIdx)].rarity;
-      const nextTier = (lv < max) ? t.tiers[lv] : null;
-      const afford = nextTier ? (nextTier.cost <= (info.available | 0)) : false;
-      const prereq = nextTier ? Talents.reqMet(t.key, lv + 1, levels) : true;
-      el.classList.toggle('owned', lv > 0);
-      el.classList.toggle('afford', !!(nextTier && afford && prereq));
-      el.classList.toggle('poor', !!(nextTier && (!afford || !prereq)));
-      el.classList.toggle('maxed', lv >= max);
-      el.dataset.rarity = rarity;
-      el.style.setProperty('--tal-color', this._rarityColor(rarity));
+      const cur = levels[t.key] | 0;
+      for (let lv = 1; lv <= t.tiers.length; lv++) {
+        const el = this._nodes[t.key + ':' + lv];
+        if (!el) continue;
+        const tier = t.tiers[lv - 1];
+        const owned = lv <= cur;
+        // 下一个可买的等级：只看"紧接着的那一级"，再往后都是灰的（还没轮到）
+        const isNext = (lv === cur + 1);
+        const prereqOk = isNext ? Talents.reqMet(t.key, lv, levels) : false;
+        const canBuy = isNext && prereqOk && tier.cost <= avail;
+        el.classList.toggle('owned', owned);
+        el.classList.toggle('next', canBuy);
+        el.classList.toggle('locked', !owned && !canBuy);
+        el.style.setProperty('--tal-color', this._rarityColor(tier.rarity));
+      }
     }
-    // 连线：两端都买过 = 亮
-    const links = this.refs.links.querySelectorAll('.tal-link');
+    const links = this.refs.links.querySelectorAll('[data-d]');
     for (const ln of links) {
-      const on = (levels[ln.dataset.from] | 0) > 0 && (levels[ln.dataset.to] | 0) > 0;
+      const parts = String(ln.getAttribute('data-d')).split(':');
+      const need = parseInt(parts[1], 10) || 1;
+      const on = (levels[parts[0]] | 0) >= need;
       ln.classList.toggle('on', on);
     }
   },
 
   _rarityColor(rarity) {
-    // 与卡面同一套稀有度色（CardRenderer.rarityColor），拿不到时退回一张表
     if (typeof CardRenderer !== 'undefined' && CardRenderer.rarityColor) {
-      try { return CardRenderer.rarityColor(rarity); } catch (e) { /* 往下兜底 */ }
+      try { return CardRenderer.rarityColor(rarity); } catch (e) { /* 兜底 */ }
     }
     const F = {
       common: '#7eef6d', unusual: '#ffe65d', rare: '#4a76ff', epic: '#bf5cff',
@@ -253,40 +288,35 @@ const TalentsUI = {
   },
 
   // ---------------- 交互 ----------------
-  async _onClick(t, e) {
+  async _onClick(t, lv) {
     if (this._busy) return;
-    const lv = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
-    const max = t.tiers.length;
-    if (lv >= max) {
-      // 满级：点一下退一级（与 wiki"点已解锁即 refund"一致，右键也能退）
-      this._onRefund(t);
-      return;
-    }
-    // 一次买一级：wiki 允许"按住一次买多级"，但那是长按；单击就一级，最不容易误操作
+    const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
+    // 点已买的圆 = 退一级（wiki：点已解锁即 refund）
+    if (lv <= cur) { this._onRefund(t); return; }
+    // 只能买"下一级"，跳级不算（前置链会拦住，这里也挡一下，避免无意义请求）
+    if (lv !== cur + 1) { this._flashHint(I18N.t('UI/Talents/Err/Prereq')); return; }
     this._busy = true;
     try {
-      const r = await this.game.net.request('talents', { op: 'buy', key: t.key, level: lv + 1 });
+      const r = await this.game.net.request('talents', { op: 'buy', key: t.key, level: lv });
       if (r && !r.error) this._apply(r);
       else this._flashHint(this._errText(r && r.error));
-    } catch (err) {
-      this._flashHint('network');
-    } finally {
+    } catch (e) { this._flashHint(I18N.t('UI/Talents/Err/Generic')); } finally {
       this._busy = false;
-      this._showTip(t, this._nodes[t.key]);
+      this._showTip(t, lv, this._nodes[t.key + ':' + lv]);
     }
   },
 
   async _onRefund(t) {
     if (this._busy) return;
-    const lv = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
-    if (lv <= 0) return;
+    const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
+    if (cur <= 0) return;
     this._busy = true;
     try {
       const r = await this.game.net.request('talents', { op: 'refund', key: t.key });
       if (r && !r.error) this._apply(r);
     } catch (e) { /* ignore */ } finally {
       this._busy = false;
-      this._showTip(t, this._nodes[t.key]);
+      this._hideTip();
     }
   },
 
@@ -301,11 +331,7 @@ const TalentsUI = {
   },
 
   _errText(code) {
-    const map = {
-      no_tp: 'UI/Talents/Err/NoTP',
-      need_prereq: 'UI/Talents/Err/Prereq',
-      no_change: 'UI/Talents/Err/NoChange',
-    };
+    const map = { no_tp: 'UI/Talents/Err/NoTP', need_prereq: 'UI/Talents/Err/Prereq', no_change: 'UI/Talents/Err/NoChange' };
     return I18N.t(map[code] || 'UI/Talents/Err/Generic');
   },
 
@@ -319,32 +345,27 @@ const TalentsUI = {
   },
 
   // ---------------- 悬浮框 ----------------
-  _showTip(t, el) {
+  _showTip(t, lv, el) {
     const info = this.info || { levels: {}, available: 0 };
-    const lv = (info.levels[t.key] | 0);
-    const max = t.tiers.length;
-    const next = (lv < max) ? t.tiers[lv] : null;
-    const cur = lv > 0 ? t.tiers[lv - 1] : null;
+    const cur = (info.levels[t.key] | 0);
+    const tier = t.tiers[lv - 1];
+    const owned = lv <= cur;
     const rows = [];
     rows.push('<div class="tal-tip-name">' + t.name + '</div>');
     rows.push('<div class="tal-tip-lv">'
-      + I18N.tf('UI/Talents/TipLevel', { 0: lv, 1: max }) + '</div>');
-    // 当前级效果
-    if (cur) rows.push('<div class="tal-tip-cur">' + this._esc(cur.desc) + '</div>');
-    // 下一级
-    if (next) {
-      rows.push('<div class="tal-tip-next">' + I18N.t('UI/Talents/TipNext') + ' '
-        + this._esc(next.desc) + '</div>');
-      rows.push('<div class="tal-tip-cost">' + next.cost + ' TP</div>');
-      if (next.req) {
-        const pre = Talents.byKey(next.req.key);
-        const ok = (info.levels[next.req.key] | 0) >= next.req.level;
+      + I18N.tf('UI/Talents/TipLevel', { 0: lv, 1: t.tiers.length })
+      + ' · ' + this._rarityName(tier.rarity) + '</div>');
+    rows.push('<div class="tal-tip-cur">' + this._esc(tier.desc) + '</div>');
+    if (!owned) {
+      rows.push('<div class="tal-tip-cost">' + tier.cost + ' TP</div>');
+      if (tier.req) {
+        const pre = Talents.byKey(tier.req.key);
+        const ok = (info.levels[tier.req.key] | 0) >= tier.req.level;
         rows.push('<div class="tal-tip-req' + (ok ? '' : ' bad') + '">'
-          + I18N.tf('UI/Talents/TipReq', { 0: pre ? pre.name : next.req.key, 1: next.req.level })
-          + '</div>');
+          + I18N.tf('UI/Talents/TipReq', { 0: pre ? pre.name : tier.req.key, 1: tier.req.level }) + '</div>');
       }
     } else {
-      rows.push('<div class="tal-tip-max">' + I18N.t('UI/Talents/TipMax') + '</div>');
+      rows.push('<div class="tal-tip-max">' + I18N.t('UI/Talents/Owned') + '</div>');
     }
     if (!t.wired) rows.push('<div class="tal-tip-warn">' + I18N.t('UI/Talents/NotWired') + '</div>');
 
@@ -357,7 +378,6 @@ const TalentsUI = {
     }
     tip.innerHTML = rows.join('');
     tip.classList.add('on');
-    // 定位：图标右侧；贴边就翻到左侧
     const r = el.getBoundingClientRect();
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     let x = r.right + 12, y = r.top - 6;
@@ -368,37 +388,39 @@ const TalentsUI = {
     tip.style.top = Math.round(y) + 'px';
   },
 
-  _hideTip() {
-    if (this._tip) this._tip.classList.remove('on');
+  _rarityName(r) {
+    const map = { common: 'Common', unusual: 'Unusual', rare: 'Rare', epic: 'Epic', legendary: 'Legendary',
+      mythic: 'Mythic', ultra: 'Ultra', super: 'Super', eternal: 'Eternal' };
+    return map[r] || r;
   },
+
+  _hideTip() { if (this._tip) this._tip.classList.remove('on'); },
 
   _esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   },
 
-  // ---------------- 开关 ----------------
+  // ---------------- 开关（由 UI.setWindow 驱动，与其它窗口同一个入口） ----------------
   isOpen() { return this.open_; },
 
-  toggle() { if (this.open_) this.close(); else this.open(); },
+  toggle() {
+    if (typeof UI !== 'undefined' && UI.setWindow) UI.setWindow('talents', !UI.isWindowOpen('talents'));
+    else if (this.open_) this.close(); else this.open();
+  },
 
   open() {
     if (this.open_) return;
     this.open_ = true;
+    this._localize();
     this.refs.root.classList.remove('hidden');
-    // 打开时重新拉一次：等级可能刚变过（升级 / 管理端给等级）
     this.refresh().then(() => this._center());
-    setTimeout(() => this._center(), 30);   // 首帧 clientWidth 可能还是 0
-    // 【窗口开着时的实时刷新】：用户要求"等级变化 -> TP 立刻对应"。
-    // 升级/管理端给等级都发生在服务端，没有专门的推送事件，这里用低频轮询兜住
-    // （1.5s 一次、只发一个小 req；窗口关掉立刻停，不常驻）。
+    setTimeout(() => this._center(), 30);
+    // 窗口开着时低频刷新：等级变化（升级 / 管理端给等级）TP 立刻跟上
     this._stopTick();
     this._tick = setInterval(() => { if (this.open_) this.refresh(); }, 1500);
   },
 
-  _stopTick() {
-    if (this._tick) { clearInterval(this._tick); this._tick = null; }
-  },
+  _stopTick() { if (this._tick) { clearInterval(this._tick); this._tick = null; } },
 
   close() {
     if (!this.open_) return;
