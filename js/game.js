@@ -862,7 +862,7 @@ class Game {
     // 贴图烘焙倍率里也要算上相机放大（大屏幕上 camZoom ≈ screenK > 1，位图会被放大画），
     // 否则躲过 dpr 的糊又会在放大后的相机里冒出来。见 SpriteStore._pix。
     if (typeof SpriteStore !== 'undefined') {
-      const zk = Math.max(1, Math.min(2, this.screenK));
+      const zk = Math.max(1, Math.min(2, this.uiK || 1));
       if (SpriteStore.zoomK !== zk) {
         SpriteStore.zoomK = zk;
         SpriteStore.artCache = {};       // 倍率变了 -> 旧位图作废（key 不同，顺手清掉省内存）
@@ -878,6 +878,8 @@ class Game {
     // 缩放连续可见，且同一块窗口里元素更大。
     // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
     const uiK = Math.max(0.55, Math.min(1.6, Math.min(this.W / 1440, this.H / 810)));
+    // 世界相机（camZoomTarget）也乘这个系数：窗口决定“世界画多大”，可见范围恒定。
+    this.uiK = uiK;
     try {
       document.documentElement.style.setProperty('--ui-k', String(uiK));
       // 准备页复用同一个系数（老代码里叫 --ui-kb，保留避免样式读不到）。
@@ -1378,11 +1380,11 @@ class Game {
     // 装备/卸下触角时镜头是平滑拉远/拉近，瞬变会让人眩晕（也会让世界坐标换算突然错位）。
     // 视野加成【不设上限】：官方 Eternal 触角 = 900% 视野 = 相机缩放 0.1（能看到全图）。
     const sight = Math.max(0, (this.player && this.player.sightBonus) || 0);
-    // 【不要再乘屏幕系数】：之前为了"大屏不占便宜"把 z 乘了 screenK，
-    // 结果是 1920x1080（H/1200 = 0.9）这类屏幕整体缩了 10% —— 瓦片、花瓣、生物全都变小，
-    // 视野也比准备页更宽，玩家一眼就看出不对。准备页用的是 camZoom = 1，
-    // 所以这里也必须是纯粹的 1/(1+sight)：sight=0 时正好 1，两边一致。
-    this.camZoomTarget = 1 / (1 + sight);
+    // 【世界也等比缩放】：camZoom 乘上 UI 系数（--ui-k），于是"可见世界范围"在任何
+    // 窗口尺寸下都一样 —— 窗口小，世界整体变小；窗口大，世界整体变大。
+    // 不乘的话就是"窗口越小视野越小（看得更少）"，玩家会觉得被关在小黑屋里。
+    // 视野加成仍然照旧：Antennae 的 (1/(1+sight)) 叠在这个系数上。
+    this.camZoomTarget = (1 / (1 + sight)) * (this.uiK || 1);
     this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);

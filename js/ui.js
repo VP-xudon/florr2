@@ -76,6 +76,15 @@ const TIP_SCALE = 0.6;
 // 拖拽幽灵尺寸（卡槽卡 54px × 1.3 × 0.6 × 1.2）与"飞入卡槽"时的目标缩放
 const GHOST_SIZE = 54 * 1.3 * 0.6 * 1.2;   // 50.54
 const GHOST_TO_SLOT = 54 / GHOST_SIZE;      // 飞进卡槽时放大回 54px
+// 幽灵是 body 直属的 position:fixed（不在 #ui 的 zoom 里），而卡槽在 zoom 里 ——
+// 所以幽灵边长要自己乘上 --ui-k，否则它比卡槽大一圈、"覆盖 ≥30%" 的吸附判定也跟着偏。
+function ghostSize() {
+  return GHOST_SIZE * (typeof uiZoom === 'function' ? uiZoom() : 1);
+}
+// 卡槽的实际边长（视口空间）= 54 × --ui-k
+function slotSize() {
+  return 54 * (typeof uiZoom === 'function' ? uiZoom() : 1);
+}
 // 跟随速率(1/s)：指数逼近系数 = 1-exp(-DRAG_FOLLOW*dt)，越大越紧跟指针（55 ≈ 每帧补上 60% 差距）
 const DRAG_FOLLOW = 55;
 const DRAG_PICK_MS = 200;                   // 拿起时"长出"的放大时长
