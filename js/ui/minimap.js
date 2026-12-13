@@ -160,7 +160,7 @@ Object.assign(UI, {
   // 取整后动画期间只会出现寥寥几个值（每个只构建一次并永久缓存），
   // 既保证接近 1:1 的清晰度，又不会每帧重建整张地图位图（那正是按 M 卡顿的主因）。
   _mmBmpPx(S) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = canvasPix(3);
     return Math.max(96, Math.ceil((S * dpr) / 48) * 48);
   },
   // 全图位图的固定分辨率（= 大档直径 × dpr）：与"当前动画尺寸"无关，

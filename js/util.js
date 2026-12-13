@@ -8,6 +8,20 @@ const ASSET_VER = 21;  // 21: 岩石（生物）艺术按官方现行七边形�
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
+// 【UI 整体缩放系数】(CSS 变量 --ui-k)。#ui 用 CSS zoom 放大整棵 UI 树，
+// 但 canvas 的后备缓冲区【不会】跟着放大 —— 结果是装备栏/背包/合成里的卡面、
+// 小地图、各种 HUD 画布被拉伸 1 倍多，看着糊。凡是"按 CSS 像素算后备尺寸"的画布，
+// 都必须再把 dpr 乘上这个系数。值由 Game._resize 写进 window.__uiK。
+function uiZoomK() {
+  const v = (typeof window !== 'undefined') ? window.__uiK : 1;
+  return (typeof v === 'number' && v > 0 && isFinite(v)) ? v : 1;
+}
+// 画布后备缓冲的像素倍率 = 设备像素 × UI 缩放。各处 canvas 建缓冲时统一用它。
+function canvasPix(max) {
+  const d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+  return Math.min(max || 4, Math.max(1, d * uiZoomK()));
+}
+
 // 焦点是否落在"能打字"的控件上。
 // 所有全局快捷键（WASD 移动、C/Z/R/M、1~0、空格、Enter）都必须先问这一句：
 // 否则在输入框里按 w 会被 e.preventDefault() 吃掉，表现为"某些字母打不出来"。

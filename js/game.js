@@ -192,7 +192,7 @@ class Game {
     // 世界层要大比例缩小采样（贴图按设备像素烘焙，见 SpriteStore._pix），
     // 高质量插值让缩小后的边缘更锐；不设的话某些浏览器会走低质量路径。
     this.ctx.imageSmoothingQuality = 'high';
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this.W = 0; this.H = 0;
     this.keys = {};
     this.camera = { x: 0, y: 0 };
@@ -843,7 +843,7 @@ class Game {
     // devicePixelRatio 会变，而 innerWidth/innerHeight 不一定同时变。只在 init 里读一次，
     // 后备缓冲就永远停在旧倍率 —— DOM 文字由浏览器自己缩放（清晰），
     // 而 Canvas 画的一切（场景 / 花瓣 / 实体）全被拉伸，表现就是"整个游戏糊了"。
-    const nd = Math.min(window.devicePixelRatio || 1, 2);
+    const nd = Math.min(window.devicePixelRatio || 1, 3);
     if (nd !== this.dpr) {
       this.dpr = nd;
       if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
@@ -874,6 +874,15 @@ class Game {
     // 夹在 0.75~1.75，分屏时不至于点不中，4K 屏也不会夸张。
     const uiK = Math.max(0.75, Math.min(1.75, Math.min(this.W / 1440, this.H / 900)));
     try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
+    // 记下来给 util.js 的 canvasPix() 用：CSS zoom 放大的那一部分，canvas 后备缓冲
+    // 必须自己乘回去，否则装备栏/背包/合成里的卡面、小地图、HUD 画布都会被拉伸发虚。
+    if (typeof window !== 'undefined') window.__uiK = uiK;
+    if (this._uiKPrev !== undefined && this._uiKPrev !== uiK) {
+      // 缩放变了：所有"clientWidth × dpr"建缓冲的画布都要按新倍率重画一遍
+      if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
+      if (typeof UI !== 'undefined' && UI.sizePlayerHudForDpr) UI.sizePlayerHudForDpr();
+    }
+    this._uiKPrev = uiK;
   }
 
   toggleBag() {

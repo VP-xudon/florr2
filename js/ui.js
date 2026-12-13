@@ -905,7 +905,7 @@ const UI = {
   sizePlayerHudForDpr() {
     const face = this._phFace, bars = this._phBars, fx = this._phFx;
     if (!face || !bars || !fx) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = canvasPix(3);
     this._phDpr = dpr;
     const P0 = this._PH;
     // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）。

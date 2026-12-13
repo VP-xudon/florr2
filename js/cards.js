@@ -918,7 +918,7 @@ const CardRenderer = (function () {
       for (const c of _paintQueue) list.push(c);
       _paintQueue.clear();
       // ① 统一读（只触发一次布局）
-      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const dpr = canvasPix(4);
       const size = new Array(list.length);
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
@@ -953,7 +953,7 @@ const CardRenderer = (function () {
     if (!st || !cv.isConnected) return;
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;                       // 尚未布局完成，等下一帧
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const dpr = canvasPix(4);
     const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     drawCard(cv, st);
@@ -1050,7 +1050,7 @@ const CardRenderer = (function () {
   //   opts = { rarity, svg, px(像素边长), pad, radius }
   function renderCardTo(cv, opts) {
     const o = opts || {};
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const dpr = canvasPix(4);
     const px = Math.max(8, Math.round(o.px || 128));
     const W = Math.max(1, Math.round(px * dpr));   // 后备缓冲按 DPR 放大：HiDPI 下卡面/名称不糊
     if (cv.width !== W || cv.height !== W) { cv.width = W; cv.height = W; }

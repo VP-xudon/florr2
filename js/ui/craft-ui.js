@@ -116,7 +116,7 @@ _craftFxResize() {
   const cv = this._craft.fxCv;
   if (!cv) return;
   const r = cv.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = canvasPix(4);
   cv.width = Math.max(1, Math.round((r.width || 292) * dpr));
   cv.height = Math.max(1, Math.round((r.height || 178) * dpr));
   if (this._craft.fxCtx) this._craft.fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
