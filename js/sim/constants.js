@@ -447,11 +447,14 @@ const HEAVY_KB_K = 0.85;
 // 把两者推成"刚好相切"的话，下一 tick 的命中判定就变成 depth<=0。
 const PETAL_CONTACT_SKIN = 2.2;
 // 花瓣接触生物时【往生物中心嵌进去】的量：官方的花瓣打中是"打进身体里"，不是停在表面。
-// 每 tick 朝生物中心挪一小步（px/tick，25Hz -> 约 20px/s），最多嵌到
+// 每 tick 朝生物中心挪一小步（px/tick，25Hz），最多嵌到
 // "生物半径 - 花瓣半径 × PETAL_EMBED_K" 的位置，不会穿到背后去。
 // 花瓣松开后由自己的弹簧拉回轨道，不需要反向力。
-const PETAL_EMBED_STEP = 0.8;      // px / tick
-const PETAL_EMBED_K = 0.5;         // 允许嵌入的花瓣半径比例
+// 【用户口径：吸力要很明显】——0.8px/tick(20px/s) 几乎看不出被吸；
+// 现在 3.2px/tick ≈ 80px/s，两三帧就被拽到身上；嵌入比例 0.5 -> 1.15
+// （= 花瓣中心可以陷到"生物半径 − 1.15×花瓣半径"，比表面更深一档）。
+const PETAL_EMBED_STEP = 3.2;      // px / tick（25Hz -> 约 80px/s）
+const PETAL_EMBED_K = 1.15;        // 允许嵌入的花瓣半径比例（越大陷得越深）
 // 生物 ↔ 生物（召唤物 vs 敌对生物）的接触皮肤（px）。
 // physicsPush 会把重叠完全消掉，所以伤害判定必须自带一点余量才判得到"贴着"；
 // 花瓣早就有 PETAL_CONTACT_SKIN、花朵本体用 +0.5，唯独召唤物这条链路漏了 ——

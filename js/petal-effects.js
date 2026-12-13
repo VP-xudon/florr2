@@ -441,13 +441,15 @@ const PetalFX = {
     // net/combat.js 的接触段）；上限 = max(半径×0.35, 半径 - 花瓣半径×PETAL_EMBED_K)，
     // 所以只会"嵌入一点"，不会穿到生物背后。
     // 注意：这和"把花瓣钉在轮廓上"的吸附（Player._syncPetals 的 PETAL_PULL_ON）是两回事 ——
-    // 那个会冻结公转，已经关掉；这里只改位置、每秒最多 PETAL_EMBED_STEP×25 ≈ 20px。
+    // 那个会冻结公转，已经关掉；这里只改位置、每秒最多 PETAL_EMBED_STEP×25 ≈ 80px。
     {
       const dx = b.x - m.x, dy = b.y - m.y;
       const d = Math.sqrt(dx * dx + dy * dy);
       const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
       const pR = b.cr || PETAL_R || 0;
-      const want = Math.max(mR * 0.35, mR - pR * PETAL_EMBED_K);
+      // 下限 0.35 -> 0.15：允许一直陷到「离生物中心只剩 15% 半径」的位置。
+      // 小生物（半径 10px 上下）原来几乎吸不动，看起来像没吸力。
+      const want = Math.max(mR * 0.15, mR - pR * PETAL_EMBED_K);
       const over = (d > 1e-6) ? d - want : 0;
       if (over > 0) {
         const step = Math.min(over, PETAL_EMBED_STEP);
