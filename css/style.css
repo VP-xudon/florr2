@@ -731,9 +731,17 @@ body {
 #inventory.window {
   --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9（与官方比例一致） */
   --bag-card: calc(var(--bag-cell) * 0.9);                        /* 卡面直径 = 格子 × 0.9（格子位置不动，缝隙变大） */
-  /* 一行 5 张 + 4×2 缝 + 左右各 12px 留白（以前给到 44px，两侧空出大片蓝底很难看）。 */
-  width: calc(var(--bag-cell) * 5 + 32px);
+  /* 【宽度必须把"内边距 + 边框 + 滚动条槽"一起算进去】。以前只算 5 格 + 一点留白，
+     结果 5 列网格比内容区还宽：最后一列被挤出右边、右侧空出一大片蓝底（左边贴边、右边一大块）。
+     组成：5 格 + 4×2 缝(8) + win-body 左右内边距(16) + 窗口边框(8) + 两侧滚动条槽(16)。 */
+  width: calc(var(--bag-cell) * 5 + 48px);
   max-height: 70vh;
+}
+/* 背包内容区：左右内边距 8px；滚动条槽【两侧都常留】（stable both-edges），
+   于是"有没有滚动条"都不会让左右留白不对称。 */
+#inventory .win-body {
+  padding: 10px 8px 12px;
+  scrollbar-gutter: stable both-edges;
 }
 /* 格子 = grid 列宽（一行固定 5 张），卡牌再贴满格子 —— 窗口放大/缩小，卡片同比跟着变。 */
 .cardcell { position: relative; width: var(--bag-cell); height: var(--bag-cell); border-radius: 10px; cursor: pointer; }   /* 仓库格子 = 主槽尺寸，卡面贴满 */
