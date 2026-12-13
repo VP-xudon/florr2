@@ -31,9 +31,9 @@ const TalentsUI = {
   HOLD_MS: 1500,       // 长按解锁时长（用户口径：1.5 秒）
   // 圆周半径：圆直径变成 88 之后，21 个均分 360° 需要弧长 ≥ 96px，
   // 所以 R0 ≥ 96*21/(2π) ≈ 321。取 340 留余量（内圈不叠）。
-  R0: 300,
+  R0: 250,
   ROOT_GAP: 30,        // 根节点离窗口下底边的距离
-  NODE_R: 44,          // 圆半径（直径 88 = 原来的 2.0x）
+  NODE_R: 35,          // 圆半径（直径 70 = 88 的 0.8x）；内部图标仍 34px 不变
 
   GLYPH: {
     health: '<path d="M0,-5.5 C-7,-12 -14,-3 0,9 C14,-3 7,-12 0,-5.5Z"/>',
@@ -458,7 +458,6 @@ const TalentsUI = {
       if (r && !r.error) {
         this._apply(r);
         this._burst(el, this._rarityColor(t.tiers[lv - 1].rarity));
-        this._shake();
       } else this._flashHint(this._errText(r && r.error));
     } catch (e) { this._flashHint(I18N.t('UI/Talents/Err/Generic')); } finally {
       this._busy = false;
@@ -533,16 +532,6 @@ const TalentsUI = {
     this._fxStart();
   },
 
-  _shake() {
-    const vp = this.refs.viewport;
-    if (!vp) return;
-    vp.classList.remove('shaking');
-    // 强制 reflow 才能重启动画（同一个 class 连加两次不会重放）
-    void vp.offsetWidth;
-    vp.classList.add('shaking');
-    clearTimeout(this._shakeT);
-    this._shakeT = setTimeout(() => vp.classList.remove('shaking'), 320);
-  },
 
   _fxStart() {
     if (this._fxRaf) return;
@@ -605,6 +594,7 @@ const TalentsUI = {
     if (UI._tipSlide) UI._tipAlpha = 1;
     this._tipOpen = true;
     this._tipKey = t.key + ':' + lv;
+    UI._tipSticky = true;          // 见 tooltip.js 的 _hideTip：天赋的框不被重排干掉
     UI._tip = {
       name: t.name,
       rarity: tier.rarity,
@@ -620,7 +610,10 @@ const TalentsUI = {
   _hideTip() {
     this._tipOpen = false;
     this._tipKey = null;
-    if (typeof UI !== 'undefined' && UI._hideTip) UI._hideTip();
+    if (typeof UI === 'undefined') return;
+    UI._tipSticky = false;
+    UI._tipOn = false;
+    UI._tipHideAt = performance.now();
   },
 
   // ---------------- 开关 ----------------

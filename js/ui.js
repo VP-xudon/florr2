@@ -1962,6 +1962,14 @@ const UI = {
       this._tipOn = true;
     },
 
-    _hideTip() { if (this._tipOn) this._tipHideAt = performance.now(); this._tipOn = false; },
+    // 【粘性悬浮框】：天赋窗口的节点会随转盘重排（left/top 每帧都可能变），
+    // 而 _drawTip 有一条"锚点位移 > 0.5px 就立刻隐藏"的逻辑 —— 于是天赋的悬浮框
+    // 一出现就被自己下一次重排干掉（用户看到的"闪一下就没"）。
+    // 设 _tipSticky 后，外部调用只记录时间、不真正关闭；由窗口自己决定何时关。
+    _hideTip() {
+      if (this._tipOn) this._tipHideAt = performance.now();
+      if (this._tipSticky) return;
+      this._tipOn = false;
+    },
 
 };

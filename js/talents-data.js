@@ -258,7 +258,7 @@ const TALENTS = [
   "name": "Duplicator",
   "x": -924,
   "y": 0,
-  "startOffset": 288,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -304,7 +304,7 @@ const TALENTS = [
   "name": "Magnetism",
   "x": -792,
   "y": 0,
-  "startOffset": 384,
+  "startOffset": 96,
   "wired": true,
   "tiers": [
    {
@@ -575,7 +575,7 @@ const TALENTS = [
   "name": "Second Chance",
   "x": -396,
   "y": 0,
-  "startOffset": 192,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -866,7 +866,7 @@ const TALENTS = [
   "name": "Body Toxicity",
   "x": 132,
   "y": 0,
-  "startOffset": 480,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -1016,7 +1016,7 @@ const TALENTS = [
   "name": "Concentrated Poison",
   "x": 396,
   "y": 0,
-  "startOffset": 192,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -1188,7 +1188,7 @@ const TALENTS = [
   "name": "Rigid Body",
   "x": -132,
   "y": 0,
-  "startOffset": 384,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
