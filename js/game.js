@@ -409,7 +409,10 @@ class Game {
       const tg = t.type ? t : { type: t.row, index: t.index };
       // 【等 take 回执再落槽】：动画 0.22s 经常比服务端回执快，loadout 先行会被服务端
       // 判成"凭空装备"而丢弃 —— 客户端槽上有卡、世界里没有花瓣（幽灵花瓣）。
-      const apply = () => {
+      // take 被服务端驳回时【不要装】：服务端没扣库存，装上去的卡没有台账支撑，
+      // 下一帧就被 slotsAuth 抹掉（"点了没反应/有时装不上"就是这么来的）。
+      const apply = (takeOk) => {
+        if (takeOk === false) { UI.renderInventory(); return false; }   // 镜像已由服务端回执纠正，不要再 inc
         // 落槽前再确认一次目标真的还空着（动画期间状态可能变）：不空就重新找空槽，
         // 真没有空槽了就把这张还回背包（不吞）。
         const p2 = this.player;
@@ -424,8 +427,9 @@ class Game {
         return ok;
       };
       const wait = (UI._takeConfirmed && UI._takeConfirmed()) || null;
-      if (wait && wait.then) wait.then(apply).catch(apply);
-      else apply();
+      if (wait && wait.then) {
+        wait.then((r) => apply(!(r && r.error))).catch(() => apply(false));
+      } else apply(true);
       return true;                     // 已经受理（真正的失败在 apply 里回滚）
     };
     UI.onCloseAll = () => this.closeAllWindows();
@@ -2543,7 +2547,24 @@ class Game {
       if (from.type === 'subslot') return this.moveSubToBag(from.index);
       return false;
     }
-    if (from.type === 'gallery') return this.addGalleryCard(drag.card.type, drag.card.rarity, target);
+    if (from.type === 'gallery') {
+      // 与点击装备同一条口径：等 take 回执再落槽。拖拽路径的 take 是在 startDrag 里发的，
+      // 松手常常只隔几十毫秒 —— 不等的话 loadout 会先到服务端而被丢弃
+      // （表现同样是"拖上去有时候装不上 / 槽里有卡但没花瓣"）。
+      const tgt = target;
+      const wait = (UI._takeConfirmed && UI._takeConfirmed()) || null;
+      const doEquip = (takeOk) => {
+        if (takeOk === false) { UI.renderInventory(); return false; }
+        const ok = this.addGalleryCard(drag.card.type, drag.card.rarity, tgt);
+        if (!ok) UI._incGallery(drag.card);
+        return ok;
+      };
+      if (wait && wait.then) {
+        wait.then((r) => doEquip(!(r && r.error))).catch(() => doEquip(false));
+        return true;
+      }
+      return doEquip(true);
+    }
     if (target.type === 'slot') {
       if (from.type === 'inv') return this.moveInvToSlot(from.index, target.index);
       if (from.type === 'bag') return this.moveBagToSlot(from.index, target.index);
