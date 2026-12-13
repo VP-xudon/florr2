@@ -26,23 +26,63 @@ const AccountSystem = {
     const st = (acc.state && typeof acc.state === 'object') ? acc.state : null;
     // 库版本号：写库时作为乐观锁的期望值（见 server.js 的 flushSession）。
     sess.stateRev = Number(acc.rev) || 0;
-    // 存档覆盖装备后，take 台账与槽位签名都失效了，必须重置
-    sess.taken = Object.create(null);
+    // 重新灌入存档时保留未入槽的取卡预留；签名从权威槽位重建。
     sess.slotSig = '';
+    let repairedState = false;
     if (st) {
-      // 存档里"空槽位"是有效状态：玩家把花瓣全卸了就该还原成空，不能退回初始装备，
-      // 否则每次重新入服都会白送一套初始花瓣（旧存档没有 state 才会走到 st === null 分支）。
+      const normKey = (k) => (typeof this._invNormKey === 'function' ? this._invNormKey(String(k)) : String(k));
+      const restoreCounts = (src, normalize) => {
+        const out = Object.create(null);
+        if (!src || typeof src !== 'object') return out;
+        for (const raw of Object.keys(src)) {
+          const n = Math.floor(Number(src[raw]));
+          if (!Number.isFinite(n) || n <= 0) continue;
+          const key = normalize(raw);
+          if (!key) continue;
+          if (key !== raw || Object.prototype.hasOwnProperty.call(out, key)) repairedState = true;
+          out[key] = (out[key] || 0) + n;
+        }
+        return out;
+      };
+      sess.inventory = restoreCounts(st.inventory, normKey);
+      sess.taken = restoreCounts(st.taken, normKey);
+      // 天赋先恢复并重算，再由同一 slotCount 口径决定可用槽数。
+      sess.talents = {};
+      if (st.talents && typeof st.talents === 'object' && typeof Talents !== 'undefined') {
+        for (const k of Object.keys(st.talents)) {
+          const t = Talents.byKey(k);
+          if (!t) continue;
+          const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(st.talents[k])) || 0));
+          if (v > 0) sess.talents[k] = v;
+        }
+      }
+      if (p) p.talents = sess.talents;
+      if (p && typeof p.recompute === 'function') p.recompute();
+
+      // 槽位外的旧装备不能静默截掉或继续偷偷参与战斗：逐张退入规范库存，保持总量守恒。
       const cards = (arr, len) => {
         if (!Array.isArray(arr) || !arr.length) return null;
         const out = arr.map((c) => (c ? this._cardFromWire(c) : null));
-        // 槽位数量随调试模式变化：以当前槽位数为准，缺的补 null、多的截掉
-        if (!len) return out;
-        while (out.length < len) out.push(null);
-        return out.slice(0, len);
+        const cap = Math.max(0, Number(len) || 0);
+        if (out.length > cap) {
+          for (let i = cap; i < out.length; i++) {
+            const raw = arr[i];
+            const key = raw && ((raw.type && raw.type.key) || raw.key);
+            const rarity = raw && raw.rarity;
+            if (key && rarity) {
+              const invKey = normKey(String(key) + '|' + String(rarity));
+              sess.inventory[invKey] = (sess.inventory[invKey] || 0) + 1;
+              repairedState = true;
+            }
+          }
+        }
+        while (out.length < cap) out.push(null);
+        return out.slice(0, cap);
       };
-      const slots = cards(st.slots, p ? p.slots.length : 0);
+      const slotN = p ? ((typeof slotCount === 'function') ? slotCount(p) : p.slots.length) : 0;
+      const slots = cards(st.slots, slotN);
       if (slots && p) { p.slots = slots; p.recompute(); }
-      const sub = cards(st.subSlots, p ? p.subSlots.length : 0);
+      const sub = cards(st.subSlots, slotN || (p ? p.subSlots.length : 0));
       if (sub && p) p.subSlots = sub;
       if (p && Array.isArray(st.invBar)) p.invBar = st.invBar.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
       if (p && Array.isArray(st.backpack)) p.backpack = st.backpack.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
@@ -55,33 +95,16 @@ const AccountSystem = {
           if (set.size) sess.dex[id] = set;
         }
       }
-      if (st.inventory && typeof st.inventory === 'object') {
-        sess.inventory = Object.create(null);
-        for (const k of Object.keys(st.inventory)) {
-          const n = Math.floor(Number(st.inventory[k]));
-          if (Number.isFinite(n) && n > 0) sess.inventory[k] = n;
-        }
-      }
-      // 合成槽：键是 "petalKey|rarity"，与 invRequest 里的格式一致
+      const pendingKey = (v) => v && v.key ? normKey(String(v.key)) : '';
       sess.pendingCraft = (st.pendingCraft && st.pendingCraft.key)
-        ? { key: String(st.pendingCraft.key), n: Math.max(1, Math.floor(Number(st.pendingCraft.n) || 1)) } : null;
+        ? { key: pendingKey(st.pendingCraft), n: Math.max(1, Math.floor(Number(st.pendingCraft.n) || 1)) } : null;
       sess.pendingResult = (st.pendingResult && st.pendingResult.key)
-        ? { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) } : null;
-      // 天赋：{ key: level }。非法值在这里就截掉（库里的脏数据不该进运行时），
-      // 上限按天赋表自己的 tiers 长度，不写死数字。
-      sess.talents = {};
-      if (st.talents && typeof st.talents === 'object') {
-        for (const k of Object.keys(st.talents)) {
-          if (typeof Talents === 'undefined') break;
-          const t = Talents.byKey(k);
-          if (!t) continue;
-          const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(st.talents[k])) || 0));
-          if (v > 0) sess.talents[k] = v;
-        }
-      }
-      if (p) p.talents = sess.talents;
-      if (p && typeof p.recompute === 'function') p.recompute();   // 天赋影响血量/伤害，必须重算
+        ? { key: pendingKey(st.pendingResult), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) } : null;
+    } else {
+      sess.taken = Object.create(null);
     }
+    if (p) p.talents = sess.talents || Object.create(null);
+    if (p && typeof p.recompute === 'function') p.recompute();   // 天赋影响血量/伤害，必须重算
     if (p) {
       // 存档里的 level/xp 可能互相不自洽（管理端直接写库、老存档字段漂移），
       // 统一过 LevelMath 拉齐：等级升到经验撑得住的最高级，余量留在 xp。
@@ -91,6 +114,7 @@ const AccountSystem = {
       p.xpNext = n.xpNext;
     }
     sess.dirty = false;
+    if (repairedState && typeof this.markDirty === 'function') this.markDirty(sessId);
     return sess;
   },
 
@@ -117,6 +141,11 @@ const AccountSystem = {
       const n = Math.floor(Number(sess.inventory[k]));
       if (Number.isFinite(n) && n > 0) inv[k] = n;
     }
+    const taken = {};
+    for (const k in (sess.taken || {})) {
+      const n = Math.floor(Number(sess.taken[k]));
+      if (Number.isFinite(n) && n > 0) taken[k] = n;
+    }
     return {
       name: sess.name,
       isAdmin: !!sess.isAdmin,
@@ -124,6 +153,7 @@ const AccountSystem = {
       xp: p ? (p.xp || 0) : 0,
       state: {
         inventory: inv,
+        taken,
         slots: p && Array.isArray(p.slots) ? p.slots.map(card) : [],
         subSlots: p && Array.isArray(p.subSlots) ? p.subSlots.map(card) : [],
         invBar: p && Array.isArray(p.invBar) ? p.invBar.map(card).filter(Boolean) : [],

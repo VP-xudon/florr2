@@ -191,6 +191,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const tipState = await ev('JSON.stringify({on:!!UI._tipOn, alpha:UI._tipAlpha, name:UI._tip&&UI._tip.name})');
   console.log('悬浮框状态:', tipState);
 
+  // 持续观察 2.5 秒，每 150ms 记一次 _tipOn，看它什么时候掉
+  const trace = await ev(`(function(){
+    return new Promise(function(resolve){
+      var n = document.querySelector('.tal-node[data-key="health"][data-level="1"]');
+      var t = Talents.byKey('health');
+      if (n && t) TalentsUI._showTip(t, 1, n);
+      var log = [];
+      var i = 0;
+      var iv = setInterval(function(){
+        log.push((i*150) + 'ms on=' + (!!UI._tipOn) + ' alpha=' + (UI._tipAlpha||0).toFixed(2)
+          + ' hideAt=' + (UI._tipHideAt ? Math.round(UI._tipHideAt - performance.now()) : '-'));
+        i++;
+        if (i > 16) { clearInterval(iv); resolve(JSON.stringify(log)); }
+      }, 150);
+    });
+  })()`);
+  console.log('悬浮框时间线:', trace);
+  // 检查 img 是否真的加载了（naturalWidth=0 表示 SVG 没渲染出来）
+  const imgInfo = await ev(`(function(){
+    var imgs = [].slice.call(document.querySelectorAll('img.tal-glyph'));
+    var out = imgs.slice(0, 4).map(function(im){
+      return { src: im.getAttribute('src'), nw: im.naturalWidth, nh: im.naturalHeight,
+               w: im.offsetWidth, h: im.offsetHeight, complete: im.complete };
+    });
+    return JSON.stringify({ count: imgs.length, sample: out });
+  })()`);
+  console.log('图标加载状态:', imgInfo);
   const shot = await call('Page.captureScreenshot', { format: 'png' });
   const file = path.join(OUT, 'talents-' + W + 'x' + H + '.png');
   fs.writeFileSync(file, Buffer.from(shot.result.data, 'base64'));

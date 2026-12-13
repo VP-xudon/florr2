@@ -22,7 +22,7 @@ const TALENTS = [
  {
   "key": "petalHealth",
   "name": "Petal Health",
-  "x": -660,
+  "x": -462,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -119,7 +119,7 @@ const TALENTS = [
  {
   "key": "loadout",
   "name": "Loadout",
-  "x": -1056,
+  "x": -858,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -176,7 +176,7 @@ const TALENTS = [
  {
   "key": "antennae",
   "name": "Antennae",
-  "x": -1320,
+  "x": -1122,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -216,7 +216,7 @@ const TALENTS = [
  {
   "key": "reach",
   "name": "Reach",
-  "x": -1188,
+  "x": -990,
   "y": 0,
   "startOffset": 96,
   "wired": true,
@@ -256,9 +256,9 @@ const TALENTS = [
  {
   "key": "duplicator",
   "name": "Duplicator",
-  "x": -924,
+  "x": -726,
   "y": 0,
-  "startOffset": 288,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -302,9 +302,9 @@ const TALENTS = [
  {
   "key": "magnetism",
   "name": "Magnetism",
-  "x": -792,
+  "x": -594,
   "y": 0,
-  "startOffset": 384,
+  "startOffset": 96,
   "wired": true,
   "tiers": [
    {
@@ -322,7 +322,7 @@ const TALENTS = [
  {
   "key": "reload",
   "name": "Reload",
-  "x": 1056,
+  "x": 858,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -419,7 +419,7 @@ const TALENTS = [
  {
   "key": "petalRotation",
   "name": "Petal Rotation",
-  "x": 924,
+  "x": 726,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -476,7 +476,7 @@ const TALENTS = [
  {
   "key": "health",
   "name": "Health",
-  "x": -528,
+  "x": -330,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -573,10 +573,10 @@ const TALENTS = [
  {
   "key": "secondChance",
   "name": "Second Chance",
-  "x": -396,
+  "x": -198,
   "y": 0,
-  "startOffset": 192,
-  "wired": false,
+  "startOffset": 96,
+  "wired": true,
   "tiers": [
    {
     "rarity": "legendary",
@@ -585,7 +585,8 @@ const TALENTS = [
     "req": {
      "key": "health",
      "level": 3
-    }
+    },
+    "effect": 1
    },
    {
     "rarity": "mythic",
@@ -594,23 +595,25 @@ const TALENTS = [
     "req": {
      "key": "secondChance",
      "level": 1
-    }
+    },
+    "effect": 2
    }
   ]
  },
  {
   "key": "medic",
   "name": "Medic",
-  "x": -264,
+  "x": -66,
   "y": 0,
   "startOffset": 0,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "common",
     "cost": 2,
     "desc": "Increases Healing from your petals from 100% to 115%.Affects allies healed by your petals.",
-    "req": null
+    "req": null,
+    "effect": 1.15
    },
    {
     "rarity": "unusual",
@@ -619,7 +622,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 1
-    }
+    },
+    "effect": 1.3225
    },
    {
     "rarity": "rare",
@@ -628,7 +632,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 2
-    }
+    },
+    "effect": 1.5209
    },
    {
     "rarity": "epic",
@@ -637,7 +642,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 3
-    }
+    },
+    "effect": 1.749
    },
    {
     "rarity": "legendary",
@@ -646,7 +652,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 4
-    }
+    },
+    "effect": 2.0114
    },
    {
     "rarity": "mythic",
@@ -655,7 +662,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 5
-    }
+    },
+    "effect": 2.3131
    },
    {
     "rarity": "ultra",
@@ -664,7 +672,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 6
-    }
+    },
+    "effect": 2.66
    },
    {
     "rarity": "super",
@@ -673,7 +682,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 7
-    }
+    },
+    "effect": 3.059
    },
    {
     "rarity": "eternal",
@@ -682,14 +692,15 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 8
-    }
+    },
+    "effect": 4.0456
    }
   ]
  },
  {
   "key": "summoner",
   "name": "Summoner",
-  "x": 1320,
+  "x": 1122,
   "y": 0,
   "startOffset": 0,
   "wired": false,
@@ -777,7 +788,7 @@ const TALENTS = [
  {
   "key": "sharpEdges",
   "name": "Sharp Edges",
-  "x": 0,
+  "x": 198,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -864,9 +875,9 @@ const TALENTS = [
  {
   "key": "bodyToxicity",
   "name": "Body Toxicity",
-  "x": 132,
+  "x": 330,
   "y": 0,
-  "startOffset": 480,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -883,7 +894,7 @@ const TALENTS = [
  {
   "key": "luck",
   "name": "Luck",
-  "x": 1188,
+  "x": 990,
   "y": 0,
   "startOffset": 0,
   "wired": true,
@@ -980,7 +991,7 @@ const TALENTS = [
  {
   "key": "poison",
   "name": "Poison",
-  "x": 264,
+  "x": 462,
   "y": 0,
   "startOffset": 0,
   "wired": false,
@@ -1014,9 +1025,9 @@ const TALENTS = [
  {
   "key": "concentratedPoison",
   "name": "Concentrated Poison",
-  "x": 396,
+  "x": 594,
   "y": 0,
-  "startOffset": 192,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -1031,165 +1042,12 @@ const TALENTS = [
   ]
  },
  {
-  "key": "salvaging",
-  "name": "Salvaging",
-  "x": 528,
-  "y": 0,
-  "startOffset": 0,
-  "wired": false,
-  "tiers": [
-   {
-    "rarity": "epic",
-    "cost": 2,
-    "desc": "Petals destroyed from crafting will now be absorbed for 1% of their XP.",
-    "req": {
-     "key": "crafting",
-     "level": 1
-    }
-   },
-   {
-    "rarity": "legendary",
-    "cost": 3,
-    "desc": "Increases the absorbed XP from petals destroyed during crafting to 2%.",
-    "req": {
-     "key": "salvaging",
-     "level": 1
-    }
-   },
-   {
-    "rarity": "mythic",
-    "cost": 4,
-    "desc": "Increases the absorbed XP from petals destroyed during crafting to 3%.",
-    "req": {
-     "key": "salvaging",
-     "level": 2
-    }
-   },
-   {
-    "rarity": "ultra",
-    "cost": 5,
-    "desc": "Increases the absorbed XP from petals destroyed during crafting to 4%.",
-    "req": {
-     "key": "salvaging",
-     "level": 3
-    }
-   },
-   {
-    "rarity": "super",
-    "cost": 6,
-    "desc": "Increases the absorbed XP from petals destroyed during crafting to 5%.",
-    "req": {
-     "key": "salvaging",
-     "level": 4
-    }
-   }
-  ]
- },
- {
-  "key": "crafting",
-  "name": "Crafting",
-  "x": 660,
-  "y": 0,
-  "startOffset": 0,
-  "wired": false,
-  "tiers": [
-   {
-    "rarity": "unusual",
-    "cost": 1,
-    "desc": "Unlocks the ability to craft unusual petals.",
-    "req": null
-   },
-   {
-    "rarity": "rare",
-    "cost": 2,
-    "desc": "Unlocks the ability to craft rare petals.",
-    "req": {
-     "key": "crafting",
-     "level": 1
-    }
-   },
-   {
-    "rarity": "epic",
-    "cost": 3,
-    "desc": "Unlocks the ability to craft epic petals.",
-    "req": {
-     "key": "crafting",
-     "level": 2
-    }
-   },
-   {
-    "rarity": "legendary",
-    "cost": 4,
-    "desc": "Unlocks the ability to craft legendary petals.",
-    "req": {
-     "key": "crafting",
-     "level": 3
-    }
-   },
-   {
-    "rarity": "mythic",
-    "cost": 5,
-    "desc": "Unlocks the ability to craft mythic petals.",
-    "req": {
-     "key": "crafting",
-     "level": 4
-    }
-   },
-   {
-    "rarity": "ultra",
-    "cost": 6,
-    "desc": "Unlocks the ability to craft ultra petals.",
-    "req": {
-     "key": "crafting",
-     "level": 5
-    }
-   },
-   {
-    "rarity": "super",
-    "cost": 7,
-    "desc": "Unlocks the ability to craft super petals.",
-    "req": {
-     "key": "crafting",
-     "level": 6
-    }
-   }
-  ]
- },
- {
-  "key": "talentedCrafting",
-  "name": "Talented Crafting",
-  "x": 792,
-  "y": 0,
-  "startOffset": 96,
-  "wired": false,
-  "tiers": [
-   {
-    "rarity": "legendary",
-    "cost": 5,
-    "desc": "Increases craft chance of all rarities to 1.1x of the base chance.",
-    "req": {
-     "key": "crafting",
-     "level": 2
-    }
-   },
-   {
-    "rarity": "mythic",
-    "cost": 10,
-    "desc": "Increases craft chance of all rarities to 1.2x of the base chance.",
-    "req": {
-     "key": "talentedCrafting",
-     "level": 1
-    }
-   }
-  ]
- },
- {
   "key": "rigidBody",
   "name": "Rigid Body",
-  "x": -132,
+  "x": 66,
   "y": 0,
-  "startOffset": 384,
-  "wired": false,
+  "startOffset": 96,
+  "wired": true,
   "tiers": [
    {
     "rarity": "ultra",
@@ -1198,7 +1056,8 @@ const TALENTS = [
     "req": {
      "key": "sharpEdges",
      "level": 5
-    }
+    },
+    "effect": 1
    }
   ]
  }

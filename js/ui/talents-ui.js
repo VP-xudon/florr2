@@ -16,7 +16,6 @@ const TalentsUI = {
   open_: false,
   info: null,
   _rot: 0,             // 圆盘旋转角（左右拖 = 转盘）
-  _camDist: 0,         // 视野中心到【圆心】的距离（上下拖 = 拉远/拉近）
   _drag: null,
   _nodes: null,
   _busy: false,
@@ -31,9 +30,11 @@ const TalentsUI = {
   HOLD_MS: 1500,       // 长按解锁时长（用户口径：1.5 秒）
   // 圆周半径：圆直径变成 88 之后，21 个均分 360° 需要弧长 ≥ 96px，
   // 所以 R0 ≥ 96*21/(2π) ≈ 321。取 340 留余量（内圈不叠）。
-  R0: 300,
+  // R0 / GAP 现在全部由 _place 按窗口尺寸算（见 _place 里的 avail）。
+  // 这里只留一个兜底默认值，给 _playSpawn 在首次 _place 之前调用时用。
+  R0: 90,
   ROOT_GAP: 30,        // 根节点离窗口下底边的距离
-  NODE_R: 44,          // 圆半径（直径 88 = 原来的 2.0x）
+  NODE_R: 30,          // 兜底圆半径；实际由 _place 按 GAP 算（见 _place 里的 nodeR）
 
   GLYPH: {
     health: '<path d="M0,-5.5 C-7,-12 -14,-3 0,9 C14,-3 7,-12 0,-5.5Z"/>',
@@ -67,7 +68,7 @@ const TalentsUI = {
       <div class="win-head">
         <span class="win-title"></span>
         <button class="win-close" data-close="talents">
-          <img src="assets/ui/btn-close.svg?v=4" alt="">
+          <img src="assets/ui/btn-close.svg?v=6" alt="">
         </button>
       </div>
       <div class="tal-viewport" id="talViewport">
@@ -147,7 +148,7 @@ const TalentsUI = {
         // 【用维基原版图标】：assets/ui/talents/<key>.svg 是从 fandom 的 PNG
         // 经 tools/vectorize.py 转出来的（dev/_fetch_talent_icons.js 生成）。
         // 万一某个图标没转成功（404），退回内置的几何 SVG，不至于空白。
-        el.innerHTML = `<img class="tal-glyph" alt="" src="assets/ui/talents/${t.key}.svg?v=4">`
+        el.innerHTML = `<img class="tal-glyph" alt="" src="assets/ui/talents/${t.key}.svg?v=6">`
           + `<span class="tal-cost">${tier.cost}</span>`;
         const img = el.querySelector('.tal-glyph');
         if (img) {
@@ -180,83 +181,164 @@ const TalentsUI = {
     rootEl.style.margin = '-32px 0 0 -32px';
   },
 
-  // ---------------- 布局：圆形，根在下底边中心 ----------------
-  // 圆心 = 视口中心；天赋 i 的基准角 = -90° + i*360/N，实际角 = 基准 + _rot；
-  // 第 n 级在半径 R0 + (n-1)*LEVEL_GAP 处（沿径向向外）。
-  // 根节点【固定】在 (cx, H - ROOT_GAP)：它是树根，不参与旋转 —— 转的是圆盘。
+  // ---------------- 布局：自动（不硬编码任何位置） ----------------
+  // 用户口径："别硬编码位置了" + "和根节点的距离尽可能缩短" + "整张图柔性、不溢出"。
+  //
+  // 算法：
+  //   ① 依赖图 -> DFS 顺序：父节点后面紧跟它的子节点，所以【有依赖的天赋角度必然相邻】
+  //      （相邻就不会跨扇区，也就不会有交叉）；
+  //   ② depth（跨天赋依赖深度）决定起始半径，深一层往外一格；
+  //   ③ R0 / GAP 全部按窗口尺寸算出来，让最长的分支刚好落在窗口内 —— 不硬编码。
+  _depths() {
+    if (this._depthCache) return this._depthCache;
+    const pre = {};
+    for (const t of TALENTS) {
+      const r = t.tiers[0].req;
+      pre[t.key] = (r && Talents.byKey(r.key)) ? r.key : null;
+    }
+    const d = {};
+    const calc = (k, guard) => {
+      if (d[k] != null) return d[k];
+      if (guard > 32) return 0;
+      const p = pre[k];
+      d[k] = p ? (calc(p, guard + 1) + 1) : 0;
+      return d[k];
+    };
+    for (const t of TALENTS) calc(t.key, 0);
+    this._depthCache = d;
+    return d;
+  },
+
+  // DFS 顺序：无前置的先来，然后深度优先展开子节点
+  _order() {
+    if (this._orderCache) return this._orderCache;
+    const pre = {};
+    for (const t of TALENTS) {
+      const r = t.tiers[0].req;
+      pre[t.key] = (r && Talents.byKey(r.key)) ? r.key : null;
+    }
+    const kids = {};
+    for (const t of TALENTS) {
+      const p = pre[t.key];
+      if (p) (kids[p] = kids[p] || []).push(t.key);
+    }
+    const out = [];
+    const seen = new Set();
+    const visit = (k) => {
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(k);
+      const ks = kids[k] || [];
+      for (const c of ks) visit(c);
+    };
+    for (const t of TALENTS) if (!pre[t.key]) visit(t.key);
+    for (const t of TALENTS) visit(t.key);      // 兜底（理论上不会走到）
+    this._orderCache = out;
+    return out;
+  },
+
   _place() {
     this._placeQueued = false;
     const vp = this.refs.viewport;
     if (!vp) return;
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
-    // 【圆盘 = 一个很大的圆，窗口只看到其中一块】
-    //   圆心就是根节点；初始时圆心贴着窗口下底边中央（_camDist = 0），
-    //   往上拖 -> _camDist 增大 -> 圆心被推上去 -> 看到更外圈。
-    //   所以"根节点在下底边"和"拖拽改变到圆心的距离"是同一件事。
-    // 视野中心 = 窗口中心；圆心在它【下方】camDist 处。
-    //   camDist = H/2 - ROOT_GAP  -> 圆心正好落在窗口下底边（初始状态，根在底部）
-    //   camDist 变大              -> 圆心继续往下走 -> 看到圆的上半部分（外圈）
-    // 这就是"上下拖 = 拖视野到圆心的距离"。
-    const cx = W / 2;
-    const cy = H / 2 + this._camDist;
-    const R0 = this.R0, GAP = Talents.LEVEL_GAP;
-    const N = TALENTS.length;
-    this._geo = { cx, cy, R0, GAP, W, H };
-    this._rootPos = { x: cx, y: cy };
 
-    const pos = (i, lv) => {
-      const t = TALENTS[i];
-      const a = -Math.PI / 2 + (i / N) * TAU + this._rot;
-      // 有跨天赋前置的从"前置那一级旁边"起（startOffset），不挤回最内圈
-      const r = R0 + (t.startOffset || 0) + (lv - 1) * GAP;
-      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a };
+    // 【根节点钉在下底边中心】（用户反复强调，别再动）
+    const cx = W / 2;
+    const cy = H - 34;
+    const rootPos = { x: cx, y: cy };
+    this._rootPos = rootPos;
+
+    const order = this._order();
+    const depths = this._depths();
+    const N = TALENTS.length;
+    const idxOf = {};
+    order.forEach((k, i) => { idxOf[k] = i; });
+
+    // 【视野内展开 / 视野外压缩】—— 正版 florr 的做法：
+    // 每条分支的径向间距按"它离视野正上方有多偏"自适应。
+    //   正上方（面向玩家）= 完全展开；两侧 = 压到最短（重叠也无所谓，反正看不全）。
+    // 旋转时角度连续变化 -> k 连续变化 -> 位置平滑过渡，不会跳。
+    // 【R0 必须够大】：18 条分支铺在 180° 里，相邻只隔 10°。
+    // 要在 R0 处不重叠，弧长 10°*π/180*R0 必须 >= 圆直径 -> R0 >= 150。
+    // 取 130 起步（留一点余量给两侧压缩后仍能辨认），正对视野的再放到 210。
+    const R0_MIN = Math.max(110, Math.min(W, H) * 0.28);
+    const R0_MAX = R0_MIN * 1.55;
+    const GAP_MIN = Math.max(20, Math.min(W, H) * 0.042);
+    const GAP_MAX = GAP_MIN * 2.6;
+    const DEPTH_STEP = Math.min(22, GAP_MIN * 0.8);
+    const nodeR = Math.max(11, Math.min(26, GAP_MAX * 0.42));
+    this._nodeR = nodeR;
+    this._R0 = R0_MAX; this._GAP = GAP_MAX;
+    this._geo = { cx, cy, W, H, R0_MIN, R0_MAX, GAP_MIN, GAP_MAX, DEPTH_STEP, nodeR };
+
+    // 分支 i 的"朝向系数"：1 = 正对视野（正上方），0 = 背对
+    const facing = (a) => {
+      let d = a - (-Math.PI / 2);           // 与正上方的夹角
+      while (d > Math.PI) d -= TAU;
+      while (d < -Math.PI) d += TAU;
+      return Math.max(0, Math.cos(d));       // 0..1
     };
 
-    for (let i = 0; i < N; i++) {
-      const t = TALENTS[i];
+    const pos = (key, lv) => {
+      const i = idxOf[key] | 0;
+      const a = -Math.PI + ((i + 0.5) / N) * Math.PI + this._rot;   // 上半圆铺开
+      const k = facing(a);
+      const r0 = R0_MIN + (R0_MAX - R0_MIN) * k;
+      const gap = GAP_MIN + (GAP_MAX - GAP_MIN) * k;
+      const r = r0 + (depths[key] || 0) * DEPTH_STEP * k + (lv - 1) * gap;
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a, k };
+    };
+
+    for (const t of TALENTS) {
       for (let lv = 1; lv <= t.tiers.length; lv++) {
         const el = this._nodes[t.key + ':' + lv];
         if (!el) continue;
-        const p = pos(i, lv);
+        const p = pos(t.key, lv);
         el.style.left = p.x + 'px';
         el.style.top = p.y + 'px';
+        el.style.width = el.style.height = (nodeR * 2) + 'px';
+        el.style.margin = (-nodeR) + 'px 0 0 ' + (-nodeR) + 'px';
+        el.style.setProperty('--glyph-size', Math.round(nodeR * 1.7) + 'px');
       }
     }
-    const rp = this._rootPos;
-    this.refs.rootNode.style.left = rp.x + 'px';
-    this.refs.rootNode.style.top = rp.y + 'px';
+    this.refs.rootNode.style.left = rootPos.x + 'px';
+    this.refs.rootNode.style.top = rootPos.y + 'px';
 
-    // ---- 连线：天赋内径向 + 根到 L1 + 跨天赋 ----
-    const R = this._nodeR;
+    // ---- 连线：天赋内直线（同一条射线）+ 跨天赋柔性曲线 ----
+    const R = nodeR;
     const segs = [];
     const seg = (x1, y1, x2, y2, cls, d) => {
       segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
     };
-    const idxOf = (k) => TALENTS.findIndex((x) => x.key === k);
+    const curve = (a, b, cls, d) => {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const dx0 = mx - rootPos.x, dy0 = my - rootPos.y;
+      const l0 = Math.hypot(dx0, dy0) || 1;
+      const bow = Math.min(30, Math.hypot(b.x - a.x, b.y - a.y) * 0.2);
+      const cx0 = mx + dx0 / l0 * bow, cy0 = my + dy0 / l0 * bow;
+      segs.push(`<path class="${cls}" data-d="${d}" d="M ${a.x} ${a.y} Q ${cx0} ${cy0} ${b.x} ${b.y}"/>`);
+    };
 
-    for (let i = 0; i < N; i++) {
-      const t = TALENTS[i];
-      // ① 列内径向线
+    for (const t of TALENTS) {
       for (let lv = 1; lv < t.tiers.length; lv++) {
-        const a = pos(i, lv), b = pos(i, lv + 1);
+        const a = pos(t.key, lv), b = pos(t.key, lv + 1);
         const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
         seg(a.x + dx / len * R, a.y + dy / len * R, b.x - dx / len * R, b.y - dy / len * R, 'tal-link', t.key + ':' + (lv + 1));
       }
-      const p1 = pos(i, 1);
       const first = t.tiers[0];
-      if (first.req) {
-        const pi = idxOf(first.req.key);
+      const p1 = pos(t.key, 1);
+      if (first.req && Talents.byKey(first.req.key)) {
         const pre = Talents.byKey(first.req.key);
-        if (pi >= 0 && pre) {
-          const from = pos(pi, Math.min(first.req.level, pre.tiers.length));
-          const dx = p1.x - from.x, dy = p1.y - from.y, len = Math.hypot(dx, dy) || 1;
-          seg(from.x + dx / len * R, from.y + dy / len * R, p1.x - dx / len * R, p1.y - dy / len * R, 'tal-link', t.key + ':1');
-        }
+        const from = pos(pre.key, Math.min(first.req.level, pre.tiers.length));
+        const dx = p1.x - from.x, dy = p1.y - from.y, len = Math.hypot(dx, dy) || 1;
+        curve({ x: from.x + dx / len * R, y: from.y + dy / len * R },
+          { x: p1.x - dx / len * R, y: p1.y - dy / len * R }, 'tal-link tal-link-curve', t.key + ':1');
       } else {
-        // 根 -> L1：从根节点边缘出发
-        const dx = p1.x - rp.x, dy = p1.y - rp.y, len = Math.hypot(dx, dy) || 1;
-        seg(rp.x + dx / len * 32, rp.y + dy / len * 32, p1.x - dx / len * R, p1.y - dy / len * R, 'tal-link tal-link-root', t.key + ':1');
+        const dx = p1.x - rootPos.x, dy = p1.y - rootPos.y, len = Math.hypot(dx, dy) || 1;
+        seg(rootPos.x + dx / len * 28, rootPos.y + dy / len * 28,
+          p1.x - dx / len * R, p1.y - dy / len * R, 'tal-link tal-link-root', t.key + ':1');
       }
     }
     this.refs.links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
@@ -278,20 +360,26 @@ const TalentsUI = {
 
   // 视野最多能推多远：最外一级的半径 + 一点余量，再减掉窗口半高
   // （推到再远就只剩空白了，没意义）。
-  // 初始视野：圆心贴着下底边（= 根节点在下底边中央）
-  _homeCamDist() {
-    const H = (this.refs.viewport && this.refs.viewport.clientHeight) || 480;
-    return Math.max(0, H / 2 - this.ROOT_GAP);
-  },
-
-  // 最多能拉多远：推到最外一级之外一点点
-  _maxCamDist() {
-    let maxR = 0;
-    for (const t of TALENTS) {
-      const r = this.R0 + (t.startOffset || 0) + (t.tiers.length - 1) * Talents.LEVEL_GAP;
-      if (r > maxR) maxR = r;
+  // 【展开动画】：打开窗口时天赋从根节点向外"长"出来（按半径延迟，近的先出）。
+  // 只在 open 时播一次；拖动/旋转重排不会重播（否则每次转都闪）。
+  _playSpawn() {
+    const vp = this.refs.viewport;
+    if (!vp) return;
+    vp.classList.remove('spawning');
+    void vp.offsetWidth;
+    // 每个节点的延迟按它到根的距离算（最多 0.5s）
+    for (const key of Object.keys(this._nodes)) {
+      const el = this._nodes[key];
+      const parts = key.split(':');
+      const t = Talents.byKey(parts[0]);
+      if (!t) continue;
+      const lv = parseInt(parts[1], 10) || 1;
+      const r = (this._R0 || 90) + Math.max(0, lv - 1) * (this._GAP || 50);
+      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(r * 0.5)) + 'ms');
     }
-    return Math.max(this._homeCamDist(), maxR + 40);
+    vp.classList.add('spawning');
+    clearTimeout(this._spawnT);
+    this._spawnT = setTimeout(() => vp.classList.remove('spawning'), 1200);
   },
 
   _queuePlace() {
@@ -303,43 +391,10 @@ const TalentsUI = {
   // ---------------- 输入：拖拽 / 滚轮 = 旋转 ----------------
   _bindInput() {
     const vp = this.refs.viewport;
-    vp.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this._drag = {
-        id: e.pointerId, x: e.clientX, y: e.clientY,
-        cam: this._camDist, moved: false,
-      };
-      try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      e.preventDefault();
-    });
-    vp.addEventListener('pointermove', (e) => {
-      if (!this._drag || e.pointerId !== this._drag.id) return;
-      const dx = e.clientX - this._drag.x;
-      const dy = e.clientY - this._drag.y;
-      // 【死区】：按下不动（长按看悬浮框）时，鼠标手抖 1~2px 不能让画面动 ——
-      // 这就是"长按时整个窗口左右摇晃"的来源。超过 6px 才算真的在拖。
-      if (!this._drag.moved) {
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-        this._drag.moved = true;
-        vp.classList.add('dragging');
-      }
-      // 【只认上下】：左右拖不再有任何作用（用户口径：取消鼠标左右拖动）。
-      // 往下拖（dy > 0）-> camDist 增大 -> 圆心下移 -> 看到外圈。
-      const lo = this._homeCamDist(), hi = this._maxCamDist();
-      this._camDist = Math.max(lo, Math.min(hi, this._drag.cam + dy));
-      this._queuePlace();
-    });
-    const end = (e) => {
-      if (!this._drag || e.pointerId !== this._drag.id) return;
-      this._drag = null;
-      vp.classList.remove('dragging');
-      try { vp.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    };
-    vp.addEventListener('pointerup', end);
-    vp.addEventListener('pointercancel', end);
+    // 【拖拽已取消】：整张图按窗口自适应、不溢出，不需要再拖视野。
+    // 只保留滚轮旋转（根在圆心，转的时候它相对位置不变）。
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      // 【滚轮 = 转盘】（用户口径）：根节点在圆心，旋转时它相对位置不变。
       this._rot += (e.deltaY + e.deltaX) * 0.0016;
       this._queuePlace();
     }, { passive: false });
@@ -356,14 +411,28 @@ const TalentsUI = {
   },
 
   _apply(info) {
+    // 天赋摘要同时驱动客户端预测副本；窗口只更新 UI 而不更新 Player 会造成显示已购买、玩法仍是旧值。
+    const levels = (info && info.levels && typeof info.levels === 'object') ? info.levels : {};
+    const p = this.game && this.game.player;
+    if (p && typeof Talents !== 'undefined') {
+      const owned = {};
+      for (const t of Talents.list) {
+        const level = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(levels[t.key]) || 0)));
+        if (level > 0) owned[t.key] = level;
+      }
+      if (JSON.stringify(p.talents || {}) !== JSON.stringify(owned)) {
+        p.talents = owned;
+        if (typeof p.recompute === 'function') p.recompute();
+        if (typeof this.game._resizeSlots === 'function') this.game._resizeSlots();
+      }
+    }
     // 数据没变就不动 DOM（tooltip 引擎"锚点位移 > 0.5px 就隐藏"，每次重排都会把悬浮框弄没）
-    const sig = JSON.stringify([info && info.levels, info && info.available]);
+    const sig = JSON.stringify([levels, info && info.available]);
     if (sig === this._lastSig) return;
     this._lastSig = sig;
     const keep = (this._tipOpen && this._tipKey) ? this._tipKey : null;
     this.info = info;
     if (this.refs.tp) this.refs.tp.textContent = String(info.available | 0);
-    const levels = info.levels || {};
     const avail = info.available | 0;
     for (const t of TALENTS) {
       const cur = levels[t.key] | 0;
@@ -378,6 +447,8 @@ const TalentsUI = {
         el.classList.toggle('owned', owned);
         el.classList.toggle('next', canBuy);
         el.classList.toggle('locked', !owned && !canBuy);
+        // 天赋点不够买这一级 -> 角标数字变淡红（用户口径）
+        el.classList.toggle('cant', !owned && tier.cost > avail);
         const col = this._rarityColor(tier.rarity);
         el.style.setProperty('--tal-color', col);
         el.style.setProperty('--tal-edge', this._shade(col, 0.62));
@@ -458,7 +529,6 @@ const TalentsUI = {
       if (r && !r.error) {
         this._apply(r);
         this._burst(el, this._rarityColor(t.tiers[lv - 1].rarity));
-        this._shake();
       } else this._flashHint(this._errText(r && r.error));
     } catch (e) { this._flashHint(I18N.t('UI/Talents/Err/Generic')); } finally {
       this._busy = false;
@@ -533,16 +603,6 @@ const TalentsUI = {
     this._fxStart();
   },
 
-  _shake() {
-    const vp = this.refs.viewport;
-    if (!vp) return;
-    vp.classList.remove('shaking');
-    // 强制 reflow 才能重启动画（同一个 class 连加两次不会重放）
-    void vp.offsetWidth;
-    vp.classList.add('shaking');
-    clearTimeout(this._shakeT);
-    this._shakeT = setTimeout(() => vp.classList.remove('shaking'), 320);
-  },
 
   _fxStart() {
     if (this._fxRaf) return;
@@ -605,6 +665,7 @@ const TalentsUI = {
     if (UI._tipSlide) UI._tipAlpha = 1;
     this._tipOpen = true;
     this._tipKey = t.key + ':' + lv;
+    UI._tipSticky = true;          // 见 tooltip.js 的 _hideTip：天赋的框不被重排干掉
     UI._tip = {
       name: t.name,
       rarity: tier.rarity,
@@ -620,7 +681,10 @@ const TalentsUI = {
   _hideTip() {
     this._tipOpen = false;
     this._tipKey = null;
-    if (typeof UI !== 'undefined' && UI._hideTip) UI._hideTip();
+    if (typeof UI === 'undefined') return;
+    UI._tipSticky = false;
+    UI._tipOn = false;
+    UI._tipHideAt = performance.now();
   },
 
   // ---------------- 开关 ----------------
@@ -636,8 +700,8 @@ const TalentsUI = {
     this.open_ = true;
     this._localize();
     this.refs.root.classList.remove('hidden');
-    this._camDist = this._homeCamDist();
     this._place();
+    this._playSpawn();
     this.refresh();
     setTimeout(() => this._place(), 30);
     setTimeout(() => this._place(), 120);

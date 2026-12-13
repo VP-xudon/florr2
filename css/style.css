@@ -2002,8 +2002,10 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  width: min(700px, calc(100vw - 120px));
-  height: min(520px, calc(100vh - 90px));
+  /* 窗口回到常规大小（用户："窗口太大了"）。
+     装不下不要紧：视野内的分支展开、视野外的压缩重叠，靠滚轮转过来看。 */
+  width: min(620px, calc(100vw - 120px));
+  height: min(470px, calc(100vh - 90px));
   max-height: none;
   background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
   transform-origin: left bottom;
@@ -2032,6 +2034,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-link { stroke: rgba(0, 0, 0, .30); stroke-width: 4; fill: none; stroke-linecap: round; }
 .tal-link.on { stroke: #fdfefd; stroke-width: 5; }
 .tal-link-root { stroke: rgba(0, 0, 0, .34); stroke-width: 5; }
+/* 跨天赋的柔性曲线：和直线同样的观感，只是形状是弧 */
+.tal-link-curve { fill: none; stroke-linecap: round; }
 /* 横向总线：比竖线更淡，避免横穿整张图时显得像一堵墙 */
 .tal-link-bus { stroke: rgba(0, 0, 0, .20); stroke-width: 4; }
 
@@ -2047,9 +2051,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 图标：维基原版 SVG（tools/vectorize.py 从 PNG 转出来，已收紧到符号包围盒），
    铺满圆圈内部（留一点边给描边） */
 .tal-glyph {
-  /* 圆直径 88（2.0x），但符号尺寸【不变】= 34px —— 用户要的正是"相对图标看起来缩小了" */
-  width: 34px; height: 34px; display: block; pointer-events: none;
-  object-fit: contain;
+  /* 尺寸由 JS 按圆半径写进 --glyph-size（SVG 的 viewBox 比符号大，框要给到圆的 1.7 倍） */
+  width: var(--glyph-size, 50px); height: var(--glyph-size, 50px);
+  display: block; pointer-events: none; object-fit: contain;
 }
 /* 兜底用的内联几何图标（原版 SVG 404 时才出现） */
 .tal-glyph-fb { display: flex; align-items: center; justify-content: center; }
@@ -2072,6 +2076,17 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-node:hover { transform: scale(1.14); z-index: 6; }
 /* 已买：满色 + 白圈，和"未买"一眼分开 */
 .tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .9); }
+/* 【展开动画】：窗口打开时天赋从根向外依次"长"出来。
+   --spawn-delay 由 JS 按到根的距离写进每个节点（近的先出）。 */
+.tal-viewport.spawning .tal-node {
+  animation: talSpawn .34s cubic-bezier(.2, .8, .3, 1.2) backwards;
+  animation-delay: var(--spawn-delay, 0ms);
+}
+@keyframes talSpawn {
+  from { transform: scale(0.1); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
 /* 长按中：3 秒内呼吸越来越快（用户："点好了才停下变为原来大小"）。
    --hold-ms 由 JS 写入（= HOLD_MS），动画时长固定 0.3s 一圈，靠 alternate 反复呼吸。 */
 .tal-node.holding {
@@ -2122,10 +2137,18 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-cost {
   position: absolute; right: -8px; top: -8px;
   min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box;
-  border-radius: 11px; background: #2b2b33; border: 2px solid #fdfefd;
-  color: #fdfefd; font: 800 11px/18px 'Ubuntu', sans-serif; text-align: center;
+  border-radius: 11px; background: #2b2b33;
+  /* 【描边色 = 大图标本身的描边色】（--tal-edge 由 JS 按稀有度算） */
+  border: 2px solid var(--tal-edge, #2b2b33);
+  color: #fdfefd;
+  font: 800 11px/18px 'Ubuntu', sans-serif; text-align: center;
   pointer-events: none;
+  /* 数字：白色 + 黑描边（和卡面数值同款观感） */
+  -webkit-text-stroke: 2.5px #000;
+  paint-order: stroke fill;
 }
+/* 天赋点不够买这一级：数字变淡红（描边仍是黑的） */
+.tal-node.cant .tal-cost { color: #ff9a9a; }
 /* 已买的圆不显示花费（它已经付过了）；不可买的仍然显示，方便规划 */
 .tal-node.owned .tal-cost { display: none; }
 /* 【关键】.next 的 filter: brightness(.62) 会作用到【所有子元素】，包括花费角标 ——

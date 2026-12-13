@@ -172,41 +172,69 @@ attach(map, playerTemplate) {
 syncLoadout(slots, hold, sessId, subSlots, epoch) {
   const sess = this.session(sessId);
   const p = sess && sess.player;
-  if (!p || !slots) return;
-  // 【管理员改槽位之后，客户端那条在途的旧 loadout 不许把修改覆盖回去】：
-  // 版本号更旧 = 这份上行是改库之前的镜像，重新把权威槽位推给客户端，等它下一次带新号上行。
-  const ep = Number(epoch);
-  if (Number.isFinite(ep) && ep < (sess.slotEpoch || 0)) {
-    const ev = this._slotAuthEvent(sess);
+  if (!p || !Array.isArray(slots)) return;
+  const capacity = (typeof slotCount === 'function') ? slotCount(p) : (p.slots || []).length;
+  const currentEpoch = Number.isSafeInteger(sess.slotEpoch) && sess.slotEpoch >= 0 ? sess.slotEpoch : 0;
+  // epoch 必须与当前权威版本完全相等；缺失、字符串、未来值和旧值都不能作为装备凭证。
+  if (!Number.isSafeInteger(epoch) || epoch !== currentEpoch) {
+    const ev = this._slotAuthEvent(sess, false);
     if (ev) this._event(sess, ev);
     return;
   }
-  // 换卡动画期间的"装填暂停"是客户端表现层状态，必须上行同步给权威副本，
-  // 否则两端装填进度不一致。
-  if (hold && p.reloadHold) {
-    if (p.reloadHold.length !== hold.length) p.reloadHold = hold.slice();
-    else for (let i = 0; i < hold.length; i++) p.reloadHold[i] = !!hold[i];
-  }
-  // 【卡对象身份必须保持】：`_tickReload` 用 `r.card !== c` 判断"这一格换了卡"，
-  // 每次上行都重建一批卡对象会让【所有】槽位被判定成"刚换上来" -> 全部重新装填
-  //（表现就是"卸下一张花瓣，所有花瓣一起消失重装填"）。
-  // 只有 key/rarity 真的变了才换成新对象，其余槽原样复用。
   const prevSlots = p.slots || [];
   const prevSub = p.subSlots || [];
-  const cards = slots.map((c, i) => {
-    const card = this._cardFromWire(c);
+  if (slots.length !== capacity
+    || (Array.isArray(subSlots) && subSlots.length !== capacity)
+    || (hold != null && (!Array.isArray(hold) || hold.length !== capacity
+      || hold.some((v) => typeof v !== 'boolean')))) {
+    this._event(sess, { kind: 'profileChanged' });
+    return;
+  }
+  // 上行卡只接受注册表中的类型与稀有度。不能把畸形/未知卡静默当空槽，否则会意外退卡。
+  const decodeCard = (c) => {
+    if (c == null) return null;
+    if (typeof c !== 'object') return false;
+    const key = (c.type && c.type.key) || c.key;
+    if (typeof key !== 'string' || !Array.isArray(PETAL_TYPES)) return false;
+    const type = PETAL_TYPES.find((t) => t && t.key === key);
+    if (!type || !Array.isArray(RARITY_ORDER) || !RARITY_ORDER.includes(c.rarity)) return false;
+    const lunge = (c.lunge == null) ? 0 : Number(c.lunge);
+    if (!Number.isFinite(lunge)) return false;
+    return { type, rarity: c.rarity, lunge: clamp(lunge, 0, 1) };
+  };
+  const decodeArray = (arr) => {
+    const out = [];
+    for (const c of arr) {
+      const card = decodeCard(c);
+      if (card === false) return null;
+      out.push(card);
+    }
+    return out;
+  };
+  const decoded = decodeArray(slots);
+  const subDecoded = Array.isArray(subSlots) ? decodeArray(subSlots) : prevSub;
+  if (!decoded || !subDecoded) {
+    this._event(sess, { kind: 'profileChanged' });
+    return;
+  }
+  // 换卡动画期间的"装填暂停"是客户端表现层状态，必须上行同步给权威副本。
+  if (Array.isArray(hold) && p.reloadHold) p.reloadHold = hold.slice();
+  // 【卡对象身份必须保持】：未换卡的实体继续复用原对象，避免整排花瓣重置装填。
+  const cards = decoded.map((card, i) => {
     if (!card) return null;
     const prev = prevSlots[i];
     if (prev && prev.type === card.type && prev.rarity === card.rarity) {
-      prev.lunge = card.lunge;          // 数值字段照常跟随上行
+      prev.lunge = card.lunge;
       return prev;
     }
     return card;
   });
-  // 副槽不做对象复用（它没有装填状态），上行缺省时保持原样（老客户端兼容）
-  const subCards = Array.isArray(subSlots)
-    ? subSlots.map((c) => this._cardFromWire(c) || null)
-    : prevSub;
+  // 副槽没有装填状态；老客户端不传 subSlots 时保持原样。
+  const subCards = subDecoded;
+  if (!Array.isArray(subCards) || subCards.length !== capacity) {
+    this._event(sess, { kind: 'profileChanged' });
+    return;
+  }
   const sigOf = (arr) => arr.map((c) => (c ? c.type.key + c.rarity : '-')).join(',');
   const sig = sigOf(cards) + '|' + sigOf(subCards);
   if (sig === sess.slotSig) return;
@@ -243,16 +271,16 @@ syncLoadout(slots, hold, sessId, subSlots, epoch) {
 // 把会话里【服务端刚采信的那份槽位】连同新版本号打成一条事件，客户端收到就整体覆盖
 // 本地镜像并重算花瓣 —— 不必等它回拉 profile，也就没有"客户端还拿旧槽位"的空窗。
 // 只返回事件对象，投递由调用方负责（本世界用 _event，Node 侧用 sess.events 队列）。
-_slotAuthEvent(sess) {
+_slotAuthEvent(sess, advance) {
   const p = sess && sess.player;
   if (!p) return null;
   const wire = (arr) => (Array.isArray(arr)
     ? arr.map((c) => ((c && c.type && c.type.key) ? { key: c.type.key, rarity: c.rarity } : null))
     : []);
-  sess.slotEpoch = (sess.slotEpoch || 0) + 1;
+  if (advance !== false) sess.slotEpoch = (sess.slotEpoch || 0) + 1;
   return {
     kind: 'slotsAuth',
-    epoch: sess.slotEpoch,
+    epoch: sess.slotEpoch || 0,
     slots: wire(p.slots),
     subSlots: wire(p.subSlots),
   };

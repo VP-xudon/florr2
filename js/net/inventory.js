@@ -45,26 +45,31 @@ const InventorySystem = {
   _invCount(sess, key) {
     if (this._invDebug()) return Infinity;
     if (!sess) return 0;
-    // 两种写法都要算上（写入永远用归一后的键，但老数据可能还是 slug 形式）
     const norm = this._invNormKey(key);
-    let n = Number(sess.inventory[norm]) || 0;
-    if (norm !== key) n += Number(sess.inventory[key]) || 0;
+    let n = 0;
+    for (const raw in sess.inventory) {
+      if (this._invNormKey(raw) !== norm) continue;
+      const v = Number(sess.inventory[raw]);
+      if (Number.isFinite(v) && v > 0) n += Math.floor(v);
+    }
     return n;
   },
   _invSet(sess, key, n) {
     if (this._invDebug() || !sess) return;
     const norm = this._invNormKey(key);
-    const v = Math.max(0, n);
+    const v = Math.max(0, Math.floor(Number(n) || 0));
+    // 同一张卡只保留一个规范 key，旧 slug 别名一并清除，避免下一次读取重复计数。
+    for (const raw in sess.inventory) {
+      if (raw !== norm && this._invNormKey(raw) === norm) delete sess.inventory[raw];
+    }
     if (v > 0) sess.inventory[norm] = v; else delete sess.inventory[norm];
-    // 旧写法的那一份清掉：否则归一后会出现"同一个卡两份库存"（扣了新的、旧的还在）
-    if (norm !== key) delete sess.inventory[key];
   },
-  // take 台账：记录"已经从背包取走、还没落进装备槽"的卡。装备上行靠它证明卡是自己的
-  // （见 session.js 的 _consumeTaken）。上限 64 只是防止长期累积成一张无限信用卡。
+  // 取卡预留：记录"已从背包扣除、尚未进入主/副槽"的数量。
+  // 这是可恢复资产，随账户存档持久化；不能静默截断，否则批量 take 会丢卡。
   _takenAdd(sess, key, n) {
     if (!sess || this._invDebug()) return;
     if (!sess.taken) sess.taken = Object.create(null);
-    sess.taken[key] = Math.min(64, (sess.taken[key] || 0) + n);
+    sess.taken[key] = (Number(sess.taken[key]) || 0) + n;
   },
   _takenSub(sess, key, n) {
     if (!sess || this._invDebug() || !sess.taken) return;
@@ -101,8 +106,9 @@ const InventorySystem = {
       }
       return Object.assign({ taken: r ? r.count : 0 }, snap());
     }
-    const key = a.key;
-    if (typeof key !== 'string' || !key) return Object.assign({ error: 'bad key' }, snap());
+    const rawKey = a.key;
+    if (typeof rawKey !== 'string' || !rawKey) return Object.assign({ error: 'bad key' }, snap());
+    const key = this._invNormKey(rawKey);
     const n = Math.max(1, Math.floor(Number(a.n) || 1));
     const fail = (err) => Object.assign({ error: err }, snap());
     // 数量必须是有限正整数：Infinity（调试模式下 Shift 装全部）会让 craft 的
