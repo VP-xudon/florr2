@@ -34,13 +34,17 @@ body {
 }
 
 /* HUD */
-/* 【整体 UI 缩放】以 1920×1200 为基准（用户当前分辨率），屏幕越大 UI 越大、越小 UI 越小。
-   --ui-k 由 js/game.js 的 _resize() 按 min(W/1920, H/1200) 写进 :root。
+/* 【整体 UI 缩放】以 1440×900 为 1.0（用户当前分辨率），屏幕越大 UI 越大、越小 UI 越小。
+   --ui-k 由 js/game.js 的 _resize() 按 min(W/1440, H/900) 写进 :root，夹在 0.75~1.75。
    用 zoom 而不是 transform:scale —— zoom 会同时缩放【布局尺寸】，
    子元素的 getBoundingClientRect 返回真实像素，点击命中/拖拽坐标都不用换算；
    transform 只是视觉缩放，rect 仍是原尺寸，拖卡和悬浮框会整体错位。
-   缩放对象只到 #hud 为止：canvas 世界层不受影响（世界的缩放由 screenK 单独管）。 */
-#hud { position: absolute; inset: 0; pointer-events: none; zoom: var(--ui-k, 1); }
+   【缩放对象是 #ui 整棵树】：窗口（背包/合成/图鉴/设置/公会/账户）、装备卡槽、
+   左下角按钮、HUD 全部同比放大，不再出现"屏幕变大但窗口还是那么大"。
+   canvas 世界层在 #ui 之外，不受影响（世界的缩放由 screenK 单独管）。 */
+#ui { position: absolute; inset: 0; pointer-events: none; zoom: var(--ui-k, 1); }
+/* #hud 只是 #ui 内的一层容器，自己【不再】缩放（否则和 #ui 叠成双重缩放） */
+#hud { position: absolute; inset: 0; pointer-events: none; }
 
 /* 左上角玩家状态框：头像 + 通用血条 + 等级条（在 #topBtns 下方，整体 0.6×）
    三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。

@@ -856,13 +856,10 @@ class Game {
     // 于是"可见世界范围"不随屏幕尺寸变化 —— 见 camZoomTarget 处的注释。
     // 取 min(宽比, 高比)：超宽屏 / 带鱼屏不会因为宽度多出一截就多看一块。
     this.screenK = Math.max(0.6, Math.min(2.2, Math.min(this.W / 1920, this.H / 1200)));
-    // 【UI 缩放】：同一套基准（1920×1200），但范围收窄（0.72~1.45）——
-    // 世界可以缩得比 UI 更狠（不然分屏时几乎看不见东西），UI 缩太小则按钮点不中。
-    // 写进 :root 的 --ui-k，由 #hud 的 zoom 统一吃下（见 style.css 的注释）。
-    // 【基准从 1920×1200 收到 1600×1000】：1440×900 这类主流本子上原来是 0.75，
-    // 窗口/卡槽/装备栏全都显得小一圈；收基准后同一块屏幕得到 0.9（约 +20%），
-    // 与官方那种"UI 占屏幕比例"一致。上限同步收到 1.35，4K 屏不会夸张放大。
-    const uiK = Math.max(0.72, Math.min(1.35, Math.min(this.W / 1600, this.H / 1000)));
+    // 【UI 缩放】：基准改成 1440×900（= 1.0，见 style.css 的 #ui 注释），
+    // 屏幕越大 UI（窗口/卡槽/装备栏/按钮）同比放大，越小同比缩小；
+    // 夹在 0.75~1.75，分屏时不至于点不中，4K 屏也不会夸张。
+    const uiK = Math.max(0.75, Math.min(1.75, Math.min(this.W / 1440, this.H / 900)));
     try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
   }
 
