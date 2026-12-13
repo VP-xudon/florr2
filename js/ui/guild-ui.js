@@ -84,6 +84,22 @@ const GuildUI = {
             <button class="gd-btn" id="gdInviteBtn" type="button">${I18N.t('UI/Guild/Invite')}</button>
           </div>
           <div class="gd-members" id="gdMembers"></div>
+          <!-- 会长专属：入会申请（玩家从"搜索/推荐"发起的请求，在这里批准或忽略） -->
+          <div class="gd-reqs hidden" id="gdReqs">
+            <div class="gd-sec-title" id="gdReqsTitle"></div>
+            <div class="gd-req-list" id="gdReqList"></div>
+          </div>
+        </div>
+
+        <!-- ④ 无公会：公开招募 —— 搜索/推荐列表 + 请求加入 -->
+        <div class="gd-find" id="gdFind">
+          <div class="gd-sec-title" id="gdFindTitle"></div>
+          <div class="gd-find-row">
+            <input class="gd-input gd-input-name" id="gdFindInput" type="text" maxlength="13"
+                   autocomplete="off" spellcheck="false" placeholder="${I18N.t('UI/Guild/SearchHint')}" />
+            <button class="gd-btn" id="gdFindBtn" type="button">${I18N.t('UI/Guild/Search')}</button>
+          </div>
+          <div class="gd-find-list" id="gdFindList"></div>
         </div>
 
         <div class="gd-error hidden" id="gdError"></div>
@@ -135,6 +151,10 @@ const GuildUI = {
       motd: $('gdMotd'), motdEdit: $('gdMotdEdit'), motdInput: $('gdMotdInput'), motdBtn: $('gdMotdBtn'),
       inviteRow: $('gdInviteRow'), inviteInput: $('gdInviteInput'), inviteBtn: $('gdInviteBtn'),
       members: $('gdMembers'), error: $('gdError'),
+      // 公开招募（搜索/推荐 + 请求加入）与会长侧入会申请
+      find: $('gdFind'), findTitle: $('gdFindTitle'), findInput: $('gdFindInput'),
+      findBtn: $('gdFindBtn'), findList: $('gdFindList'),
+      reqs: $('gdReqs'), reqsTitle: $('gdReqsTitle'), reqList: $('gdReqList'),
       chatBtn: $('gdChatBtn'), leaveBtn: $('gdLeaveBtn'),
       squad: $r('squad'), sqRows: $r('sqRows'), sqLeaveBtn: $r('sqLeaveBtn'),
       sqInvite: $r('sqInvite'), sqInvText: $r('sqInvText'),
@@ -161,6 +181,16 @@ const GuildUI = {
       this._act('guildInvite', name).then((ok) => { if (ok) r.inviteInput.value = ''; });
     });
     r.leaveBtn.addEventListener('click', () => this._leave());
+    // 搜索/推荐：回车 = 点搜索；输入清空后回车 = 回到推荐列表
+    r.findBtn.addEventListener('click', () => {
+      this._findQ = r.findInput.value.trim();
+      this._find = null;
+      this._pullFind(true).then(() => this._renderFind());
+    });
+    r.findInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();                       // 别让 WASD/空格热键吃进输入框
+      if (e.key === 'Enter') r.findBtn.click();
+    });
     r.chatBtn.addEventListener('click', () => {
       // 只在本地控制"是否接收公会频道"（与聊天窗口的四个勾选框同一份状态）
       if (typeof Chat === 'undefined' || !Chat.setChannelOpen) return;
@@ -176,14 +206,14 @@ const GuildUI = {
       UI._windowTable().guild = {
         el: () => this.refs.win,
         // 打开时先按摘要画一次，再去拉成员列表（在线状态只有服务端知道）
-        onOpen: () => { this._render(); this._pullInfo(); },
+        onOpen: () => { this._render(); this._pullInfo(); this._pullFind(); this._pullRequests(); },
       };
     }
     // 身份/公会摘要一变就重画（跨窗口同步、被踢、换会长都走这条）
     if (typeof Account !== 'undefined' && Account.onChange) {
       Account.onChange(() => {
         // 摘要变了（入会/退会/换会长/被踢/收到邀请）：面板开着就重画并重拉成员列表
-        if (this._isOpen()) { this._render(); this._pullInfo(); }
+        if (this._isOpen()) { this._render(); this._pullInfo(); this._pullFind(); }
         this._syncInviteFromAccount();
         this._refreshChatToggle();
       });
@@ -249,6 +279,11 @@ const GuildUI = {
     r.create.classList.toggle('hidden', !!g);
     r.invite.classList.toggle('hidden', !inv);
     r.main.classList.toggle('hidden', !g);
+    // ④ 公开招募（搜索/推荐）：只在【没有公会】时出现 —— 已经在会里的人不该还看到加入按钮
+    if (r.find) r.find.classList.toggle('hidden', !!g);
+    // 会长专属：入会申请区
+    if (r.reqs) r.reqs.classList.toggle('hidden', !(g && leader));
+    if (g && leader) this._pullRequests();
 
     if (inv) {
       r.invGuild.textContent = inv.name + (inv.tag ? ' [' + inv.tag + ']' : '');
@@ -340,6 +375,149 @@ const GuildUI = {
   },
 
   // ---------------- 公会：接口 ----------------
+  // 搜索 / 推荐列表：空关键词 = 推荐（人多且没满员），有关键词 = 名字或标签包含。
+  async _pullFind(force) {
+    if (typeof Account === 'undefined' || Account.offline) return null;
+    const me = Account.me;
+    if (!me || me.guild) return null;                 // 已在会里就没什么可找的
+    const q = (this._findQ || '');
+    const now = performance.now();
+    if (!force && this._find && this._findQ === q && now - this._findAt < 3000) return this._find;
+    this._findAt = now;
+    const r = await Account.guildSearch(q);
+    if (r && r.ok) {
+      this._find = r;
+      this._findQ = q;
+      if (this._isOpen()) this._renderFind();
+    }
+    return r;
+  },
+
+  // 会长：入会申请列表
+  async _pullRequests(force) {
+    if (typeof Account === 'undefined' || Account.offline) return null;
+    const me = Account.me;
+    if (!me || !me.guild || !me.guild.leader) return null;
+    const now = performance.now();
+    if (!force && this._reqs && now - this._reqsAt < 3000) return this._reqs;
+    this._reqsAt = now;
+    const r = await Account.guildRequests();
+    if (r && r.ok) {
+      this._reqs = r;
+      if (this._isOpen()) this._renderReqs();
+    }
+    return r;
+  },
+
+  // 招募列表：一行一个公会（名字 [标签] 人数 会长），右侧是"请求加入 / 已申请"
+  _renderFind() {
+    const r = this.refs, box = r && r.findList;
+    if (!box) return;
+    box.textContent = '';
+    const data = this._find;
+    if (!data) { box.textContent = '…'; return; }
+    const list = Array.isArray(data.list) ? data.list : [];
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'gd-row gd-row-wait';
+      em.textContent = I18N.t('UI/Guild/NoMatch');
+      box.appendChild(em);
+      return;
+    }
+    for (const g of list) {
+      const row = document.createElement('div');
+      row.className = 'gd-row gd-find-row';
+      const nm = document.createElement('span');
+      nm.className = 'gd-mname';
+      nm.textContent = g.name + (g.tag ? ' [' + g.tag + ']' : '');
+      nm.title = g.motd || '';
+      row.appendChild(nm);
+      const cnt = document.createElement('span');
+      cnt.className = 'gd-map';
+      cnt.textContent = (g.count || 0) + '/' + (g.max || 100);
+      row.appendChild(cnt);
+      const by = document.createElement('span');
+      by.className = 'gd-leader';
+      by.textContent = g.leader || '';
+      row.appendChild(by);
+      const btn = document.createElement('button');
+      btn.className = 'gd-kick gd-reqbtn';
+      btn.type = 'button';
+      const mine = (data.requested | 0) === g.id;
+      btn.textContent = I18N.t(mine ? 'UI/Guild/Requested' : 'UI/Guild/RequestJoin');
+      btn.disabled = mine || (g.count || 0) >= (g.max || 100);
+      btn.addEventListener('click', () => this._reqJoin(g.id));
+      row.appendChild(btn);
+      box.appendChild(row);
+    }
+  },
+
+  _renderReqs() {
+    const r = this.refs, box = r && r.reqList;
+    if (!box) return;
+    box.textContent = '';
+    if (r.reqsTitle) r.reqsTitle.textContent = I18N.t('UI/Guild/Requests');
+    const list = (this._reqs && Array.isArray(this._reqs.list)) ? this._reqs.list : [];
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'gd-row gd-row-wait';
+      em.textContent = I18N.t('UI/Guild/NoRequests');
+      box.appendChild(em);
+      return;
+    }
+    for (const q of list) {
+      const row = document.createElement('div');
+      row.className = 'gd-row';
+      const nm = document.createElement('span');
+      nm.className = 'gd-mname';
+      nm.textContent = q.name || '';
+      row.appendChild(nm);
+      const lv = document.createElement('span');
+      lv.className = 'gd-map';
+      lv.textContent = 'Lv.' + (q.level || 1);
+      row.appendChild(lv);
+      const ok = document.createElement('button');
+      ok.className = 'gd-kick gd-reqbtn';
+      ok.type = 'button';
+      ok.textContent = I18N.t('UI/Guild/Approve');
+      ok.addEventListener('click', () => this._reqDecide(q.id, true));
+      row.appendChild(ok);
+      const no = document.createElement('button');
+      no.className = 'gd-kick gd-reqbtn';
+      no.type = 'button';
+      no.textContent = I18N.t('UI/Guild/Reject');
+      no.addEventListener('click', () => this._reqDecide(q.id, false));
+      row.appendChild(no);
+      box.appendChild(row);
+    }
+  },
+
+  async _reqJoin(id) {
+    if (this._busy || typeof Account === 'undefined') return;
+    this._busy = true;
+    this._err = '';
+    try {
+      const r = await Account.guildRequest(id);
+      if (!r || !r.ok) this._err = this._errText(r && r.error);
+      await this._pullFind(true);
+    } catch (e) { this._err = this._errText('network'); }
+    finally { this._busy = false; this._errNow(this._err); }
+  },
+
+  async _reqDecide(id, ok) {
+    if (this._busy || typeof Account === 'undefined') return;
+    this._busy = true;
+    this._err = '';
+    try {
+      const r = ok ? await Account.guildReqAccept(id) : await Account.guildReqDecline(id);
+      if (!r || !r.ok) this._err = this._errText(r && r.error);
+      await Account.refresh();
+      await this._pullInfo(true);
+      await this._pullRequests(true);
+    } catch (e) { this._err = this._errText('network'); }
+    finally { this._busy = false; this._errNow(this._err); }
+  },
+
   // 拉成员列表（在线状态 + 所在地图只有服务端知道）。3 秒内复用缓存，开面板不刷接口。
   async _pullInfo(force) {
     if (typeof Account === 'undefined' || Account.offline) return null;

@@ -429,6 +429,12 @@ class AccountApi {
       case '/api/guild/transfer': return this._guildTransfer(res, body);
       case '/api/guild/kick': return this._guildKick(res, body);
       case '/api/guild/info': return this._guildInfo(res, body);
+      // 搜索 / 推荐 / 申请入会（会长批准）：与"会长邀请"互补的公开招募通道
+      case '/api/guild/search': return this._guildSearch(res, body);
+      case '/api/guild/request': return this._guildRequest(res, body);
+      case '/api/guild/requests': return this._guildRequests(res, body);
+      case '/api/guild/req-accept': return this._guildReqAccept(res, body);
+      case '/api/guild/req-decline': return this._guildReqDecline(res, body);
         case '/api/admin/list': return this._admin(res, body, (s) => this._adminList(s, body));
         case '/api/admin/stats': return this._admin(res, body, (s) => this._adminStats(s));
         case '/api/admin/get': return this._admin(res, body, (s) => this._adminGet(s, body));
@@ -1107,6 +1113,75 @@ class AccountApi {
     // 会长永远排最上面（官方口径），其余按入会时间
     members.sort((a, b) => (b.leader ? 1 : 0) - (a.leader ? 1 : 0) || a.joinedAt - b.joinedAt);
     return send(res, 200, { ok: true, guild: cur, members }), true;
+  }
+
+  // ---- 公会：搜索 / 推荐 / 申请入会 ----
+  // 与"会长邀请"【同一张成员表、同一个上限、同一条权限链】：申请只是入口不同，
+  // 落库仍然走 addGuildMember，所以满员/已在会里的判断一条都不用重复写。
+  _guildSearch(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const q = String(body.q || '').trim();
+    const list = q ? this.store.guildSearch(q, 30) : this.store.guildRecommended(12);
+    const mine = this.store.guildRequestOf(g.acc.id);
+    return send(res, 200, {
+      ok: true, q, list,
+      joined: !!this.store.guildOf(g.acc.id),
+      requested: mine,                      // 已经申请过的公会 id（0 = 没申请）
+    }), true;
+  }
+
+  _guildRequest(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const id = Number(body.id) || 0;
+    if (!id) return this._guildErr(res, 400, 'bad_guild');
+    const r = this.store.guildRequest(id, g.acc.id);
+    if (!r.ok) return this._guildErr(res, 400, r.error);
+    // 让会长那边尽快知道（他在线的话摘要会刷新出红点）
+    const gid = this.store.guildRow(id);
+    if (gid) this.pokeGuild(id);
+    return send(res, 200, {
+      ok: true, guild: r.guild, requested: id,
+      account: this.withLinks(this.store.get(g.acc.id)),
+    }), true;
+  }
+
+  // 会长看申请列表（非会长直接 403，与踢人/改公告同一条判定）
+  _guildRequests(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const cur = this.store.guildOf(g.acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== g.acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    return send(res, 200, { ok: true, list: this.store.guildRequests(cur.id) }), true;
+  }
+
+  _guildReqAccept(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const cur = this.store.guildOf(g.acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== g.acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    const targetId = Number(body.id) || 0;
+    const r = this.store.addGuildMember(cur.id, targetId);
+    this.store.guildClearRequest(cur.id, targetId);
+    if (!r.ok) return this._guildErr(res, 400, r.error);
+    this.log('[db] ' + g.acc.name + ' 批准 ' + targetId + ' 加入公会「' + cur.name + '」');
+    this.pokeGuild(cur.id);
+    return send(res, 200, {
+      ok: true, guild: r.guild, list: this.store.guildRequests(cur.id),
+    }), true;
+  }
+
+  _guildReqDecline(res, body) {
+    const g = this._guildAcc(body);
+    if (g.error) return send(res, g.code, { ok: false, error: g.error }), true;
+    const cur = this.store.guildOf(g.acc.id);
+    if (!cur) return this._guildErr(res, 400, 'no_guild');
+    if (cur.leaderId !== g.acc.id) return this._guildErr(res, 403, 'must_be_leader');
+    this.store.guildClearRequest(cur.id, Number(body.id) || 0);
+    return send(res, 200, { ok: true, list: this.store.guildRequests(cur.id) }), true;
   }
 
   // ---- 管理员 ----

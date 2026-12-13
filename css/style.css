@@ -1826,6 +1826,23 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .gd-kick:disabled { cursor: default; opacity: .45; }
 .gd-error { font-size: 11px; color: #fff3a8; }
 
+/* ---- 公开招募（搜索/推荐 + 请求加入）与会长侧入会申请 ---- */
+.gd-sec-title {
+  font-size: 11px; font-weight: 800; opacity: .95; margin: 6px 2px 2px;
+  -webkit-text-stroke: 0;
+}
+.gd-find { display: flex; flex-direction: column; gap: 3px; }
+.gd-find-row { display: flex; align-items: center; gap: 4px; }
+.gd-find-row .gd-input-name { flex: 1 1 auto; min-width: 0; }
+.gd-find-list, .gd-req-list {
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: 150px; overflow-y: auto; overflow-x: hidden; padding-right: 2px;
+}
+.gd-reqs { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+/* 招募行/申请行里的按钮：与 Kick 同一套外观，但不需要 push 到最右（列表里已经对齐） */
+.gd-find-row .gd-reqbtn, .gd-req-list .gd-reqbtn { margin-left: 0; }
+.gd-find-row .gd-mname { flex: 1 1 auto; }
+
 /* 底部：左边聊天开关、右边 leave */
 .gd-foot {
   flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
