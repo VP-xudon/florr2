@@ -2036,11 +2036,15 @@ body.touch-ui .chat-float { max-width: 46vw; }
   pointer-events: none;
 }
 
-/* 图标：内联 SVG，纯白填充 + 粗笔画（不依赖字体，任何机器都一样） */
+/* 图标：维基原版 SVG（tools/vectorize.py 从 PNG 转出来，已收紧到符号包围盒），
+   铺满圆圈内部（留一点边给描边） */
 .tal-glyph {
-  width: 22px; height: 22px; display: block; pointer-events: none;
-  fill: #fdfefd; stroke: none;
+  width: 34px; height: 34px; display: block; pointer-events: none;
+  object-fit: contain;
 }
+/* 兜底用的内联几何图标（原版 SVG 404 时才出现） */
+.tal-glyph-fb { display: flex; align-items: center; justify-content: center; }
+.tal-glyph-fb svg { width: 22px; height: 22px; fill: #fdfefd; }
 /* 深色稀有度（super 近黑）上用白图标会糊：给它加一层深色描边 */
 .tal-node[data-rarity="super"] .tal-glyph { filter: drop-shadow(0 0 1.5px #000); }
 
@@ -2093,7 +2097,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
   border-color: #4a4a52 !important;
   filter: none;
 }
-.tal-node.locked .tal-glyph { fill: #9a9aa4; stroke: #9a9aa4; }
+.tal-node.locked .tal-glyph { fill: #9a9aa4; stroke: #9a9aa4; opacity: .55; }
+/* 原版 SVG 图标是白色符号，不可买时压暗成灰 */
+.tal-node.locked img.tal-glyph { filter: grayscale(1) brightness(.62); opacity: .6; }
 /* 内联 SVG 里有些图标是 stroke 画的（duplicator / magnetism / reload…），
    只改 fill 它们还是白的，灰化后深浅不一 —— 统一把 stroke 也压成同一个灰。 */
 .tal-node.locked .tal-glyph [stroke="#fff"],
