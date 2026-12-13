@@ -50,7 +50,7 @@ body {
    三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。
    血条与游戏内通用血条同一套画法：黑框 #2b2b33 + 灰色残影 + 纯色主条（hpBarColor）。 */
 #playerHud {
-  position: absolute; left: 16px; top: 74px;
+  position: absolute; left: 8px; top: 64px;
   width: 184px; height: 55px;
   pointer-events: none; z-index: 46;
   user-select: none;
@@ -65,7 +65,7 @@ body {
 
 /* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
-  position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 10px;
+  position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 10px;
   pointer-events: auto; z-index: 45;
 }
 .dockbtn {
@@ -84,7 +84,7 @@ body {
 #talentsBtn { width: 55.2px; height: 55.2px; }
 /* 左上角按钮组：设置（最左）+ 生物图鉴（右移一格） */
 #topBtns {
-  position: absolute; left: 16px; top: 12px;
+  position: absolute; left: 8px; top: 6px;
   display: flex; align-items: center; gap: 3px;   /* 两个图标靠得更近 */
   /* 49：高于准备页(48)，开始界面也能点；低于 Loading 蒙版(50)，加载时仍被盖住 */
   pointer-events: auto; z-index: 49;
@@ -286,7 +286,7 @@ body {
 
 /* 窗口：左下角背包窗口（宽 = 原 0.8 倍；主色 = 捕获.png 背包按钮棕，描边 = darken(0.18)） */
 .window {
-  position: absolute; left: 92px; bottom: 26px;
+  position: absolute; left: 60px; bottom: 6px;
   width: 272.16px;                         /* 背包宽度 = 原 0.5 倍×1.05 = 259.2×0.5×1.05 */
   height: auto; min-height: 120px; max-height: 408px;   /* 纵向自适应：最多 1.5×宽，多了滚轮 */
   background: #5A9FDB; border: 4px solid #4981B1; border-radius: 5.4px;  /* 背包主色 #5A9FDB，边框 #4981B1 */
@@ -309,7 +309,7 @@ body {
    主色 = 图鉴按钮（btn-bee.svg）的黄 #dbd74b，描边同背包算法（darken 0.18 = #b3b03d）。
    动画与背包完全一致（.window 上的 0.3s transform/opacity），只是方向改为从左上角弹出。 */
 #dex {
-  left: 26px; top: 78px; bottom: auto;      /* 左上角按钮组（top 12 + 45.36 高）下方留白，避免贴边/压按钮 */
+  left: 10px; top: 60px; bottom: auto;      /* 左上角按钮组（top 6 + 45.36 高）下方留白，避免压按钮 */
   width: 660px;                                   /* 窗口整体放大一档（原 530.7） */
   min-height: 0;
   max-height: 520px;                              /* 与背包窗口同高，行多了在框内滚动 */
@@ -322,7 +322,7 @@ body {
    主色 = 设置按钮（btn-gear-settings.svg）的内板灰 #aaaaaa，
    描边 #8c8c8c（正是该素材的外框色），动效与图鉴一致：从左上角按钮位置弹出。 */
 #settings {
-  left: 26px; top: 82px; bottom: auto;
+  left: 10px; top: 64px; bottom: auto;
   width: 400px; min-height: 0; max-height: 512px;
   background: #aaaaaa; border-color: #8c8c8c;
   transform-origin: left top;
@@ -914,7 +914,7 @@ body {
 
 /* 左右边界恒定：左侧避开左下角图标列（#dockBtns 宽约 71px），右侧由 width 决定 */
 #chat {
-  position: absolute; left: 88px; bottom: 22px; width: 235px;
+  position: absolute; left: 58px; bottom: 6px; width: 235px;
   pointer-events: auto; z-index: 46;
   font-family: 'Ubuntu', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-size: 13px; line-height: 1.45; color: #fff;
@@ -1173,7 +1173,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
    ============================================================================ */
 #accBtn { width: 45.36px; height: 45.36px; }
 #account {
-  left: 26px; top: 78px; bottom: auto;
+  left: 10px; top: 60px; bottom: auto;
   width: 430px; min-height: 0; max-height: 520px;
   background: #B24949; border-color: #8F3A3A;
   /* 圆角 2.5x：.window 基数是 5.4px -> 13.5px（比里面的按钮 2.0x 大一档，
@@ -1709,7 +1709,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* ---- 公会面板：贴右上角（不是居中窗口，互斥逻辑仍走 UI.setWindow） ---- */
 #guild {
-  left: 26px; top: 78px; bottom: auto; right: auto;
+  left: 10px; top: 60px; bottom: auto; right: auto;
   width: 396px; min-height: 0; max-height: 560px;
   background: #1fb8c4; border-color: #198f98;
   transform-origin: left top;

@@ -14,9 +14,9 @@ Object.assign(UI, {
     this._mmHover = false;
     this._mmEase = 0;                                   // 0=局部视角 1=全图视角（切换时插值）
     const W0 = window.innerWidth, s0 = 160 * 0.5;
-    this._mm = { size: s0, span: GARDEN_TILE * 6, x: W0 - s0 - 12, y: 12, alpha: 1, cx: 0, cy: 0 };
+    this._mm = { size: s0, span: GARDEN_TILE * 6, x: W0 - s0 - 8, y: 8, alpha: 1, cx: 0, cy: 0 };
     this._mmTo = null; this._mmFrom = null; this._mmT = 1;
-    this._mmKey = [s0, GARDEN_TILE * 6, W0 - s0 - 12, 12, 1, 0].join('|');
+    this._mmKey = [s0, GARDEN_TILE * 6, W0 - s0 - 8, 8, 1, 0].join('|');
     this._mmLast = 0;
     // 地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方
     const nm = document.createElement('div');
@@ -35,7 +35,7 @@ Object.assign(UI, {
       if (this._mmMode !== 0) { this._mmHover = false; return; }
       // 命中区域跟随当前第 1 档尺寸（含 Antennae 视野缩放），指针碰到小地图才展开。
       const size = this._mm ? this._mm.size : 160 * 0.5;
-      const left = window.innerWidth - size - 12, top = 12;
+      const left = window.innerWidth - size - 8, top = 8;
       this._mmHover = e.clientX >= left - 4 && e.clientX <= left + size + 4
                    && e.clientY >= top - 4 && e.clientY <= top + size + 4;
     });
@@ -86,8 +86,8 @@ Object.assign(UI, {
       size = base; span = tile * 6 * viewK;
       alpha = 1; centered = false; full = false;
     }
-    const tx = centered ? (W - size) / 2 : (W - size - 12);
-    const ty = centered ? (H - size) / 2 : 12;
+    const tx = centered ? (W - size) / 2 : (W - size - 8);
+    const ty = centered ? (H - size) / 2 : 8;
     const key = [size, span, tx, ty, alpha, full ? 1 : 0].join('|');
     if (key !== this._mmKey) {                 // 目标变化 -> 起一段 0.6s 过渡
       this._mmKey = key;
