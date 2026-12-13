@@ -1234,8 +1234,11 @@ class AccountStore {
     }
     this._q('UPDATE accounts SET data = ?, level = ?, xp = ?, last_seen = ?, rev = rev + 1 WHERE id = ?')
       .run(JSON.stringify(s), lv, xpN, t, id);
+    // 【静默失败会变成"数据凭空消失"】：账户行不存在（已被回收 / 合并掉 / 手工删过）时，
+    // 上面的 UPDATE 影响 0 行，以前照样回 ok —— 调用方以为写成功了，下次读库还是旧值。
     const cur = this._q('SELECT rev FROM accounts WHERE id = ?').get(id);
-    return { ok: true, rev: cur ? (Number(cur.rev) || 0) : 0 };
+    if (!cur) return { ok: false, error: 'no_row' };
+    return { ok: true, rev: Number(cur.rev) || 0 };
   }
 
   // ---- 管理员 ----
