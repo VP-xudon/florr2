@@ -401,7 +401,27 @@ class Game {
       // 注意字段名：firstEmptyAny() 给的是 {row,index}，而 addGalleryCard/dispatchDrop 认的是
       // {type,index}。不归一化的话 target.type 为 undefined，会穿过所有分支返回 false ——
       // 表现就是"卡飞进空槽后消失被吞、槽位却仍然空着，还能继续放、继续吞"。
-      return this.addGalleryCard(card.type, card.rarity, t.type ? t : { type: t.row, index: t.index });
+      const tg = t.type ? t : { type: t.row, index: t.index };
+      // 【等 take 回执再落槽】：动画 0.22s 经常比服务端回执快，loadout 先行会被服务端
+      // 判成"凭空装备"而丢弃 —— 客户端槽上有卡、世界里没有花瓣（幽灵花瓣）。
+      const apply = () => {
+        // 落槽前再确认一次目标真的还空着（动画期间状态可能变）：不空就重新找空槽，
+        // 真没有空槽了就把这张还回背包（不吞）。
+        const p2 = this.player;
+        const rowArr = (tg.type === 'subslot') ? p2.subSlots : p2.slots;
+        if (rowArr && rowArr[tg.index]) {
+          const again = this.firstEmptyAny();
+          if (!again) { UI._incGallery(card); UI.renderInventory(); return false; }
+          tg.type = again.row; tg.index = again.index;
+        }
+        const ok = this.addGalleryCard(card.type, card.rarity, tg);
+        if (!ok) UI._incGallery(card);
+        return ok;
+      };
+      const wait = (UI._takeConfirmed && UI._takeConfirmed()) || null;
+      if (wait && wait.then) wait.then(apply).catch(apply);
+      else apply();
+      return true;                     // 已经受理（真正的失败在 apply 里回滚）
     };
     UI.onCloseAll = () => this.closeAllWindows();
     UI.onDrop = (drag, target) => this.dispatchDrop(drag, target);
