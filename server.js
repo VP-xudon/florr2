@@ -2287,7 +2287,7 @@ module.exports = {
   // dev/ 的基准与协议测试要跑【同一份】实现：
   //   _bench_net.js 量开销，_test_net_thin.js 验"省掉的字段能被客户端无损补回"。
   // 复制一份到 dev/ 里只会得到一个和线上无关的数（这条纪律见 dev/_test_portal.js 的注释）。
-  compactSnapshot, binSnapFrame, q1, q2, q3,
+  compactSnapshot, binSnapFrame, binInputDecode, q1, q2, q3,
   quantEnts, quantPetals, quantPlayers, quantProjectiles, quantWebs,
   thinMobConst, thinPetals,
   // 字段清单是 loadWorld() 时才从 vm 里取出来的（let 变量），所以必须用取值函数

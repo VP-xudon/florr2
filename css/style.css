@@ -2002,10 +2002,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  /* 窗口回到常规大小（用户："窗口太大了"）。
-     装不下不要紧：视野内的分支展开、视野外的压缩重叠，靠滚轮转过来看。 */
-  width: min(620px, calc(100vw - 120px));
-  height: min(470px, calc(100vh - 90px));
+  /* 窗口回到常规大小（用户两次说"太大了"） */
+  width: min(560px, calc(100vw - 120px));
+  height: min(430px, calc(100vh - 90px));
   max-height: none;
   background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
   transform-origin: left bottom;
