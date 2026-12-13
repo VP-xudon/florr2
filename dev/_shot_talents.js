@@ -126,6 +126,71 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('setup:', setup);
   await sleep(1200);
 
+  // ---- hover 一个天赋节点，检查悬浮框是否真的出来 ----
+  const box = await ev(`(function(){
+    var n = document.querySelector('.tal-node[data-key="health"][data-level="1"]');
+    if (!n) return null;
+    var r = n.getBoundingClientRect();
+    return JSON.stringify({x: r.left + r.width/2, y: r.top + r.height/2});
+  })()`);
+  let tipInfo = 'no-node';
+  if (box && box !== 'null') {
+    const b = JSON.parse(box);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: b.x, y: b.y, button: 'none' });
+    await sleep(700);
+    tipInfo = await ev(`(function(){
+      var n = document.querySelector('.tal-node[data-key="health"][data-level="1"]');
+      var r = n ? n.getBoundingClientRect() : null;
+      var w = document.getElementById('talents');
+      var wr = w ? w.getBoundingClientRect() : null;
+      // 先看事件有没有触发
+      var before = { on: !!UI._tipOn, has: !!UI._tip };
+      // 再直接调一次 _showTip，区分"事件没来"和"逻辑有 bug"
+      var t = Talents.byKey('health');
+      var err = null;
+      try { TalentsUI._showTip(t, 1, n); } catch (e) { err = String(e && e.message || e); }
+      return JSON.stringify({
+        before: before,
+        nodeRect: r ? {x:Math.round(r.left), y:Math.round(r.top), w:Math.round(r.width)} : null,
+        winRect: wr ? {x:Math.round(wr.left), y:Math.round(wr.top), w:Math.round(wr.width), h:Math.round(wr.height)} : null,
+        after: { on: !!UI._tipOn, has: !!UI._tip, name: UI._tip && UI._tip.name, err: err },
+      });
+    })()`);
+    console.log('悬浮框状态:', tipInfo);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: b.x, y: b.y + 2, button: 'none' });
+    await sleep(400);
+    const tip2 = await ev('JSON.stringify({on:!!UI._tipOn, alpha:UI._tipAlpha})');
+    console.log('移动 2px 后:', tip2);
+  }
+
+  // 旋转 40°（验证圆形树跟着转、根不动）
+  await ev('TalentsUI._rot = 0.7; TalentsUI._place();');
+  await sleep(300);
+  const rot = await ev(`(function(){
+    var r = document.getElementById('talRoot').getBoundingClientRect();
+    var v = document.getElementById('talViewport').getBoundingClientRect();
+    return JSON.stringify({
+      rootX: Math.round(r.left + r.width/2 - v.left),
+      rootY: Math.round(r.top + r.height/2 - v.top),
+      vw: Math.round(v.width), vh: Math.round(v.height),
+    });
+  })()`);
+  console.log('根节点位置(应贴下底边中央):', rot);
+
+  // 强制显示一个悬浮框并截图（验证 UI._drawTip 真的画出来了）
+  await ev(`(function(){
+    var n = document.querySelector('.tal-node[data-key="health"][data-level="1"]');
+    var t = Talents.byKey('health');
+    if (n && t) TalentsUI._showTip(t, 1, n);
+    return 'ok';
+  })()`);
+  await sleep(600);
+  const shot2 = await call('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(OUT, 'talents-tip-' + W + 'x' + H + '.png'), Buffer.from(shot2.result.data, 'base64'));
+  console.log('悬浮框截图：dev/_shots/talents-tip-' + W + 'x' + H + '.png');
+  const tipState = await ev('JSON.stringify({on:!!UI._tipOn, alpha:UI._tipAlpha, name:UI._tip&&UI._tip.name})');
+  console.log('悬浮框状态:', tipState);
+
   const shot = await call('Page.captureScreenshot', { format: 'png' });
   const file = path.join(OUT, 'talents-' + W + 'x' + H + '.png');
   fs.writeFileSync(file, Buffer.from(shot.result.data, 'base64'));
