@@ -106,6 +106,9 @@ function physicsPush(a, b) {
   b.x += nx * pb; b.y += ny * pb;
   // 冲量：接近速度 -> 低恢复推挤（static 方不吃冲量）
   const closing = ((a.vx || 0) - (b.vx || 0)) * nx + ((a.vy || 0) - (b.vy || 0)) * ny;
+  // 【Rigid Body 天赋】：碰撞时不吃冲量（位置仍然分离，只是不再被弹开）。
+  // 走同一个入口判断、同一个字段，不新写第二套推挤 —— 否则就是两条路。
+  if (a.noKnockback || b.noKnockback) return;
   if (closing > 0) {
     const j = (1 + PUSH_RESTITUTION) * closing / sum;
     a.vx = (a.vx || 0) - j * invA * nx; a.vy = (a.vy || 0) - j * invA * ny;

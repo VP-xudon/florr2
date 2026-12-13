@@ -57,6 +57,8 @@ class Player {
     this.maxInvBar = 8;
     this.maxBackpack = 24;
     this.invuln = 0;
+    // Second Chance 冷却：用墙钟时间戳（不需要每 tick 递减，也不会因为暂停/掉帧算错）
+    this.scCdUntil = 0;
     this.clock = 0;             // 单调递增计时器：InvulnFX 的时间基准（绝对到期时间）
     this.invulnSrc = {};        // 无敌来源表：{ 'spawn'|'hurt'|'petal:xxx': 到期时刻 }
     this.invulnTotal = 0;       // 本段无敌总时长（供光晕/血条做淡入淡出包络）
@@ -197,18 +199,38 @@ class Player {
       // 幸运（Luck）：目前只存值，具体花瓣的幸运结算另接
       const luckV = effOf('luck');
       if (luckV) this.luck = (this.luck || 0) + luckV;
+      // 治疗倍率（Medic）：healBonus 是"加成量"，天赋给的是"倍率"（1.15 = +15%）
+      const medMul = effOf('medic');
+      if (medMul) this.healBonus = (this.healBonus || 0) + (medMul - 1);
       // 花瓣拾取范围（Magnetism，px 加算）
       const magAdd = effOf('magnetism');
       if (magAdd) this.pullRange = (this.pullRange || 0) + magAdd;
       // 额外主槽（Loadout）：由槽位数量入口消费（见 Game._resizeSlots / 服务端 slotsOf）
       const slotAdd = effOf('loadout');
       this.talentExtraSlots = slotAdd || 0;
+      // Rigid Body：碰撞不吃冲量（physicsPush 读这个标记）
+      this.noKnockback = !!lvOf('rigidBody');
     } else {
       this.talentHpMul = 1;
       this.talentPetalHpMul = 1;
       this.talentReloadMul = 1;
       this.talentExtraSlots = 0;
     }
+  }
+
+  // Second Chance：致命伤时若天赋已点且冷却好了，给一段无敌并留 1 点血。
+  // 冷却用 tick 数（TICK_HZ），由 update 每 tick 递减。
+  _trySecondChance() {
+    const lv = (this.talents && this.talents.secondChance) | 0;
+    if (lv <= 0) return false;
+    if (Date.now() < (this.scCdUntil || 0)) return false;
+    const dur = (lv >= 2) ? 1.5 : 0.3;                       // 秒
+    const cdSec = (lv >= 2) ? 30 : 60;
+    this.invuln = Math.max(this.invuln || 0, dur);
+    this.invulnTotal = Math.max(this.invulnTotal || 0, dur);
+    this.scCdUntil = Date.now() + cdSec * 1000;
+    this.hp = 1;
+    return true;
   }
 
   // 受击结算：返回本次是否真正扣血（护甲已在调用方扣减），
@@ -225,6 +247,8 @@ class Player {
     EntityFX.hurt(this);                // 红闪统一走实体引擎（时长/强度只有一个来源）
     this.hurtInvuln = FLOWER_HURT_INVULN;   // 受伤无敌帧：独立计时，只挡连续扣血，不产生任何无敌特效
     if (this.hp <= 0) {
+      // 【Second Chance】：致命伤先问一次天赋，能保就不死（wiki：0.3s / 1.5s，冷却 60s / 30s）
+      if (this._trySecondChance()) return true;
       this.hp = 0;
       this.killedBy = deathCauseOf(src);
       this.die();

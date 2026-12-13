@@ -576,7 +576,7 @@ const TALENTS = [
   "x": -396,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "legendary",
@@ -585,7 +585,8 @@ const TALENTS = [
     "req": {
      "key": "health",
      "level": 3
-    }
+    },
+    "effect": 1
    },
    {
     "rarity": "mythic",
@@ -594,7 +595,8 @@ const TALENTS = [
     "req": {
      "key": "secondChance",
      "level": 1
-    }
+    },
+    "effect": 2
    }
   ]
  },
@@ -604,13 +606,14 @@ const TALENTS = [
   "x": -264,
   "y": 0,
   "startOffset": 0,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "common",
     "cost": 2,
     "desc": "Increases Healing from your petals from 100% to 115%.Affects allies healed by your petals.",
-    "req": null
+    "req": null,
+    "effect": 1.15
    },
    {
     "rarity": "unusual",
@@ -619,7 +622,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 1
-    }
+    },
+    "effect": 1.3225
    },
    {
     "rarity": "rare",
@@ -628,7 +632,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 2
-    }
+    },
+    "effect": 1.5209
    },
    {
     "rarity": "epic",
@@ -637,7 +642,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 3
-    }
+    },
+    "effect": 1.749
    },
    {
     "rarity": "legendary",
@@ -646,7 +652,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 4
-    }
+    },
+    "effect": 2.0114
    },
    {
     "rarity": "mythic",
@@ -655,7 +662,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 5
-    }
+    },
+    "effect": 2.3131
    },
    {
     "rarity": "ultra",
@@ -664,7 +672,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 6
-    }
+    },
+    "effect": 2.66
    },
    {
     "rarity": "super",
@@ -673,7 +682,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 7
-    }
+    },
+    "effect": 3.059
    },
    {
     "rarity": "eternal",
@@ -682,7 +692,8 @@ const TALENTS = [
     "req": {
      "key": "medic",
      "level": 8
-    }
+    },
+    "effect": 4.0456
    }
   ]
  },
@@ -1189,7 +1200,7 @@ const TALENTS = [
   "x": -132,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "ultra",
@@ -1198,7 +1209,8 @@ const TALENTS = [
     "req": {
      "key": "sharpEdges",
      "level": 5
-    }
+    },
+    "effect": 1
    }
   ]
  }
