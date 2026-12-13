@@ -460,6 +460,12 @@ const Account = {
   guildDecline() { return this._guild('decline', {}); },
   // 成员列表（在线状态与所在地图只有服务端知道）：{ ok, guild, members:[…] }
   guildInfo() { return this._guild('info', {}); },
+  // 公开招募：搜索（空关键词 = 推荐列表）/ 请求加入 / 会长查看申请 / 批准 / 忽略
+  guildSearch(q) { return this._guild('search', { q: String(q || '') }); },
+  guildRequest(id) { return this._guild('request', { id: Number(id) || 0 }); },
+  guildRequests() { return this._guild('requests', {}); },
+  guildReqAccept(id) { return this._guild('req-accept', { id: Number(id) || 0 }); },
+  guildReqDecline(id) { return this._guild('req-decline', { id: Number(id) || 0 }); },
 
   // ---- 管理员接口 ----
   async _admin(path, body) {

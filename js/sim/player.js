@@ -1283,6 +1283,10 @@ class Player {
     for (const b of this.petals) {
       if (b.dead || !b.card || !b.card.type) continue;
       if (!this._isFormBody(b)) continue;
+      // 【弧形阵型（Orange）不自转】：官方口径是三个橘瓣【尖始终朝外】，只跟着公转走。
+      // formSpin 恒为 0 时，下面的朝向/站位只剩 ang 一项 —— 于是整簇和别的花瓣
+      // 用同一个公转方向和速度，看起来就是"跟着花心一起转、不额外自转"。
+      if (b.formArcBase) { b.formSpin = 0; continue; }
       const key = b.slotIndex + '|' + (b.gen | 0);
       live.add(key);
       let s = map.get(key);

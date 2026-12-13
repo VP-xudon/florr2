@@ -192,7 +192,7 @@ class Game {
     // 世界层要大比例缩小采样（贴图按设备像素烘焙，见 SpriteStore._pix），
     // 高质量插值让缩小后的边缘更锐；不设的话某些浏览器会走低质量路径。
     this.ctx.imageSmoothingQuality = 'high';
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this.W = 0; this.H = 0;
     this.keys = {};
     this.camera = { x: 0, y: 0 };
@@ -401,7 +401,27 @@ class Game {
       // 注意字段名：firstEmptyAny() 给的是 {row,index}，而 addGalleryCard/dispatchDrop 认的是
       // {type,index}。不归一化的话 target.type 为 undefined，会穿过所有分支返回 false ——
       // 表现就是"卡飞进空槽后消失被吞、槽位却仍然空着，还能继续放、继续吞"。
-      return this.addGalleryCard(card.type, card.rarity, t.type ? t : { type: t.row, index: t.index });
+      const tg = t.type ? t : { type: t.row, index: t.index };
+      // 【等 take 回执再落槽】：动画 0.22s 经常比服务端回执快，loadout 先行会被服务端
+      // 判成"凭空装备"而丢弃 —— 客户端槽上有卡、世界里没有花瓣（幽灵花瓣）。
+      const apply = () => {
+        // 落槽前再确认一次目标真的还空着（动画期间状态可能变）：不空就重新找空槽，
+        // 真没有空槽了就把这张还回背包（不吞）。
+        const p2 = this.player;
+        const rowArr = (tg.type === 'subslot') ? p2.subSlots : p2.slots;
+        if (rowArr && rowArr[tg.index]) {
+          const again = this.firstEmptyAny();
+          if (!again) { UI._incGallery(card); UI.renderInventory(); return false; }
+          tg.type = again.row; tg.index = again.index;
+        }
+        const ok = this.addGalleryCard(card.type, card.rarity, tg);
+        if (!ok) UI._incGallery(card);
+        return ok;
+      };
+      const wait = (UI._takeConfirmed && UI._takeConfirmed()) || null;
+      if (wait && wait.then) wait.then(apply).catch(apply);
+      else apply();
+      return true;                     // 已经受理（真正的失败在 apply 里回滚）
     };
     UI.onCloseAll = () => this.closeAllWindows();
     UI.onDrop = (drag, target) => this.dispatchDrop(drag, target);
@@ -843,7 +863,7 @@ class Game {
     // devicePixelRatio 会变，而 innerWidth/innerHeight 不一定同时变。只在 init 里读一次，
     // 后备缓冲就永远停在旧倍率 —— DOM 文字由浏览器自己缩放（清晰），
     // 而 Canvas 画的一切（场景 / 花瓣 / 实体）全被拉伸，表现就是"整个游戏糊了"。
-    const nd = Math.min(window.devicePixelRatio || 1, 2);
+    const nd = Math.min(window.devicePixelRatio || 1, 3);
     if (nd !== this.dpr) {
       this.dpr = nd;
       if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
@@ -867,20 +887,21 @@ class Game {
     // 贴图烘焙倍率里也要算上相机放大（大屏幕上 camZoom ≈ screenK > 1，位图会被放大画），
     // 否则躲过 dpr 的糊又会在放大后的相机里冒出来。见 SpriteStore._pix。
     if (typeof SpriteStore !== 'undefined') {
-      const zk = Math.max(1, Math.min(2, this.screenK));
+      const zk = Math.max(1, Math.min(2, this.uiK || 1));
       if (SpriteStore.zoomK !== zk) {
         SpriteStore.zoomK = zk;
         SpriteStore.artCache = {};       // 倍率变了 -> 旧位图作废（key 不同，顺手清掉省内存）
         SpriteStore.artRedCache = {};
       }
     }
-    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布）乘同一个系数，
-    // 保证"在任何屏幕上占的比例一样"。基准 = 1920x1080（最常见的 16:9）：
-    //   1920x1080 -> 1.00（绝大多数玩家看到的和以前完全一致，不再有"变小"）
-    //   2560x1440 -> 1.33；3840x2160 -> 1.60（夹住）；1366x768 -> 0.80（夹住）
+    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布 / 准备页 / 左上角玩家框）
+    // 乘同一个系数，保证"在任何屏幕上占的比例一样"。基准 = 1440x810（16:9，≈主流笔记本窗口）：
+    //   1440x810/900 -> 1.00    1392x780 -> 0.96    1280x720 -> 0.89
+    //   2560x1440 -> 1.33，3840x2160 -> 1.60（夹住）
+    // 【只放大、不缩小】：下限 1。以前下限 0.8 会让 1366x768 / 1600x900 这类屏幕
+    // 把按钮、卡槽、窗口整体缩一圈 —— 用户原话"UI 还是太小了"。
+    // 上限 1.6：再大就只是浪费屏幕，4K 屏看到的 UI 和 2.5K 一样多。
     // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
-    // 【只放大、不缩小】：小屏保持 1.0（以前下限 0.8 会让 1366x768 的按钮缩一圈，
-    // 用户说"UI 还是太小"）。大屏等比放大，和世界层的 screenK 用同一套基准。
     const uiK = Math.max(1, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
     try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
   }
@@ -928,6 +949,12 @@ class Game {
   // 单次推进：rAF 与后台兜底共用同一条路径（固定步长累加器，实现见 sim/scheduler.js）。
   // bg=true 时放宽单次补步上限（后台一次只被叫醒一次，必须把欠的时间补回来）。
   _pump(nowMs, bg) {
+    // 【尺寸自愈】：窗口尺寸变了但 resize 事件丢了（浏览器缩放、全屏切换、某些窗口管理器的
+    // 最大化）时，画布会停在旧尺寸 —— 表现就是"画面只占屏幕左上角一块、其余是底色"。
+    // 这里每帧比一次 innerWidth/Height，变了就重跑 _resize（它内部只做必要的事）。
+    if (typeof window !== 'undefined' && (this.W !== window.innerWidth || this.H !== window.innerHeight)) {
+      this._resize();
+    }
     return this.sched.advance(nowMs / 1000, bg ? { maxSteps: 90, maxDt: 1.5 } : null);
   }
 

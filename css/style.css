@@ -50,10 +50,13 @@ body {
    三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。
    血条与游戏内通用血条同一套画法：黑框 #2b2b33 + 灰色残影 + 纯色主条（hpBarColor）。 */
 #playerHud {
-  position: absolute; left: 16px; top: 74px;
+  position: absolute; left: 8px; top: 56px;
   width: 184px; height: 55px;
   pointer-events: none; z-index: 46;
   user-select: none;
+  /* 左上角玩家框不在 #ui 里（它是 body 直属的 HUD 层），所以必须自己吃一次 --ui-k，
+     否则窗口/卡槽在缩，它却一直是设计尺寸 —— 看起来就是"比例不对、头像和名字条挤在一起"。 */
+  zoom: var(--ui-k, 1);
 }
 #playerHud canvas { position: absolute; display: block; }
 #phFx   { left: 0; top: -30px; width: 184px; height: 120px; z-index: 1; pointer-events: none; }
@@ -62,7 +65,7 @@ body {
 
 /* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
-  position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 10px;
+  position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 3px;
   pointer-events: auto; z-index: 45;
 }
 .dockbtn {
@@ -81,7 +84,8 @@ body {
 #talentsBtn { width: 55.2px; height: 55.2px; }
 /* 左上角按钮组：设置（最左）+ 生物图鉴（右移一格） */
 #topBtns {
-  position: absolute; left: 16px; top: 12px;
+  position: absolute; left: 8px; top: 6px;
+  zoom: 0.85;                     /* 左上角按钮整体缩到 85%（用户口径：小 15%） */
   display: flex; align-items: center; gap: 3px;   /* 两个图标靠得更近 */
   /* 49：高于准备页(48)，开始界面也能点；低于 Loading 蒙版(50)，加载时仍被盖住 */
   pointer-events: auto; z-index: 49;
@@ -283,7 +287,7 @@ body {
 
 /* 窗口：左下角背包窗口（宽 = 原 0.8 倍；主色 = 捕获.png 背包按钮棕，描边 = darken(0.18)） */
 .window {
-  position: absolute; left: 92px; bottom: 26px;
+  position: absolute; left: 74px; bottom: 10px;
   width: 272.16px;                         /* 背包宽度 = 原 0.5 倍×1.05 = 259.2×0.5×1.05 */
   height: auto; min-height: 120px; max-height: 408px;   /* 纵向自适应：最多 1.5×宽，多了滚轮 */
   background: #5A9FDB; border: 4px solid #4981B1; border-radius: 5.4px;  /* 背包主色 #5A9FDB，边框 #4981B1 */
@@ -306,7 +310,7 @@ body {
    主色 = 图鉴按钮（btn-bee.svg）的黄 #dbd74b，描边同背包算法（darken 0.18 = #b3b03d）。
    动画与背包完全一致（.window 上的 0.3s transform/opacity），只是方向改为从左上角弹出。 */
 #dex {
-  left: 26px; top: 78px; bottom: auto;      /* 左上角按钮组（top 12 + 45.36 高）下方留白，避免贴边/压按钮 */
+  left: 10px; top: 60px; bottom: auto;      /* 左上角按钮组（top 6 + 45.36 高）下方留白，避免压按钮 */
   width: 660px;                                   /* 窗口整体放大一档（原 530.7） */
   min-height: 0;
   max-height: 520px;                              /* 与背包窗口同高，行多了在框内滚动 */
@@ -319,7 +323,7 @@ body {
    主色 = 设置按钮（btn-gear-settings.svg）的内板灰 #aaaaaa，
    描边 #8c8c8c（正是该素材的外框色），动效与图鉴一致：从左上角按钮位置弹出。 */
 #settings {
-  left: 26px; top: 82px; bottom: auto;
+  left: 10px; top: 64px; bottom: auto;
   width: 400px; min-height: 0; max-height: 512px;
   background: #aaaaaa; border-color: #8c8c8c;
   transform-origin: left top;
@@ -333,19 +337,19 @@ body {
    主色 = 合成按钮（btn-party.svg）的内板 #db9d5a，描边 = darken 0.18 = #b17f49。
    位置/动效与背包窗口一致，宽度 = 背包 1.5×（288 → 432）；
    上半是 5 个材料槽 + 合成按钮，下半是背包卡按种类分行（同种不同稀有度同一行）。 */
-#craft { width: 452px; max-height: 540px; background: #db9d5a; border-color: #b17f49; }
+#craft { width: 407px; max-height: 486px; background: #db9d5a; border-color: #b17f49; }
 #craft .win-body {
   display: flex; flex-direction: column; overflow: hidden;
   padding: 0 8px 8px; gap: 2px;
 }
 .craft-top { display: flex; align-items: stretch; gap: 4px; }
 /* 舞台吃满主行剩余宽度（按钮侧栏固定宽），5 槽不再被挤；高度固定，增量全给下方列表 */
-.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 192px; }
+.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 173px; }
 /* 空材料槽：正五边形五个，尺寸与下方卡片一致。
    官方口径是【比面板深一档的棕色凹槽】，以前用灰色半透明，混在棕底上发灰发脏。 */
 .craft-slot {
-  position: absolute; width: 48.6px; height: 48.6px; margin: -24.3px 0 0 -24.3px;
-  border-radius: 4px; background: #c5843f; cursor: pointer; z-index: 1;
+  position: absolute; width: 43.7px; height: 43.7px; margin: -21.85px 0 0 -21.85px;
+  border-radius: 3.6px; background: #c5843f; cursor: pointer; z-index: 1;
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, .16), inset 0 -2px 0 rgba(255, 255, 255, .07);
   transition: background-color .12s ease;
 }
@@ -370,7 +374,7 @@ body {
 .craft-stage.crafting .craft-slot { opacity: .32; }
 /* 待合成卡：每帧直接写 left/top/transform，绝不能加 CSS 过渡（会拖慢聚拢张开） */
 .craft-card {
-  position: absolute; width: 48.6px; height: 48.6px; margin: -24.3px 0 0 -24.3px;
+  position: absolute; width: 43.7px; height: 43.7px; margin: -21.85px 0 0 -21.85px;
   z-index: 2; cursor: pointer;
 }
 /* 切卡 / 加卡 / 卸下的渐大渐小：只缩放【卡面内容】，绝不动卡片本体的
@@ -408,8 +412,8 @@ body {
 .craft-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 /* 最终结果：中心渐大一张更大的卡面，点击即"拿下来"（收起 + 5 槽从中心张开） */
 .craft-big {
-  position: absolute; left: 50%; top: 50%; width: 74px; height: 74px;
-  margin: -37px 0 0 -37px; z-index: 5; cursor: pointer;
+  position: absolute; left: 50%; top: 50%; width: 66.6px; height: 66.6px;
+  margin: -33.3px 0 0 -33.3px; z-index: 5; cursor: pointer;
 }
 .craft-big.grow { animation: craft-grow .44s cubic-bezier(.2, 1.35, .35, 1) both; }
 .craft-big .card { width: 100%; height: 100%; pointer-events: none; }
@@ -422,8 +426,8 @@ body {
 }
 /* 结果卡外面扩散的白方框：纯色边框逐帧变细变淡（不是渐变），给"炸出来"一个冲击波 */
 .craft-ring {
-  position: absolute; left: 50%; top: 50%; width: 74px; height: 74px;
-  margin: -37px 0 0 -37px; border-radius: 6px; box-sizing: border-box;
+  position: absolute; left: 50%; top: 50%; width: 66.6px; height: 66.6px;
+  margin: -33.3px 0 0 -33.3px; border-radius: 5.4px; box-sizing: border-box;
   border: 7px solid #fff; pointer-events: none; z-index: 4; opacity: 0;
 }
 .craft-ring.go { animation: craft-ring .46s ease-out both; }
@@ -443,8 +447,8 @@ body {
 }
 .craft-card .card { width: 100%; height: 100%; }
 .craft-side {
-  flex: 0 0 104px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 5px;
+  flex: 0 0 94px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px;
 }
 .craft-btn {
   min-width: 64px; padding: 5px 8px; border-radius: 5.5px; cursor: pointer;
@@ -484,6 +488,8 @@ body {
 }
 /* 出错（服务端拒绝装载/合成）：同一个小字号，但红色 + 不透明，一眼能看到 */
 .craft-note .craft-note-err { color: #ffd3d3; opacity: 1; }
+/* 未装载时的「失败会损失」提示：只变暗、仍然占位（否则装卡的瞬间，下面的库存列表会往下跳一行） */
+.craft-note .craft-note-sub.dim { opacity: .3; }
 /* 下半：一种花瓣一行，行内 8 格 = 8 个可合成稀有度（common..super，eternal 不计入）；
    有货的格上色可点（装 5 张 / 补齐 / 叠加触发自动合成），空槽 = 同款棕底凹槽；
    Shift+点击 = 全部库存自动多次合成。悬浮只出 tooltip。 */
@@ -496,10 +502,10 @@ body {
 .craft-list::-webkit-scrollbar { width: 8px; }
 .craft-list::-webkit-scrollbar-track { background: transparent; }
 .craft-list::-webkit-scrollbar-thumb { background: rgba(226,232,236,.5); border-radius: 8px; }
-.craft-row { display: grid; grid-template-columns: repeat(8, 48.6px); gap: 3px; justify-content: center; }
+.craft-row { display: grid; grid-template-columns: repeat(8, 43.7px); gap: 2.7px; justify-content: center; }
 /* 空格：与材料槽同一档棕底（比面板深一点），不再用灰色叠色 */
 .craft-cell {
-  position: relative; width: 48.6px; height: 48.6px; border-radius: 3.6px;
+  position: relative; width: 43.7px; height: 43.7px; border-radius: 3.4px;
   background: rgba(0, 0, 0, .1);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
   transition: transform .12s ease, background-color .12s ease;
@@ -799,6 +805,9 @@ body {
   opacity: 1; transition: opacity .45s ease;
   overflow: hidden;
 }
+/* 注意：缩放【不能】挂在 #connect 上。它是 position:fixed + inset:0 的整屏底板，
+   在部分浏览器/缩放级别下 zoom 只缩布局、不缩绘制，页面就变成"左上角一块、其余是底色"
+   （转场圆和画布也会跟着歪）。缩放改挂在内容层 #connectInner 上，底板始终铺满。 */
 /* 背景就是素材原色，不要再压一层半透明黑 —— 压暗会让人以为游戏里也这么暗。
    标题/按钮的白色文字靠自身黑色描边保证可读性。 */
 /* 花瓣层：画在背景之上（canvas 是 #connect 的子节点） */
@@ -812,6 +821,10 @@ body {
 #connectInner {
   position: relative; display: flex; flex-direction: column;
   align-items: center; gap: 62px; margin-top: -34px;
+  /* 准备页整块（标题 + 登录按钮 + 玩家名）在等比缩放的基础上再 ×0.8（用户口径：小 20%）。
+     --ui-kb = --ui-k，由 Game._resize 写。
+     挂在这里而不是 #connect 上：底板必须永远铺满整屏，见上面的注释。 */
+  zoom: calc(var(--ui-kb, 1) * 0.8);
 }
 /* 标题：Ubuntu 800 纯白 + 纯黑描边（与卡牌/名牌同款漫画字） */
 #connectTitle {
@@ -839,7 +852,9 @@ body {
 #connectText.hidden, #connectBtn.hidden, #connectReady.hidden { display: none; }
 /* 按钮组：竖排、等宽、居中（官方 florr 的准备页就是这个形状）。 */
 #connectReady {
-  display: flex; flex-direction: column; align-items: center; gap: 11px;
+  /* stretch：所有登录按钮等宽 = 最宽那条的宽度（min-width 兜底），
+     这样图标钉在左边缘也永远对齐，文案再长也不会钻到图标底下。 */
+  display: flex; flex-direction: column; align-items: stretch; gap: 11px;
   animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both;
 }
 .connect-btn {
@@ -850,7 +865,10 @@ body {
   display: inline-flex; align-items: center; justify-content: center;
   /* 宽度收窄；左右内边距【不对称】（左 46 / 右 30）—— 图标钉在左边占掉视觉重量，
      文字在整条里居中会显得偏左，所以把内容区中心整体往右挪 8px。 */
-  width: 186px; padding: 8px 30px 8px 46px; white-space: nowrap;
+  /* 【宽度自动】：以前写死 186px，英文文案（Sign in with Microsoft）比内容区宽，
+     居中的文字会溢出到左边、压在图标上。现在靠内容撑开（容器 stretch 拉齐等宽），
+     左内边距留给绝对定位的图标。 */
+  width: auto; min-width: 210px; padding: 8px 20px 8px 46px; white-space: nowrap;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 15px; line-height: 1;
   color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
   /* 圆角 2.0x：基数 4px（与 .acc-btn 同一个基数）-> 8px。
@@ -908,7 +926,7 @@ body {
 
 /* 左右边界恒定：左侧避开左下角图标列（#dockBtns 宽约 71px），右侧由 width 决定 */
 #chat {
-  position: absolute; left: 88px; bottom: 22px; width: 235px;
+  position: absolute; left: 74px; bottom: 10px; width: 235px;
   pointer-events: auto; z-index: 46;
   font-family: 'Ubuntu', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-size: 13px; line-height: 1.45; color: #fff;
@@ -1167,7 +1185,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
    ============================================================================ */
 #accBtn { width: 45.36px; height: 45.36px; }
 #account {
-  left: 26px; top: 78px; bottom: auto;
+  left: 10px; top: 60px; bottom: auto;
   width: 430px; min-height: 0; max-height: 520px;
   background: #B24949; border-color: #8F3A3A;
   /* 圆角 2.5x：.window 基数是 5.4px -> 13.5px（比里面的按钮 2.0x 大一档，
@@ -1703,7 +1721,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* ---- 公会面板：贴右上角（不是居中窗口，互斥逻辑仍走 UI.setWindow） ---- */
 #guild {
-  left: 26px; top: 78px; bottom: auto; right: auto;
+  left: 10px; top: 60px; bottom: auto; right: auto;
   width: 396px; min-height: 0; max-height: 560px;
   background: #1fb8c4; border-color: #198f98;
   transform-origin: left top;
@@ -1809,6 +1827,23 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .gd-kick:hover:not(:disabled) { background: #ffecec; }
 .gd-kick:disabled { cursor: default; opacity: .45; }
 .gd-error { font-size: 11px; color: #fff3a8; }
+
+/* ---- 公开招募（搜索/推荐 + 请求加入）与会长侧入会申请 ---- */
+.gd-sec-title {
+  font-size: 11px; font-weight: 800; opacity: .95; margin: 6px 2px 2px;
+  -webkit-text-stroke: 0;
+}
+.gd-find { display: flex; flex-direction: column; gap: 3px; }
+.gd-find-row { display: flex; align-items: center; gap: 4px; }
+.gd-find-row .gd-input-name { flex: 1 1 auto; min-width: 0; }
+.gd-find-list, .gd-req-list {
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: 150px; overflow-y: auto; overflow-x: hidden; padding-right: 2px;
+}
+.gd-reqs { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+/* 招募行/申请行里的按钮：与 Kick 同一套外观，但不需要 push 到最右（列表里已经对齐） */
+.gd-find-row .gd-reqbtn, .gd-req-list .gd-reqbtn { margin-left: 0; }
+.gd-find-row .gd-mname { flex: 1 1 auto; }
 
 /* 底部：左边聊天开关、右边 leave */
 .gd-foot {

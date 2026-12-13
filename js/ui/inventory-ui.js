@@ -227,12 +227,23 @@ _galleryCount(key) {
 },
 
 // 装备取卡：预判只看镜像；实际扣除由服务端核实，回执纠正镜像。
+// 【把回执 Promise 记下来】：点击装备的动画只有 0.22s，很可能在 take 回执之前就结束了，
+// 于是 loadout 先到服务端、被"这张卡不在 taken 台账里"拒掉 —— 客户端槽位上有卡、
+// 服务端没有，表现就是"幽灵花瓣"（有时候有、有时候没有，取决于这一拍谁先到）。
+// 装备路径用 this._lastTakeP 等这一步，保证 take 先落库。
 _decGallery(card) {
   const key = card.type.key + '|' + card.rarity;
-  if (typeof Account !== 'undefined' && Account.offline) return true;
+  if (typeof Account !== 'undefined' && Account.offline) { this._lastTakeP = null; return true; }
   if (this._galleryCount(key) <= 0) return false;
-  this._invRequest('take', key, 1);
+  this._lastTakeP = this._invRequest('take', key, 1);
   return true;
+},
+
+// 取卡回执（可能为 null / 已 resolve）：装备前等它一下。
+_takeConfirmed() {
+  const p = this._lastTakeP;
+  this._lastTakeP = null;
+  return (p && typeof p.then === 'function') ? p : Promise.resolve(null);
 },
 
 // 取消拖拽 / 装备失败回滚：由服务端加回，客户端不改镜像。

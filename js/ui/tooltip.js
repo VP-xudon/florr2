@@ -558,7 +558,7 @@ Object.assign(UI, {
               this._tipSlide = false;   // 是否处于"卡与卡之间平移"
           this._tipHideAt = 0;      // 上次隐藏时刻（120ms 宽限期内移动到新卡则不淡出）
       const resize = () => {
-        const dpr = Math.min(3, window.devicePixelRatio || 1);
+        const dpr = canvasPix(4);
         cv.width = Math.round(innerWidth * dpr);
         cv.height = Math.round(innerHeight * dpr);
         cv.style.width = innerWidth + 'px';

@@ -116,7 +116,7 @@ _craftFxResize() {
   const cv = this._craft.fxCv;
   if (!cv) return;
   const r = cv.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = canvasPix(4);
   cv.width = Math.max(1, Math.round((r.width || 292) * dpr));
   cv.height = Math.max(1, Math.round((r.height || 178) * dpr));
   if (this._craft.fxCtx) this._craft.fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -431,11 +431,13 @@ _craftSyncTop() {
   const pct = showT ? (Math.round((CRAFT_CHANCE[showT] || 0) * 100000) / 1000) : '?';
   this.refs.craftChance.textContent = I18N.tf('UI/Craft/Chance', { 0: pct });
   // 主说明 = 官方那句；失败损失 / Shift 批量是本站自加的，压成小字附在下面，
-  // 免得三行同样抢眼（官方窗口里只有第一行）
+  // 免得三行同样抢眼（官方窗口里只有第一行）。
+  // 【失败那行必须常驻】：以前只在 loaded 时插入，于是"点一下花瓣装进槽"会让说明多出一行，
+  // 下半个库存列表整体往下跳一行 —— 玩家看到的就是"点上去之后下面的 UI 位置不对"。
+  // 现在这行永远占位，未装载时只是变暗。
   let note = I18N.t('UI/Craft/Consume');
-  if (st.state === 'loaded') {
-    note += '<span class="craft-note-sub">' + I18N.t('UI/Craft/FailNote') + '</span>';
-  }
+  note += '<span class="craft-note-sub' + (st.state === 'loaded' ? '' : ' dim') + '">'
+    + I18N.t('UI/Craft/FailNote') + '</span>';
   // 出错提示（装载/合成本身被服务端拒绝）只挂在下面，别顶掉主说明
   if (st.err) note += '<span class="craft-note-sub craft-note-err">' + st.err + '</span>';
   note += '<span class="craft-note-sub">' + I18N.t('UI/Craft/ShiftNote') + '</span>';
@@ -450,8 +452,9 @@ _craftCellOn(key, n) {
   const st = this._craft;
   const loaded = (st.kind && st.kind.key === key && st.count > 0) ? st.count : 0;
   // 装载不足 5：库存 + 装载能补齐一炉就算可点；
-  // 已满 5（继续叠加）：多装一批还是要 5 张库存，不足就仍然是灰的。
-  return loaded >= 5 ? n >= 5 : n + loaded >= 5;
+  // 已满 5（继续叠加）：剩下多少都能往上加（点一次最多再补 5 张），所以只要还有 1 张就可点。
+  // 以前这里要求 n >= 5，手上 7 张时剩下的 2 张会被置灰、永远点不上去。
+  return loaded >= 5 ? n >= 1 : n + loaded >= 5;
 },
 
 // 下半部分 = 背包库存按【花瓣种类】分行（同种不同稀有度同一行，eternal 不计入）

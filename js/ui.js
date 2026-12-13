@@ -76,6 +76,15 @@ const TIP_SCALE = 0.6;
 // 拖拽幽灵尺寸（卡槽卡 54px × 1.3 × 0.6 × 1.2）与"飞入卡槽"时的目标缩放
 const GHOST_SIZE = 54 * 1.3 * 0.6 * 1.2;   // 50.54
 const GHOST_TO_SLOT = 54 / GHOST_SIZE;      // 飞进卡槽时放大回 54px
+// 幽灵是 body 直属的 position:fixed（不在 #ui 的 zoom 里），而卡槽在 zoom 里 ——
+// 所以幽灵边长要自己乘上 --ui-k，否则它比卡槽大一圈、"覆盖 ≥30%" 的吸附判定也跟着偏。
+function ghostSize() {
+  return GHOST_SIZE * (typeof uiZoom === 'function' ? uiZoom() : 1);
+}
+// 卡槽的实际边长（视口空间）= 54 × --ui-k
+function slotSize() {
+  return 54 * (typeof uiZoom === 'function' ? uiZoom() : 1);
+}
 // 跟随速率(1/s)：指数逼近系数 = 1-exp(-DRAG_FOLLOW*dt)，越大越紧跟指针（55 ≈ 每帧补上 60% 差距）
 const DRAG_FOLLOW = 55;
 const DRAG_PICK_MS = 200;                   // 拿起时"长出"的放大时长
@@ -918,7 +927,7 @@ const UI = {
   sizePlayerHudForDpr() {
     const face = this._phFace, bars = this._phBars, fx = this._phFx;
     if (!face || !bars || !fx) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = canvasPix(3);
     this._phDpr = dpr;
     const P0 = this._PH;
     // 尺寸直接取常量（不能用 cv.style.width：宽高来自 CSS，inline style 是空的）。
@@ -1354,12 +1363,17 @@ const UI = {
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = canvasPix(2);
     let vw = 0, vh = 0;
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);   // 缩放 / 换显示器后要重读
-      vw = window.innerWidth; vh = window.innerHeight;
-      cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+      // 准备页整体挂了 CSS zoom（--ui-kb，见 style.css）：元素的【布局盒子】= 视口 / zoom，
+      // 所以画布的绘制空间要按布局算，后备缓冲再乘回 zoom ——
+      // 否则花瓣只铺满左上角 1/zoom 的一块、还被拉伸。
+      const z = parseFloat(getComputedStyle(el).zoom) || 1;
+      dpr = Math.min(3, (window.devicePixelRatio || 1) * z);
+      vw = window.innerWidth / z; vh = window.innerHeight / z;
+      cv.width = Math.max(1, Math.round(vw * dpr));
+      cv.height = Math.max(1, Math.round(vh * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
@@ -1777,10 +1791,15 @@ const UI = {
       for (let i = before; i < 5; i++) fresh.push(i);
       this._craftSyncCards(true, 'seat', null, fresh);
     } else {
-      if (avail < before + 5) return;
-      if (!(await this._craftDec(k, before + 5, before))) return;
+      // 【已满 5 张之后继续点】：加多少算多少（最多再补 5 张）。
+      // 以前写死 `avail < before + 5` 就 return —— 手上有 7 张时，装上 5 张后剩 2 张
+      // 再也点不上去（还因为"凑不齐一炉"被置灰）；而 Shift 一次装 7 张却可以。
+      // 现在按 min(5, 剩余) 补，7 张就是 5 → 7（槽里显示 x2/x2/x1/x1/x1）。
+      const add = Math.min(5, avail - before);
+      if (add <= 0) return;
+      if (!(await this._craftDec(k, before + add, before))) return;
       if (st.state === 'anim') return;
-      st.count = before + 5;
+      st.count = before + add;
       // 同种继续叠加：只更新 xN 角标，不重播渐大；也绝不自动开始，必须点 Craft。
       this._craftSyncCards(false, 'seat');
     }

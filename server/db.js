@@ -439,6 +439,16 @@ class AccountStore {
         joined_at  INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_gm_guild ON guild_members(guild_id);
+      -- 入会申请（公会搜索 / 推荐 -> 请求加入 -> 会长批准）。
+      -- 与"邀请"相反方向：邀请是会长发起、存在内存里 10 分钟；申请是玩家发起、
+      -- 需要落库（玩家可能关掉游戏，会长半小时后才来看）。
+      CREATE TABLE IF NOT EXISTS guild_requests (
+        guild_id   INTEGER NOT NULL,
+        account_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, account_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_gr_account ON guild_requests(account_id);
     `);
     this._migrate();
   }
@@ -1016,6 +1026,78 @@ class AccountStore {
         id: Number(r.id), name: r.name, level: Number(r.level) || 1,
         joinedAt: Number(r.joinedAt) || 0, lastSeen: Number(r.lastSeen) || 0,
       }));
+  }
+
+  // ---- 公会搜索 / 推荐 / 入会申请 ----
+  // 【搜索】：名字或标签包含关键词（不分大小写），按人数从多到少。
+  // 只返回公开摘要（名字/标签/人数/公告/会长名），不泄露成员名单。
+  guildSearch(q, limit) {
+    const kw = String(q || '').trim().toLowerCase();
+    const lim = Math.max(1, Math.min(50, limit || 20));
+    let rows;
+    if (kw) {
+      rows = this._q(`SELECT g.*, (SELECT COUNT(*) FROM guild_members m WHERE m.guild_id = g.id) AS n
+                      FROM guilds g WHERE g.name_key LIKE ? OR g.tag_key LIKE ?
+                      ORDER BY n DESC, g.created_at ASC LIMIT ?`).all('%' + kw + '%', '%' + kw + '%', lim);
+    } else {
+      rows = this._q(`SELECT g.*, (SELECT COUNT(*) FROM guild_members m WHERE m.guild_id = g.id) AS n
+                      FROM guilds g ORDER BY n DESC, g.created_at ASC LIMIT ?`).all(lim);
+    }
+    return rows.map((r) => this._guildPublic(r));
+  }
+
+  // 【推荐】：不传关键词时的"值得加入"清单 —— 人多的优先，跳过满员的。
+  guildRecommended(limit) {
+    const lim = Math.max(1, Math.min(50, limit || 10));
+    return this._q(`SELECT g.*, (SELECT COUNT(*) FROM guild_members m WHERE m.guild_id = g.id) AS n
+                    FROM guilds g WHERE (SELECT COUNT(*) FROM guild_members m2 WHERE m2.guild_id = g.id) < ?
+                    ORDER BY n DESC, g.created_at ASC LIMIT ?`).all(GUILD_MAX, lim).map((r) => this._guildPublic(r));
+  }
+
+  _guildPublic(r) {
+    const lead = this._q('SELECT name FROM accounts WHERE id = ?').get(Number(r.leader_id));
+    return {
+      id: Number(r.id), name: r.name, tag: r.tag, motd: r.motd || '',
+      count: Number(r.n) || 0, max: GUILD_MAX,
+      leader: lead ? lead.name : '',
+      created: Number(r.created_at) || 0,
+    };
+  }
+
+  // 提交入会申请（同一个人对同一个公会只留一条；换公会自动顶掉旧的）。
+  guildRequest(guildId, accountId) {
+    const g = this.guildRow(guildId);
+    if (!g) return { ok: false, error: 'no_guild' };
+    if (this.guildOf(accountId)) return { ok: false, error: 'already_in_guild' };
+    if (g.count >= GUILD_MAX) return { ok: false, error: 'guild_full' };
+    this._q('DELETE FROM guild_requests WHERE account_id = ?').run(accountId);
+    this._q('INSERT INTO guild_requests(guild_id, account_id, created_at) VALUES(?,?,?)')
+      .run(guildId, accountId, nowSec());
+    return { ok: true, guild: this._guildPublic({ ...g, n: g.count }) };
+  }
+
+  guildCancelRequest(accountId) {
+    this._q('DELETE FROM guild_requests WHERE account_id = ?').run(accountId);
+    return { ok: true };
+  }
+
+  // 我对哪个公会提过申请（摘要里要显示"已申请"，避免重复点）。
+  guildRequestOf(accountId) {
+    const r = this._q('SELECT guild_id FROM guild_requests WHERE account_id = ?').get(accountId);
+    return r ? Number(r.guild_id) : 0;
+  }
+
+  // 本公会的申请列表（会长面板用）。
+  guildRequests(guildId) {
+    return this._q(`SELECT r.account_id AS id, r.created_at AS at, a.name, a.level
+                    FROM guild_requests r JOIN accounts a ON a.id = r.account_id
+                    WHERE r.guild_id = ? ORDER BY r.created_at ASC`).all(guildId)
+      .map((r) => ({ id: Number(r.id), name: r.name, level: Number(r.level) || 1, at: Number(r.at) || 0 }));
+  }
+
+  guildClearRequest(guildId, accountId) {
+    this._q('DELETE FROM guild_requests WHERE guild_id = ? AND account_id = ?').run(guildId, accountId);
+    return { ok: true };
   }
 
   // 按名字找公会（邀请时管理员/会长输入的是玩家名 -> 先找账户）。

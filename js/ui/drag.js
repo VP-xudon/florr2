@@ -1,4 +1,4 @@
-﻿// ui/drag.js — 拖拽、飞卡与吸附：统一的一套幽灵元素动画
+// ui/drag.js — 拖拽、飞卡与吸附：统一的一套幽灵元素动画
 'use strict';
 
 Object.assign(UI, {
@@ -38,10 +38,16 @@ Object.assign(UI, {
   // 画廊卡「按住前先取走一张」：库存不足直接返回 false，整次交互不产生任何效果
   _canTakeFromGallery(card) {
     if (window.__debug) return true;
+    // 单机 / 调试库存是 ∞（与 _decGallery、_galleryCount 同一条口径）：
+    // 镜像里没有具体数量，这里不能再按镜像判 0，否则"一张也拿不起来"。
+    if (typeof Account !== 'undefined' && Account.offline) return true;
     const key = card.type.key + '|' + card.rarity;
     if (!this._gc) this._gc = {};
-    if (this._gc[key] === undefined) this._gc[key] = this._gcDefault(key);
-    return this._gc[key] > 0;
+    // 【不要凭空补一条镜像】：以前这里调 this._gcDefault(key) 去"造一个默认数量"，
+    // 而那个方法早就不存在了 —— 只要镜像里缺这个 key（例如刚拉过库存、或单机 ∞ 库存），
+    // 这里就抛 TypeError，整次拖拽死在这一行（表现就是"卡拖不进卡槽"）。
+    // 缺 key 一律按 0 处理：拿不起来就是拿不起来，不去猜。
+    return (this._gc[key] || 0) > 0;
   },
 
   _beginPointer(card, from, ev, onClick, srcEl) {
@@ -131,6 +137,19 @@ Object.assign(UI, {
         this.restoreAutoClosed();
         return;
       }
+      // 【卡槽内原位松手也算点击】：以前只有 gallery 有这条回滚，主/副槽的卡只要按住超过
+      // 0.1s（正常人点一下的时长）就会被当成"拖到鼠标下的位置"，而那时背包窗口已经关闭、
+      // 指针还停在槽上/附近 —— 判定落点很容易落到"背包区域"，表现就是
+      // "点一下卡槽里的卡，它直接退回仓库了"。这里统一按点击处理：与副槽同列互换。
+      if ((from.type === 'slot' || from.type === 'subslot') && movedMax <= 6) {
+        const ghost = this._drag;
+        const gr = ghost ? ghost.getBoundingClientRect() : null;
+        this._removeGhost();
+        if (srcEl && srcEl.isConnected) srcEl.style.visibility = '';   // 还原被隐藏的源卡
+        this._clickFly(card, from, gr || srcEl, (t) => { if (onClick) onClick(card, t); });
+        this.restoreAutoClosed();
+        return;
+      }
       const target = this._snap
         ? { type: this._snap.type, index: this._snap.index, el: this._snap.el }
         : this._dropTargetAt(q.x, q.y);
@@ -160,7 +179,7 @@ Object.assign(UI, {
         else { const bag = this.refs.bagBtn.getBoundingClientRect(); tx = bag.left + bag.width / 2; ty = bag.top + bag.height / 2; }
         dur = 0.22;
         // 缩放一律按目标卡槽的"视觉宽度"换算（卡槽带 zoom，视觉宽度并不是 54px）
-        endScale = r ? (r.width / GHOST_SIZE) : GHOST_TO_SLOT;
+        endScale = r ? (r.width / ghostSize()) : GHOST_TO_SLOT;
         dropped = target;
         // 数据已经换上来了，但卡要等飞到才显示：先把目标卡的可见性关掉，
         // 并暂停该槽的装填计时（等落到卡槽里才开始结算冷却）。
@@ -275,19 +294,19 @@ Object.assign(UI, {
     // 只有照此起步，缩小 / 放大 / 渐隐这些细节才是平滑过渡过去的。
     // （早先硬编码 GHOST_SIZE 会瞬间跳一级，动画细节就全丢了。）
     const cur = ghost.getBoundingClientRect();
-    const fromW = cur.width > 0 ? cur.width : GHOST_SIZE;
+    const fromW = cur.width > 0 ? cur.width : ghostSize();
     const fromX = cur.left + cur.width / 2, fromY = cur.top + cur.height / 2;
     // 还原被"焊死"的盒子（否则宽度基准还是卡槽那套，缩放会算错）
     if (ghost._boxLocked) this._unlockGhostBox(ghost);
-    ghost.style.width = GHOST_SIZE + 'px';
-    ghost.style.height = GHOST_SIZE + 'px';
-    ghost._boxW = GHOST_SIZE;
+    ghost.style.width = ghostSize() + 'px';
+    ghost.style.height = ghostSize() + 'px';
+    ghost._boxW = ghostSize();
     ghost.style.transition = 'none';
     const fade = (o.fade !== false);
     Anim.play(ghost, {
-      base: GHOST_SIZE,
+      base: ghostSize(),
       from: { x: fromX, y: fromY, w: fromW, h: fromW, a: 1 },
-      to: { x: toX, y: toY, w: GHOST_SIZE * endScale, h: GHOST_SIZE * endScale, a: fade ? 0 : 1 },
+      to: { x: toX, y: toY, w: ghostSize() * endScale, h: ghostSize() * endScale, a: fade ? 0 : 1 },
       dur, ease: Anim.ease.out,
       onDone: (el) => { if (done) done(el); }
     });
@@ -472,11 +491,11 @@ Object.assign(UI, {
       // 吸附中（过渡动画播放中 / 已焊死）：位置与尺寸都交给动画，循环不再插手
       if (this._snap) { this._dragRaf = requestAnimationFrame(step); return; }
       this._dragShown = { x: sx, y: sy };
-      const bw = g._boxW || GHOST_SIZE;                       // 盒子宽度（焊死时会是卡槽宽度）
+      const bw = g._boxW || ghostSize();                       // 盒子宽度（焊死时会是卡槽宽度）
       g.style.left = sx + 'px';
       g.style.top = sy + 'px';
-      // 目标视觉尺寸 = GHOST_SIZE × sc；按盒子实际宽度换算 scale，避免焊死/还原时跳一级
-      g.style.transform = `translate(-50%,-50%) scale(${(sc * GHOST_SIZE / bw).toFixed(3)})`;
+      // 目标视觉尺寸 = ghostSize() × sc；按盒子实际宽度换算 scale，避免焊死/还原时跳一级
+      g.style.transform = `translate(-50%,-50%) scale(${(sc * ghostSize() / bw).toFixed(3)})`;
       this._dragRaf = requestAnimationFrame(step);
     };
     this._dragRaf = requestAnimationFrame(step);
@@ -499,20 +518,20 @@ Object.assign(UI, {
     g._boxLockedEl = el;
     g._boxW = r.width;
     this._snapPos = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    this._snapScale = r.width / GHOST_SIZE;
+    this._snapScale = r.width / ghostSize();
   },
   // 离开卡槽：还原为跟随指针的标准幽灵（50.54px + translate(-50%,-50%)）
   _unlockGhostBox(g) {
     if (!g || !g._boxLocked) return;
     g._boxLocked = false;
     g._boxLockedEl = null;
-    g._boxW = GHOST_SIZE;
+    g._boxW = ghostSize();
     // 先把 left/top 同步到"当前视觉中心"再改尺寸/变换，否则幽灵会瞬间跳到旧卡槽左上角
     const r = g.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     g.style.transition = 'none';
-    g.style.width = GHOST_SIZE + 'px';
-    g.style.height = GHOST_SIZE + 'px';
+    g.style.width = ghostSize() + 'px';
+    g.style.height = ghostSize() + 'px';
     g.style.left = cx + 'px';
     g.style.top = cy + 'px';
     g.style.transform = 'translate(-50%,-50%) scale(1)';
@@ -527,11 +546,11 @@ Object.assign(UI, {
     const r = s.r;
     const cur = g.getBoundingClientRect();
     if (!(cur.width > 0)) return;
-    this._snapScale = r.width / GHOST_SIZE;
+    this._snapScale = r.width / ghostSize();
     g._snapAnim = true;
     Anim.stop(g);
     Anim.play(g, {
-      base: g._boxW || GHOST_SIZE,
+      base: g._boxW || ghostSize(),
       from: { x: cur.left + cur.width / 2, y: cur.top + cur.height / 2, w: cur.width, h: cur.width },
       to: { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.width },
       dur: 0.18, ease: Anim.ease.out,
@@ -571,12 +590,14 @@ Object.assign(UI, {
     this._slotRectsVer = this._rowsVer;
     return list;
   },
-  // 吸附判定：用幽灵"当前实际显示尺寸"（GHOST_SIZE × 缩放）做命中，而不是拿起时的 1.3 倍。
+  // 吸附判定：用幽灵"当前实际显示尺寸"（ghostSize() × 缩放）做命中，而不是拿起时的 1.3 倍。
   // 之前用大盒子判定：主槽间距小会同时压住多个槽、目标反复横跳（表面已对齐、底层还按大盒子算），
   // 这正是"拖拽与自动对齐卡顿、主槽尤其明显"的来源。
   _snapTargetAt(x, y, sc) {
-    const gw = GHOST_SIZE * sc, gh = GHOST_SIZE * sc;
-    const need = gw * gh * 0.30;
+    const gw = ghostSize() * sc, gh = ghostSize() * sc;
+    // 覆盖 22% 就吸附（以前 30%）：幽灵和卡槽尺寸接近时，槽边缘松手会被判"没对上"，
+    // 玩家感觉就是"拖不进去"。阈值放宽一点，手感更宽容。
+    const need = gw * gh * 0.22;
     let best = null, bestArea = 0;
     for (const s of this._slotRects()) {
       const r = s.r;
@@ -592,7 +613,7 @@ Object.assign(UI, {
       index: best.index,
       cx: best.r.left + best.r.width / 2,
       cy: best.r.top + best.r.height / 2,
-      scale: best.r.width / GHOST_SIZE    // 与该槽完全对齐所需缩放
+      scale: best.r.width / ghostSize()    // 与该槽完全对齐所需缩放
     };
   },
   _stopDragLoop() {
