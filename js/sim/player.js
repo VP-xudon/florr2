@@ -1837,7 +1837,13 @@ class Player {
       //   ① 与【正常轨道目标】的距离超过 4× 吸引范围 -> 被弹回轨道；
       //   ② 生物已死 / 已离开玩家附近。
       // 落位实体（Wax）与阵型子体的位置被布局锁死，不参与吸引（拉了会散架）。
-      const canPull = !b.anchor && !this._isFormBody(b);
+      // 【用户口径：生物不得给花瓣任何阻力】——吸附会把花瓣的目标点从"轨道点"改成
+      // "生物轮廓上的点"，同时冻结公转（下面 const dang = mob ? 0 : ...），
+      // 于是花瓣被钉在生物身上、看起来就是"卡在生物一端"。
+      // 现在整段关闭：花瓣按自己的轨道正常穿过生物，只在接触时结算伤害。
+      // 想恢复"自动锁敌"把 PETAL_PULL_ON 改回 true 即可（代码全部保留）。
+      const PETAL_PULL_ON = false;
+      const canPull = PETAL_PULL_ON && !b.anchor && !this._isFormBody(b);
       const pullRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
       let gx = tx, gy = ty, K = PETAL_SPRING_K;
       let mob = canPull ? b.pullMob : null;
