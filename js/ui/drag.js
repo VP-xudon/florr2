@@ -137,6 +137,19 @@ Object.assign(UI, {
         this.restoreAutoClosed();
         return;
       }
+      // 【卡槽内原位松手也算点击】：以前只有 gallery 有这条回滚，主/副槽的卡只要按住超过
+      // 0.1s（正常人点一下的时长）就会被当成"拖到鼠标下的位置"，而那时背包窗口已经关闭、
+      // 指针还停在槽上/附近 —— 判定落点很容易落到"背包区域"，表现就是
+      // "点一下卡槽里的卡，它直接退回仓库了"。这里统一按点击处理：与副槽同列互换。
+      if ((from.type === 'slot' || from.type === 'subslot') && movedMax <= 6) {
+        const ghost = this._drag;
+        const gr = ghost ? ghost.getBoundingClientRect() : null;
+        this._removeGhost();
+        if (srcEl && srcEl.isConnected) srcEl.style.visibility = '';   // 还原被隐藏的源卡
+        this._clickFly(card, from, gr || srcEl, (t) => { if (onClick) onClick(card, t); });
+        this.restoreAutoClosed();
+        return;
+      }
       const target = this._snap
         ? { type: this._snap.type, index: this._snap.index, el: this._snap.el }
         : this._dropTargetAt(q.x, q.y);

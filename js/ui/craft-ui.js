@@ -431,11 +431,13 @@ _craftSyncTop() {
   const pct = showT ? (Math.round((CRAFT_CHANCE[showT] || 0) * 100000) / 1000) : '?';
   this.refs.craftChance.textContent = I18N.tf('UI/Craft/Chance', { 0: pct });
   // 主说明 = 官方那句；失败损失 / Shift 批量是本站自加的，压成小字附在下面，
-  // 免得三行同样抢眼（官方窗口里只有第一行）
+  // 免得三行同样抢眼（官方窗口里只有第一行）。
+  // 【失败那行必须常驻】：以前只在 loaded 时插入，于是"点一下花瓣装进槽"会让说明多出一行，
+  // 下半个库存列表整体往下跳一行 —— 玩家看到的就是"点上去之后下面的 UI 位置不对"。
+  // 现在这行永远占位，未装载时只是变暗。
   let note = I18N.t('UI/Craft/Consume');
-  if (st.state === 'loaded') {
-    note += '<span class="craft-note-sub">' + I18N.t('UI/Craft/FailNote') + '</span>';
-  }
+  note += '<span class="craft-note-sub' + (st.state === 'loaded' ? '' : ' dim') + '">'
+    + I18N.t('UI/Craft/FailNote') + '</span>';
   // 出错提示（装载/合成本身被服务端拒绝）只挂在下面，别顶掉主说明
   if (st.err) note += '<span class="craft-note-sub craft-note-err">' + st.err + '</span>';
   note += '<span class="craft-note-sub">' + I18N.t('UI/Craft/ShiftNote') + '</span>';

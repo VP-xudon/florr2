@@ -56,7 +56,7 @@ body {
   user-select: none;
   /* 左上角玩家框不在 #ui 里（它是 body 直属的 HUD 层），所以必须自己吃一次 --ui-k，
      否则窗口/卡槽在缩，它却一直是设计尺寸 —— 看起来就是"比例不对、头像和名字条挤在一起"。 */
-  zoom: var(--ui-k, 1);
+  zoom: calc(var(--ui-k, 1) * 1.3);
 }
 #playerHud canvas { position: absolute; display: block; }
 #phFx   { left: 0; top: -30px; width: 184px; height: 120px; z-index: 1; pointer-events: none; }
@@ -487,6 +487,8 @@ body {
 }
 /* 出错（服务端拒绝装载/合成）：同一个小字号，但红色 + 不透明，一眼能看到 */
 .craft-note .craft-note-err { color: #ffd3d3; opacity: 1; }
+/* 未装载时的「失败会损失」提示：只变暗、仍然占位（否则装卡的瞬间，下面的库存列表会往下跳一行） */
+.craft-note .craft-note-sub.dim { opacity: .3; }
 /* 下半：一种花瓣一行，行内 8 格 = 8 个可合成稀有度（common..super，eternal 不计入）；
    有货的格上色可点（装 5 张 / 补齐 / 叠加触发自动合成），空槽 = 同款棕底凹槽；
    Shift+点击 = 全部库存自动多次合成。悬浮只出 tooltip。 */
