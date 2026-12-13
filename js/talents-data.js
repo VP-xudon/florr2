@@ -22,10 +22,8 @@ const TALENTS = [
  {
   "key": "petalHealth",
   "name": "Petal Health",
-  "x": 249,
-  "y": -19,
-  "angle": -0.07479982508547112,
-  "r0": 250,
+  "x": -660,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -120,10 +118,8 @@ const TALENTS = [
  {
   "key": "loadout",
   "name": "Loadout",
-  "x": 141,
-  "y": -207,
-  "angle": -0.9723977261111264,
-  "r0": 250,
+  "x": -1056,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -178,10 +174,8 @@ const TALENTS = [
  {
   "key": "antennae",
   "name": "Antennae",
-  "x": 0,
-  "y": -250,
-  "angle": -1.5707963267948966,
-  "r0": 250,
+  "x": -1320,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -219,10 +213,8 @@ const TALENTS = [
  {
   "key": "reach",
   "name": "Reach",
-  "x": 74,
-  "y": -239,
-  "angle": -1.2715970264530114,
-  "r0": 250,
+  "x": -1188,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -260,10 +252,8 @@ const TALENTS = [
  {
   "key": "duplicator",
   "name": "Duplicator",
-  "x": 195,
-  "y": -156,
-  "angle": -0.6731984257692414,
-  "r0": 250,
+  "x": -924,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -307,10 +297,8 @@ const TALENTS = [
  {
   "key": "magnetism",
   "name": "Magnetism",
-  "x": 233,
-  "y": -91,
-  "angle": -0.37399912542735625,
-  "r0": 250,
+  "x": -792,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -328,10 +316,8 @@ const TALENTS = [
  {
   "key": "reload",
   "name": "Reload",
-  "x": -195,
-  "y": -156,
-  "angle": 3.8147910793590345,
-  "r0": 250,
+  "x": 1056,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -426,10 +412,8 @@ const TALENTS = [
  {
   "key": "petalRotation",
   "name": "Petal Rotation",
-  "x": -233,
-  "y": -91,
-  "angle": 3.51559177901715,
-  "r0": 250,
+  "x": 924,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -484,10 +468,8 @@ const TALENTS = [
  {
   "key": "health",
   "name": "Health",
-  "x": 244,
-  "y": 56,
-  "angle": 0.2243994752564138,
-  "r0": 250,
+  "x": -528,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -582,10 +564,8 @@ const TALENTS = [
  {
   "key": "secondChance",
   "name": "Second Chance",
-  "x": 217,
-  "y": 125,
-  "angle": 0.5235987755982991,
-  "r0": 250,
+  "x": -396,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -611,10 +591,8 @@ const TALENTS = [
  {
   "key": "medic",
   "name": "Medic",
-  "x": 170,
-  "y": 183,
-  "angle": 0.8227980759401841,
-  "r0": 250,
+  "x": -264,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -700,10 +678,8 @@ const TALENTS = [
  {
   "key": "summoner",
   "name": "Summoner",
-  "x": -74,
-  "y": -239,
-  "angle": 4.413189680042805,
-  "r0": 250,
+  "x": 1320,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -789,10 +765,8 @@ const TALENTS = [
  {
   "key": "sharpEdges",
   "name": "Sharp Edges",
-  "x": 37,
-  "y": 247,
-  "angle": 1.4211966766239543,
-  "r0": 250,
+  "x": 0,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -877,10 +851,8 @@ const TALENTS = [
  {
   "key": "bodyToxicity",
   "name": "Body Toxicity",
-  "x": -37,
-  "y": 247,
-  "angle": 1.7203959769658392,
-  "r0": 250,
+  "x": 132,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -897,10 +869,8 @@ const TALENTS = [
  {
   "key": "luck",
   "name": "Luck",
-  "x": -141,
-  "y": -207,
-  "angle": 4.11399037970092,
-  "r0": 250,
+  "x": 1188,
+  "y": 0,
   "wired": true,
   "tiers": [
    {
@@ -995,10 +965,8 @@ const TALENTS = [
  {
   "key": "poison",
   "name": "Poison",
-  "x": -108,
-  "y": 225,
-  "angle": 2.019595277307724,
-  "r0": 250,
+  "x": 264,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1030,10 +998,8 @@ const TALENTS = [
  {
   "key": "concentratedPoison",
   "name": "Concentrated Poison",
-  "x": -170,
-  "y": 183,
-  "angle": 2.3187945776496095,
-  "r0": 250,
+  "x": 396,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1050,10 +1016,8 @@ const TALENTS = [
  {
   "key": "salvaging",
   "name": "Salvaging",
-  "x": -217,
-  "y": 125,
-  "angle": 2.617993877991495,
-  "r0": 250,
+  "x": 528,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1106,10 +1070,8 @@ const TALENTS = [
  {
   "key": "crafting",
   "name": "Crafting",
-  "x": -244,
-  "y": 56,
-  "angle": 2.9171931783333793,
-  "r0": 250,
+  "x": 660,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1177,10 +1139,8 @@ const TALENTS = [
  {
   "key": "talentedCrafting",
   "name": "Talented Crafting",
-  "x": -249,
-  "y": -19,
-  "angle": 3.2163924786752647,
-  "r0": 250,
+  "x": 792,
+  "y": 0,
   "wired": false,
   "tiers": [
    {
@@ -1206,10 +1166,8 @@ const TALENTS = [
  {
   "key": "rigidBody",
   "name": "Rigid Body",
-  "x": 108,
-  "y": 225,
-  "angle": 1.121997376282069,
-  "r0": 250,
+  "x": -132,
+  "y": 0,
   "wired": false,
   "tiers": [
    {

@@ -636,7 +636,7 @@ class Game {
   _resizeSlots() {
     const p = this.player;
     if (!p) return;
-    const n = (typeof slotCount === 'function') ? slotCount() : 0;
+    const n = (typeof slotCount === 'function') ? slotCount(p) : 0;
     if (!n) return;
     const grow = (arr) => {
       const out = Array.isArray(arr) ? arr.slice() : [];
@@ -878,7 +878,12 @@ class Game {
     // 【屏幕补偿系数】：以 1920×1200 为基准，屏幕越大系数越大（相机放大），
     // 于是"可见世界范围"不随屏幕尺寸变化 —— 见 camZoomTarget 处的注释。
     // 取 min(宽比, 高比)：超宽屏 / 带鱼屏不会因为宽度多出一截就多看一块。
-    this.screenK = Math.max(0.6, Math.min(2.2, Math.min(this.W / 1920, this.H / 1200)));
+    // 【只放大、不缩小】：基准 1920x1080。
+    //   · 1920x1080 及更小的屏 -> 1.0（世界和以前一模一样，不会"变宽阔"）
+    //   · 2560x1440 -> 1.33，3840x2160 -> 1.60（夹住）
+    // 下限必须是 1：上一版下限写成 0.6，1080p 屏算出 0.9，相机缩了 10%，
+    // 于是瓦片/花瓣全变小、视野比准备页宽 —— 用户报的"变宽阔"就是它。
+    this.screenK = Math.max(1, Math.min(2.2, Math.min(this.W / 1920, this.H / 1080)));
     // 贴图烘焙倍率里也要算上相机放大（大屏幕上 camZoom ≈ screenK > 1，位图会被放大画），
     // 否则躲过 dpr 的糊又会在放大后的相机里冒出来。见 SpriteStore._pix。
     if (typeof SpriteStore !== 'undefined') {
@@ -892,26 +897,13 @@ class Game {
     // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布 / 准备页 / 左上角玩家框）
     // 乘同一个系数，保证"在任何屏幕上占的比例一样"。基准 = 1440x810（16:9，≈主流笔记本窗口）：
     //   1440x810/900 -> 1.00    1392x780 -> 0.96    1280x720 -> 0.89
-    //   1920x1080 -> 1.33       2560x1440 -> 1.60（夹住）
-    // 【不要再收窄范围】：以前夹在 0.8~1.6 + 基线 1920，导致 1536~1920 这段拉窗口看不出变化
-    // （玩家感知成"大小完全不变"），同尺寸下又整体偏小一圈。范围 0.55~1.6、基线 1440 后，
-    // 缩放连续可见，且同一块窗口里元素更大。
+    //   2560x1440 -> 1.33，3840x2160 -> 1.60（夹住）
+    // 【只放大、不缩小】：下限 1。以前下限 0.8 会让 1366x768 / 1600x900 这类屏幕
+    // 把按钮、卡槽、窗口整体缩一圈 —— 用户原话"UI 还是太小了"。
+    // 上限 1.6：再大就只是浪费屏幕，4K 屏看到的 UI 和 2.5K 一样多。
     // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
-    const uiK = Math.max(0.55, Math.min(1.6, Math.min(this.W / 1440, this.H / 810)));
-    // 世界相机（camZoomTarget）也乘这个系数：窗口决定“世界画多大”，可见范围恒定。
-    this.uiK = uiK;
-    try {
-      document.documentElement.style.setProperty('--ui-k', String(uiK));
-      // 准备页复用同一个系数（老代码里叫 --ui-kb，保留避免样式读不到）。
-      document.documentElement.style.setProperty('--ui-kb', String(uiK));
-    } catch (e) { /* 无 document */ }
-    // 缩放变了：所有"clientWidth × dpr"建缓冲的画布都要按新倍率重画一遍
-    // （canvas 的后备缓冲不会跟着 CSS zoom 变大，见 util.js 的 canvasPix）。
-    if (this._uiKPrev !== undefined && this._uiKPrev !== uiK) {
-      if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
-      if (typeof UI !== 'undefined' && UI.sizePlayerHudForDpr) UI.sizePlayerHudForDpr();
-    }
-    this._uiKPrev = uiK;
+    const uiK = Math.max(1, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
+    try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
   }
 
   toggleBag() {
@@ -1400,11 +1392,10 @@ class Game {
     // 装备/卸下触角时镜头是平滑拉远/拉近，瞬变会让人眩晕（也会让世界坐标换算突然错位）。
     // 视野加成【不设上限】：官方 Eternal 触角 = 900% 视野 = 相机缩放 0.1（能看到全图）。
     const sight = Math.max(0, (this.player && this.player.sightBonus) || 0);
-    // 【世界也等比缩放】：camZoom 乘上 UI 系数（--ui-k），于是"可见世界范围"在任何
-    // 窗口尺寸下都一样 —— 窗口小，世界整体变小；窗口大，世界整体变大。
-    // 不乘的话就是"窗口越小视野越小（看得更少）"，玩家会觉得被关在小黑屋里。
-    // 视野加成仍然照旧：Antennae 的 (1/(1+sight)) 叠在这个系数上。
-    this.camZoomTarget = (1 / (1 + sight)) * (this.uiK || 1);
+    // 【乘 screenK，但它 >= 1】：大屏把相机等比放大，保证"看到的范围"和 1080p 一致
+    // （否则 4K 屏能看见别人看不见的生物）。1080p 及以下 screenK = 1，
+    // 相机就是纯 1/(1+sight)，与准备页一致 —— 不会再有"变宽阔、元素变小"。
+    this.camZoomTarget = (1 / (1 + sight)) * (this.screenK || 1);
     this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);

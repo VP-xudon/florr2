@@ -141,6 +141,19 @@ const TalentSystem = {
       // 天赋影响 recompute 的字段（血量/伤害/距离/视野/转速…），必须立刻重算，
       // 否则要等下一次换装才生效。
       if (typeof p.recompute === 'function') p.recompute();
+      // 【Loadout 即时加槽】：天赋等级一变，主槽/副槽数组立刻按新数量补齐。
+      // 只增不减（缩小会把已装备的卡丢掉，那是有损操作）。
+      // 客户端在 Game._resizeSlots 里有同一份逻辑，两边口径一致。
+      const n = (typeof slotCount === 'function') ? slotCount(p) : 0;
+      if (n > 0) {
+        const grow = (arr) => {
+          const out = Array.isArray(arr) ? arr.slice() : [];
+          while (out.length < n) out.push(null);
+          return out;
+        };
+        if (!Array.isArray(p.slots) || p.slots.length < n) p.slots = grow(p.slots);
+        if (!Array.isArray(p.subSlots) || p.subSlots.length < n) p.subSlots = grow(p.subSlots);
+      }
     }
     if (typeof this.markDirty === 'function') this.markDirty(sessId);
     if (typeof this.talentsPush === 'function') this.talentsPush(sessId);

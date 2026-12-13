@@ -1994,8 +1994,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  width: min(760px, calc(100vw - 120px));
-  height: min(560px, calc(100vh - 90px));
+  width: min(620px, calc(100vw - 120px));
+  height: min(470px, calc(100vh - 90px));
   max-height: none;
   background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
   transform-origin: left bottom;
@@ -2023,7 +2023,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 连线：默认灰，两端都买过 = 白（一眼看出点了哪条线） */
 .tal-link { stroke: rgba(0, 0, 0, .30); stroke-width: 4; fill: none; stroke-linecap: round; }
 .tal-link.on { stroke: #fdfefd; stroke-width: 5; }
-.tal-link-root { stroke: rgba(0, 0, 0, .42); stroke-width: 6; }
+.tal-link-root { stroke: rgba(0, 0, 0, .34); stroke-width: 5; }
+/* 横向总线：比竖线更淡，避免横穿整张图时显得像一堵墙 */
+.tal-link-bus { stroke: rgba(0, 0, 0, .20); stroke-width: 4; }
 
 /* 根节点 = 天赋窗口的图标（花心）：树从这里往下长 */
 .tal-root {
@@ -2032,6 +2034,14 @@ body.touch-ui .chat-float { max-width: 46vw; }
   display: flex; align-items: center; justify-content: center;
   font-size: 34px; color: #B24949; user-select: none; z-index: 2;
 }
+
+/* 图标：内联 SVG，纯白填充 + 粗笔画（不依赖字体，任何机器都一样） */
+.tal-glyph {
+  width: 26px; height: 26px; display: block; pointer-events: none;
+  fill: #fdfefd; stroke: none;
+}
+/* 深色稀有度（super 近黑）上用白图标会糊：给它加一层深色描边 */
+.tal-node[data-rarity="super"] .tal-glyph { filter: drop-shadow(0 0 1.5px #000); }
 
 /* 每个等级一个圆：三态靠 --tal-color + filter 区分 */
 .tal-node {
@@ -2048,22 +2058,50 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-node:hover { transform: scale(1.14); z-index: 6; }
 /* 已买：满色 + 白圈，和"未买"一眼分开 */
 .tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .9); }
-/* 长按中：白描边 + 轻微放大，给"正在解锁"的反馈 */
+/* 长按中：【快速呼吸】—— 用户口径"点好了才停下变为原来大小"。
+   动画只在 .holding 存在时跑，松手/买完 class 被移除，自然回到 scale(1)。 */
 .tal-node.holding {
   box-shadow: 0 0 0 4px #fdfefd, 0 0 14px rgba(253, 254, 253, .75);
-  transform: scale(1.1);
   z-index: 7;
+  animation: talBreath .26s ease-in-out infinite alternate;
+}
+@keyframes talBreath {
+  from { transform: scale(1); }
+  to { transform: scale(1.18); }
 }
 
 /* 下一级且买得起：同色偏暗 */
 .tal-node.next { filter: brightness(.62) saturate(.72); }
-/* 买不起 / 还没轮到：纯灰 */
-.tal-node.locked { filter: grayscale(1) brightness(.5); }
+/* 买不起 / 还没轮到：统一的中性灰。
+   以前用 filter: grayscale(1) brightness(.5) —— 那是对【原色】做去色压暗，
+   于是 common（绿）和 super（近黑）灰出来的深浅完全不同（用户："怎么深浅还不一"）。
+   现在直接覆盖成同一个背景色 + 同一个描边色，所有不可点的圆长得一模一样。 */
+.tal-node.locked {
+  background: #6f6f78 !important;
+  border-color: #4a4a52 !important;
+  filter: none;
+}
+.tal-node.locked .tal-glyph { fill: #9a9aa4; stroke: #9a9aa4; }
+/* 内联 SVG 里有些图标是 stroke 画的（duplicator / magnetism / reload…），
+   只改 fill 它们还是白的，灰化后深浅不一 —— 统一把 stroke 也压成同一个灰。 */
+.tal-node.locked .tal-glyph [stroke="#fff"],
+.tal-node.locked .tal-glyph [stroke="#ffffff"] { stroke: #9a9aa4; }
 .tal-glyph {
   font-size: 22px; line-height: 1; color: #111;
   text-shadow: 0 1px 0 rgba(255, 255, 255, .4);
   user-select: none; pointer-events: none;
 }
+/* 右上角花费小圆：圆角边框 + 数字，实时由 JS 写入 */
+.tal-cost {
+  position: absolute; right: -9px; top: -9px;
+  min-width: 19px; height: 19px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 10px; background: #2b2b33; border: 2px solid #fdfefd;
+  color: #fdfefd; font: 800 10px/15px 'Ubuntu', sans-serif; text-align: center;
+  pointer-events: none;
+}
+/* 已买的圆不显示花费（它已经付过了）；不可买的仍然显示，方便规划 */
+.tal-node.owned .tal-cost { display: none; }
+
 /* 列名：贴在每个天赋第 1 级上方，一列一个 */
 .tal-col-name {
   position: absolute; transform: translateX(-50%);
@@ -2078,10 +2116,16 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-tp {
   position: absolute; right: 12px; top: 46px; z-index: 4;
   display: flex; align-items: baseline; gap: 4px;
-  padding: 4px 12px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 9px;
-  pointer-events: none;
+  padding: 3px 14px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 16px;
+  pointer-events: none; overflow: visible;
 }
-.tal-tp b { font: 800 20px/1 'Ubuntu', sans-serif; color: #fdfefd; }
+/* 数字要大、要"顶出去"：字号 30 + 行高 0.82，视觉上比外框高 */
+.tal-tp b {
+  font: 800 30px/0.82 'Ubuntu', sans-serif; color: #fdfefd;
+  letter-spacing: -0.5px;
+  -webkit-text-stroke: 3px rgba(0, 0, 0, .45);
+  paint-order: stroke fill;
+}
 .tal-tp span { font: 700 12px/1 'Ubuntu', sans-serif; color: #f3d9d9; }
 
 /* 右下角 RESET */
