@@ -166,13 +166,16 @@ const EVT_HANDLERS = {
     // 有一张卡本地认不出来（数据表对不上）就整份不采信，改走回拉，别把槽位清成空
     const main = ev.slots.map(card);
     if (ev.slots.some((c) => c && !card(c))) { this._pullProfile().catch(() => null); return; }
-    while (main.length < p.slots.length) main.push(null);
-    p.slots = main.slice(0, p.slots.length);
-    if (Array.isArray(ev.subSlots)) {
-      const sub = ev.subSlots.map(card);
-      while (sub.length < p.subSlots.length) sub.push(null);
-      p.subSlots = sub.slice(0, p.subSlots.length);
-    }
+    p.slots = main;
+    if (Array.isArray(ev.subSlots)) p.subSlots = ev.subSlots.map(card);
+    const resize = (arr, n, fill) => {
+      const out = Array.isArray(arr) ? arr.slice(0, n) : [];
+      while (out.length < n) out.push(fill);
+      return out;
+    };
+    p.reload = resize(p.reload, main.length, null);
+    p.reloadHold = resize(p.reloadHold, main.length, false);
+    p._petalGen = resize(p._petalGen, main.length, 0);
     p.recompute();
     // 用这份刷新上行签名：槽位已经是服务端那份了，下一帧不要再把同一份发一遍。
     this._upSig = this._loadoutSig(p);
@@ -668,6 +671,16 @@ class Game {
     }
     if (Number.isFinite(p.xp)) pl.xp = p.xp;
     const st = p.state || {};
+    // 天赋状态与装备同属账户权威 profile；先同步客户端预测副本，确保后续扩槽/属性重算同服端。
+    const talentLevels = {};
+    if (st.talents && typeof st.talents === 'object' && typeof Talents !== 'undefined') {
+      for (const key of Object.keys(st.talents)) {
+        const t = Talents.byKey(key);
+        const level = t ? Math.max(0, Math.min(t.tiers.length, Math.floor(Number(st.talents[key]) || 0))) : 0;
+        if (level > 0) talentLevels[key] = level;
+      }
+    }
+    pl.talents = talentLevels;
     const card = (c) => ((c && c.key) ? makePetal(c.key, c.rarity) : null);
     // 服务端存档是权威的，包括"空"：玩家把花瓣全卸了也要照空着还原。
     // 不能因为"全是 null 就跳过"，否则每次重新入服都会白送一套初始花瓣。
@@ -712,6 +725,8 @@ class Game {
       pl.pendingResult = { key: String(st.pendingResult.key), count: Math.max(1, Math.floor(Number(st.pendingResult.count) || 1)) };
     } else pl.pendingResult = null;
     pl.recompute();
+    // 载入天赋后按当前权益补齐槽位；服务端 profile 若已给出更长的权威数组则原样保留。
+    this._resizeSlots();
     // 装备/物品栏被服务端改写后（管理员改档、作弊上行被拒），界面要跟着回到权威状态。
     // 物品栏与合成窗口都要刷：合成列表读的是背包镜像，不刷就会留着已不存在的卡。
     if (typeof UI !== 'undefined') {
@@ -1241,7 +1256,7 @@ class Game {
         // slotEpoch = 服务端给的槽位权威版本号：低于服务端那份的上行会被丢弃。
         this.net.send({
           t: 'loadout', slots: p.slots.slice(0, _sn),
-          subSlots: p.subSlots.slice(0, _sn), hold: p.reloadHold,
+          subSlots: p.subSlots.slice(0, _sn), hold: p.reloadHold.slice(0, _sn),
           slotEpoch: this._slotEpoch,
         });
       }

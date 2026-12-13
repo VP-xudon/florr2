@@ -244,39 +244,52 @@ const TalentsUI = {
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
-    const cx = W / 2, cy = H / 2;
+    // 【根节点钉在下底边中心】（用户反复强调，别再动）
+    const cx = W / 2;
+    const cy = H - 34;
+    const rootPos = { x: cx, y: cy };
+    this._rootPos = rootPos;
+
     const order = this._order();
     const depths = this._depths();
     const N = TALENTS.length;
     const idxOf = {};
     order.forEach((k, i) => { idxOf[k] = i; });
 
-    // 【自适应半径】：让"最长分支 + 最深层级"刚好落在窗口内（留 34px 边距）
-    const avail = Math.min(W, H) / 2 - 34;
-    let maxLv = 1;
-    for (const t of TALENTS) maxLv = Math.max(maxLv, t.tiers.length);
-    let maxDepth = 0;
-    for (const k of Object.keys(depths)) maxDepth = Math.max(maxDepth, depths[k]);
-    const DEPTH_STEP = Math.min(30, avail * 0.12);
-    // R0 + maxDepth*STEP + (maxLv-1)*GAP = avail  -> 解出 GAP（下限 38，别小到圆叠在一起）
-    const R0 = Math.max(72, avail * 0.34);
-    const GAP = Math.max(38, (avail - R0 - maxDepth * DEPTH_STEP) / Math.max(1, maxLv - 1));
-    this._R0 = R0; this._GAP = GAP;
-    // 圆半径跟着间距走：直径 = GAP*0.86，保证同列上下不叠、又不至于小到看不见
-    const nodeR = Math.max(11, Math.min(30, GAP * 0.43));
+    // 【视野内展开 / 视野外压缩】—— 正版 florr 的做法：
+    // 每条分支的径向间距按"它离视野正上方有多偏"自适应。
+    //   正上方（面向玩家）= 完全展开；两侧 = 压到最短（重叠也无所谓，反正看不全）。
+    // 旋转时角度连续变化 -> k 连续变化 -> 位置平滑过渡，不会跳。
+    // 【R0 必须够大】：18 条分支铺在 180° 里，相邻只隔 10°。
+    // 要在 R0 处不重叠，弧长 10°*π/180*R0 必须 >= 圆直径 -> R0 >= 150。
+    // 取 130 起步（留一点余量给两侧压缩后仍能辨认），正对视野的再放到 210。
+    const R0_MIN = Math.max(110, Math.min(W, H) * 0.28);
+    const R0_MAX = R0_MIN * 1.55;
+    const GAP_MIN = Math.max(20, Math.min(W, H) * 0.042);
+    const GAP_MAX = GAP_MIN * 2.6;
+    const DEPTH_STEP = Math.min(22, GAP_MIN * 0.8);
+    const nodeR = Math.max(11, Math.min(26, GAP_MAX * 0.42));
     this._nodeR = nodeR;
-    this._geo = { cx, cy, R0, GAP, W, H, DEPTH_STEP, nodeR };
+    this._R0 = R0_MAX; this._GAP = GAP_MAX;
+    this._geo = { cx, cy, W, H, R0_MIN, R0_MAX, GAP_MIN, GAP_MAX, DEPTH_STEP, nodeR };
 
-    const pos = (key, lv) => {
-      const t = Talents.byKey(key);
-      const i = idxOf[key] | 0;
-      const a = -Math.PI / 2 + (i / N) * TAU + this._rot;
-      const r = R0 + (depths[key] || 0) * DEPTH_STEP + (lv - 1) * GAP;
-      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a };
+    // 分支 i 的"朝向系数"：1 = 正对视野（正上方），0 = 背对
+    const facing = (a) => {
+      let d = a - (-Math.PI / 2);           // 与正上方的夹角
+      while (d > Math.PI) d -= TAU;
+      while (d < -Math.PI) d += TAU;
+      return Math.max(0, Math.cos(d));       // 0..1
     };
 
-    const rootPos = { x: cx, y: cy };
-    this._rootPos = rootPos;
+    const pos = (key, lv) => {
+      const i = idxOf[key] | 0;
+      const a = -Math.PI + ((i + 0.5) / N) * Math.PI + this._rot;   // 上半圆铺开
+      const k = facing(a);
+      const r0 = R0_MIN + (R0_MAX - R0_MIN) * k;
+      const gap = GAP_MIN + (GAP_MAX - GAP_MIN) * k;
+      const r = r0 + (depths[key] || 0) * DEPTH_STEP * k + (lv - 1) * gap;
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a, k };
+    };
 
     for (const t of TALENTS) {
       for (let lv = 1; lv <= t.tiers.length; lv++) {
@@ -285,7 +298,6 @@ const TalentsUI = {
         const p = pos(t.key, lv);
         el.style.left = p.x + 'px';
         el.style.top = p.y + 'px';
-        // 尺寸也跟着间距走（否则圆大小固定、间距变小时会叠）
         el.style.width = el.style.height = (nodeR * 2) + 'px';
         el.style.margin = (-nodeR) + 'px 0 0 ' + (-nodeR) + 'px';
         el.style.setProperty('--glyph-size', Math.round(nodeR * 1.7) + 'px');
@@ -294,18 +306,17 @@ const TalentsUI = {
     this.refs.rootNode.style.left = rootPos.x + 'px';
     this.refs.rootNode.style.top = rootPos.y + 'px';
 
-    // ---- 连线 ----
-    const R = this._nodeR;
+    // ---- 连线：天赋内直线（同一条射线）+ 跨天赋柔性曲线 ----
+    const R = nodeR;
     const segs = [];
     const seg = (x1, y1, x2, y2, cls, d) => {
       segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
     };
-    // 跨天赋：二次贝塞尔，控制点沿"从圆心向外"偏一点（柔性曲线）
     const curve = (a, b, cls, d) => {
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       const dx0 = mx - rootPos.x, dy0 = my - rootPos.y;
       const l0 = Math.hypot(dx0, dy0) || 1;
-      const bow = Math.min(34, Math.hypot(b.x - a.x, b.y - a.y) * 0.2);
+      const bow = Math.min(30, Math.hypot(b.x - a.x, b.y - a.y) * 0.2);
       const cx0 = mx + dx0 / l0 * bow, cy0 = my + dy0 / l0 * bow;
       segs.push(`<path class="${cls}" data-d="${d}" d="M ${a.x} ${a.y} Q ${cx0} ${cy0} ${b.x} ${b.y}"/>`);
     };
@@ -326,7 +337,7 @@ const TalentsUI = {
           { x: p1.x - dx / len * R, y: p1.y - dy / len * R }, 'tal-link tal-link-curve', t.key + ':1');
       } else {
         const dx = p1.x - rootPos.x, dy = p1.y - rootPos.y, len = Math.hypot(dx, dy) || 1;
-        seg(rootPos.x + dx / len * 30, rootPos.y + dy / len * 30,
+        seg(rootPos.x + dx / len * 28, rootPos.y + dy / len * 28,
           p1.x - dx / len * R, p1.y - dy / len * R, 'tal-link tal-link-root', t.key + ':1');
       }
     }
@@ -400,14 +411,28 @@ const TalentsUI = {
   },
 
   _apply(info) {
+    // 天赋摘要同时驱动客户端预测副本；窗口只更新 UI 而不更新 Player 会造成显示已购买、玩法仍是旧值。
+    const levels = (info && info.levels && typeof info.levels === 'object') ? info.levels : {};
+    const p = this.game && this.game.player;
+    if (p && typeof Talents !== 'undefined') {
+      const owned = {};
+      for (const t of Talents.list) {
+        const level = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(levels[t.key]) || 0)));
+        if (level > 0) owned[t.key] = level;
+      }
+      if (JSON.stringify(p.talents || {}) !== JSON.stringify(owned)) {
+        p.talents = owned;
+        if (typeof p.recompute === 'function') p.recompute();
+        if (typeof this.game._resizeSlots === 'function') this.game._resizeSlots();
+      }
+    }
     // 数据没变就不动 DOM（tooltip 引擎"锚点位移 > 0.5px 就隐藏"，每次重排都会把悬浮框弄没）
-    const sig = JSON.stringify([info && info.levels, info && info.available]);
+    const sig = JSON.stringify([levels, info && info.available]);
     if (sig === this._lastSig) return;
     this._lastSig = sig;
     const keep = (this._tipOpen && this._tipKey) ? this._tipKey : null;
     this.info = info;
     if (this.refs.tp) this.refs.tp.textContent = String(info.available | 0);
-    const levels = info.levels || {};
     const avail = info.available | 0;
     for (const t of TALENTS) {
       const cur = levels[t.key] | 0;
