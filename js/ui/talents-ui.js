@@ -85,20 +85,24 @@ const TalentsUI = {
     const GAP = Talents.LEVEL_GAP;
     const NODE_R = 26;
 
-    // 平面尺寸：按所有"第 N 级"的实际坐标算外接框
-    let minX = 0, maxX = 0, minY = 0, maxY = 0;
-    const posOf = (t, lv) => ({ x: t.x, y: t.y + (lv - 1) * GAP });
+    // 【极坐标】：每个天赋占一条射线，第 n 级在半径 r0 + (n-1)*GAP 处。
+    // 用极坐标而不是 x/y + 垂直偏移：这样等级是沿射线【向外】长的，
+    // 一圈天赋像太阳光芒一样散开，相邻射线之间不会互相压到。
+    const posOf = (t, lv) => {
+      const r = (t.r0 != null ? t.r0 : 250) + (lv - 1) * GAP;
+      const a = (t.angle != null ? t.angle : 0);
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+    };
+    // 平面尺寸：最远一级的半径 + 圆与名字的余量
+    let maxR = 0;
     for (const t of TALENTS) {
-      for (let lv = 1; lv <= t.tiers.length; lv++) {
-        const p = posOf(t, lv);
-        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-      }
+      const p = posOf(t, t.tiers.length);
+      maxR = Math.max(maxR, Math.hypot(p.x, p.y));
     }
-    const PADX = 130, PADY = 130, ROOT_H = 150;
-    const W = (maxX - minX) + PADX * 2;
-    const H = (maxY - minY) + PADY * 2 + ROOT_H;
-    this._origin = { x: -minX + PADX, y: -minY + PADY + ROOT_H };
+    const PAD = 110;
+    const R = maxR + PAD;
+    const W = R * 2, H = R * 2;
+    this._origin = { x: R, y: R };
     plane.style.width = W + 'px';
     plane.style.height = H + 'px';
     links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
@@ -114,35 +118,35 @@ const TalentsUI = {
     // ① 天赋内：L(n) -> L(n+1)，纯垂直线
     // ② 跨天赋：前置的 L(req.level) -> 本天赋 L1，"水平 → 45° → 垂直"
     // ③ 根节点 -> 没有跨天赋前置的 L1，"垂直 → 水平 → 垂直"
-    const rootPos = { x: this._origin.x, y: this._origin.y - ROOT_H + 40 };
+    const rootPos = { x: this._origin.x, y: this._origin.y };   // 根 = 圆心
     this._rootPos = rootPos;
     const segs = [];
     const line = (x1, y1, x2, y2, cls, d) => {
       segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
     };
 
+    // 连线的两种画法（圆形布局下都不需要折线，直线本身就不会交叉）：
+    //   ① 天赋内 / 根 -> L1：径向直线（同一条射线，或从圆心出发）；
+    //   ② 跨天赋：从前置的 L(req) 直接连到后继的 L1 —— 因为数据里"有依赖的天赋角度相邻"，
+    //      这条弦只跨 17° 左右，不会穿过别的射线。
+    const link = (a, b, cls, d) => {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      // 两端各让出圆的半径，线头不扎进圆里
+      segs.push(`<line class="${cls}" x1="${a.x + ux * NODE_R}" y1="${a.y + uy * NODE_R}" `
+        + `x2="${b.x - ux * NODE_R}" y2="${b.y - uy * NODE_R}" data-d="${d}"/>`);
+    };
     for (const t of TALENTS) {
-      // ① 内部竖线
       for (let lv = 1; lv < t.tiers.length; lv++) {
-        const a = at(t, lv), b = at(t, lv + 1);
-        line(a.x, a.y + NODE_R, b.x, b.y - NODE_R, 'tal-link', t.key + ':' + (lv + 1));
+        link(at(t, lv), at(t, lv + 1), 'tal-link', t.key + ':' + (lv + 1));
       }
-      // ② / ③
       const first = t.tiers[0];
       if (first.req) {
         const pre = Talents.byKey(first.req.key);
-        if (pre) {
-          const from = at(pre, Math.min(first.req.level, pre.tiers.length));
-          const to = at(t, 1);
-          const dir = (to.x >= from.x) ? 1 : -1;
-          const midX = from.x + dir * Math.abs(to.x - from.x) * 0.5;
-          const midY = to.y - NODE_R - Math.abs(to.x - midX);
-          segs.push(`<path class="tal-link" data-d="${t.key}:1" d="M ${from.x + dir * NODE_R} ${from.y} H ${midX} L ${to.x} ${midY} V ${to.y - NODE_R}"/>`);
-        }
+        if (pre) link(at(pre, Math.min(first.req.level, pre.tiers.length)), at(t, 1), 'tal-link', t.key + ':1');
       } else {
-        const to = at(t, 1);
-        const busY = rootPos.y + 46;
-        segs.push(`<path class="tal-link tal-link-root" data-d="${t.key}:1" d="M ${rootPos.x} ${rootPos.y + NODE_R} V ${busY} H ${to.x} V ${to.y - NODE_R}"/>`);
+        link(rootPos, at(t, 1), 'tal-link tal-link-root', t.key + ':1');
       }
     }
     links.innerHTML = segs.join('');
@@ -171,14 +175,9 @@ const TalentsUI = {
         plane.appendChild(el);
         this._nodes[t.key + ':' + lv] = el;
       }
-      // 天赋名贴在 L1 上方（只一个，避免 9 个名字重叠）
-      const p1 = at(t, 1);
-      const nameEl = document.createElement('div');
-      nameEl.className = 'tal-col-name';
-      nameEl.textContent = t.name;
-      nameEl.style.left = p1.x + 'px';
-      nameEl.style.top = (p1.y - NODE_R - 26) + 'px';
-      plane.appendChild(nameEl);
+      // 【不在图上写天赋名】：圆形布局里相邻射线只隔 17°，
+      // 名字（"Concentrated Poison" 这种）必然压到邻居。名字已经在悬浮框里，
+      // 图上只留图标 —— 这也是官方天赋树的做法。
     }
   },
 
@@ -263,7 +262,11 @@ const TalentsUI = {
         el.classList.toggle('owned', owned);
         el.classList.toggle('next', canBuy);
         el.classList.toggle('locked', !owned && !canBuy);
-        el.style.setProperty('--tal-color', this._rarityColor(tier.rarity));
+        const col = this._rarityColor(tier.rarity);
+        el.style.setProperty('--tal-color', col);
+        // 描边 = 同色的深色版（不是纯黑）：黑色描边在深色稀有度（super 是近黑）上会糊成一块，
+        // 而且和卡面那种"同色系加深"的观感不一致。
+        el.style.setProperty('--tal-edge', this._shade(col, 0.62));
       }
     }
     const links = this.refs.links.querySelectorAll('[data-d]');
@@ -273,6 +276,17 @@ const TalentsUI = {
       const on = (levels[parts[0]] | 0) >= need;
       ln.classList.toggle('on', on);
     }
+  },
+
+  // 把十六进制颜色按比例压暗（0 = 不变，1 = 全黑）。用于描边。
+  _shade(hex, k) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return '#2b2b33';
+    const v = parseInt(m[1], 16);
+    const r = Math.round(((v >> 16) & 255) * k);
+    const g = Math.round(((v >> 8) & 255) * k);
+    const b = Math.round((v & 255) * k);
+    return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
   },
 
   _rarityColor(rarity) {

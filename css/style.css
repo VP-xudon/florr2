@@ -1995,7 +1995,10 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 每个等级一个圆：三态靠 --tal-color + filter 区分 */
 .tal-node {
   position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px;
-  border-radius: 50%; border: 4px solid #2b2b33;
+  border-radius: 50%;
+  /* 描边 = 该稀有度色的深色版（--tal-edge 由 JS 算），不是纯黑：
+     黑色描边在深色稀有度（super 接近黑）上会糊成一坨，也和卡面"同色系加深"不一致。 */
+  border: 4px solid var(--tal-edge, #2b2b33);
   background: var(--tal-color, #cccccc);
   display: flex; align-items: center; justify-content: center;
   padding: 0; cursor: pointer; outline: none;
@@ -2016,8 +2019,11 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 列名：贴在每个天赋第 1 级上方，一列一个 */
 .tal-col-name {
   position: absolute; transform: translateX(-50%);
-  white-space: nowrap; font: 700 12px 'Ubuntu', sans-serif; color: #fdfefd;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, .7); pointer-events: none;
+  white-space: nowrap; font: 700 11px 'Ubuntu', sans-serif; color: #fdfefd;
+  /* 圆形布局下名字贴在内侧，背景是红色窗口底：黑描边比阴影更清楚 */
+  -webkit-text-stroke: 2.5px rgba(0, 0, 0, .8);
+  paint-order: stroke fill;
+  pointer-events: none;
 }
 
 /* 右上角 TP（在 .win-head 下方，不挡标题与叉叉） */
@@ -2049,20 +2055,31 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 .tal-hint.on { opacity: 1; }
 
-/* 悬浮说明（挂在 body 上，不受窗口裁剪影响） */
+/* 悬浮说明 —— 与【卡面悬浮框】完全同一套观感（见 js/ui/tooltip.js 的绘制）：
+   半透明纯黑底 rgba(0,0,0,.58)、无描边、大阴影把框从背景里"抬"起来、
+   文字全白 + 纯黑描边（用 -webkit-text-stroke + paint-order 复刻 canvas 的 strokeText）。
+   以前这里是白底黑字，和卡面正好相反，两处悬浮框放一起像两个游戏。 */
 .talents-tip {
   position: fixed; z-index: 300; max-width: 300px;
-  background: #fdfefd; border: 3px solid #2b2b33; border-radius: 8px;
-  padding: 9px 11px; pointer-events: none; opacity: 0;
+  background: rgba(0, 0, 0, .58);
+  border: none; border-radius: 10px;
+  box-shadow: 0 7px 22px rgba(0, 0, 0, .55);
+  padding: 10px 13px; pointer-events: none; opacity: 0;
   transition: opacity .12s ease;
+  font-family: 'Ubuntu', sans-serif;
 }
 .talents-tip.on { opacity: 1; }
-.tal-tip-name { font: 800 14px 'Ubuntu', sans-serif; color: #1a1a1a; margin-bottom: 2px; }
-.tal-tip-lv { font: 700 12px 'Ubuntu', sans-serif; color: #8F3A3A; margin-bottom: 5px; }
-.tal-tip-cur, .tal-tip-next { font: 12px/1.45 'Ubuntu', sans-serif; color: #333; margin-bottom: 4px; }
-.tal-tip-next { color: #555; }
-.tal-tip-cost { font: 800 12px 'Ubuntu', sans-serif; color: #1f6f1f; }
-.tal-tip-req { font: 12px 'Ubuntu', sans-serif; color: #1f6f1f; }
-.tal-tip-req.bad { color: #b02a2a; }
-.tal-tip-max { font: 700 12px 'Ubuntu', sans-serif; color: #8F3A3A; }
-.tal-tip-warn { margin-top: 5px; font: 12px 'Ubuntu', sans-serif; color: #b06a00; }
+.talents-tip > div {
+  color: #fff;
+  -webkit-text-stroke: 3px #000;
+  paint-order: stroke fill;
+  line-height: 1.4;
+}
+.tal-tip-name { font-size: 15px; font-weight: 900; margin-bottom: 3px; }
+.tal-tip-lv { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.tal-tip-cur, .tal-tip-next { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+.tal-tip-cost { font-size: 13px; font-weight: 900; }
+.tal-tip-req { font-size: 12px; font-weight: 700; }
+.tal-tip-req.bad { color: #ff8a8a; }
+.tal-tip-max { font-size: 12px; font-weight: 800; }
+.tal-tip-warn { margin-top: 6px; font-size: 11px; font-weight: 700; color: #ffd27a; }
