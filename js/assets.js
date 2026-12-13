@@ -417,6 +417,16 @@ const SpriteStore = {
 
   // 按 Tiled 翻转标志（H=1, V=2, D=4）返回一个已翻转并缓存的画布。
   // 用于被翻转的边缘/叠加瓦片（例如把左边缘镜像成右边缘），保证边缘平滑过渡方向正确。
+  // 【绘制专用·高分辨率】：瓦片在世界里会被 camZoom（VIEW_BASE=2 × 大屏补偿）放大画，
+  // 只按 CSS 像素烘焙的 288px 位图会被拉到 576+ 设备像素 → 地面发糊。
+  // 这里按"设备像素 × 相机放大"烘焙一份大的，调用方照旧按 size 画（缩小采样，更锐）。
+  // 像素分析（alphaGrid / contour / artBox）仍然走 canvas() 的 CSS 分辨率版本，互不影响。
+  canvasFlipHi(key, size, flags) {
+    const d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    const k = Math.max(1, Math.min(3, d * (this.zoomK || 1)));
+    const px = Math.max(1, Math.round(size * k));
+    return this.canvasFlip(key, px, flags);
+  },
   canvasFlip(key, size, flags) {
     if (!flags) return this.canvas(key, size);
     const fk = key + '#' + flags;
