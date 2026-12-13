@@ -164,7 +164,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   // 转 40° + 往上拉 260（验证"上下拖 = 看更外圈"）
-  await ev('TalentsUI._rot = 0.7; TalentsUI._camDist = TalentsUI._homeCamDist() + 220; TalentsUI._place();');
+  await ev('TalentsUI._rot = 0; TalentsUI._camDist = TalentsUI._homeCamDist(); TalentsUI._place();');
   await sleep(300);
   const rot = await ev(`(function(){
     var r = document.getElementById('talRoot').getBoundingClientRect();

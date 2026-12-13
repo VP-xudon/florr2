@@ -498,20 +498,10 @@ class Game {
     this.player = new Player();
     this.player.magician = !!(window.__queryParams && window.__queryParams.magician);  // 调试：?magician 开启魔法变种掉落 用
     this._resetPlayer(true);
-    // 调试参数 ?hp=N（可与 mode/lang 逗号混搭）：直接设定人物血量上限与当前血量。
-    // 【必须在 attach 之前应用】服务端副本要从这里继承 maxHp/hp，
-    // 否则服务端停留在默认 100 血，而客户端每帧被快照的 hp 覆盖 -> "?hp 无效、一碰就死"。
-    // 非法值（非有限数 / ≤0）忽略，并钳到 1e7 上限：
-    // Infinity 进入 maxHp 会让血条比例、平滑血量与飘字全部变成 NaN。
-    const hpParam = parseFloat(window.__queryParams && window.__queryParams.hp);
-    if (Number.isFinite(hpParam) && hpParam > 0) {
-      const hpVal = Math.min(hpParam, 1e7);
-      this.player.maxHp = hpVal;
-      // Soil 的加成是"在基础上限之上"叠加的：基础值必须同步，否则会被平滑逻辑拉回 100
-      this.player.baseMaxHp = hpVal;
-      this.player.hp = hpVal;
-      this.player.dispHp = hpVal; this.player.ghostHp = hpVal; this.player.ghostV = 0;
-    }
+    // 【?hp=N 已移除】（用户口径）：血量成长现在由 Health 天赋负责（wiki 口径 125% -> 1060%），
+    // 再留一个 URL 参数直接改上限，等于给了一个绕过天赋的作弊口子，
+    // 而且它会把服务端副本和客户端的 maxHp 搞成不一致（之前踩过"一碰就死"）。
+    // 要测血量就点 Health 天赋 / 用管理面板发等级。
     // 游客名：本地实现没有账号系统，按官方游客样式给一个随机编号（聊天里显示）
     this.player.name = 'Guest #' + (1000 + Math.floor(Math.random() * 9000));
     // 连接与入服由准备页的 Ready 触发（connectServer / joinServer）。

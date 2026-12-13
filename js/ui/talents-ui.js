@@ -28,12 +28,12 @@ const TalentsUI = {
   _fx: null,
   _fxRaf: 0,
 
-  HOLD_MS: 3000,       // 长按解锁时长（用户口径：3 秒）
-  // 圆周半径：21 个天赋均分 360°，圆直径 44 -> 需要的弧长 ≥ 50px，
-  // 所以 R0 ≥ 50*21/(2π) ≈ 167。取 200 留余量（内圈不叠）。
-  R0: 200,
+  HOLD_MS: 1500,       // 长按解锁时长（用户口径：1.5 秒）
+  // 圆周半径：圆直径变成 88 之后，21 个均分 360° 需要弧长 ≥ 96px，
+  // 所以 R0 ≥ 96*21/(2π) ≈ 321。取 340 留余量（内圈不叠）。
+  R0: 300,
   ROOT_GAP: 30,        // 根节点离窗口下底边的距离
-  NODE_R: 22,          // 圆半径（直径 44）
+  NODE_R: 44,          // 圆半径（直径 88 = 原来的 2.0x）
 
   GLYPH: {
     health: '<path d="M0,-5.5 C-7,-12 -14,-3 0,9 C14,-3 7,-12 0,-5.5Z"/>',
@@ -206,8 +206,10 @@ const TalentsUI = {
     this._rootPos = { x: cx, y: cy };
 
     const pos = (i, lv) => {
+      const t = TALENTS[i];
       const a = -Math.PI / 2 + (i / N) * TAU + this._rot;
-      const r = R0 + (lv - 1) * GAP;
+      // 有跨天赋前置的从"前置那一级旁边"起（startOffset），不挤回最内圈
+      const r = R0 + (t.startOffset || 0) + (lv - 1) * GAP;
       return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a };
     };
 
@@ -286,7 +288,7 @@ const TalentsUI = {
   _maxCamDist() {
     let maxR = 0;
     for (const t of TALENTS) {
-      const r = this.R0 + (t.tiers.length - 1) * Talents.LEVEL_GAP;
+      const r = this.R0 + (t.startOffset || 0) + (t.tiers.length - 1) * Talents.LEVEL_GAP;
       if (r > maxR) maxR = r;
     }
     return Math.max(this._homeCamDist(), maxR + 40);
@@ -303,19 +305,28 @@ const TalentsUI = {
     const vp = this.refs.viewport;
     vp.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this._drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rot: this._rot, cam: this._camDist };
-      vp.classList.add('dragging');
+      this._drag = {
+        id: e.pointerId, x: e.clientX, y: e.clientY,
+        cam: this._camDist, moved: false,
+      };
       try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       e.preventDefault();
     });
     vp.addEventListener('pointermove', (e) => {
       if (!this._drag || e.pointerId !== this._drag.id) return;
-      // 左右 = 滚动转盘（0.006 rad/px，拖 260px 转 90°）
-      this._rot = this._drag.rot + (e.clientX - this._drag.x) * 0.006;
-      // 上下 = 视野到圆心的距离：往上拖（dy < 0）-> camDist 增大 -> 看到更外圈
+      const dx = e.clientX - this._drag.x;
+      const dy = e.clientY - this._drag.y;
+      // 【死区】：按下不动（长按看悬浮框）时，鼠标手抖 1~2px 不能让画面动 ——
+      // 这就是"长按时整个窗口左右摇晃"的来源。超过 6px 才算真的在拖。
+      if (!this._drag.moved) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        this._drag.moved = true;
+        vp.classList.add('dragging');
+      }
+      // 【只认上下】：左右拖不再有任何作用（用户口径：取消鼠标左右拖动）。
+      // 往下拖（dy > 0）-> camDist 增大 -> 圆心下移 -> 看到外圈。
       const lo = this._homeCamDist(), hi = this._maxCamDist();
-      // 往上拖（dy < 0）-> camDist 增大 -> 圆心下移 -> 看到外圈
-      this._camDist = Math.max(lo, Math.min(hi, this._drag.cam - (e.clientY - this._drag.y)));
+      this._camDist = Math.max(lo, Math.min(hi, this._drag.cam + dy));
       this._queuePlace();
     });
     const end = (e) => {
@@ -328,9 +339,8 @@ const TalentsUI = {
     vp.addEventListener('pointercancel', end);
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      // 滚轮主要用来拉远/拉近（看外圈），Shift+滚轮转盘
-      if (e.shiftKey) this._rot += e.deltaY * 0.0016;
-      else this._camDist = Math.max(this._homeCamDist(), Math.min(this._maxCamDist(), this._camDist - e.deltaY * 0.7));
+      // 【滚轮 = 转盘】（用户口径）：根节点在圆心，旋转时它相对位置不变。
+      this._rot += (e.deltaY + e.deltaX) * 0.0016;
       this._queuePlace();
     }, { passive: false });
   },
