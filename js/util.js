@@ -22,6 +22,19 @@ function isTypingTarget(el) {
 // 语言重启后生效；其余选项（移动方式 / 调试 / 图像开关）当场生效。
 // 之所以用 Cookie 而不是 URL 参数：这些是用户偏好，不该每次开游戏都拼一遍查询串。
 // 读取时机必须早于 lang.js（语言包要在 data.js 之前定下来），所以放在最靠前的 util.js。
+// 当前 UI 的缩放系数（--ui-k，由 js/game.js 的 _resize 按屏幕尺寸写进 :root）。
+// 【为什么必须统一读它】：#ui 上挂了 zoom，于是同一块元素有两种坐标空间 ——
+//   · el.clientWidth / offsetLeft 是【布局空间】（zoom 之前的值，canvas 内部就用这个）；
+//   · el.getBoundingClientRect() 返回【渲染空间】（已经乘过 zoom）。
+// 两者混用就会出现"粒子整体偏移、越靠边偏得越多"（合成窗口那个 bug）。
+// 需要跨空间换算的地方一律除以这个系数。
+function uiZoom() {
+  try {
+    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-k'));
+    return (v > 0.05 && v < 5) ? v : 1;
+  } catch (e) { return 1; }
+}
+
 window.Settings = (function () {
   const KEY = 'florr_settings';
   const DEFAULTS = {

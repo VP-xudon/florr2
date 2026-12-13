@@ -869,11 +869,13 @@ class Game {
         SpriteStore.artRedCache = {};
       }
     }
-    // 【UI 缩放已停用】：按屏幕算 --ui-k 做整体缩放时，1366x768 / 1536x864 这类屏幕
-    // 会算成 0.85~0.96，按钮、卡槽、窗口全部缩小一圈（用户明确要求改回去）。
-    // 现在恒为 1：保留这个变量只是让 CSS 里的 zoom: var(--ui-k, 1) 不用改，
-    // 以后真要重做自适应再从这里入手。
-    try { document.documentElement.style.setProperty('--ui-k', '1'); } catch (e) { /* 无 document */ }
+    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布）乘同一个系数，
+    // 保证"在任何屏幕上占的比例一样"。基准 = 1920x1080（最常见的 16:9）：
+    //   1920x1080 -> 1.00（绝大多数玩家看到的和以前完全一致，不再有"变小"）
+    //   2560x1440 -> 1.33；3840x2160 -> 1.60（夹住）；1366x768 -> 0.80（夹住）
+    // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
+    const uiK = Math.max(0.8, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
+    try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
   }
 
   toggleBag() {

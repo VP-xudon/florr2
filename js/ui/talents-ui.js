@@ -45,6 +45,7 @@ const TalentsUI = {
         </button>
       </div>
       <div class="tal-viewport" id="talViewport">
+        <canvas class="tal-fx" id="talFx"></canvas>
         <div class="tal-plane" id="talPlane">
           <svg class="tal-links" id="talLinks"></svg>
           <div class="tal-root" id="talRoot"><span>✿</span></div>
@@ -60,6 +61,7 @@ const TalentsUI = {
       plane: root.querySelector('#talPlane'),
       links: root.querySelector('#talLinks'),
       rootNode: root.querySelector('#talRoot'),
+      fx: root.querySelector('#talFx'),
       tp: root.querySelector('#talTp'),
       reset: root.querySelector('#talReset'),
       hint: root.querySelector('#talHint'),
@@ -105,6 +107,9 @@ const TalentsUI = {
     this._origin = { x: R, y: R };
     plane.style.width = W + 'px';
     plane.style.height = H + 'px';
+    // 缓存尺寸：_setPan 每帧都要用它做夹取，读 offsetWidth 会强制 reflow，
+    // 在 zoom 环境下还会因为亚像素取整让画面左右微抖（用户报的"拖动时摇晃"）。
+    this._planeSize = { w: W, h: H };
     links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     links.setAttribute('width', W);
     links.setAttribute('height', H);
@@ -125,28 +130,55 @@ const TalentsUI = {
       segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
     };
 
-    // 连线的两种画法（圆形布局下都不需要折线，直线本身就不会交叉）：
-    //   ① 天赋内 / 根 -> L1：径向直线（同一条射线，或从圆心出发）；
-    //   ② 跨天赋：从前置的 L(req) 直接连到后继的 L1 —— 因为数据里"有依赖的天赋角度相邻"，
-    //      这条弦只跨 17° 左右，不会穿过别的射线。
-    const link = (a, b, cls, d) => {
+    // ---- 连线的三种画法（目标：零交叉） ----
+    //   ① 天赋内 L(n)->L(n+1)：径向直线（两点同角度，天然只在自己那条射线上）
+    //   ② 根 -> L1：径向直线（从圆心沿射线出去）
+    //   ③ 跨天赋：前置的 L(req) --径向--> R0 圆环 --圆弧--> 后继角度 --径向--> L1
+    //     因为【所有天赋的 L1 都在同一个 R0 上】，第 ③ 种只在"自己的射线"和"R0 圆环"上走，
+    //     绝不会横穿别人的射线。这是圆形布局能做到零交叉的唯一办法 ——
+    //     直接连斜线（上一版）会因为前置和后继半径不同而跨好几个扇区。
+    const radial = (a, b, cls, d) => {
       const dx = b.x - a.x, dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1;
       const ux = dx / len, uy = dy / len;
-      // 两端各让出圆的半径，线头不扎进圆里
       segs.push(`<line class="${cls}" x1="${a.x + ux * NODE_R}" y1="${a.y + uy * NODE_R}" `
         + `x2="${b.x - ux * NODE_R}" y2="${b.y - uy * NODE_R}" data-d="${d}"/>`);
     };
+    const R0 = (TALENTS[0] && TALENTS[0].r0) || 250;
     for (const t of TALENTS) {
       for (let lv = 1; lv < t.tiers.length; lv++) {
-        link(at(t, lv), at(t, lv + 1), 'tal-link', t.key + ':' + (lv + 1));
+        radial(at(t, lv), at(t, lv + 1), 'tal-link', t.key + ':' + (lv + 1));
       }
       const first = t.tiers[0];
       if (first.req) {
         const pre = Talents.byKey(first.req.key);
-        if (pre) link(at(pre, Math.min(first.req.level, pre.tiers.length)), at(t, 1), 'tal-link', t.key + ':1');
+        if (pre) {
+          const reqLv = Math.min(first.req.level, pre.tiers.length);
+          const from = at(pre, reqLv);
+          const aPre = pre.angle || 0, aTo = t.angle || 0;
+          // 前置那一级可能不在 R0 上（req.level > 1）：先沿它自己的射线径向回到 R0
+          const pA = { x: Math.cos(aPre) * R0, y: Math.sin(aPre) * R0 };
+          const pB = { x: Math.cos(aTo) * R0, y: Math.sin(aTo) * R0 };
+          // 圆弧方向：沿角度差较小的那一侧（避免绕大半圈）
+          let dAng = aTo - aPre;
+          while (dAng > Math.PI) dAng -= Math.PI * 2;
+          while (dAng < -Math.PI) dAng += Math.PI * 2;
+          const sweep = dAng > 0 ? 1 : 0;
+          // 弧的两端各缩一个圆心角，线头不扎进圆里
+          const pad = NODE_R / R0;
+          const sA = aPre + (dAng > 0 ? pad : -pad);
+          const sB = aTo - (dAng > 0 ? pad : -pad);
+          const qA = { x: Math.cos(sA) * R0, y: Math.sin(sA) * R0 };
+          const qB = { x: Math.cos(sB) * R0, y: Math.sin(sB) * R0 };
+          const big = Math.abs(dAng) > Math.PI ? 1 : 0;
+          // 径向段（L(req) -> R0）只在 req.level > 1 时才有长度
+          const radialPart = (Math.abs(Math.hypot(from.x, from.y) - R0) > 1)
+            ? `M ${from.x} ${from.y} L ${pA.x} ${pA.y} ` : `M ${pA.x} ${pA.y} `;
+          segs.push(`<path class="tal-link" data-d="${t.key}:1" `
+            + `d="${radialPart}A ${R0} ${R0} 0 ${big} ${sweep} ${qB.x} ${qB.y}"/>`);
+        }
       } else {
-        link(rootPos, at(t, 1), 'tal-link tal-link-root', t.key + ':1');
+        radial(rootPos, at(t, 1), 'tal-link tal-link-root', t.key + ':1');
       }
     }
     links.innerHTML = segs.join('');
@@ -167,11 +199,18 @@ const TalentsUI = {
         el.dataset.level = String(lv);
         el.dataset.rarity = tier.rarity;
         el.innerHTML = `<span class="tal-glyph">${this.GLYPH[t.key] || '◆'}</span>`;
-        el.addEventListener('pointerdown', (e) => e.stopPropagation());
-        el.addEventListener('click', (e) => { e.stopPropagation(); this._onClick(t, lv); });
+        // 【长按解锁】（用户口径）：按下不松手、满 HOLD_MS 才买。
+        // 单击什么都不做 —— 天赋树上一格挨一格，误触一下就把点数花掉是不可接受的。
+        el.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          if (e.button != null && e.button !== 0 && e.pointerType === 'mouse') return;
+          this._beginHold(t, lv, el);
+        });
+        el.addEventListener('pointerup', (e) => { e.stopPropagation(); this._endHold(false); });
+        el.addEventListener('pointercancel', () => this._endHold(false));
+        el.addEventListener('pointerleave', () => { this._endHold(false); this._hideTip(); });
         el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._onRefund(t); });
         el.addEventListener('pointerenter', () => this._showTip(t, lv, el));
-        el.addEventListener('pointerleave', () => this._hideTip());
         plane.appendChild(el);
         this._nodes[t.key + ':' + lv] = el;
       }
@@ -219,8 +258,9 @@ const TalentsUI = {
   _setPan(x, y) {
     const vp = this.refs.viewport;
     const plane = this.refs.plane;
-    const minX = Math.min(0, vp.clientWidth - plane.offsetWidth);
-    const minY = Math.min(0, vp.clientHeight - plane.offsetHeight);
+    const sz = this._planeSize || { w: plane.offsetWidth, h: plane.offsetHeight };
+    const minX = Math.min(0, vp.clientWidth - sz.w);
+    const minY = Math.min(0, vp.clientHeight - sz.h);
     this._pan.x = Math.max(minX, Math.min(0, x));
     this._pan.y = Math.max(minY, Math.min(0, y));
     plane.style.transform = 'translate(' + this._pan.x + 'px,' + this._pan.y + 'px)';
@@ -301,6 +341,121 @@ const TalentsUI = {
     return F[rarity] || '#cccccc';
   },
 
+  // ---------------- 长按解锁 ----------------
+  HOLD_MS: 420,
+
+  _beginHold(t, lv, el) {
+    this._endHold(true);                 // 清掉上一个（换节点时）
+    const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
+    // 已解锁的节点长按 = 退款（wiki 的"点已解锁即 refund"），未解锁 = 买
+    const action = (lv <= cur) ? 'refund' : 'buy';
+    el.classList.add('holding');
+    this._hold = { t, lv, el, action };
+    this._holdT = setTimeout(() => {
+      const h = this._hold;
+      this._hold = null;
+      this._holdT = null;
+      if (!h) return;
+      h.el.classList.remove('holding');
+      if (h.action === 'refund') this._onRefund(h.t);
+      else this._buy(h.t, h.lv, h.el);
+    }, this.HOLD_MS);
+  },
+
+  _endHold(silent) {
+    if (this._holdT) { clearTimeout(this._holdT); this._holdT = null; }
+    if (this._hold && this._hold.el) this._hold.el.classList.remove('holding');
+    if (!silent) this._hold = null;
+  },
+
+  // 买一级；成功后在该节点位置爆一圈【该稀有度颜色】的粒子
+  async _buy(t, lv, el) {
+    if (this._busy) return;
+    const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
+    if (lv !== cur + 1) { this._flashHint(I18N.t('UI/Talents/Err/Prereq')); return; }
+    this._busy = true;
+    try {
+      const r = await this.game.net.request('talents', { op: 'buy', key: t.key, level: lv });
+      if (r && !r.error) {
+        this._apply(r);
+        this._burst(el, this._rarityColor(t.tiers[lv - 1].rarity));
+      } else this._flashHint(this._errText(r && r.error));
+    } catch (e) { this._flashHint(I18N.t('UI/Talents/Err/Generic')); } finally {
+      this._busy = false;
+    }
+  },
+
+  // ---------------- 粒子（解锁反馈） ----------------
+  // 复用合成窗口那套"方形粒子 + 指数衰减"的观感，只是画在天赋窗口自己的画布上。
+  // 坐标空间：画布是 viewport 的子元素、尺寸 = viewport 的 CSS 像素，
+  // 所以把节点的 rect 减去 viewport 的 rect 再除以 uiZoom() 就得到画布坐标。
+  _burst(el, color) {
+    const cv = this.refs.fx;
+    const vp = this.refs.viewport;
+    if (!cv || !vp || !el) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = vp.clientWidth, h = vp.clientHeight;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
+    }
+    const zk = (typeof uiZoom === 'function') ? uiZoom() : 1;
+    const nr = el.getBoundingClientRect();
+    const vr = vp.getBoundingClientRect();
+    const cx = (nr.left + nr.width / 2 - vr.left) / zk;
+    const cy = (nr.top + nr.height / 2 - vr.top) / zk;
+    if (!this._fx) this._fx = [];
+    const N = 26;
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * TAU, sp = 60 + Math.random() * 190;
+      this._fx.push({
+        x: cx, y: cy,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        s: 3 + Math.random() * 4,
+        life: 0.32 + Math.random() * 0.35, max: 0.67,
+        color,
+      });
+    }
+    this._fxStart();
+  },
+
+  _fxStart() {
+    if (this._fxRaf) return;
+    let last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      this._fxTick(dt);
+      if (this._fx && this._fx.length) this._fxRaf = requestAnimationFrame(step);
+      else { this._fxRaf = 0; this._fxTick(0); }
+    };
+    this._fxRaf = requestAnimationFrame(step);
+  },
+
+  _fxTick(dt) {
+    const cv = this.refs.fx;
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cv.width / dpr, cv.height / dpr);
+    const list = this._fx || [];
+    const decay = Math.pow(0.06, dt);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.life -= dt;
+      if (p.life <= 0) { list.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= decay; p.vy *= decay;
+      ctx.globalAlpha = Math.min(1, p.life / p.max);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+    }
+    ctx.globalAlpha = 1;
+  },
+
   // ---------------- 交互 ----------------
   async _onClick(t, lv) {
     if (this._busy) return;
@@ -358,48 +513,49 @@ const TalentsUI = {
     this._hintT = setTimeout(() => h.classList.remove('on'), 1600);
   },
 
-  // ---------------- 悬浮框 ----------------
+  // ---------------- 悬浮框：直接复用卡面/生物那个 canvas 引擎 ----------------
+  // 用户口径：不要另画一套 DOM 悬浮框。这里构造一个与卡牌 tip 同构的对象，
+  // 交给 UI._drawTip 去画 —— 底色、阴影、圆角、白字黑描边、定位、淡入淡出
+  // 全部与卡面完全一致，因为它们本来就是同一段代码。
+  // desc 支持 \n 分段（tooltip.js 里 split(/<n\/?>|\r?\n/)），
+  // 所以花费/前置直接并进 desc，不用给引擎加新字段。
   _showTip(t, lv, el) {
+    if (typeof UI === 'undefined' || !UI._drawTip) return;
     const info = this.info || { levels: {}, available: 0 };
     const cur = (info.levels[t.key] | 0);
     const tier = t.tiers[lv - 1];
     const owned = lv <= cur;
-    const rows = [];
-    rows.push('<div class="tal-tip-name">' + t.name + '</div>');
-    rows.push('<div class="tal-tip-lv">'
-      + I18N.tf('UI/Talents/TipLevel', { 0: lv, 1: t.tiers.length })
-      + ' · ' + this._rarityName(tier.rarity) + '</div>');
-    rows.push('<div class="tal-tip-cur">' + this._esc(tier.desc) + '</div>');
+    const lines = [String(tier.desc || '')];
     if (!owned) {
-      rows.push('<div class="tal-tip-cost">' + tier.cost + ' TP</div>');
+      lines.push(I18N.tf('UI/Talents/TipCost', { 0: tier.cost }));
       if (tier.req) {
         const pre = Talents.byKey(tier.req.key);
         const ok = (info.levels[tier.req.key] | 0) >= tier.req.level;
-        rows.push('<div class="tal-tip-req' + (ok ? '' : ' bad') + '">'
-          + I18N.tf('UI/Talents/TipReq', { 0: pre ? pre.name : tier.req.key, 1: tier.req.level }) + '</div>');
+        lines.push(I18N.tf('UI/Talents/TipReq', { 0: pre ? pre.name : tier.req.key, 1: tier.req.level })
+          + (ok ? '' : '  ✗'));
       }
     } else {
-      rows.push('<div class="tal-tip-max">' + I18N.t('UI/Talents/Owned') + '</div>');
+      lines.push(I18N.t('UI/Talents/Owned'));
     }
-    if (!t.wired) rows.push('<div class="tal-tip-warn">' + I18N.t('UI/Talents/NotWired') + '</div>');
+    if (!t.wired) lines.push(I18N.t('UI/Talents/NotWired'));
 
-    let tip = this._tip;
-    if (!tip) {
-      tip = document.createElement('div');
-      tip.className = 'talents-tip';
-      document.body.appendChild(tip);
-      this._tip = tip;
-    }
-    tip.innerHTML = rows.join('');
-    tip.classList.add('on');
-    const r = el.getBoundingClientRect();
-    const tw = tip.offsetWidth, th = tip.offsetHeight;
-    let x = r.right + 12, y = r.top - 6;
-    if (x + tw > window.innerWidth - 8) x = r.left - tw - 12;
-    if (y + th > window.innerHeight - 8) y = window.innerHeight - th - 8;
-    if (y < 8) y = 8;
-    tip.style.left = Math.round(x) + 'px';
-    tip.style.top = Math.round(y) + 'px';
+    // 与卡牌 tip 同构：name / rarity / rarityColor / rarityName / desc / anchor
+    UI._tipSlide = !!(UI._tipOn || (performance.now() - (UI._tipHideAt || 0) < 120));
+    if (UI._tipSlide) UI._tipAlpha = 1;
+    UI._tip = {
+      name: t.name,
+      rarity: tier.rarity,
+      rarityColor: this._rarityColor(tier.rarity),
+      rarityName: this._rarityName(tier.rarity),
+      desc: lines.join('\n'),
+      stats: [],                 // 天赋没有卡面那种数值行，给空数组防布局取空
+      anchor: el,
+    };
+    UI._tipOn = true;
+  },
+
+  _hideTip() {
+    if (typeof UI !== 'undefined' && UI._hideTip) UI._hideTip();
   },
 
   _rarityName(r) {
@@ -440,6 +596,9 @@ const TalentsUI = {
     if (!this.open_) return;
     this.open_ = false;
     this._stopTick();
+    this._endHold(true);
+    this._fx = [];
+    if (this._fxRaf) { cancelAnimationFrame(this._fxRaf); this._fxRaf = 0; }
     this.refs.root.classList.add('hidden');
     this._hideTip();
   },
