@@ -15,8 +15,8 @@ const TalentsUI = {
   refs: null,
   open_: false,
   info: null,
-  _rot: 0,             // 圆盘当前旋转角（弧度）
-  _rotTarget: 0,       // 目标角（拖拽/滚轮写它，_place 里阻尼逼近）
+  _rot: 0,             // 圆盘旋转角（左右拖 = 转盘）
+  _camDist: 0,         // 视野中心到【圆心】的距离（上下拖 = 拉远/拉近）
   _drag: null,
   _nodes: null,
   _busy: false,
@@ -76,6 +76,10 @@ const TalentsUI = {
         <div class="tal-root" id="talRoot"><span>✿</span></div>
       </div>
       <div class="tal-tp"><b id="talTp">0</b><span>TP</span></div>
+      <div class="tal-body" id="talBody">
+        <div class="tal-body-row"><span class="tal-body-k" id="talBodyDmgK"></span><b class="tal-body-v dmg" id="talBodyDmg">0</b></div>
+        <div class="tal-body-row"><span class="tal-body-k" id="talBodyHpK"></span><b class="tal-body-v hp" id="talBodyHp">0</b></div>
+      </div>
       <button class="tal-reset" id="talReset"></button>
       <div class="tal-hint" id="talHint"></div>`;
     document.body.appendChild(root);
@@ -89,6 +93,10 @@ const TalentsUI = {
       hint: root.querySelector('#talHint'),
       title: root.querySelector('.win-title'),
       fx: root.querySelector('#talFx'),
+      bodyDmg: root.querySelector('#talBodyDmg'),
+      bodyHp: root.querySelector('#talBodyHp'),
+      bodyDmgK: root.querySelector('#talBodyDmgK'),
+      bodyHpK: root.querySelector('#talBodyHpK'),
     };
     this._build();
     this._bindInput();
@@ -99,6 +107,23 @@ const TalentsUI = {
   _localize() {
     if (this.refs.title) this.refs.title.textContent = I18N.t('UI/Talents/Title');
     if (this.refs.reset) this.refs.reset.textContent = I18N.t('UI/Talents/Reset');
+    // 左下角两个属性：和卡面悬浮框一样是 "名称: 数值"（冒号同色，数值用各自的色）
+    if (this.refs.bodyDmgK) this.refs.bodyDmgK.textContent = I18N.t('UI/Talents/BodyDamage') + ':';
+    if (this.refs.bodyHpK) this.refs.bodyHpK.textContent = I18N.t('UI/Talents/BodyHealth') + ':';
+  },
+
+  // 玩家本体的数值（服务端 recompute 算出来的，含天赋加成），实时刷
+  _syncBody() {
+    const p = this.game && this.game.player;
+    if (!p) return;
+    const dmg = Math.round(p.bodyDmg || 0);
+    const hp = Math.round(p.maxHp || 0);
+    if (this.refs.bodyDmg && this.refs.bodyDmg.textContent !== String(dmg)) {
+      this.refs.bodyDmg.textContent = String(dmg);
+    }
+    if (this.refs.bodyHp && this.refs.bodyHp.textContent !== String(hp)) {
+      this.refs.bodyHp.textContent = String(hp);
+    }
   },
 
   // ---------------- 建节点（只建一次；位置由 _place 负责） ----------------
@@ -165,11 +190,20 @@ const TalentsUI = {
     if (!vp) return;
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
-    const cx = W / 2, cy = H / 2;
+    // 【圆盘 = 一个很大的圆，窗口只看到其中一块】
+    //   圆心就是根节点；初始时圆心贴着窗口下底边中央（_camDist = 0），
+    //   往上拖 -> _camDist 增大 -> 圆心被推上去 -> 看到更外圈。
+    //   所以"根节点在下底边"和"拖拽改变到圆心的距离"是同一件事。
+    // 视野中心 = 窗口中心；圆心在它【下方】camDist 处。
+    //   camDist = H/2 - ROOT_GAP  -> 圆心正好落在窗口下底边（初始状态，根在底部）
+    //   camDist 变大              -> 圆心继续往下走 -> 看到圆的上半部分（外圈）
+    // 这就是"上下拖 = 拖视野到圆心的距离"。
+    const cx = W / 2;
+    const cy = H / 2 + this._camDist;
     const R0 = this.R0, GAP = Talents.LEVEL_GAP;
     const N = TALENTS.length;
     this._geo = { cx, cy, R0, GAP, W, H };
-    this._rootPos = { x: cx, y: H - this.ROOT_GAP };
+    this._rootPos = { x: cx, y: cy };
 
     const pos = (i, lv) => {
       const a = -Math.PI / 2 + (i / N) * TAU + this._rot;
@@ -240,6 +274,24 @@ const TalentsUI = {
     }
   },
 
+  // 视野最多能推多远：最外一级的半径 + 一点余量，再减掉窗口半高
+  // （推到再远就只剩空白了，没意义）。
+  // 初始视野：圆心贴着下底边（= 根节点在下底边中央）
+  _homeCamDist() {
+    const H = (this.refs.viewport && this.refs.viewport.clientHeight) || 480;
+    return Math.max(0, H / 2 - this.ROOT_GAP);
+  },
+
+  // 最多能拉多远：推到最外一级之外一点点
+  _maxCamDist() {
+    let maxR = 0;
+    for (const t of TALENTS) {
+      const r = this.R0 + (t.tiers.length - 1) * Talents.LEVEL_GAP;
+      if (r > maxR) maxR = r;
+    }
+    return Math.max(this._homeCamDist(), maxR + 40);
+  },
+
   _queuePlace() {
     if (this._placeQueued) return;
     this._placeQueued = true;
@@ -251,17 +303,19 @@ const TalentsUI = {
     const vp = this.refs.viewport;
     vp.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this._drag = { id: e.pointerId, x: e.clientX, rot: this._rot };
+      this._drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rot: this._rot, cam: this._camDist };
       vp.classList.add('dragging');
       try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       e.preventDefault();
     });
     vp.addEventListener('pointermove', (e) => {
       if (!this._drag || e.pointerId !== this._drag.id) return;
-      // 水平拖动 = 转角。0.006 rad/px：拖 260px 转 90°，手感接近转盘。
-      // 【只改角度、不做平移】—— 之前是平移 + 每帧读 offsetWidth 夹取，
-      // 亚像素取整会让整张图左右微抖（用户："点按拖拽不要摇晃"）。
+      // 左右 = 滚动转盘（0.006 rad/px，拖 260px 转 90°）
       this._rot = this._drag.rot + (e.clientX - this._drag.x) * 0.006;
+      // 上下 = 视野到圆心的距离：往上拖（dy < 0）-> camDist 增大 -> 看到更外圈
+      const lo = this._homeCamDist(), hi = this._maxCamDist();
+      // 往上拖（dy < 0）-> camDist 增大 -> 圆心下移 -> 看到外圈
+      this._camDist = Math.max(lo, Math.min(hi, this._drag.cam - (e.clientY - this._drag.y)));
       this._queuePlace();
     });
     const end = (e) => {
@@ -274,7 +328,9 @@ const TalentsUI = {
     vp.addEventListener('pointercancel', end);
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this._rot += (e.deltaY + e.deltaX) * 0.0016;
+      // 滚轮主要用来拉远/拉近（看外圈），Shift+滚轮转盘
+      if (e.shiftKey) this._rot += e.deltaY * 0.0016;
+      else this._camDist = Math.max(this._homeCamDist(), Math.min(this._maxCamDist(), this._camDist - e.deltaY * 0.7));
       this._queuePlace();
     }, { passive: false });
   },
@@ -412,7 +468,7 @@ const TalentsUI = {
 
   async _reset() {
     if (this._busy) return;
-    if (!window.confirm(I18N.t('UI/Talents/ResetConfirm'))) return;
+    // 不弹确认框（用户口径）：重置就是全退，误点也只是回到"没点过天赋"。
     this._busy = true;
     try {
       const r = await this.game.net.request('talents', { op: 'reset' });
@@ -570,12 +626,18 @@ const TalentsUI = {
     this.open_ = true;
     this._localize();
     this.refs.root.classList.remove('hidden');
+    this._camDist = this._homeCamDist();
     this._place();
     this.refresh();
     setTimeout(() => this._place(), 30);
     setTimeout(() => this._place(), 120);
+    this._syncBody();
     this._stopTick();
-    this._tick = setInterval(() => { if (this.open_) this.refresh(); }, 1500);
+    this._tick = setInterval(() => {
+      if (!this.open_) return;
+      this.refresh();
+      this._syncBody();          // 血量/伤害随装备与天赋实时变
+    }, 1500);
   },
 
   _stopTick() { if (this._tick) { clearInterval(this._tick); this._tick = null; } },
