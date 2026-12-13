@@ -1495,6 +1495,9 @@ const api = new AccountApi({
   // 现代版本的小队是【邀请制】（2025-10 之后公开/私密被邀请取代），上限 4 人。
   const SQUAD_MAX = 4;
   const SQUAD_INVITE_MS = 2 * 60 * 1000;
+  // 组队的等级差上限（官方口径）：双方等级差必须 ≤ 20 级。
+  // 邀请、接受、自动组队三条入口共用这一个数，别再各写一份。
+  const SQUAD_LEVEL_GAP = 20;
   // accountId -> squad（一人在一个小队里）；squad = {id, map, leader, members:Set<accountId>}
   const squads = new Map();
   let squadSeq = 1;
@@ -1569,11 +1572,10 @@ const api = new AccountApi({
 
   // ---- 自动组队（官方 Auto-join squads）----
   // 规则（wiki）：双方都开着 auto、在同一张地图、距离够近、等级相差不大，就自动成队。
-  // 等级差上限 15（未满 125 时），125 级以上不再自由组队。
+  // 等级差上限 20（与邀请/接受同一条口径）。
   const SQUAD_AUTO_R = 260;        // 触发距离（px）：比小队面板的"过远"阈值小得多，走近才组
   const SQUAD_AUTO_LEAVE_R = 1400; // 自动加入的队伍，离所有队友这么远就自动退出
-  const SQUAD_AUTO_LEVEL_GAP = 15;
-  const SQUAD_AUTO_LEVEL_CAP = 125;
+  const SQUAD_AUTO_LEVEL_GAP = 20;   // = SQUAD_LEVEL_GAP：自动组队与邀请/接受同一条口径
   let squadAutoTick = 0;
 
   function squadAutoPass() {
@@ -1592,11 +1594,9 @@ const api = new AccountApi({
       for (let i = 0; i < list.length; i++) {
         const a = list[i];
         if (squadOf(a.accId)) continue;
-        if ((a.p.level || 1) >= SQUAD_AUTO_LEVEL_CAP) continue;
         for (let j = i + 1; j < list.length; j++) {
           const b = list[j];
           if (squadOf(b.accId)) continue;
-          if ((b.p.level || 1) >= SQUAD_AUTO_LEVEL_CAP) continue;
           if (Math.abs((a.p.level || 1) - (b.p.level || 1)) > SQUAD_AUTO_LEVEL_GAP) continue;
           const dx = a.p.x - b.p.x, dy = a.p.y - b.p.y;
           if (dx * dx + dy * dy > SQUAD_AUTO_R * SQUAD_AUTO_R) continue;
@@ -1636,6 +1636,11 @@ const api = new AccountApi({
     }
   }
   function squadOf(accountId) { return squads.get(accountId) || null; }
+  // 账户等级（组队等级差判定用；读不到当 1 级）
+  function squadLevel(accountId) {
+    const a = store.get(accountId);
+    return (a && (a.level | 0)) || 1;
+  }
   function squadLeave(accountId, silent) {
     const sq = squads.get(accountId);
     if (!sq) return false;
@@ -1677,6 +1682,11 @@ const api = new AccountApi({
       if (t.id === accId) { sysTo(sid, 'Chat/CommandError/SquadCannotInviteSelf'); return true; }
       if (squadOf(t.id)) { sysTo(sid, 'Chat/CommandError/PlayerAlreadyInSquad'); return true; }
       if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/CommandError/SquadFull'); return true; }
+      // 等级差 ≤ 20 才能邀请（官方口径）。放在"满员"之后、"发邀请"之前：
+      // 被拒时不该留下一条待接受的邀请。
+      if (Math.abs(squadLevel(accId) - squadLevel(t.id)) > SQUAD_LEVEL_GAP) {
+        sysTo(sid, 'Chat/CommandError/SquadLevelGap'); return true;
+      }
       const old = squadInv.get(t.id);
       if (old && Date.now() - old.at < SQUAD_INVITE_MS) {
         sysTo(sid, 'Chat/CommandError/PlayerHasPendingSquadInvite'); return true;
@@ -1697,6 +1707,12 @@ const api = new AccountApi({
       if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/CommandError/SquadFull'); return true; }
       // 官方口径：小队必须在同一张地图里
       if (sq.map && map && sq.map !== map) { sysTo(sid, 'Chat/CommandError/SquadDifferentMap'); return true; }
+      // 等级差：与队里【每个人】都要在 20 级以内（不只是队长，避免"队长合法、队友差 30 级"）
+      for (const id of sq.members) {
+        if (Math.abs(squadLevel(accId) - squadLevel(id)) > SQUAD_LEVEL_GAP) {
+          sysTo(sid, 'Chat/CommandError/SquadLevelGap'); return true;
+        }
+      }
       sq.members.add(accId);
       squads.set(accId, sq);
       sysTo(sid, 'Chat/Squad/Welcome');
