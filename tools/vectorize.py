@@ -4,10 +4,10 @@
 vectorize.py — 本地通用栅格转矢量（raster-to-vector）工具。
 
 算法流程:
-  PNG 解码(zlib+反滤波) -> 双线性超采样 -> 颜色结构分类(边框环/主体/白色图标/深色块,
-  所有形状一视同仁, 文字同样按形状矢量化) -> 行列投影自动切分图形 ->
-  裂缝轮廓追踪(marching squares 族, fill-on-left, 鞍点左转优先) ->
-  Douglas-Peucker 简化 -> SVG(evenodd) 输出, 可选 3x 预览图自检。
+  PNG 解码 -> 根据透明度或背景色检测前景 -> 统计并合并近似颜色 ->
+  按颜色和透明度在像素中心之间插值 -> 各色块追踪边界和孔洞 ->
+  Douglas-Peucker 简化 -> SVG(evenodd) 输出。插值只是估算，不能恢复原图没有的细节。
+  适合扁平色块图；照片、复杂纹理及渐变会被近似为有限个纯色色块。
 
 用法:
   python vectorize.py 输入.png [选项]
@@ -22,7 +22,10 @@ vectorize.py — 本地通用栅格转矢量（raster-to-vector）工具。
   --eps N                Douglas-Peucker 简化容差, 原始像素（默认 0.4）
   --min-area N           最小保留面积, 原始像素²（默认 2.0）
   --mode auto|full       auto=结构角色层(边框/主体/白图标/深色块);
-                         full=全部颜色簇层（默认 auto）
+                         full=全部颜色簇层（默认 full；auto 用于简化色块）
+  --whole                每个指定区域作为一个图形，不自动拆开
+  --split                所有区域均按行列投影自动拆分
+  --keep-background      不移除不透明图片的背景色（适合铺满画面的图片）
   --names a.svg,b.svg    多区域时依次指定输出文件名（相对 -o 目录）
   --preview              同时输出每个图形的 3x 渲染预览 PNG（_prev_*.png）
 
@@ -36,54 +39,115 @@ UP = 4            # 超采样倍率（可被 --upscale 覆盖）
 RDP_EPS = 1.6     # 4x 坐标系默认容差 = --eps * UP
 BG_DIST = 48      # 前景判定阈值
 MIN_AREA4 = 32    # 4x 坐标系下最小环面积 (= --min-area * UP^2)
+MAX_UPSAMPLED_PIXELS = 8_000_000  # 单区域预算，避免大图超采样耗尽内存
 
 # ---------------- PNG 解码 ----------------
 def read_png(path):
-    data = open(path, 'rb').read()
-    assert data[:8] == b'\x89PNG\r\n\x1a\n', "not a png"
-    pos = 8; idat = b''
-    w = h = bd = ct = None
-    while pos < len(data):
+    """解码非隔行 PNG，统一输出 RGBA；不支持的格式明确报错。"""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        raise ValueError('不是 PNG 文件')
+    pos = 8
+    idat = []
+    palette = transparency = None
+    header = None
+    while pos + 12 <= len(data):
         ln = struct.unpack('>I', data[pos:pos+4])[0]
-        typ = data[pos+4:pos+8]; chunk = data[pos+8:pos+8+ln]
+        if pos + 12 + ln > len(data):
+            raise ValueError('PNG 数据块不完整')
+        typ = data[pos+4:pos+8]
+        chunk = data[pos+8:pos+8+ln]
         if typ == b'IHDR':
-            w, h, bd, ct = struct.unpack('>IIBB', chunk[:10])
+            header = struct.unpack('>IIBBBBB', chunk)
+        elif typ == b'PLTE':
+            palette = chunk
+        elif typ == b'tRNS':
+            transparency = chunk
         elif typ == b'IDAT':
-            idat += chunk
+            idat.append(chunk)
         elif typ == b'IEND':
             break
         pos += 12 + ln
-    assert bd == 8, "bit depth %s unsupported" % bd
-    ch = {0:1, 2:3, 3:1, 4:2, 6:4}[ct]
-    raw = zlib.decompress(idat)
-    stride = w * ch
-    out = bytearray(h * stride)
+    if not header or not idat:
+        raise ValueError('PNG 缺少 IHDR 或 IDAT')
+    w, h, bd, ct, compression, filtering, interlace = header
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+    allowed = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8),
+               4: (8, 16), 6: (8, 16)}
+    if not w or not h or ct not in allowed or bd not in allowed[ct]:
+        raise ValueError('不支持的 PNG 色彩类型或位深: %s/%s' % (ct, bd))
+    if compression != 0 or filtering != 0 or interlace != 0:
+        raise ValueError('暂不支持隔行或非标准 PNG 编码')
+    if ct == 3 and (not palette or len(palette) % 3):
+        raise ValueError('索引 PNG 缺少有效调色板')
+    ch = channels[ct]
+    stride = (w * ch * bd + 7) // 8
+    bpp = max(1, (ch * bd + 7) // 8)
+    raw = zlib.decompress(b''.join(idat))
+    if len(raw) != h * (stride + 1):
+        raise ValueError('PNG 像素数据长度不正确')
+    out = bytearray(w * h * 4)
     prev = bytearray(stride)
     p = 0
     for y in range(h):
         f = raw[p]; p += 1
         line = bytearray(raw[p:p+stride]); p += stride
-        if f == 1:
-            for i in range(ch, stride):
-                line[i] = (line[i] + line[i-ch]) & 255
-        elif f == 2:
-            for i in range(stride):
-                line[i] = (line[i] + prev[i]) & 255
-        elif f == 3:
-            for i in range(stride):
-                a = line[i-ch] if i >= ch else 0
-                line[i] = (line[i] + ((a + prev[i]) >> 1)) & 255
-        elif f == 4:
-            for i in range(stride):
-                a = line[i-ch] if i >= ch else 0
-                b = prev[i]; c = prev[i-ch] if i >= ch else 0
+        if f > 4:
+            raise ValueError('不支持的 PNG 行滤波器: %s' % f)
+        for i in range(stride):
+            a = line[i-bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i-bpp] if i >= bpp else 0
+            if f == 1:
+                pred = a
+            elif f == 2:
+                pred = b
+            elif f == 3:
+                pred = (a + b) // 2
+            elif f == 4:
                 pp = a + b - c
-                pa = abs(pp-a); pb = abs(pp-b); pc = abs(pp-c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[i] = (line[i] + pr) & 255
-        out[y*stride:(y+1)*stride] = line
+                pa, pb, pc = abs(pp-a), abs(pp-b), abs(pp-c)
+                pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+            else:
+                pred = 0
+            line[i] = (line[i] + pred) & 255
+        for x in range(w):
+            if bd < 8:
+                bit = x * bd
+                vals = [(line[bit // 8] >> (8 - bd - bit % 8)) & ((1 << bd) - 1)]
+            elif bd == 16:
+                start = x * ch * 2
+                vals = [struct.unpack_from('>H', line, start + i*2)[0] for i in range(ch)]
+            else:
+                start = x * ch
+                vals = list(line[start:start+ch])
+            maxv = (1 << bd) - 1
+            scale = lambda v: (v * 255 + maxv // 2) // maxv
+            alpha = 255
+            if ct == 3:
+                idx = vals[0]
+                if idx * 3 + 2 >= len(palette):
+                    raise ValueError('PNG 调色板索引越界')
+                r, g, b = palette[idx*3:idx*3+3]
+                if transparency and idx < len(transparency):
+                    alpha = transparency[idx]
+            elif ct in (0, 4):
+                r = g = b = scale(vals[0])
+                if ct == 4:
+                    alpha = scale(vals[1])
+                elif transparency and len(transparency) >= 2 and vals[0] == struct.unpack('>H', transparency[:2])[0]:
+                    alpha = 0
+            else:
+                r, g, b = (scale(v) for v in vals[:3])
+                if ct == 6:
+                    alpha = scale(vals[3])
+                elif transparency and len(transparency) >= 6 and tuple(vals[:3]) == struct.unpack('>HHH', transparency[:6]):
+                    alpha = 0
+            j = (y*w+x)*4
+            out[j:j+4] = bytes((r, g, b, alpha))
         prev = line
-    return w, h, ch, out
+    return w, h, 4, out
 
 class Img:
     def __init__(self, w, h, ch, buf):
@@ -91,6 +155,9 @@ class Img:
     def rgb(self, x, y):
         i = (y * self.w + x) * self.ch
         return self.buf[i], self.buf[i+1], self.buf[i+2]
+    def rgba(self, x, y):
+        i = (y * self.w + x) * self.ch
+        return tuple(self.buf[i:i+4])
 
 def dist2(c1, c2):
     return (c1[0]-c2[0])**2 + (c1[1]-c2[1])**2 + (c1[2]-c2[2])**2
@@ -103,28 +170,33 @@ def luminance(c):
 
 # ---------------- 双线性 k 倍超采样 ----------------
 def upsample(img, x0, y0, x1, y1, k):
+    """以像素中心为采样点，对预乘透明度插值，避免透明边缘混入隐藏颜色。"""
+    import math
     w, h = x1-x0, y1-y0
     ow, oh = w*k, h*k
-    out = bytearray(ow*oh*3)
+    out = bytearray(ow*oh*4)
     for oy in range(oh):
-        sy = y0 + oy / k
-        iy = int(sy); fy = sy - iy
-        iy1 = min(iy+1, img.h-1); iyc = min(iy, img.h-1)
-        row = oy*ow*3
+        sy = y0 + (oy + 0.5) / k - 0.5
+        iy = math.floor(sy); fy = sy - iy
+        ylo, yhi = max(0, min(img.h-1, iy)), max(0, min(img.h-1, iy+1))
         for ox in range(ow):
-            sx = x0 + ox / k
-            ix = int(sx); fx = sx - ix
-            ix1 = min(ix+1, img.w-1); ixc = min(ix, img.w-1)
-            r = g = b = 0.0
-            for (yy, wy) in ((iyc, 1-fy), (iy1, fy)):
-                for (xx, wx) in ((ixc, 1-fx), (ix1, fx)):
-                    pr, pg, pb = img.rgb(xx, yy)
+            sx = x0 + (ox + 0.5) / k - 0.5
+            ix = math.floor(sx); fx = sx - ix
+            xlo, xhi = max(0, min(img.w-1, ix)), max(0, min(img.w-1, ix+1))
+            r = g = b = alpha = 0.0
+            for yy, wy in ((ylo, 1-fy), (yhi, fy)):
+                for xx, wx in ((xlo, 1-fx), (xhi, fx)):
+                    pr, pg, pb, pa = img.rgba(xx, yy)
                     ww = wx*wy
-                    r += pr*ww; g += pg*ww; b += pb*ww
-            j = row + ox*3
-            out[j]   = min(255, max(0, int(r+0.5)))
-            out[j+1] = min(255, max(0, int(g+0.5)))
-            out[j+2] = min(255, max(0, int(b+0.5)))
+                    aw = pa*ww
+                    alpha += aw
+                    r += pr*aw; g += pg*aw; b += pb*aw
+            j = (oy*ow + ox)*4
+            if alpha > 0:
+                out[j] = min(255, int(r/alpha + 0.5))
+                out[j+1] = min(255, int(g/alpha + 0.5))
+                out[j+2] = min(255, int(b/alpha + 0.5))
+            out[j+3] = min(255, int(alpha + 0.5))
     return ow, oh, out
 
 # ---------------- 行列投影切分 ----------------
@@ -158,33 +230,38 @@ def analyze_structure(img, fg, w, h, cell, bg_col, mode):
     返回 [(z, color, role)] 按 z 升序即绘制顺序。"""
     x0, y0, x1, y1 = cell
     cnt = Counter()
-    for y in range(max(1, y0), min(h-1, y1)):
-        for x in range(max(1, x0), min(w-1, x1)):
-            p = y*w+x
-            if fg[p] and fg[p-1] and fg[p+1] and fg[p-w] and fg[p+w]:
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if fg[y*w+x] and img.rgba(x, y)[3] >= 192:
                 cnt[img.rgb(x, y)] += 1
     if not cnt:
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if fg[y*w+x]:
+                    cnt[img.rgb(x, y)] += 1
+    if not cnt:
         return []
-    buckets = Counter()
+    buckets = {}
     for (r, g, b), n in cnt.items():
-        buckets[(r//12*12+6, g//12*12+6, b//12*12+6)] += n
-    # 合并近色桶（距离 <40 视为一簇）
-    centers = []
-    for c, n in buckets.most_common(24):
-        merged = False
-        for ct in centers:
-            if dist2(c, ct[0]) < 40*40:
-                ct[1] += n; merged = True; break
-        if not merged:
-            centers.append([c, n])
-    # 用真实像素均值精化
+        key = (r//8, g//8, b//8)
+        v = buckets.setdefault(key, [0, 0, 0, 0])
+        v[0] += n; v[1] += r*n; v[2] += g*n; v[3] += b*n
+    # 不把抗锯齿像素都当独立色块，同时保留真实的小面积色块。
+    groups = []
+    for n, rs, gs, bs in sorted(buckets.values(), reverse=True):
+        c = (rs/n, gs/n, bs/n)
+        match = min(range(len(groups)), key=lambda i: dist2(c, groups[i][0]), default=None)
+        if match is not None and dist2(c, groups[match][0]) < 18*18:
+            old, count = groups[match]
+            groups[match] = (tuple((old[i]*count + c[i]*n)/(count+n) for i in range(3)), count+n)
+        elif len(groups) < 64:
+            groups.append((c, n))
+    total_count = sum(cnt.values())
+    centers = [(c, n) for c, n in groups if n >= max(1, total_count * 0.001)]
     def refine(center):
-        rs = gs = bs = n = 0
-        for (r, g, b), c in cnt.items():
-            if dist2((r, g, b), center) < 18*18:
-                rs += r*c; gs += g*c; bs += b*c; n += c
-        return (rs/n, gs/n, bs/n) if n else center
-    centers = [(refine(tuple(min(255, v) for v in c)), n) for c, n in centers]
+        samples = [(c, n) for c, n in cnt.items() if dist2(c, center) < 12*12]
+        n = sum(v for _, v in samples)
+        return tuple(sum(c[i]*v for c, v in samples)/n for i in range(3)) if n else center
     if mode == 'full':
         # 一视同仁: 所有簇都输出, 按面积降序 = z 升序(大色块垫底)
         out = []
@@ -197,7 +274,7 @@ def analyze_structure(img, fg, w, h, cell, bg_col, mode):
     def pick(pred):
         best = None
         for c, n in centers:
-            if pred(c) and n >= max(20, total*0.02):
+            if pred(c) and n >= max(1, total*0.01):
                 if best is None or n > best[1]:
                     best = (c, n)
         return best[0] if best else None
@@ -311,7 +388,7 @@ def loop_area(lp):
     for i in range(len(lp)):
         a += lp[j][0]*lp[i][1] - lp[i][0]*lp[j][1]
         j = i
-    return abs(a)
+    return abs(a) / 2.0
 
 # ---------------- 连通域 ----------------
 def components(mask, w, h):
@@ -340,17 +417,19 @@ def process_cell(img, fg, w, h, cell, bg_col, tag, args):
         return None
     up = args.upscale
     uw, uh, upx = upsample(img, x0, y0, x1, y1, up)
-    centers = [bg_col] + [c for z, c, role in layers_def]
+    centers = [c for z, c, role in layers_def]
     cls = [0]*(uw*uh)
     for i in range(uw*uh):
-        c = (upx[i*3], upx[i*3+1], upx[i*3+2])
-        if dist2(c, bg_col) > args.bg_dist*args.bg_dist:
-            best = 0; bd = 1 << 30
-            for ci in range(1, len(centers)):
-                d = dist2(c, centers[ci])
-                if d < bd:
-                    bd = d; best = ci
-            cls[i] = best
+        j = i*4
+        if args.alpha_mode and upx[j+3] < 128:
+            continue
+        c = (upx[j], upx[j+1], upx[j+2])
+        best = min(range(len(centers)), key=lambda ci: dist2(c, centers[ci]))
+        if not args.alpha_mode and not args.keep_background:
+            # 相邻纯色色块等距离的位置近似边界，避免固定阈值吃掉靠近背景的浅色边缘。
+            if dist2(c, bg_col) <= dist2(c, centers[best]):
+                continue
+        cls[i] = best + 1
     min_area4 = args.min_area * up * up
     eps4 = args.eps * up
     layers = []
@@ -419,7 +498,7 @@ def write_png(path, w, h, rgb):
     out += chunk(b'IEND', b'')
     open(path, 'wb').write(out)
 
-def render_preview(res, bg_col, path, k=3):
+def render_preview(res, bg_col, path, k=3, transparent=False):
     xs = []; ys = []
     for z, col, polys in res['layers']:
         for poly in polys:
@@ -429,6 +508,13 @@ def render_preview(res, bg_col, path, k=3):
     vx1, vy1 = max(xs)+1, max(ys)+1
     bw, bh = int((vx1-vx0)*k), int((vy1-vy0)*k)
     cv = bytearray(bytes((int(bg_col[0]), int(bg_col[1]), int(bg_col[2])))*(bw*bh))
+    if transparent:
+        # 预览用纯色棋盘区分透明背景；最终 SVG 仍然保持透明。
+        for y in range(bh):
+            for x in range(bw):
+                shade = 192 if ((x // (4*k)) + (y // (4*k))) % 2 else 224
+                j = (y*bw+x)*3
+                cv[j:j+3] = bytes((shade, shade, shade))
     for z, col, polys in sorted(res['layers'], key=lambda t: t[0]):
         cov = bytearray(bw*bh)
         for poly in polys:
@@ -449,7 +535,7 @@ def render_preview(res, bg_col, path, k=3):
                 for kk in range(0, len(xxs)-1, 2):
                     sa, sb = int(xxs[kk]+0.5), int(xxs[kk+1]+0.5)
                     for x in range(max(0, sa), min(bw, sb+1)):
-                        cov[y*bw+x] = 1
+                        cov[y*bw+x] ^= 1
         for i in range(bw*bh):
             if cov[i]:
                 j = i*3
@@ -469,63 +555,96 @@ def main():
     ap.add_argument("--upscale", type=int, default=UP)
     ap.add_argument("--eps", type=float, default=0.4, help="简化容差（原始像素）")
     ap.add_argument("--min-area", type=float, default=2.0, help="最小面积（原始像素²）")
-    ap.add_argument("--mode", choices=["auto", "full"], default="auto")
+    ap.add_argument("--mode", choices=["auto", "full"], default="full",
+                    help="full 保留多个颜色簇（默认）；auto 简化为结构色")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--whole", action="store_true", help="每个区域作为一个图形")
+    group.add_argument("--split", action="store_true", help="按行列投影切分图形")
+    ap.add_argument("--keep-background", action="store_true", help="保留不透明背景")
     ap.add_argument("--names", default="", help="多区域输出文件名, 逗号分隔")
     ap.add_argument("--preview", action="store_true", help="输出 3x 预览 PNG")
     args = ap.parse_args()
+    if args.upscale < 1 or args.upscale > 16:
+        ap.error('--upscale 必须在 1 到 16 之间')
+    if args.eps < 0 or args.min_area < 0 or args.bg_dist < 0:
+        ap.error('--eps、--min-area、--bg-dist 不能为负数')
 
-    w, h, ch, buf = read_png(args.input)
+    try:
+        w, h, ch, buf = read_png(args.input)
+    except (OSError, ValueError, zlib.error, struct.error) as e:
+        ap.error(str(e))
     img = Img(w, h, ch, buf)
-    print("source: %dx%d ch=%d" % (w, h, ch))
+    args.alpha_mode = any(buf[i] < 255 for i in range(3, len(buf), 4))
+    print("source: %dx%d RGBA, transparent=%s" % (w, h, args.alpha_mode))
 
-    # 背景色：全图最常见颜色
     if args.bg:
-        bg_col = tuple(int(v) for v in args.bg.split(","))
+        try:
+            bg_col = tuple(int(v) for v in args.bg.split(","))
+            if len(bg_col) != 3 or any(v < 0 or v > 255 for v in bg_col):
+                raise ValueError()
+        except ValueError:
+            ap.error('--bg 必须是三个 0 到 255 的整数，如 30,167,97')
     else:
+        # 不透明图片从边缘估计背景，避免主体面积大时被误当作背景。
         cc = Counter()
-        step = max(1, w*h//400000)
-        for i in range(0, w*h, step):
-            j = i*img.ch
-            cc[(img.buf[j], img.buf[j+1], img.buf[j+2])] += 1
+        for x in range(w):
+            cc[img.rgb(x, 0)] += 1
+            cc[img.rgb(x, h-1)] += 1
+        for y in range(1, h-1):
+            cc[img.rgb(0, y)] += 1
+            cc[img.rgb(w-1, y)] += 1
         bg_col = cc.most_common(1)[0][0]
-    print("bg = %s" % hexc(bg_col))
+    print("bg = %s%s" % (hexc(bg_col), ' (透明度优先)' if args.alpha_mode else ''))
 
-    # 前景掩码（全图）
     fg = bytearray(w*h)
     th = args.bg_dist*args.bg_dist
     for y in range(h):
         base = y*w
         for x in range(w):
-            if dist2(img.rgb(x, y), bg_col) > th:
+            if args.alpha_mode:
+                fg[base+x] = 1 if img.rgba(x, y)[3] > 0 else 0
+            elif args.keep_background or dist2(img.rgb(x, y), bg_col) > th:
                 fg[base+x] = 1
 
     # 区域
     if args.regions:
         regions = []
-        for rs in args.regions.split(";"):
-            x0, y0, x1, y1 = (int(v) for v in rs.split(","))
-            regions.append((x0, y0, x1, y1, ""))
+        try:
+            for rs in args.regions.split(";"):
+                x0, y0, x1, y1 = (int(v) for v in rs.split(","))
+                if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h):
+                    raise ValueError()
+                regions.append((x0, y0, x1, y1))
+        except ValueError:
+            ap.error('--regions 应为图像范围内的 x0,y0,x1,y1，多个区域用分号分隔')
     else:
-        regions = [(0, 0, w, h, "")]
+        regions = [(0, 0, w, h)]
 
-    # 切分
+    # 带透明度的图标通常由多个不相连部件构成，默认保留为一个整体。
+    split = args.split or not (args.whole or args.alpha_mode or args.keep_background)
     cells = []
-    for (rx0, ry0, rx1, ry1, _) in regions:
-        cells += split_cells(fg, w, h, rx0, ry0, rx1, ry1)
+    for rx0, ry0, rx1, ry1 in regions:
+        if split:
+            cells += split_cells(fg, w, h, rx0, ry0, rx1, ry1, min_len=1)
+        elif any(fg[y*w+x] for y in range(ry0, ry1) for x in range(rx0, rx1)):
+            cells.append((rx0, ry0, rx1, ry1))
     print("cells: %d" % len(cells))
     for c in cells:
         print("  cell=(%d,%d)-(%d,%d)" % c)
     if not cells:
         print("未发现前景图形")
         return
+    for x0, y0, x1, y1 in cells:
+        if (x1-x0) * (y1-y0) * args.upscale**2 > MAX_UPSAMPLED_PIXELS:
+            ap.error('区域超采样后超过 %d 像素；请调低 --upscale 或使用 --regions 裁分' % MAX_UPSAMPLED_PIXELS)
 
     # 输出路径
     names = [n for n in args.names.split(",") if n]
     if len(cells) == 1:
-        outdir = os.path.dirname(os.path.abspath(args.output))
-        os.makedirs(outdir, exist_ok=True)
-        paths = [args.output if args.output.lower().endswith(".svg")
-                 else os.path.join(args.output, "shape_1.svg")]
+        path = (args.output if args.output.lower().endswith(".svg")
+                else os.path.join(args.output, "shape_1.svg"))
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        paths = [path]
     else:
         outdir = args.output
         os.makedirs(outdir, exist_ok=True)
@@ -544,7 +663,7 @@ def main():
                 ok += 1; print("wrote %s" % paths[i])
             if args.preview:
                 pv = os.path.splitext(paths[i])[0] + "_prev.png"
-                render_preview(r, bg_col, pv)
+                render_preview(r, bg_col, pv, transparent=args.alpha_mode and not args.bg)
                 print("preview %s" % pv)
     print("total: %d/%d" % (ok, len(cells)))
 

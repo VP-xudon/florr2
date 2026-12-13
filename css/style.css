@@ -1994,8 +1994,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  width: min(620px, calc(100vw - 120px));
-  height: min(470px, calc(100vh - 90px));
+  width: min(700px, calc(100vw - 120px));
+  height: min(520px, calc(100vh - 90px));
   max-height: none;
   background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
   transform-origin: left bottom;
@@ -2010,7 +2010,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
   pointer-events: none; display: block;
 }
 
-/* 视口：只负责裁剪与手势 */
+/* 视口：只负责裁剪与手势。节点/根/连线全部【直接定位在视口坐标里】，
+   旋转时由 JS 重算 left/top（不做整层 transform，图标就不会跟着转倒）。 */
 .tal-viewport {
   position: relative; flex: 1 1 auto; min-height: 0;
   overflow: hidden; cursor: grab; touch-action: none;
@@ -2018,7 +2019,6 @@ body.touch-ui .chat-float { max-width: 46vw; }
   border-radius: 0 0 10px 10px;
 }
 .tal-viewport.dragging { cursor: grabbing; }
-.tal-plane { position: absolute; left: 0; top: 0; will-change: transform; }
 .tal-links { position: absolute; left: 0; top: 0; pointer-events: none; }
 /* 连线：默认灰，两端都买过 = 白（一眼看出点了哪条线） */
 .tal-link { stroke: rgba(0, 0, 0, .30); stroke-width: 4; fill: none; stroke-linecap: round; }
@@ -2029,15 +2029,16 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* 根节点 = 天赋窗口的图标（花心）：树从这里往下长 */
 .tal-root {
-  position: absolute; width: 78px; height: 78px; margin: -39px 0 0 -39px;
+  position: absolute; box-sizing: border-box;
   border-radius: 50%; background: #fdfefd; border: 5px solid #8F3A3A;
   display: flex; align-items: center; justify-content: center;
-  font-size: 34px; color: #B24949; user-select: none; z-index: 2;
+  font-size: 30px; color: #B24949; user-select: none; z-index: 3;
+  pointer-events: none;
 }
 
 /* 图标：内联 SVG，纯白填充 + 粗笔画（不依赖字体，任何机器都一样） */
 .tal-glyph {
-  width: 26px; height: 26px; display: block; pointer-events: none;
+  width: 22px; height: 22px; display: block; pointer-events: none;
   fill: #fdfefd; stroke: none;
 }
 /* 深色稀有度（super 近黑）上用白图标会糊：给它加一层深色描边 */
@@ -2045,7 +2046,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* 每个等级一个圆：三态靠 --tal-color + filter 区分 */
 .tal-node {
-  position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px;
+  position: absolute; box-sizing: border-box;
   border-radius: 50%;
   /* 描边 = 该稀有度色的深色版（--tal-edge 由 JS 算），不是纯黑：
      黑色描边在深色稀有度（super 接近黑）上会糊成一坨，也和卡面"同色系加深"不一致。 */
@@ -2058,16 +2059,27 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-node:hover { transform: scale(1.14); z-index: 6; }
 /* 已买：满色 + 白圈，和"未买"一眼分开 */
 .tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .9); }
-/* 长按中：【快速呼吸】—— 用户口径"点好了才停下变为原来大小"。
-   动画只在 .holding 存在时跑，松手/买完 class 被移除，自然回到 scale(1)。 */
+/* 长按中：3 秒内呼吸越来越快（用户："点好了才停下变为原来大小"）。
+   --hold-ms 由 JS 写入（= HOLD_MS），动画时长固定 0.3s 一圈，靠 alternate 反复呼吸。 */
 .tal-node.holding {
-  box-shadow: 0 0 0 4px #fdfefd, 0 0 14px rgba(253, 254, 253, .75);
+  box-shadow: 0 0 0 4px #fdfefd, 0 0 16px rgba(253, 254, 253, .85);
   z-index: 7;
-  animation: talBreath .26s ease-in-out infinite alternate;
+  animation: talBreath .3s ease-in-out infinite alternate;
 }
 @keyframes talBreath {
   from { transform: scale(1); }
-  to { transform: scale(1.18); }
+  to { transform: scale(1.22); }
+}
+
+/* 解锁瞬间：整个视口震一下（用户："整个界面同步震动"） */
+.tal-viewport.shaking { animation: talShake .3s cubic-bezier(.36,.07,.19,.97); }
+@keyframes talShake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-5px, 2px); }
+  30% { transform: translate(5px, -2px); }
+  45% { transform: translate(-4px, -3px); }
+  60% { transform: translate(4px, 3px); }
+  75% { transform: translate(-2px, 1px); }
 }
 
 /* 下一级且买得起：同色偏暗 */
