@@ -72,19 +72,25 @@ const SpriteStore = {
     const x = cv.getContext('2d');
     x.drawImage(img, 0, 0, size, size);
     this.cache[key][size] = cv;
+    return cv;
+  },
 
-    // 白色剪影：用 source-in 将已绘制像素填白
+  // 白色剪影（红闪用）。【按需构建】：以前跟着 canvas() 一起建，
+  // 等于每张贴图都多栅格化一遍（加载预热时间直接翻倍），而红闪只有被打了才用得上。
+  whiteCanvas(key, size) {
+    const img = this.images[key];
+    if (!img) return null;
+    if (!this.white[key]) this.white[key] = {};
+    if (this.white[key][size]) return this.white[key][size];
     const wv = document.createElement('canvas');
     wv.width = size; wv.height = size;
     const wx = wv.getContext('2d');
     wx.drawImage(img, 0, 0, size, size);
-    wx.globalCompositeOperation = 'source-in';
+    wx.globalCompositeOperation = 'source-in';   // 只保留不透明处
     wx.fillStyle = '#ffffff';
     wx.fillRect(0, 0, size, size);
-    if (!this.white[key]) this.white[key] = {};
     this.white[key][size] = wv;
-
-    return cv;
+    return wv;
   },
 
   // 实心度网格：把贴图按 N×N 光栅化，alpha>96 记 1。碰撞箱"完全依照外观"的数据源
@@ -229,11 +235,10 @@ const SpriteStore = {
 
   // 红色剪影（受伤 0.1s 红色滤镜）：与白色剪影同一管线，仅填充色不同
   redCanvas(key, size) {
-    this.canvas(key, size);
-    const wv = this.white[key] ? this.white[key][size] : null;
-    if (!wv) return null;
     const ck = key + '@' + size;
     if (this.red[key] && this.red[key][size]) return this.red[key][size];
+    const wv = this.whiteCanvas(key, size);      // 白色剪影按需构建
+    if (!wv) return null;
     const rc = document.createElement('canvas');
     rc.width = wv.width; rc.height = wv.height;
     const rx = rc.getContext('2d');
@@ -293,7 +298,7 @@ const SpriteStore = {
     const z = Math.max(1, this.zoomK || 1);
     // 再乘一个 1.5 的余量：位图始终【大于】实际绘制尺寸，靠缩小采样出边缘 ——
     // 1:1 位图在亚像素定位（相机平移是浮点）下会被双线性插值抹一圈，看着发肉。
-    return Math.max(1, Math.min(4, d * z * 1.5));
+    return Math.max(1, Math.min(4, d * z * 1.25));
   },
 
   // 把贴图裁剪到实际图案范围，再缩放至 size×size —— 图案正好撑满 size。
@@ -304,7 +309,7 @@ const SpriteStore = {
     const pix = this._pix();
     const ck = key + '@' + size + '@' + pix;
     if (this.artCache[ck]) return this.artCache[ck];
-    const SS = 2;
+    const SS = (pix > 1.1) ? 1 : 2;
     const px = Math.max(1, Math.round(size * pix));           // 输出像素边长
     const bake = Math.max(1, Math.round(px * SS));            // 超采样底图边长
     const base = this.canvas(key, bake);
@@ -327,15 +332,14 @@ const SpriteStore = {
     const pix = this._pix();
     const ck = key + '@' + size + '@' + pix;
     if (this.artRedCache[ck]) return this.artRedCache[ck];
-    const SS = 2;
+    const SS = (pix > 1.1) ? 1 : 2;
     const px = Math.max(1, Math.round(size * pix));
     const bake = Math.max(1, Math.round(px * SS));
-    this.canvas(key, bake);
-    const base = this.white[key] ? this.white[key][bake] : null;
+    const base = this.whiteCanvas(key, bake);      // 白色剪影按需构建
     if (!base) return null;
     const b = this._cropRect(bake);          // 与本体同一个固定裁剪框
     if (!b) {
-      const fb = this.white[key] ? this.white[key][px] : null;
+      const fb = this.whiteCanvas(key, px);
       this.artRedCache[ck] = fb;
       return fb;
     }

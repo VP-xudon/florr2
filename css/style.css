@@ -286,7 +286,7 @@ body {
 
 /* 窗口：左下角背包窗口（宽 = 原 0.8 倍；主色 = 捕获.png 背包按钮棕，描边 = darken(0.18)） */
 .window {
-  position: absolute; left: 60px; bottom: 6px;
+  position: absolute; left: 74px; bottom: 10px;
   width: 272.16px;                         /* 背包宽度 = 原 0.5 倍×1.05 = 259.2×0.5×1.05 */
   height: auto; min-height: 120px; max-height: 408px;   /* 纵向自适应：最多 1.5×宽，多了滚轮 */
   background: #5A9FDB; border: 4px solid #4981B1; border-radius: 5.4px;  /* 背包主色 #5A9FDB，边框 #4981B1 */
@@ -801,10 +801,10 @@ body {
   background-size: 288px 288px;   /* = GARDEN_TILE：与游戏里默认视野的瓦片一样大 */
   opacity: 1; transition: opacity .45s ease;
   overflow: hidden;
-  /* 准备页与游戏内 UI 用同一个系数（--ui-kb 是 --ui-k 的别名，都由 Game._resize 写）：
-     标题/按钮/名字随窗口大小连续等比变化，大屏不再显得小。 */
-  zoom: var(--ui-kb, 1);
 }
+/* 注意：缩放【不能】挂在 #connect 上。它是 position:fixed + inset:0 的整屏底板，
+   在部分浏览器/缩放级别下 zoom 只缩布局、不缩绘制，页面就变成"左上角一块、其余是底色"
+   （转场圆和画布也会跟着歪）。缩放改挂在内容层 #connectInner 上，底板始终铺满。 */
 /* 背景就是素材原色，不要再压一层半透明黑 —— 压暗会让人以为游戏里也这么暗。
    标题/按钮的白色文字靠自身黑色描边保证可读性。 */
 /* 花瓣层：画在背景之上（canvas 是 #connect 的子节点） */
@@ -818,6 +818,9 @@ body {
 #connectInner {
   position: relative; display: flex; flex-direction: column;
   align-items: center; gap: 62px; margin-top: -34px;
+  /* 标题/按钮/玩家名跟着窗口大小等比缩放（--ui-kb = --ui-k，Game._resize 写）。
+     挂在这里而不是 #connect 上：底板必须永远铺满整屏，见上面的注释。 */
+  zoom: var(--ui-kb, 1);
 }
 /* 标题：Ubuntu 800 纯白 + 纯黑描边（与卡牌/名牌同款漫画字） */
 #connectTitle {
@@ -914,7 +917,7 @@ body {
 
 /* 左右边界恒定：左侧避开左下角图标列（#dockBtns 宽约 71px），右侧由 width 决定 */
 #chat {
-  position: absolute; left: 58px; bottom: 6px; width: 235px;
+  position: absolute; left: 74px; bottom: 10px; width: 235px;
   pointer-events: auto; z-index: 46;
   font-family: 'Ubuntu', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-size: 13px; line-height: 1.45; color: #fff;

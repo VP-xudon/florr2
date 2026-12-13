@@ -935,6 +935,12 @@ class Game {
   // 单次推进：rAF 与后台兜底共用同一条路径（固定步长累加器，实现见 sim/scheduler.js）。
   // bg=true 时放宽单次补步上限（后台一次只被叫醒一次，必须把欠的时间补回来）。
   _pump(nowMs, bg) {
+    // 【尺寸自愈】：窗口尺寸变了但 resize 事件丢了（浏览器缩放、全屏切换、某些窗口管理器的
+    // 最大化）时，画布会停在旧尺寸 —— 表现就是"画面只占屏幕左上角一块、其余是底色"。
+    // 这里每帧比一次 innerWidth/Height，变了就重跑 _resize（它内部只做必要的事）。
+    if (typeof window !== 'undefined' && (this.W !== window.innerWidth || this.H !== window.innerHeight)) {
+      this._resize();
+    }
     return this.sched.advance(nowMs / 1000, bg ? { maxSteps: 90, maxDt: 1.5 } : null);
   }
 
