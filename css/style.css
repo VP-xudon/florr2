@@ -848,7 +848,9 @@ body {
 #connectText.hidden, #connectBtn.hidden, #connectReady.hidden { display: none; }
 /* 按钮组：竖排、等宽、居中（官方 florr 的准备页就是这个形状）。 */
 #connectReady {
-  display: flex; flex-direction: column; align-items: center; gap: 11px;
+  /* stretch：所有登录按钮等宽 = 最宽那条的宽度（min-width 兜底），
+     这样图标钉在左边缘也永远对齐，文案再长也不会钻到图标底下。 */
+  display: flex; flex-direction: column; align-items: stretch; gap: 11px;
   animation: connect-btn-in .28s cubic-bezier(.3, 1.5, .5, 1) both;
 }
 .connect-btn {
@@ -859,7 +861,10 @@ body {
   display: inline-flex; align-items: center; justify-content: center;
   /* 宽度收窄；左右内边距【不对称】（左 46 / 右 30）—— 图标钉在左边占掉视觉重量，
      文字在整条里居中会显得偏左，所以把内容区中心整体往右挪 8px。 */
-  width: 186px; padding: 8px 30px 8px 46px; white-space: nowrap;
+  /* 【宽度自动】：以前写死 186px，英文文案（Sign in with Microsoft）比内容区宽，
+     居中的文字会溢出到左边、压在图标上。现在靠内容撑开（容器 stretch 拉齐等宽），
+     左内边距留给绝对定位的图标。 */
+  width: auto; min-width: 210px; padding: 8px 20px 8px 46px; white-space: nowrap;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800; font-size: 15px; line-height: 1;
   color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill;
   /* 圆角 2.0x：基数 4px（与 .acc-btn 同一个基数）-> 8px。
