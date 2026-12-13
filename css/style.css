@@ -50,7 +50,7 @@ body {
    三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。
    血条与游戏内通用血条同一套画法：黑框 #2b2b33 + 灰色残影 + 纯色主条（hpBarColor）。 */
 #playerHud {
-  position: absolute; left: 8px; top: 56px;
+  position: absolute; left: 8px; top: 66px;
   width: 184px; height: 55px;
   pointer-events: none; z-index: 46;
   user-select: none;
