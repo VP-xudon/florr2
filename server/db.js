@@ -54,7 +54,7 @@ const GUILD_MAX = 100;
 const SCHEMA_VERSION = 8;
 
 // 状态容量上限：与 Player 的容量一致（调试模式槽位 10），留一点余量
-const STATE_LIMITS = { slots: 10, subSlots: 10, invBar: 16, backpack: 48, inventory: 4096, dex: 512, dexRar: 12 };
+const STATE_LIMITS = { slots: 10, subSlots: 10, invBar: 16, backpack: 48, inventory: 4096, taken: 4096, dex: 512, dexRar: 12 };
 
 const RARITY_RE = /^[a-z]+$/;
 const CARD_KEY_RE = /^[A-Za-z0-9_]+$/;
@@ -218,6 +218,19 @@ function sanitizeState(raw) {
   // 【注意】server/db.js 不 require 前端的 talents-data.js（它是浏览器脚本），
   // 所以这里只做"形状"校验（合法标识符 + 正整数 + 数量上限），
   // 语义校验（这个 key 真不真实、层数对不对）在 applyAccount 里按天赋表再做一次。
+  // 取卡预留：背包已扣、尚未装备的卡必须能跨断线恢复，数量守恒且受卡种数上限约束。
+  const taken = {};
+  if (s.taken && typeof s.taken === 'object') {
+    let rn = 0;
+    for (const raw of Object.keys(s.taken)) {
+      if (rn++ >= STATE_LIMITS.taken) break;
+      const c = sanitizeCard({ key: raw });
+      const v = Math.floor(Number(s.taken[raw]));
+      if (!c || !Number.isFinite(v) || v <= 0) continue;
+      const key = c.key + '|' + c.rarity;
+      taken[key] = Math.min(1e9, (taken[key] || 0) + v);
+    }
+  }
   const talents = {};
   if (s.talents && typeof s.talents === 'object') {
     let tn = 0;
@@ -238,6 +251,7 @@ function sanitizeState(raw) {
     backpack: sanitizeCardArray(s.backpack, STATE_LIMITS.backpack),
     pendingCraft: pc ? { key: pc.key + '|' + pc.rarity, n: Math.max(1, Math.min(1e6, Math.floor(Number(s.pendingCraft.n) || 1))) } : null,
     pendingResult: pr ? { key: pr.key + '|' + pr.rarity, count: Math.max(1, Math.min(1e6, Math.floor(Number(s.pendingResult.count) || 1))) } : null,
+    taken,
     talents,
   };
 }

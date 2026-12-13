@@ -25,7 +25,15 @@ sysCombat(dt) {
   // 一人一份，随账户存档（serializeSession 的 state.dex）落库，换设备/重登都在。
   _dexRecord(from, m) {
     let owner = from;
-    while (owner && owner.isSummon && owner.owner) owner = owner.owner;
+    const seen = new Set();
+    while (owner && owner.isSummon) {
+      if (seen.has(owner)) return;
+      seen.add(owner);
+      // 召唤物统一沿显式主人引用归属；旧召唤物用 owner，新生成的用 followEnt。
+      const next = owner.owner || owner.followEnt;
+      if (!next || next === owner) break;
+      owner = next;
+    }
     const sess = owner && owner.sess;
     if (!sess || !m || !m.type) return;
     const id = (m.type.id != null) ? m.type.id : m.type.slug;
@@ -195,6 +203,8 @@ pickup(ids, sessId) {
     this._invSet(sess, rec.key, this._invCount(sess, rec.key) + 1);
     n++;
   }
+  // 拾取已改变权威库存且消费了掉落认领；标脏后由既有写穿路径持久化，避免异常退出回滚进度。
+  if (n > 0 && typeof this.markDirty === 'function') this.markDirty(sess.id);
   return { picked: n, inventory: this._invSnapshot(sess) };
 },
 
