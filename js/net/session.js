@@ -309,7 +309,14 @@ _slotDiff(before, after) {
 applyInput(input, sessId) {
   const sess = this.session(sessId);
   if (!sess) return;
-  sess.input = input || { dx: 0, dy: 0, mode: 'normal' };
+  const v = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+  const validVector = typeof v.dx === 'number' && typeof v.dy === 'number'
+    && Number.isFinite(v.dx) && Number.isFinite(v.dy)
+    && Math.abs(v.dx) <= 1 && Math.abs(v.dy) <= 1;
+  const mode = (v.mode === 'normal' || v.mode === 'reach' || v.mode === 'detect') ? v.mode : 'normal';
+  // JSON 的 1e400 会被 JSON.parse 转成 Infinity；二进制 float 也可直接携带 NaN/Infinity。
+  // 非法向量安全归零，避免 Math.hypot(Infinity, ...) 后把权威位置速度污染成 NaN。
+  sess.input = validVector ? { dx: v.dx, dy: v.dy, mode } : { dx: 0, dy: 0, mode: 'normal' };
   // 视野半径是"客户端知道、服务端不知道"的信息（窗口大小 + 相机缩放 + 相机偏移），
   // 所以由客户端每帧上报。非法值忽略，绝不把醒/睡半径写成 NaN。
   //

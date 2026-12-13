@@ -260,18 +260,38 @@ const TalentsUI = {
     // 每条分支的径向间距按"它离视野正上方有多偏"自适应。
     //   正上方（面向玩家）= 完全展开；两侧 = 压到最短（重叠也无所谓，反正看不全）。
     // 旋转时角度连续变化 -> k 连续变化 -> 位置平滑过渡，不会跳。
-    // 【R0 必须够大】：18 条分支铺在 180° 里，相邻只隔 10°。
-    // 要在 R0 处不重叠，弧长 10°*π/180*R0 必须 >= 圆直径 -> R0 >= 150。
-    // 取 130 起步（留一点余量给两侧压缩后仍能辨认），正对视野的再放到 210。
-    const R0_MIN = Math.max(110, Math.min(W, H) * 0.28);
-    const R0_MAX = R0_MIN * 1.55;
-    const GAP_MIN = Math.max(20, Math.min(W, H) * 0.042);
-    const GAP_MAX = GAP_MIN * 2.6;
+    // 【R0 保持小】（用户明确："R0 不准加大"）—— 分支靠近根，多余的挤在屏幕外。
+    // 视野内的分支靠【角度展开】拉开，不靠加大半径。
+    const R0_MIN = Math.max(46, Math.min(W, H) * 0.10);
+    // 视野内的第一级要拉开到"相邻两条弧长 >= 圆直径"：18 条铺满 360° 后间隔 20°，
+    // 20°*π/180*R0 >= 22 -> R0 >= 63。R0_MAX 就取这个量级（R0_MIN 保持小，用户要求）。
+    const R0_MAX = Math.max(64, R0_MIN * 1.7);
+    const GAP_MIN = Math.max(20, Math.min(W, H) * 0.040);
+    const GAP_MAX = GAP_MIN * 3.0;
     const DEPTH_STEP = Math.min(22, GAP_MIN * 0.8);
     const nodeR = Math.max(11, Math.min(26, GAP_MAX * 0.42));
     this._nodeR = nodeR;
     this._R0 = R0_MAX; this._GAP = GAP_MAX;
     this._geo = { cx, cy, W, H, R0_MIN, R0_MAX, GAP_MIN, GAP_MAX, DEPTH_STEP, nodeR };
+
+    // 【角度分布：中间展开、两端挤死】
+    // t 是分支在 0..1 上的位置（0.5 = 正上方）。用 a = -π + π*(t - A*sin(2πt))：
+    //   导数 = 1 - 2πA*cos(2πt)  ->  t=0.5（正上方）斜率最大（展开），
+    //   t=0 / 1（两侧）斜率最小（几乎不占角度 -> 挤成一团、跑到屏幕外）。
+    // 这样视野内只有少数几条分支、彼此拉得开；剩下的全挤在两侧，转过来才看得到。
+    // 【A 必须 < 1/(2π) ≈ 0.159】：导数是 1 - 2πA*cos(2πt)，A 再大两端导数就变负，
+    // 角度会反向 -> 两侧分支重叠成一团。0.145 是"中间够展开、两端够挤"的临界值。
+    const A_SPREAD = 0.145;
+    const angleOf = (i) => {
+      const t = (i + 0.5) / N;
+      const u = t - A_SPREAD * Math.sin(TAU * t);
+      // 【铺满 360°】：根在下底边，只有上半圆在窗口里。
+      // 上半圆的分支展开、下半圆的挤成一团（在窗口外，转过来才看到）。
+      // 只铺 180° 的话 18 条分支全挤在可见区，怎么调都会重叠。
+      // 以【正上方】为 t=0.5 的中心：t=0/1 落在正下方（窗口外），
+      // 所以被压缩的那一端正好挤出屏幕，而不是压在左右两侧的可见区。
+      return -Math.PI / 2 + TAU * (u - 0.5) + this._rot;
+    };
 
     // 分支 i 的"朝向系数"：1 = 正对视野（正上方），0 = 背对
     const facing = (a) => {
@@ -283,7 +303,7 @@ const TalentsUI = {
 
     const pos = (key, lv) => {
       const i = idxOf[key] | 0;
-      const a = -Math.PI + ((i + 0.5) / N) * Math.PI + this._rot;   // 上半圆铺开
+      const a = angleOf(i);
       const k = facing(a);
       const r0 = R0_MIN + (R0_MAX - R0_MIN) * k;
       const gap = GAP_MIN + (GAP_MAX - GAP_MIN) * k;
