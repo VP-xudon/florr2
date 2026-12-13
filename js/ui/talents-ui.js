@@ -67,7 +67,7 @@ const TalentsUI = {
       <div class="win-head">
         <span class="win-title"></span>
         <button class="win-close" data-close="talents">
-          <img src="assets/ui/btn-close.svg?v=3" alt="">
+          <img src="assets/ui/btn-close.svg?v=4" alt="">
         </button>
       </div>
       <div class="tal-viewport" id="talViewport">
@@ -122,7 +122,7 @@ const TalentsUI = {
         // 【用维基原版图标】：assets/ui/talents/<key>.svg 是从 fandom 的 PNG
         // 经 tools/vectorize.py 转出来的（dev/_fetch_talent_icons.js 生成）。
         // 万一某个图标没转成功（404），退回内置的几何 SVG，不至于空白。
-        el.innerHTML = `<img class="tal-glyph" alt="" src="assets/ui/talents/${t.key}.svg?v=3">`
+        el.innerHTML = `<img class="tal-glyph" alt="" src="assets/ui/talents/${t.key}.svg?v=4">`
           + `<span class="tal-cost">${tier.cost}</span>`;
         const img = el.querySelector('.tal-glyph');
         if (img) {
