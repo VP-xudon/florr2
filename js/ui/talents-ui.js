@@ -71,7 +71,7 @@ const TalentsUI = {
       <div class="win-head">
         <span class="win-title"></span>
         <button class="win-close" data-close="talents">
-          <img src="assets/ui/btn-close.svg?v=4" alt="">
+          <img src="assets/ui/btn-close.svg?v=6" alt="">
         </button>
       </div>
       <div class="tal-viewport" id="talViewport">
@@ -151,7 +151,7 @@ const TalentsUI = {
         // 【用维基原版图标】：assets/ui/talents/<key>.svg 是从 fandom 的 PNG
         // 经 tools/vectorize.py 转出来的（dev/_fetch_talent_icons.js 生成）。
         // 万一某个图标没转成功（404），退回内置的几何 SVG，不至于空白。
-        el.innerHTML = `<img class="tal-glyph" alt="" src="assets/ui/talents/${t.key}.svg?v=4">`
+        el.innerHTML = `<img class="tal-glyph" alt="" src="assets/ui/talents/${t.key}.svg?v=6">`
           + `<span class="tal-cost">${tier.cost}</span>`;
         const img = el.querySelector('.tal-glyph');
         if (img) {
@@ -240,8 +240,20 @@ const TalentsUI = {
     // ---- 连线：天赋内径向 + 根到 L1 + 跨天赋 ----
     const R = this._nodeR;
     const segs = [];
+    // 直线段（天赋内的径向线、根到第一级）
     const seg = (x1, y1, x2, y2, cls, d) => {
       segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
+    };
+    // 【柔性曲线】：跨天赋的连线用二次贝塞尔，控制点沿"从圆心向外"偏一点，
+    // 形成向外鼓的弧。直线在两根相邻射线之间会显得很硬、也容易穿过别的圆；
+    // 弧线会自然绕开，视觉上也短（用户："柔性线条…线条不会被过分拉长"）。
+    const curve = (a, b, cls, d) => {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const dx0 = mx - rp.x, dy0 = my - rp.y;
+      const l0 = Math.hypot(dx0, dy0) || 1;
+      const bow = Math.min(40, Math.hypot(b.x - a.x, b.y - a.y) * 0.22);
+      const cx0 = mx + dx0 / l0 * bow, cy0 = my + dy0 / l0 * bow;
+      segs.push(`<path class="${cls}" data-d="${d}" d="M ${a.x} ${a.y} Q ${cx0} ${cy0} ${b.x} ${b.y}"/>`);
     };
     const idxOf = (k) => TALENTS.findIndex((x) => x.key === k);
 
@@ -261,7 +273,10 @@ const TalentsUI = {
         if (pi >= 0 && pre) {
           const from = pos(pi, Math.min(first.req.level, pre.tiers.length));
           const dx = p1.x - from.x, dy = p1.y - from.y, len = Math.hypot(dx, dy) || 1;
-          seg(from.x + dx / len * R, from.y + dy / len * R, p1.x - dx / len * R, p1.y - dy / len * R, 'tal-link', t.key + ':1');
+          // 两端各让出圆的半径，弧线不扎进圆里
+          const a2 = { x: from.x + dx / len * R, y: from.y + dy / len * R };
+          const b2 = { x: p1.x - dx / len * R, y: p1.y - dy / len * R };
+          curve(a2, b2, 'tal-link tal-link-curve', t.key + ':1');
         }
       } else {
         // 根 -> L1：从根节点边缘出发
