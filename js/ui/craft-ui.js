@@ -505,8 +505,14 @@ _craftSyncList(force) {
             CardRenderer.setCount(cell.cv, n);
           }
         }
-        // 库存被扣到 0（装载/合成）时把卡面藏掉，否则会留着一张旧角标的"幽灵卡"
-        if (cell.cv) cell.cv.style.display = n > 0 ? '' : 'none';
+        // 库存被扣到 0（装载/合成）时把卡面藏掉，否则会留着一张旧角标的"幽灵卡"。
+        // 【角标是 canvas 的兄弟节点】：只藏 canvas 不够，"x4" 那枚 DOM 角标会留在原格
+        // 变成一个孤零零的数字（截图里"空位上还挂着 x4"就是这么来的）。两个一起藏。
+        if (cell.cv) {
+          const vis = n > 0 ? '' : 'none';
+          cell.cv.style.display = vis;
+          if (cell.cv._countEl) cell.cv._countEl.style.display = vis;
+        }
       }
       // 凑不齐 5 张（本格库存 + 同种已装载剩余都算上）不可合成：灰色 off
       const on = this._craftCellOn(t.type.key + '|' + r, n);

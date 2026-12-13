@@ -709,7 +709,10 @@ const CardRenderer = (function () {
     if (!el) return;
     // 只有【2 张及以上】才显示数量：一张卡本来就没有"数量"这个概念，x1 纯属噪音
     // （官方同样不显示）。用户反馈"背包里总是显示 1x"，指的就是这个。
-    const txt = (st.count === Infinity) ? '∞' : (st.count > 1 ? ('x' + fmtNum(st.count)) : '');
+    // count<=0 一律清空：卡面被隐藏时角标是兄弟节点，不会跟着消失，
+    // 结果就是"空位子上挂着一个 x4"（合成列表扣到 0 时踩过）。
+    const txt = (st.count === Infinity) ? '∞'
+      : (st.count > 1 ? ('x' + fmtNum(st.count)) : '');
     if (!txt) { el.textContent = ''; el.style.display = 'none'; return; }
     const fs = Math.max(7, cv.clientWidth * 0.236);     // 10.4px @ 44px 卡面，等比缩放
     el.textContent = txt;

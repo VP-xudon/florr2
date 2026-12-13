@@ -328,8 +328,14 @@ Object.assign(UI, {
       ? srcElOrRect.getBoundingClientRect()
       : (srcElOrRect && srcElOrRect.width > 0 ? srcElOrRect : null);
     const hasSrc = !!(sr && sr.width > 0 && sr.height > 0);
-    // 数量在「点击」时就要扣掉（与拖拽路径一致），否则点击不计数
-    if (from.type === 'gallery') { this._decGallery(card); this.renderInventory(); }
+    // 数量在「点击」时就要扣掉（与拖拽路径一致），否则点击不计数。
+    // 【扣不动就别继续】：镜像里已经是 0（或服务端刚才驳回）时 `_decGallery` 返回 false，
+    // 以前这里不看返回值，照样飞过去装 —— 装备请求没有 take 台账支撑，服务端会丢弃，
+    // 表现就是"点仓库的卡有概率装不上"。
+    if (from.type === 'gallery') {
+      if (!this._decGallery(card)) return;
+      this.renderInventory();
+    }
     const t = g ? g.firstEmptyAny() : null;    // 空槽计算含副槽：主槽优先、从左到右
     const bagPos = () => {
       const b = this.refs.bagBtn.getBoundingClientRect();
