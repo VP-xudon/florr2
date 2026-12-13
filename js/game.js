@@ -869,16 +869,16 @@ class Game {
         SpriteStore.artRedCache = {};
       }
     }
-    // 【UI 缩放】：基准改成 1440×900（= 1.0，见 style.css 的 #ui 注释），
-    // 屏幕越大 UI（窗口/卡槽/装备栏/按钮）同比放大，越小同比缩小；
-    // 夹在 0.75~1.75，分屏时不至于点不中，4K 屏也不会夸张。
-    const uiK = Math.max(0.75, Math.min(1.75, Math.min(this.W / 1440, this.H / 900)));
+    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布）乘同一个系数，
+    // 保证"在任何屏幕上占的比例一样"。基准 = 1920x1080（最常见的 16:9）：
+    //   1920x1080 -> 1.00（绝大多数玩家看到的和以前完全一致，不再有"变小"）
+    //   2560x1440 -> 1.33；3840x2160 -> 1.60（夹住）；1366x768 -> 0.80（夹住）
+    // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
+    const uiK = Math.max(0.8, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
     try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
-    // 记下来给 util.js 的 canvasPix() 用：CSS zoom 放大的那一部分，canvas 后备缓冲
-    // 必须自己乘回去，否则装备栏/背包/合成里的卡面、小地图、HUD 画布都会被拉伸发虚。
-    if (typeof window !== 'undefined') window.__uiK = uiK;
+    // 缩放变了：所有"clientWidth × dpr"建缓冲的画布都要按新倍率重画一遍
+    // （canvas 的后备缓冲不会跟着 CSS zoom 变大，见 util.js 的 canvasPix）。
     if (this._uiKPrev !== undefined && this._uiKPrev !== uiK) {
-      // 缩放变了：所有"clientWidth × dpr"建缓冲的画布都要按新倍率重画一遍
       if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
       if (typeof UI !== 'undefined' && UI.sizePlayerHudForDpr) UI.sizePlayerHudForDpr();
     }
@@ -1365,12 +1365,11 @@ class Game {
     // 装备/卸下触角时镜头是平滑拉远/拉近，瞬变会让人眩晕（也会让世界坐标换算突然错位）。
     // 视野加成【不设上限】：官方 Eternal 触角 = 900% 视野 = 相机缩放 0.1（能看到全图）。
     const sight = Math.max(0, (this.player && this.player.sightBonus) || 0);
-    // 【屏幕尺寸补偿】：可见的【世界范围】必须与屏幕大小无关 —— 否则 4K 屏能看见
-    // 别人看不见的生物（等于免费外挂），小屏又像被关在小黑屋里。
-    // 做法：把 z 乘一个屏幕系数，屏幕越大 z 越大（放大），于是 W/(2z) 基本恒定。
-    // 基准 = 1920×1200（用户当前分辨率），取 min 保证 21:9 这种超宽屏不会横向多看见。
-    // 只在 0.6~2.2 之间夹紧：极端尺寸（分屏 800px 宽 / 8K）不至于把世界缩到看不清。
-    this.camZoomTarget = (1 / (1 + sight)) * (this.screenK || 1);
+    // 【不要再乘屏幕系数】：之前为了"大屏不占便宜"把 z 乘了 screenK，
+    // 结果是 1920x1080（H/1200 = 0.9）这类屏幕整体缩了 10% —— 瓦片、花瓣、生物全都变小，
+    // 视野也比准备页更宽，玩家一眼就看出不对。准备页用的是 camZoom = 1，
+    // 所以这里也必须是纯粹的 1/(1+sight)：sight=0 时正好 1，两边一致。
+    this.camZoomTarget = 1 / (1 + sight);
     this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);

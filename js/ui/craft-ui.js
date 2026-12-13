@@ -128,6 +128,11 @@ _craftFxTick(dt) {
   const st = this._craft, ctx = st.fxCtx, cv = st.fxCv;
   if (!ctx || !cv) return;
   ctx.clearRect(0, 0, cv.clientWidth || cv.width, cv.clientHeight || cv.height);
+  // 【坐标空间】：canvas 的绘制坐标是"布局空间"（= clientWidth / dpr），
+  // 而 getBoundingClientRect() 返回的是"渲染空间"（已经乘过 #ui 的 zoom）。
+  // 直接相减会让粒子整体偏移、越靠窗口边缘偏得越多 —— 这就是"合成粒子移位"。
+  // 所以先把 rect 换算回布局空间（除以 uiZoom()）再参与计算。
+  const zk = (typeof uiZoom === 'function') ? uiZoom() : 1;
   const cvr = st.fx.some((p) => p.follow) ? cv.getBoundingClientRect() : null;
   const decay = Math.pow(0.06, dt);
   for (let i = st.fx.length - 1; i >= 0; i--) {
@@ -139,9 +144,10 @@ _craftFxTick(dt) {
     let x, y;
     if (p.follow && cvr && p.follow.style.display !== 'none') {
       const er = p.follow.getBoundingClientRect();
-      // 记住最后位置：卡片渐小隐藏后粒子留原地飞散，不跳回舞台中心
-      p.lastX = er.left + er.width / 2 - cvr.left;
-      p.lastY = er.top + er.height / 2 - cvr.top;
+      // 记住最后位置：卡片渐小隐藏后粒子留原地飞散，不跳回舞台中心。
+      // 两边的 rect 都是渲染空间，差值再除以 zoom 才是 canvas 用的布局空间。
+      p.lastX = (er.left + er.width / 2 - cvr.left) / zk;
+      p.lastY = (er.top + er.height / 2 - cvr.top) / zk;
     }
     const bx = p.lastX != null ? p.lastX : p.bx;
     const by = p.lastY != null ? p.lastY : p.by;

@@ -8,18 +8,23 @@ const ASSET_VER = 21;  // 21: 岩石（生物）艺术按官方现行七边形�
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
-// 【UI 整体缩放系数】(CSS 变量 --ui-k)。#ui 用 CSS zoom 放大整棵 UI 树，
-// 但 canvas 的后备缓冲区【不会】跟着放大 —— 结果是装备栏/背包/合成里的卡面、
-// 小地图、各种 HUD 画布被拉伸 1 倍多，看着糊。凡是"按 CSS 像素算后备尺寸"的画布，
-// 都必须再把 dpr 乘上这个系数。值由 Game._resize 写进 window.__uiK。
-function uiZoomK() {
-  const v = (typeof window !== 'undefined') ? window.__uiK : 1;
-  return (typeof v === 'number' && v > 0 && isFinite(v)) ? v : 1;
-}
+// 【UI 整体缩放系数】就是用 uiZoom()（见下面那个函数的注释）：#ui 上挂了 CSS zoom，
+// 但 canvas 的后备缓冲区【不会】跟着放大 —— 结果是装备栏/背包/合成里的卡面、小地图、
+// 各种 HUD 画布被拉伸 1.x 倍，看着糊。凡是"按 CSS 像素算后备尺寸"的画布，
+// 都必须再把 dpr 乘上这个系数。
 // 画布后备缓冲的像素倍率 = 设备像素 × UI 缩放。各处 canvas 建缓冲时统一用它。
 function canvasPix(max) {
   const d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-  return Math.min(max || 4, Math.max(1, d * uiZoomK()));
+  // 优先读 :root 上的 inline --ui-k（Game._resize 写的，读 inline 不触发样式重算）；
+  // 读不到才退回 uiZoom()（会走 getComputedStyle）。卡面绘制是每帧批量调用的，
+  // 这里不能每次都强制重算样式。
+  let z = 1;
+  try {
+    const inline = document.documentElement.style.getPropertyValue('--ui-k');
+    z = inline ? (parseFloat(inline) || 1) : ((typeof uiZoom === 'function') ? uiZoom() : 1);
+  } catch (e) { z = 1; }
+  if (!(z > 0.05 && z < 5)) z = 1;
+  return Math.min(max || 4, Math.max(1, d * z));
 }
 
 // 焦点是否落在"能打字"的控件上。
@@ -36,6 +41,19 @@ function isTypingTarget(el) {
 // 语言重启后生效；其余选项（移动方式 / 调试 / 图像开关）当场生效。
 // 之所以用 Cookie 而不是 URL 参数：这些是用户偏好，不该每次开游戏都拼一遍查询串。
 // 读取时机必须早于 lang.js（语言包要在 data.js 之前定下来），所以放在最靠前的 util.js。
+// 当前 UI 的缩放系数（--ui-k，由 js/game.js 的 _resize 按屏幕尺寸写进 :root）。
+// 【为什么必须统一读它】：#ui 上挂了 zoom，于是同一块元素有两种坐标空间 ——
+//   · el.clientWidth / offsetLeft 是【布局空间】（zoom 之前的值，canvas 内部就用这个）；
+//   · el.getBoundingClientRect() 返回【渲染空间】（已经乘过 zoom）。
+// 两者混用就会出现"粒子整体偏移、越靠边偏得越多"（合成窗口那个 bug）。
+// 需要跨空间换算的地方一律除以这个系数。
+function uiZoom() {
+  try {
+    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-k'));
+    return (v > 0.05 && v < 5) ? v : 1;
+  } catch (e) { return 1; }
+}
+
 window.Settings = (function () {
   const KEY = 'florr_settings';
   const DEFAULTS = {
