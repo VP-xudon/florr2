@@ -103,13 +103,21 @@ function fmtNum(n) {
 }
 
 // ---------------- 卡槽数量 ----------------
-// 调试模式(?mode=debug) 每行 10 个，否则 5 个；两行数量始终保持一致。
-// 5 是官方口径，别改：起手是 4 张 Basic + 1 张 Rose 装满这 5 格，
-// 第 5 张 Basic 放在背包里（见 STARTER_BASIC_N / STARTER_INV_KEY）。
-function slotCount() {
-  return (typeof window !== 'undefined' && window.__debug) ? 10 : 5;
+// 基础 5 格（官方口径，别改：起手 4 张 Basic + 1 张 Rose 装满这 5 格，
+// 第 5 张 Basic 在背包里，见 STARTER_BASIC_N / STARTER_INV_KEY）。
+// 第 6~10 格【只来自 Loadout 天赋】，每级 +1（wiki 口径）。
+//
+// 【不再有"管理员/调试模式 10 格"】：那是看起来像 bug 的特权 ——
+// 一进游戏就比别的玩家多一倍槽位，而且和天赋系统完全脱钩。
+// 现在所有人都是 5 起步，想要更多就去点 Loadout（管理员也一样，要测试就给自己 TP/等级）。
+//
+// 参数 p：调用方有 player 就传进来（服务端 vm 里没有 window.__game）。
+function slotCount(p) {
+  const pl = p || (typeof window !== 'undefined' && window.__game && window.__game.player);
+  const extra = (pl && pl.talentExtraSlots) | 0;
+  return 5 + Math.max(0, Math.min(5, extra));
 }
-function emptySlots() { return new Array(slotCount()).fill(null); }
+function emptySlots(p) { return new Array(slotCount(p)).fill(null); }
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function rand(a = 1, b) { if (b === undefined) { b = a; a = 0; } return a + Math.random() * (b - a); }

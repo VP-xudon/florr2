@@ -616,7 +616,7 @@ class Game {
   _resizeSlots() {
     const p = this.player;
     if (!p) return;
-    const n = (typeof slotCount === 'function') ? slotCount() : 0;
+    const n = (typeof slotCount === 'function') ? slotCount(p) : 0;
     if (!n) return;
     const grow = (arr) => {
       const out = Array.isArray(arr) ? arr.slice() : [];
@@ -858,7 +858,12 @@ class Game {
     // 【屏幕补偿系数】：以 1920×1200 为基准，屏幕越大系数越大（相机放大），
     // 于是"可见世界范围"不随屏幕尺寸变化 —— 见 camZoomTarget 处的注释。
     // 取 min(宽比, 高比)：超宽屏 / 带鱼屏不会因为宽度多出一截就多看一块。
-    this.screenK = Math.max(0.6, Math.min(2.2, Math.min(this.W / 1920, this.H / 1200)));
+    // 【只放大、不缩小】：基准 1920x1080。
+    //   · 1920x1080 及更小的屏 -> 1.0（世界和以前一模一样，不会"变宽阔"）
+    //   · 2560x1440 -> 1.33，3840x2160 -> 1.60（夹住）
+    // 下限必须是 1：上一版下限写成 0.6，1080p 屏算出 0.9，相机缩了 10%，
+    // 于是瓦片/花瓣全变小、视野比准备页宽 —— 用户报的"变宽阔"就是它。
+    this.screenK = Math.max(1, Math.min(2.2, Math.min(this.W / 1920, this.H / 1080)));
     // 贴图烘焙倍率里也要算上相机放大（大屏幕上 camZoom ≈ screenK > 1，位图会被放大画），
     // 否则躲过 dpr 的糊又会在放大后的相机里冒出来。见 SpriteStore._pix。
     if (typeof SpriteStore !== 'undefined') {
@@ -874,7 +879,9 @@ class Game {
     //   1920x1080 -> 1.00（绝大多数玩家看到的和以前完全一致，不再有"变小"）
     //   2560x1440 -> 1.33；3840x2160 -> 1.60（夹住）；1366x768 -> 0.80（夹住）
     // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
-    const uiK = Math.max(0.8, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
+    // 【只放大、不缩小】：小屏保持 1.0（以前下限 0.8 会让 1366x768 的按钮缩一圈，
+    // 用户说"UI 还是太小"）。大屏等比放大，和世界层的 screenK 用同一套基准。
+    const uiK = Math.max(1, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
     try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
   }
 
@@ -1358,11 +1365,10 @@ class Game {
     // 装备/卸下触角时镜头是平滑拉远/拉近，瞬变会让人眩晕（也会让世界坐标换算突然错位）。
     // 视野加成【不设上限】：官方 Eternal 触角 = 900% 视野 = 相机缩放 0.1（能看到全图）。
     const sight = Math.max(0, (this.player && this.player.sightBonus) || 0);
-    // 【不要再乘屏幕系数】：之前为了"大屏不占便宜"把 z 乘了 screenK，
-    // 结果是 1920x1080（H/1200 = 0.9）这类屏幕整体缩了 10% —— 瓦片、花瓣、生物全都变小，
-    // 视野也比准备页更宽，玩家一眼就看出不对。准备页用的是 camZoom = 1，
-    // 所以这里也必须是纯粹的 1/(1+sight)：sight=0 时正好 1，两边一致。
-    this.camZoomTarget = 1 / (1 + sight);
+    // 【乘 screenK，但它 >= 1】：大屏把相机等比放大，保证"看到的范围"和 1080p 一致
+    // （否则 4K 屏能看见别人看不见的生物）。1080p 及以下 screenK = 1，
+    // 相机就是纯 1/(1+sight)，与准备页一致 —— 不会再有"变宽阔、元素变小"。
+    this.camZoomTarget = (1 / (1 + sight)) * (this.screenK || 1);
     this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);

@@ -23,13 +23,32 @@ const TalentsUI = {
   _tip: null,
   _tick: null,
 
+  // 图标用【内联 SVG】而不是 Unicode 符号：
+  // 符号靠字体渲染，headless / 缺字体的机器上会掉成 "×"（截图里就是这么发现的），
+  // 而且字重和颜色都不受控（用户："太细、不是白色"）。SVG 用纯白填充 + 粗笔画，
+  // 在任何机器上都一样。viewBox 统一 -12..12，按 26px 渲染。
   GLYPH: {
-    health: '♥', petalHealth: '✿', sharpEdges: '⚔', reach: '➶',
-    loadout: '▦', antennae: '👁', duplicator: '⧉', magnetism: '◎',
-    reload: '⟳', petalRotation: '↻', secondChance: '✚', medic: '✜',
-    summoner: '✦', luck: '✧', poison: '☠', concentratedPoison: '☣',
-    bodyToxicity: '☢', crafting: '⚒', talentedCrafting: '⚛',
-    salvaging: '♻', rigidBody: '⬢',
+    health: '<path d="M0,-5.5 C-7,-12 -14,-3 0,9 C14,-3 7,-12 0,-5.5Z"/>',
+    petalHealth: '<circle cx="0" cy="-5" r="3.6"/><circle cx="5" cy="2" r="3.6"/><circle cx="-5" cy="2" r="3.6"/><circle cx="0" cy="2" r="3.2"/>',
+    sharpEdges: '<path d="M0,-9 L8,7 L-8,7Z"/>',
+    reach: '<path d="M-9,0 H5 M2,-6 L9,0 L2,6" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+    loadout: '<rect x="-8" y="-8" width="6.6" height="6.6"/><rect x="1.4" y="-8" width="6.6" height="6.6"/><rect x="-8" y="1.4" width="6.6" height="6.6"/><rect x="1.4" y="1.4" width="6.6" height="6.6"/>',
+    antennae: '<path d="M-9,0 C-5,-7 5,-7 9,0 C5,7 -5,7 -9,0Z"/><circle cx="0" cy="0" r="3" fill="#1a1a1a"/>',
+    duplicator: '<circle cx="-4" cy="0" r="6" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="4" cy="0" r="6" fill="none" stroke="#fff" stroke-width="2.6"/>',
+    magnetism: '<circle cx="0" cy="0" r="8" fill="none" stroke="#fff" stroke-width="2.8"/><circle cx="0" cy="0" r="3"/>',
+    reload: '<path d="M7,-4 A8,8 0 1 0 8,3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/><path d="M7,-9 L7,-3 L1,-3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    petalRotation: '<path d="M-7,-5 A8,8 0 1 1 -8,3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/><path d="M-11,0 L-6,-5 L-4,1Z"/>',
+    secondChance: '<path d="M-2.6,-8 H2.6 V-2.6 H8 V2.6 H2.6 V8 H-2.6 V2.6 H-8 V-2.6 H-2.6Z"/>',
+    medic: '<rect x="-8" y="-8" width="16" height="16" rx="3" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M-1.8,-5 H1.8 V-1.8 H5 V1.8 H1.8 V5 H-1.8 V1.8 H-5 V-1.8 H-1.8Z"/>',
+    summoner: '<path d="M0,-9 L2.6,-2.6 L9,-2.6 L3.9,1.4 L5.9,8 L0,4 L-5.9,8 L-3.9,1.4 L-9,-2.6 L-2.6,-2.6Z"/>',
+    luck: '<path d="M0,-9 C1,-3 3,-1 9,0 C3,1 1,3 0,9 C-1,3 -3,1 -9,0 C-3,-1 -1,-3 0,-9Z"/>',
+    poison: '<circle cx="0" cy="-1" r="7.4"/><circle cx="-2.8" cy="-2.6" r="1.9" fill="#1a1a1a"/><circle cx="2.8" cy="-2.6" r="1.9" fill="#1a1a1a"/><rect x="-3.4" y="3.6" width="6.8" height="1.9" fill="#1a1a1a"/>',
+    concentratedPoison: '<path d="M0,-9 L8,6 L-8,6Z"/><circle cx="0" cy="1" r="2.4" fill="#1a1a1a"/>',
+    bodyToxicity: '<circle cx="0" cy="0" r="8" fill="none" stroke="#fff" stroke-width="2.6"/><path d="M0,-4.6 V4.6 M-4.6,0 H4.6 M-3.2,-3.2 L3.2,3.2 M3.2,-3.2 L-3.2,3.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>',
+    crafting: '<path d="M-8,5 L-2,-1 M-2,-1 L-5,-4 M-2,-1 L1,2" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M3,-9 L9,-3 L5,1 L-1,-5Z"/>',
+    talentedCrafting: '<path d="M0,-9 L7.8,-4.5 V4.5 L0,9 L-7.8,4.5 V-4.5Z" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="0" cy="0" r="2.8"/>',
+    salvaging: '<path d="M-6,-6 A8,8 0 0 1 6,-6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M-8,-9 L-6,-4 L-2,-7Z"/><path d="M6,6 A8,8 0 0 1 -6,6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M8,9 L6,4 L2,7Z"/>',
+    rigidBody: '<rect x="-7.4" y="-7.4" width="14.8" height="14.8" rx="2.4" fill="none" stroke="#fff" stroke-width="2.8"/><rect x="-2.6" y="-2.6" width="5.2" height="5.2"/>',
   },
 
   init(game) {
@@ -90,21 +109,20 @@ const TalentsUI = {
     // 【极坐标】：每个天赋占一条射线，第 n 级在半径 r0 + (n-1)*GAP 处。
     // 用极坐标而不是 x/y + 垂直偏移：这样等级是沿射线【向外】长的，
     // 一圈天赋像太阳光芒一样散开，相邻射线之间不会互相压到。
-    const posOf = (t, lv) => {
-      const r = (t.r0 != null ? t.r0 : 250) + (lv - 1) * GAP;
-      const a = (t.angle != null ? t.angle : 0);
-      return { x: Math.cos(a) * r, y: Math.sin(a) * r };
-    };
-    // 平面尺寸：最远一级的半径 + 圆与名字的余量
-    let maxR = 0;
+    // 正交列树：x 由数据给，等级沿列垂直向下
+    const posOf = (t, lv) => ({ x: t.x, y: t.y + (lv - 1) * GAP });
+    let minX = 0, maxX = 0, minY = 0, maxY = 0;
     for (const t of TALENTS) {
-      const p = posOf(t, t.tiers.length);
-      maxR = Math.max(maxR, Math.hypot(p.x, p.y));
+      for (let lv = 1; lv <= t.tiers.length; lv++) {
+        const p = posOf(t, lv);
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      }
     }
-    const PAD = 110;
-    const R = maxR + PAD;
-    const W = R * 2, H = R * 2;
-    this._origin = { x: R, y: R };
+    const PADX = 90, PADY = 70, TOP = 130;      // TOP = 根节点与总线占的高度
+    const W = (maxX - minX) + PADX * 2;
+    const H = (maxY - minY) + PADY * 2 + TOP;
+    this._origin = { x: -minX + PADX, y: -minY + PADY + TOP };
     plane.style.width = W + 'px';
     plane.style.height = H + 'px';
     // 缓存尺寸：_setPan 每帧都要用它做夹取，读 offsetWidth 会强制 reflow，
@@ -119,66 +137,50 @@ const TalentsUI = {
       return { x: this._origin.x + p.x, y: this._origin.y + p.y };
     };
 
-    // ---- 连线：只用水平 / 垂直 / 45° ----
-    // ① 天赋内：L(n) -> L(n+1)，纯垂直线
-    // ② 跨天赋：前置的 L(req.level) -> 本天赋 L1，"水平 → 45° → 垂直"
-    // ③ 根节点 -> 没有跨天赋前置的 L1，"垂直 → 水平 → 垂直"
-    const rootPos = { x: this._origin.x, y: this._origin.y };   // 根 = 圆心
-    this._rootPos = rootPos;
+    // ---- 连线：全部正交（垂直 / 水平），零斜线 ----
+    //   ① 天赋内 L(n)->L(n+1)：垂直线
+    //   ② 根 -> 每列 L1：先垂直到"总线"，再水平到该列 x，再垂直落到 L1
+    //   ③ 跨天赋：从前置的 L(req) 水平到目标列 x，再垂直落到 L1
+    // 正交线即使有交叉也像电路板，是"整齐"的；斜线（圆形布局）才会显得乱飞。
     const segs = [];
     const line = (x1, y1, x2, y2, cls, d) => {
       segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
     };
+    // 根节点：所有列的顶部中央（x 取所有列 x 的中点，y 在 TOP 区里）。
+    // 【必须在 busY 之前定义】：const 有 TDZ，放到后面会 ReferenceError，
+    // 整个 _build 抛异常 —— 表现就是"窗口里一个圆都没有"（截图验证过）。
+    const midX = (minX + maxX) / 2;
+    const rootPos = { x: this._origin.x + midX, y: this._origin.y - PADY - TOP + 46 };
+    this._rootPos = rootPos;
+    const busY = rootPos.y + 52;      // 横向总线的高度
 
-    // ---- 连线的三种画法（目标：零交叉） ----
-    //   ① 天赋内 L(n)->L(n+1)：径向直线（两点同角度，天然只在自己那条射线上）
-    //   ② 根 -> L1：径向直线（从圆心沿射线出去）
-    //   ③ 跨天赋：前置的 L(req) --径向--> R0 圆环 --圆弧--> 后继角度 --径向--> L1
-    //     因为【所有天赋的 L1 都在同一个 R0 上】，第 ③ 种只在"自己的射线"和"R0 圆环"上走，
-    //     绝不会横穿别人的射线。这是圆形布局能做到零交叉的唯一办法 ——
-    //     直接连斜线（上一版）会因为前置和后继半径不同而跨好几个扇区。
-    const radial = (a, b, cls, d) => {
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const ux = dx / len, uy = dy / len;
-      segs.push(`<line class="${cls}" x1="${a.x + ux * NODE_R}" y1="${a.y + uy * NODE_R}" `
-        + `x2="${b.x - ux * NODE_R}" y2="${b.y - uy * NODE_R}" data-d="${d}"/>`);
-    };
-    const R0 = (TALENTS[0] && TALENTS[0].r0) || 250;
+    // 横向总线【只画一条】：以前每列都画一次 rootPos.x -> p1.x，21 条叠在一起，
+    // 又粗又黑像一堵墙。现在从左端画到右端，各列只画"从总线垂落到 L1"那一段。
+    if (TALENTS.length) {
+      const xs = TALENTS.map((t) => at(t, 1).x);
+      line(Math.min.apply(null, xs), busY, Math.max.apply(null, xs), busY, 'tal-link tal-link-bus', '');
+      line(rootPos.x, rootPos.y + NODE_R, rootPos.x, busY, 'tal-link tal-link-root', '');
+    }
     for (const t of TALENTS) {
+      // ① 列内竖线
       for (let lv = 1; lv < t.tiers.length; lv++) {
-        radial(at(t, lv), at(t, lv + 1), 'tal-link', t.key + ':' + (lv + 1));
+        const a = at(t, lv), b = at(t, lv + 1);
+        line(a.x, a.y + NODE_R, b.x, b.y - NODE_R, 'tal-link', t.key + ':' + (lv + 1));
       }
       const first = t.tiers[0];
+      const p1 = at(t, 1);
       if (first.req) {
+        // ③ 跨列：前置那一级 -> 水平 -> 垂直
         const pre = Talents.byKey(first.req.key);
         if (pre) {
-          const reqLv = Math.min(first.req.level, pre.tiers.length);
-          const from = at(pre, reqLv);
-          const aPre = pre.angle || 0, aTo = t.angle || 0;
-          // 前置那一级可能不在 R0 上（req.level > 1）：先沿它自己的射线径向回到 R0
-          const pA = { x: Math.cos(aPre) * R0, y: Math.sin(aPre) * R0 };
-          const pB = { x: Math.cos(aTo) * R0, y: Math.sin(aTo) * R0 };
-          // 圆弧方向：沿角度差较小的那一侧（避免绕大半圈）
-          let dAng = aTo - aPre;
-          while (dAng > Math.PI) dAng -= Math.PI * 2;
-          while (dAng < -Math.PI) dAng += Math.PI * 2;
-          const sweep = dAng > 0 ? 1 : 0;
-          // 弧的两端各缩一个圆心角，线头不扎进圆里
-          const pad = NODE_R / R0;
-          const sA = aPre + (dAng > 0 ? pad : -pad);
-          const sB = aTo - (dAng > 0 ? pad : -pad);
-          const qA = { x: Math.cos(sA) * R0, y: Math.sin(sA) * R0 };
-          const qB = { x: Math.cos(sB) * R0, y: Math.sin(sB) * R0 };
-          const big = Math.abs(dAng) > Math.PI ? 1 : 0;
-          // 径向段（L(req) -> R0）只在 req.level > 1 时才有长度
-          const radialPart = (Math.abs(Math.hypot(from.x, from.y) - R0) > 1)
-            ? `M ${from.x} ${from.y} L ${pA.x} ${pA.y} ` : `M ${pA.x} ${pA.y} `;
-          segs.push(`<path class="tal-link" data-d="${t.key}:1" `
-            + `d="${radialPart}A ${R0} ${R0} 0 ${big} ${sweep} ${qB.x} ${qB.y}"/>`);
+          const from = at(pre, Math.min(first.req.level, pre.tiers.length));
+          // 从圆边缘出发/落脚，避免线头扎进圆里
+          line(from.x + (p1.x >= from.x ? NODE_R : -NODE_R), from.y, p1.x, from.y, 'tal-link', t.key + ':1');
+          line(p1.x, from.y, p1.x, p1.y - NODE_R, 'tal-link', t.key + ':1');
         }
       } else {
-        radial(rootPos, at(t, 1), 'tal-link tal-link-root', t.key + ':1');
+        // ② 总线已经在上面画过了，这里只补"从总线垂落到 L1"
+        line(p1.x, busY, p1.x, p1.y - NODE_R, 'tal-link tal-link-root', t.key + ':1');
       }
     }
     links.innerHTML = segs.join('');
@@ -198,7 +200,10 @@ const TalentsUI = {
         el.dataset.key = t.key;
         el.dataset.level = String(lv);
         el.dataset.rarity = tier.rarity;
-        el.innerHTML = `<span class="tal-glyph">${this.GLYPH[t.key] || '◆'}</span>`;
+        // 图标（SVG，纯白粗笔画）+ 右上角花费小圆
+        el.innerHTML = `<svg class="tal-glyph" viewBox="-12 -12 24 24" aria-hidden="true">${this.GLYPH[t.key] || '<circle r="6"/>'}</svg>`
+          + `<span class="tal-cost">${tier.cost}</span>`;
+        el.dataset.cost = String(tier.cost);
         // 【长按解锁】（用户口径）：按下不松手、满 HOLD_MS 才买。
         // 单击什么都不做 —— 天赋树上一格挨一格，误触一下就把点数花掉是不可接受的。
         el.addEventListener('pointerdown', (e) => {
@@ -284,6 +289,15 @@ const TalentsUI = {
   },
 
   _apply(info) {
+    // 【只有真的变了才动 DOM】：tooltip 引擎在"锚点位置变化 > 0.5px"时会自动隐藏悬浮框，
+    // 而 1.5 秒一次的轮询如果每次都 classList.toggle / setProperty，就会触发 reflow，
+    // 锚点 rect 跟着动一点 -> 悬浮框闪一下消失（用户报的现象）。
+    // 这里用一份签名做短路：数据没变就直接返回。
+    const sig = JSON.stringify([info && info.levels, info && info.available]);
+    if (sig === this._lastSig) return;
+    this._lastSig = sig;
+    // 悬浮框开着的话，重绘后把它按原来的节点重新挂一次（保持连续显示）
+    const keep = (this._tipOpen && this._tipKey) ? this._tipKey : null;
     this.info = info;
     if (this.refs.tp) this.refs.tp.textContent = String(info.available | 0);
     const levels = info.levels || {};
@@ -315,6 +329,16 @@ const TalentsUI = {
       const need = parseInt(parts[1], 10) || 1;
       const on = (levels[parts[0]] | 0) >= need;
       ln.classList.toggle('on', on);
+    }
+    // Loadout 天赋可能刚改了槽位数量：立刻按新数量补槽（客户端侧的唯一入口）
+    if (this.game && typeof this.game._resizeSlots === 'function') {
+      try { this.game._resizeSlots(); } catch (e) { /* 还没进游戏 */ }
+    }
+    if (keep) {
+      const el = this._nodes[keep];
+      const t = keep.indexOf(':') > 0 ? Talents.byKey(keep.split(':')[0]) : null;
+      const lv = parseInt(keep.split(':')[1], 10) || 1;
+      if (el && t && el.isConnected) this._showTip(t, lv, el);
     }
   },
 
@@ -542,6 +566,8 @@ const TalentsUI = {
     // 与卡牌 tip 同构：name / rarity / rarityColor / rarityName / desc / anchor
     UI._tipSlide = !!(UI._tipOn || (performance.now() - (UI._tipHideAt || 0) < 120));
     if (UI._tipSlide) UI._tipAlpha = 1;
+    this._tipOpen = true;
+    this._tipKey = t.key + ':' + lv;
     UI._tip = {
       name: t.name,
       rarity: tier.rarity,
@@ -555,6 +581,8 @@ const TalentsUI = {
   },
 
   _hideTip() {
+    this._tipOpen = false;
+    this._tipKey = null;
     if (typeof UI !== 'undefined' && UI._hideTip) UI._hideTip();
   },
 
