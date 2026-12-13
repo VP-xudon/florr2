@@ -189,6 +189,9 @@ class Game {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    // 世界层要大比例缩小采样（贴图按设备像素烘焙，见 SpriteStore._pix），
+    // 高质量插值让缩小后的边缘更锐；不设的话某些浏览器会走低质量路径。
+    this.ctx.imageSmoothingQuality = 'high';
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.W = 0; this.H = 0;
     this.keys = {};
@@ -856,6 +859,16 @@ class Game {
     // 于是"可见世界范围"不随屏幕尺寸变化 —— 见 camZoomTarget 处的注释。
     // 取 min(宽比, 高比)：超宽屏 / 带鱼屏不会因为宽度多出一截就多看一块。
     this.screenK = Math.max(0.6, Math.min(2.2, Math.min(this.W / 1920, this.H / 1200)));
+    // 贴图烘焙倍率里也要算上相机放大（大屏幕上 camZoom ≈ screenK > 1，位图会被放大画），
+    // 否则躲过 dpr 的糊又会在放大后的相机里冒出来。见 SpriteStore._pix。
+    if (typeof SpriteStore !== 'undefined') {
+      const zk = Math.max(1, Math.min(2, this.screenK));
+      if (SpriteStore.zoomK !== zk) {
+        SpriteStore.zoomK = zk;
+        SpriteStore.artCache = {};       // 倍率变了 -> 旧位图作废（key 不同，顺手清掉省内存）
+        SpriteStore.artRedCache = {};
+      }
+    }
     // 【UI 缩放】：基准改成 1440×900（= 1.0，见 style.css 的 #ui 注释），
     // 屏幕越大 UI（窗口/卡槽/装备栏/按钮）同比放大，越小同比缩小；
     // 夹在 0.75~1.75，分屏时不至于点不中，4K 屏也不会夸张。

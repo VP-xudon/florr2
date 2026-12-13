@@ -514,23 +514,33 @@ const CardRenderer = (function () {
     return _artSvg[svgId];
   }
 
-  const _artCv = {};    // `${svgId}|${px}` -> canvas|null（异步构建，未就绪返回 null；调用方不画也不回退）
+  const _artCv = {};    // `${svgId}|${px}|${pix}` -> canvas|null（异步构建，未就绪返回 null；调用方不画也不回退）
+  // 位图按【设备像素 × 相机放大】烘焙（与 SpriteStore._pix 同一口径）：主画布是
+  // ctx.scale(dpr) 的，只按 CSS 分辨率烘出来的位图会被放大 dpr 倍画上去，看着就糊。
+  function artPix() {
+    if (typeof SpriteStore !== 'undefined' && SpriteStore._pix) return SpriteStore._pix();
+    const d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    return Math.max(1, Math.min(4, d));
+  }
   function artCanvas(svgId, px) {
-    const key = svgId + '|' + px;
+    const pix = artPix();
+    const bake = Math.max(1, Math.round(px * pix));      // 位图边长（设备像素）
+    const key = svgId + '|' + px + '|' + pix;
     if (_artCv[key] !== undefined) return _artCv[key];
     _artCv[key] = null;                          // 占位：避免重复触发构建
-    // 位图：直接把图缩进 px×px（等比 contain，不拉伸变形）
+    // 位图：直接把图缩进 bake×bake（等比 contain，不拉伸变形）
     const rs = rasterOf(svgId);
     if (rs) {
       const build = (im) => {
         try {
           const c = document.createElement('canvas');
-          c.width = c.height = px;
+          c.width = c.height = bake;
           const x = c.getContext('2d');
+          x.imageSmoothingQuality = 'high';
           const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
-          const k = Math.min(px / iw, px / ih);
+          const k = Math.min(bake / iw, bake / ih);
           const dw = iw * k, dh = ih * k;
-          x.drawImage(im, (px - dw) / 2, (px - dh) / 2, dw, dh);
+          x.drawImage(im, (bake - dw) / 2, (bake - dh) / 2, dw, dh);
           _artCv[key] = c;
         } catch (e) { /* 忽略 */ }
       };
@@ -549,8 +559,10 @@ const CardRenderer = (function () {
       img.onload = () => {
         try {
           const c = document.createElement('canvas');
-          c.width = c.height = px;
-          c.getContext('2d').drawImage(img, 0, 0, px, px);
+          c.width = c.height = bake;
+          const x = c.getContext('2d');
+          x.imageSmoothingQuality = 'high';
+          x.drawImage(img, 0, 0, bake, bake);
           _artCv[key] = c;
         } catch (e) { /* 忽略 */ }
       };
@@ -1105,11 +1117,19 @@ const CardRenderer = (function () {
           const im = await decode(url);
           if (!im || !(im.naturalWidth > 0)) return;
           for (const px of [128, 256]) {
-            const key = id + '|' + px;
+            // 与 artCanvas 同一条口径：按【设备像素】烘焙（key 里带 pix）
+            const pix = artPix();
+            const bake = Math.max(1, Math.round(px * pix));
+            const key = id + '|' + px + '|' + pix;
             if (_artCv[key] !== undefined) continue;
             const c = document.createElement('canvas');
-            c.width = c.height = px;
-            try { c.getContext('2d').drawImage(im, 0, 0, px, px); _artCv[key] = c; } catch (e) { /* 忽略 */ }
+            c.width = c.height = bake;
+            try {
+              const cx2 = c.getContext('2d');
+              cx2.imageSmoothingQuality = 'high';
+              cx2.drawImage(im, 0, 0, bake, bake);
+              _artCv[key] = c;
+            } catch (e) { /* 忽略 */ }
           }
         } catch (e) { /* 单张失败不影响其它素材 */ }
       }));

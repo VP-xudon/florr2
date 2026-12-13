@@ -279,22 +279,43 @@ const SpriteStore = {
     return box;
   },
 
+  // ---- 贴图烘焙倍率 ----
+  // 【为什么需要】drawMob 是"size×size 的位图画进 size CSS px 的框"，而主画布又用
+  // ctx.setTransform(dpr,0,0,dpr) 且相机还有 camZoom(=screenK 量级) —— 位图若只按
+  // CSS 分辨率烘焙，实际是被【放大 dpr×camZoom 倍】画上去的，这就是生物/召唤物/塔皮
+  // 看着发糊的根因。这里按"设备像素 × 相机放大倍数"烘焙，绘制时变成缩小采样，边缘更锐。
+  // zoomK 由 Game._resize 写入（= clamp(screenK,1,2)）；只影响"用来画"的 artCanvas /
+  // artRedCanvas；canvas() 仍是 CSS 分辨率，因为 alphaGrid / contour / artBox 这些
+  // 像素分析代码按尺寸取值。
+  zoomK: 1,
+  _pix() {
+    const d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    const z = Math.max(1, this.zoomK || 1);
+    // 再乘一个 1.5 的余量：位图始终【大于】实际绘制尺寸，靠缩小采样出边缘 ——
+    // 1:1 位图在亚像素定位（相机平移是浮点）下会被双线性插值抹一圈，看着发肉。
+    return Math.max(1, Math.min(4, d * z * 1.5));
+  },
+
   // 把贴图裁剪到实际图案范围，再缩放至 size×size —— 图案正好撑满 size。
   // 先按 2x 超采样渲染 SVG，再裁剪缩小回来：直接按 size 渲染再裁剪放大
   // 会使图案区域被放大约 1.6 倍，边缘发糊。
+  // 返回的画布是 (size × 设备像素倍率) 见方，调用方照旧按 size 画即可。
   artCanvas(key, size) {
-    const ck = key + '@' + size;
+    const pix = this._pix();
+    const ck = key + '@' + size + '@' + pix;
     if (this.artCache[ck]) return this.artCache[ck];
     const SS = 2;
-    const base = this.canvas(key, size * SS);
+    const px = Math.max(1, Math.round(size * pix));           // 输出像素边长
+    const bake = Math.max(1, Math.round(px * SS));            // 超采样底图边长
+    const base = this.canvas(key, bake);
     if (!base) return null;
-    const b = this._cropRect(size * SS);          // 固定比例裁剪框（见 _cropRatio）
-    if (!b) { const fb = this.canvas(key, size); this.artCache[ck] = fb; return fb; }
+    const b = this._cropRect(bake);          // 固定比例裁剪框（见 _cropRatio）
+    if (!b) { const fb = this.canvas(key, px); this.artCache[ck] = fb; return fb; }
     const out = document.createElement('canvas');
-    out.width = size; out.height = size;
+    out.width = px; out.height = px;
     const o = out.getContext('2d');
     o.imageSmoothingQuality = 'high';
-    o.drawImage(base, b[0], b[1], b[2], b[3], 0, 0, size, size);
+    o.drawImage(base, b[0], b[1], b[2], b[3], 0, 0, px, px);
     this.artCache[ck] = out;
     return out;
   },
@@ -303,22 +324,29 @@ const SpriteStore = {
   // 红闪必须和本体（artCanvas 裁剪版）同坐标系、同尺寸；
   // 直接使用未裁剪的 redCanvas（全 viewBox 带留白）会偏小且偏移。
   artRedCanvas(key, size) {
-    const ck = key + '@' + size;
+    const pix = this._pix();
+    const ck = key + '@' + size + '@' + pix;
     if (this.artRedCache[ck]) return this.artRedCache[ck];
     const SS = 2;
-    this.canvas(key, size * SS);
-    const base = this.white[key] ? this.white[key][size * SS] : null;
+    const px = Math.max(1, Math.round(size * pix));
+    const bake = Math.max(1, Math.round(px * SS));
+    this.canvas(key, bake);
+    const base = this.white[key] ? this.white[key][bake] : null;
     if (!base) return null;
-    const b = this._cropRect(size * SS);          // 与本体同一个固定裁剪框
-    if (!b) { const fb = this.white[key] ? this.white[key][size] : null; this.artRedCache[ck] = fb; return fb; }
+    const b = this._cropRect(bake);          // 与本体同一个固定裁剪框
+    if (!b) {
+      const fb = this.white[key] ? this.white[key][px] : null;
+      this.artRedCache[ck] = fb;
+      return fb;
+    }
     const out = document.createElement('canvas');
-    out.width = size; out.height = size;
+    out.width = px; out.height = px;
     const o = out.getContext('2d');
     o.imageSmoothingQuality = 'high';
-    o.drawImage(base, b[0], b[1], b[2], b[3], 0, 0, size, size);
+    o.drawImage(base, b[0], b[1], b[2], b[3], 0, 0, px, px);
     o.globalCompositeOperation = 'source-in';
     o.fillStyle = '#ff4040';
-    o.fillRect(0, 0, size, size);
+    o.fillRect(0, 0, px, px);
     this.artRedCache[ck] = out;
     return out;
   },
