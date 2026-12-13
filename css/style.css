@@ -85,7 +85,7 @@ body {
 /* 左上角按钮组：设置（最左）+ 生物图鉴（右移一格） */
 #topBtns {
   position: absolute; left: 8px; top: 6px;
-  zoom: 0.85;                     /* 左上角按钮整体缩到 85%（用户口径：小 15%） */
+  zoom: 1.02;                     /* 左上角按钮：0.85 × 1.2 = 1.02（用户口径：在当前基础上放大 20%） */
   display: flex; align-items: center; gap: 3px;   /* 两个图标靠得更近 */
   /* 49：高于准备页(48)，开始界面也能点；低于 Loading 蒙版(50)，加载时仍被盖住 */
   pointer-events: auto; z-index: 49;
