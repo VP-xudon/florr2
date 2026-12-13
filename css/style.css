@@ -85,7 +85,7 @@ body {
 /* 左上角按钮组：设置（最左）+ 生物图鉴（右移一格） */
 #topBtns {
   position: absolute; left: 8px; top: 6px;
-  zoom: 0.85;                     /* 左上角按钮整体缩到 85%（用户口径：小 15%） */
+  zoom: 1.02;                     /* 左上角按钮：0.85 × 1.2 = 1.02（用户口径：在当前基础上放大 20%） */
   display: flex; align-items: center; gap: 3px;   /* 两个图标靠得更近 */
   /* 49：高于准备页(48)，开始界面也能点；低于 Loading 蒙版(50)，加载时仍被盖住 */
   pointer-events: auto; z-index: 49;
@@ -731,8 +731,8 @@ body {
 #inventory.window {
   --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9（与官方比例一致） */
   --bag-card: calc(var(--bag-cell) * 0.9);                        /* 卡面直径 = 格子 × 0.9（格子位置不动，缝隙变大） */
-  /* 一行 5 张 + 4×2 缝 + 左右留白 + 滚动条：留白比原来宽（官方背包窗口比卡面宽一圈）。 */
-  width: calc(var(--bag-cell) * 5 + 88px);
+  /* 一行 5 张 + 4×2 缝 + 左右各 12px 留白（以前给到 44px，两侧空出大片蓝底很难看）。 */
+  width: calc(var(--bag-cell) * 5 + 32px);
   max-height: 70vh;
 }
 /* 格子 = grid 列宽（一行固定 5 张），卡牌再贴满格子 —— 窗口放大/缩小，卡片同比跟着变。 */

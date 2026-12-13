@@ -1110,7 +1110,10 @@ function createGardenMap(data) {
       const key = 'tile' + name;
       const img = SpriteStore.get(key);
       if (!img || !img.complete) continue;          // 贴图未就绪：暂留绿底
-      const cv = SpriteStore.canvasFlip(key, tile, flags);
+      // 优先用高分辨率版本（见 SpriteStore.canvasFlipHi）：camZoom 把瓦片放大画，
+      // 288px 的位图会被拉伸发糊；拿不到（老实现/素材未就绪）再退回普通版。
+      const cv = (SpriteStore.canvasFlipHi ? SpriteStore.canvasFlipHi(key, tile, flags) : null)
+        || SpriteStore.canvasFlip(key, tile, flags);
       if (!cv) continue;
       ctx.drawImage(cv, tx * tile - half - 0.5, ty * tile - half - 0.5, tile + 1, tile + 1);  // 重叠 1px：消除相机浮点平移造成的瓦片缝隙
     }

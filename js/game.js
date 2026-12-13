@@ -2,6 +2,11 @@
 'use strict';
 
 const WORLD_R = 1500 * 0.75;  // 1125：地图/世界缩至原 0.75（主角不变）
+// 【初始视野基准】相机缩放的基础倍率（1 = 以前那套；越大 = 看得越近、元素越大）。
+// 官方默认视野比我们之前那套近得多（用户口径："初始视野太大，应该砍半"），
+// 这里给 2：sight=0 时 camZoom = 2，可见世界范围正好是原来的一半。
+// Antennae 的 (1/(1+sight)) 和大屏补偿都叠在它上面。
+const VIEW_BASE = 2;
 // 真实受伤时的屏幕抖动峰值（像素）。按反馈放大到 2.3 倍（原 2.6 -> 5.98），更明显。
 // 衰减沿用既有的 shake -= dt*30。
 const HURT_SHAKE = 5.98;
@@ -887,7 +892,8 @@ class Game {
     // 贴图烘焙倍率里也要算上相机放大（大屏幕上 camZoom ≈ screenK > 1，位图会被放大画），
     // 否则躲过 dpr 的糊又会在放大后的相机里冒出来。见 SpriteStore._pix。
     if (typeof SpriteStore !== 'undefined') {
-      const zk = Math.max(1, Math.min(2, this.uiK || 1));
+      // 贴图烘焙倍率跟着相机走（VIEW_BASE 让世界放大 2 倍，位图也得按 2 倍烘，否则糊）
+      const zk = Math.max(1, Math.min(3, VIEW_BASE * Math.max(1, this.screenK || 1)));
       if (SpriteStore.zoomK !== zk) {
         SpriteStore.zoomK = zk;
         SpriteStore.artCache = {};       // 倍率变了 -> 旧位图作废（key 不同，顺手清掉省内存）
@@ -1395,7 +1401,8 @@ class Game {
     // 【乘 screenK，但它 >= 1】：大屏把相机等比放大，保证"看到的范围"和 1080p 一致
     // （否则 4K 屏能看见别人看不见的生物）。1080p 及以下 screenK = 1，
     // 相机就是纯 1/(1+sight)，与准备页一致 —— 不会再有"变宽阔、元素变小"。
-    this.camZoomTarget = (1 / (1 + sight)) * (this.screenK || 1);
+    // 基准 VIEW_BASE(=2)：初始视野比旧版近一半；大屏（screenK>1）仍然只放大不缩小。
+    this.camZoomTarget = (1 / (1 + sight)) * Math.max(1, this.screenK || 1) * VIEW_BASE;
     this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);
