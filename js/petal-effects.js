@@ -435,9 +435,26 @@ const PetalFX = {
       }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 【删掉"往生物中心嵌一点"】：这是接触期间唯一还在改花瓣位置的地方，
-    //    效果是把花瓣往里拽/卡在生物表面 —— 用户口径是"生物不得给花瓣任何阻力"。
-    //    现在接触只结算伤害 + 减速状态，花瓣的位置/速度完全由自己的弹簧决定。
+    // ② 花瓣朝生物【碰撞箱中心】嵌进去一点：每 tick 一小步，平滑、不是脉冲。
+    //【这是"生物吸引花瓣"的效果，用户明确要求保留】：花瓣贴上去后会往生物中心靠一小段，
+    // 视觉上像被生物吸住/咬住，而不是滑开。生物一侧仍然完全不受力（花瓣不是障碍，见
+    // net/combat.js 的接触段）；上限 = max(半径×0.35, 半径 - 花瓣半径×PETAL_EMBED_K)，
+    // 所以只会"嵌入一点"，不会穿到生物背后。
+    // 注意：这和"把花瓣钉在轮廓上"的吸附（Player._syncPetals 的 PETAL_PULL_ON）是两回事 ——
+    // 那个会冻结公转，已经关掉；这里只改位置、每秒最多 PETAL_EMBED_STEP×25 ≈ 20px。
+    {
+      const dx = b.x - m.x, dy = b.y - m.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
+      const pR = b.cr || PETAL_R || 0;
+      const want = Math.max(mR * 0.35, mR - pR * PETAL_EMBED_K);
+      const over = (d > 1e-6) ? d - want : 0;
+      if (over > 0) {
+        const step = Math.min(over, PETAL_EMBED_STEP);
+        b.x -= (dx / d) * step;
+        b.y -= (dy / d) * step;
+      }
+    }
     // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
     //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
 
