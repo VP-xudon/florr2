@@ -2107,7 +2107,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 .tal-node.locked .tal-glyph { fill: #9a9aa4; stroke: #9a9aa4; opacity: .55; }
 /* 原版 SVG 图标是白色符号，不可买时压暗成灰 */
-.tal-node.locked img.tal-glyph { filter: grayscale(1) brightness(.62); opacity: .6; }
+.tal-node.locked img.tal-glyph { filter: grayscale(1) brightness(.55); opacity: .38; }
 /* 内联 SVG 里有些图标是 stroke 画的（duplicator / magnetism / reload…），
    只改 fill 它们还是白的，灰化后深浅不一 —— 统一把 stroke 也压成同一个灰。 */
 .tal-node.locked .tal-glyph [stroke="#fff"],
@@ -2153,6 +2153,28 @@ body.touch-ui .chat-float { max-width: 46vw; }
   paint-order: stroke fill;
 }
 .tal-tp span { font: 700 12px/1 'Ubuntu', sans-serif; color: #f3d9d9; }
+
+/* 左下角 Body Damage / Body Health：格式对齐卡面悬浮框的数值行
+   （白色名称 + 冒号、数值用各自的颜色、纯黑描边，和 tooltip 的 stat 行一致） */
+.tal-body {
+  position: absolute; left: 12px; bottom: 12px; z-index: 4;
+  display: flex; flex-direction: column; gap: 2px;
+  pointer-events: none;
+}
+.tal-body-row { display: flex; align-items: baseline; gap: 4px; }
+.tal-body-k {
+  font: 800 12px 'Ubuntu', sans-serif; color: #fdfefd;
+  -webkit-text-stroke: 2.5px rgba(0, 0, 0, .8);
+  paint-order: stroke fill;
+}
+.tal-body-v {
+  font: 800 13px 'Ubuntu', sans-serif;
+  -webkit-text-stroke: 2.5px rgba(0, 0, 0, .8);
+  paint-order: stroke fill;
+}
+/* 数值颜色：与卡面里 Damage / Health 的属性色同一套（红 / 绿） */
+.tal-body-v.dmg { color: #ff6b6b; }
+.tal-body-v.hp { color: #7eef6d; }
 
 /* 右下角 RESET */
 .tal-reset {

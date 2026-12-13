@@ -163,8 +163,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     console.log('移动 2px 后:', tip2);
   }
 
-  // 旋转 40°（验证圆形树跟着转、根不动）
-  await ev('TalentsUI._rot = 0.7; TalentsUI._place();');
+  // 转 40° + 往上拉 260（验证"上下拖 = 看更外圈"）
+  await ev('TalentsUI._rot = 0.7; TalentsUI._camDist = TalentsUI._homeCamDist() + 220; TalentsUI._place();');
   await sleep(300);
   const rot = await ev(`(function(){
     var r = document.getElementById('talRoot').getBoundingClientRect();
