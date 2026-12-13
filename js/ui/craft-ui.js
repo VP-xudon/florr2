@@ -452,8 +452,9 @@ _craftCellOn(key, n) {
   const st = this._craft;
   const loaded = (st.kind && st.kind.key === key && st.count > 0) ? st.count : 0;
   // 装载不足 5：库存 + 装载能补齐一炉就算可点；
-  // 已满 5（继续叠加）：多装一批还是要 5 张库存，不足就仍然是灰的。
-  return loaded >= 5 ? n >= 5 : n + loaded >= 5;
+  // 已满 5（继续叠加）：剩下多少都能往上加（点一次最多再补 5 张），所以只要还有 1 张就可点。
+  // 以前这里要求 n >= 5，手上 7 张时剩下的 2 张会被置灰、永远点不上去。
+  return loaded >= 5 ? n >= 1 : n + loaded >= 5;
 },
 
 // 下半部分 = 背包库存按【花瓣种类】分行（同种不同稀有度同一行，eternal 不计入）

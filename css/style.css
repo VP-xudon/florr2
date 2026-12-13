@@ -336,19 +336,19 @@ body {
    主色 = 合成按钮（btn-party.svg）的内板 #db9d5a，描边 = darken 0.18 = #b17f49。
    位置/动效与背包窗口一致，宽度 = 背包 1.5×（288 → 432）；
    上半是 5 个材料槽 + 合成按钮，下半是背包卡按种类分行（同种不同稀有度同一行）。 */
-#craft { width: 452px; max-height: 540px; background: #db9d5a; border-color: #b17f49; }
+#craft { width: 407px; max-height: 486px; background: #db9d5a; border-color: #b17f49; }
 #craft .win-body {
   display: flex; flex-direction: column; overflow: hidden;
   padding: 0 8px 8px; gap: 2px;
 }
 .craft-top { display: flex; align-items: stretch; gap: 4px; }
 /* 舞台吃满主行剩余宽度（按钮侧栏固定宽），5 槽不再被挤；高度固定，增量全给下方列表 */
-.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 192px; }
+.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 173px; }
 /* 空材料槽：正五边形五个，尺寸与下方卡片一致。
    官方口径是【比面板深一档的棕色凹槽】，以前用灰色半透明，混在棕底上发灰发脏。 */
 .craft-slot {
-  position: absolute; width: 48.6px; height: 48.6px; margin: -24.3px 0 0 -24.3px;
-  border-radius: 4px; background: #c5843f; cursor: pointer; z-index: 1;
+  position: absolute; width: 43.7px; height: 43.7px; margin: -21.85px 0 0 -21.85px;
+  border-radius: 3.6px; background: #c5843f; cursor: pointer; z-index: 1;
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, .16), inset 0 -2px 0 rgba(255, 255, 255, .07);
   transition: background-color .12s ease;
 }
@@ -373,7 +373,7 @@ body {
 .craft-stage.crafting .craft-slot { opacity: .32; }
 /* 待合成卡：每帧直接写 left/top/transform，绝不能加 CSS 过渡（会拖慢聚拢张开） */
 .craft-card {
-  position: absolute; width: 48.6px; height: 48.6px; margin: -24.3px 0 0 -24.3px;
+  position: absolute; width: 43.7px; height: 43.7px; margin: -21.85px 0 0 -21.85px;
   z-index: 2; cursor: pointer;
 }
 /* 切卡 / 加卡 / 卸下的渐大渐小：只缩放【卡面内容】，绝不动卡片本体的
@@ -411,8 +411,8 @@ body {
 .craft-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 /* 最终结果：中心渐大一张更大的卡面，点击即"拿下来"（收起 + 5 槽从中心张开） */
 .craft-big {
-  position: absolute; left: 50%; top: 50%; width: 74px; height: 74px;
-  margin: -37px 0 0 -37px; z-index: 5; cursor: pointer;
+  position: absolute; left: 50%; top: 50%; width: 66.6px; height: 66.6px;
+  margin: -33.3px 0 0 -33.3px; z-index: 5; cursor: pointer;
 }
 .craft-big.grow { animation: craft-grow .44s cubic-bezier(.2, 1.35, .35, 1) both; }
 .craft-big .card { width: 100%; height: 100%; pointer-events: none; }
@@ -425,8 +425,8 @@ body {
 }
 /* 结果卡外面扩散的白方框：纯色边框逐帧变细变淡（不是渐变），给"炸出来"一个冲击波 */
 .craft-ring {
-  position: absolute; left: 50%; top: 50%; width: 74px; height: 74px;
-  margin: -37px 0 0 -37px; border-radius: 6px; box-sizing: border-box;
+  position: absolute; left: 50%; top: 50%; width: 66.6px; height: 66.6px;
+  margin: -33.3px 0 0 -33.3px; border-radius: 5.4px; box-sizing: border-box;
   border: 7px solid #fff; pointer-events: none; z-index: 4; opacity: 0;
 }
 .craft-ring.go { animation: craft-ring .46s ease-out both; }
@@ -446,8 +446,8 @@ body {
 }
 .craft-card .card { width: 100%; height: 100%; }
 .craft-side {
-  flex: 0 0 104px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 5px;
+  flex: 0 0 94px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px;
 }
 .craft-btn {
   min-width: 64px; padding: 5px 8px; border-radius: 5.5px; cursor: pointer;
@@ -501,10 +501,10 @@ body {
 .craft-list::-webkit-scrollbar { width: 8px; }
 .craft-list::-webkit-scrollbar-track { background: transparent; }
 .craft-list::-webkit-scrollbar-thumb { background: rgba(226,232,236,.5); border-radius: 8px; }
-.craft-row { display: grid; grid-template-columns: repeat(8, 48.6px); gap: 3px; justify-content: center; }
+.craft-row { display: grid; grid-template-columns: repeat(8, 43.7px); gap: 2.7px; justify-content: center; }
 /* 空格：与材料槽同一档棕底（比面板深一点），不再用灰色叠色 */
 .craft-cell {
-  position: relative; width: 48.6px; height: 48.6px; border-radius: 3.6px;
+  position: relative; width: 43.7px; height: 43.7px; border-radius: 3.4px;
   background: rgba(0, 0, 0, .1);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
   transition: transform .12s ease, background-color .12s ease;

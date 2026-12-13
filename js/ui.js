@@ -1791,10 +1791,15 @@ const UI = {
       for (let i = before; i < 5; i++) fresh.push(i);
       this._craftSyncCards(true, 'seat', null, fresh);
     } else {
-      if (avail < before + 5) return;
-      if (!(await this._craftDec(k, before + 5, before))) return;
+      // 【已满 5 张之后继续点】：加多少算多少（最多再补 5 张）。
+      // 以前写死 `avail < before + 5` 就 return —— 手上有 7 张时，装上 5 张后剩 2 张
+      // 再也点不上去（还因为"凑不齐一炉"被置灰）；而 Shift 一次装 7 张却可以。
+      // 现在按 min(5, 剩余) 补，7 张就是 5 → 7（槽里显示 x2/x2/x1/x1/x1）。
+      const add = Math.min(5, avail - before);
+      if (add <= 0) return;
+      if (!(await this._craftDec(k, before + add, before))) return;
       if (st.state === 'anim') return;
-      st.count = before + 5;
+      st.count = before + add;
       // 同种继续叠加：只更新 xN 角标，不重播渐大；也绝不自动开始，必须点 Craft。
       this._craftSyncCards(false, 'seat');
     }
