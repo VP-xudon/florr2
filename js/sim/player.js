@@ -1310,46 +1310,14 @@ class Player {
     b.x += mx; b.y += my;
   }
 
-  // 花瓣 vs 生物【没有实体分离】：官方口径是花瓣穿过生物 —— 不推生物、也不被顶出去。
-  // 旧实现这里把花瓣推出轮廓（配合 LocalServer 那边的"生物一侧"），两股推力每 tick 对着干，
-  // 表现就是"生物被打中以后被钉在原地一卡一卡"。接触时唯一的位移是
-  // PetalFX.onHit 的"往生物中心嵌一点"（PETAL_EMBED_*），所以这里只保留
-  // 落位型实体（Wax：shape/落位障碍）的分离 —— 那块是场地物件，不是攻击判定。
-  _separatePetalFromMobs(b, mobs) {
-    if (!b.shape) return;
-    if (!mobs || !mobs.length) return;
-    // 没有碰撞箱的实体（Web 落地后的那张网）：只是"一块场地"，不参与任何分离
-    if (b.noCollide) return;
-    // 穿透型花瓣（Glass / Basil / Shovel）：没有碰撞箱，直接穿过生物。
-    // 判据走 PetalFX.trait（注册项 traits > type 字段），不要直接读 b.card.type.noPush ——
-    // 客户端的花瓣实体是从快照重建的，card 可能只有 {key, rarity} 而没有完整 type，
-    // 那样直接读属性会漏判，表现就是"glass 又长出碰撞箱了"。
-    const _pt = (b.card && b.card.type) || b.type || null;
-    if (_pt && typeof PetalFX !== 'undefined' && PetalFX.trait) {
-      if (PetalFX.trait(_pt, 'noPush')) return;
-    } else if (b.card && b.card.type && b.card.type.noPush) return;
-    for (const m of mobs) {
-      if (!m || m.dead) continue;
-      // 先用【轮廓外接圆】做一次廉价排除：nearMobs 是按"吸附范围"筛的，比真实接触范围大一圈，
-      // 逐片花瓣 × 每只近邻都跑轮廓求交是纯浪费（轮廓有近百条边）。
-      // 半径取法与 circleVsMobPoly 内部完全一致（poly.r × collSize），不会漏判。
-      const dx = m.x - b.x, dy = m.y - b.y;
-      const bound = ((m.shape && m.shape.r) ? m.shape.r * m.collSize : (m.r || 0)) + (b.cr || PETAL_R);
-      if (dx * dx + dy * dy > bound * bound) continue;
-      const hit = entityHitMob(m, b);
-      if (!hit || hit.depth <= PETAL_CONTACT_SKIN) continue;
-      const invP = 1 / (b.weight || 1);
-      const invM = m._chainLocked ? 0 : 1 / (m.weight || 1);
-      const shareP = invP / ((invP + invM) || 1);
-      const push = (hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareP;
-      if (push > 0) { b.x += hit.nx * push; b.y += hit.ny * push; }
-      if (b.vx == null) { b.vx = 0; b.vy = 0; }
-      const vn = b.vx * hit.nx + b.vy * hit.ny;
-      if (vn < 0) {
-        b.vx -= hit.nx * vn * (1 + PETAL_BOUNCE);
-        b.vy -= hit.ny * vn * (1 + PETAL_BOUNCE);
-      }
-    }
+  // 花瓣 vs 生物【没有实体分离】：花瓣是攻击判定，不是实体障碍 —— 直接穿过生物。
+  // 不推生物、也不被顶出去（生物一侧早就不推了，见 combat.js 的 ①）。
+  // 以前这里还留着"把花瓣推出轮廓 + 反弹"，和轨道弹簧每 tick 对着干：
+  // 花瓣被顶到轮廓边缘、弹簧又往回拉，稳态就卡在生物一侧不动 —— 就是"卡在生物一端"。
+  // 接触期间唯一的位移是 PetalFX.onHit 里"往生物中心嵌一点"（PETAL_EMBED_*）。
+  // 落位型实体（Wax）是场地物件，不属于"生物"，它的碰撞由 physicsTick 统一处理。
+  _separatePetalFromMobs(b, mobs) {   // eslint-disable-line no-unused-vars
+    return;
   }
 
   // 花瓣 = 实体：每片都有"此刻应在的位置"(target) 与 "实际位置"，平滑吸附过去。
