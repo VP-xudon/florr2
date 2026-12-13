@@ -31,7 +31,11 @@ const TalentsUI = {
   HOLD_MS: 1500,       // 长按解锁时长（用户口径：1.5 秒）
   // 圆周半径：圆直径变成 88 之后，21 个均分 360° 需要弧长 ≥ 96px，
   // 所以 R0 ≥ 96*21/(2π) ≈ 321。取 340 留余量（内圈不叠）。
-  R0: 250,
+  // 【柔性间距】：内圈（看得见的几级）拉开，外圈（要拖才看得到）压紧。
+  // 用户口径："确保看到的部分每一个都不遮挡、没有莫名其妙的跨度，看不到的部分可以集中一点。"
+  GAP_NEAR: 108,       // 前 3 级的径向间距（可见区，宽松）
+  GAP_FAR: 76,         // 之后的径向间距（压缩，反正要拖才看得到）
+  R0: 300,
   ROOT_GAP: 30,        // 根节点离窗口下底边的距离
   NODE_R: 35,          // 圆半径（直径 70 = 88 的 0.8x）；内部图标仍 34px 不变
 
@@ -205,11 +209,17 @@ const TalentsUI = {
     this._geo = { cx, cy, R0, GAP, W, H };
     this._rootPos = { x: cx, y: cy };
 
+    // 第 lv 级的半径：前 3 级用 GAP_NEAR，之后用 GAP_FAR（柔性：内松外紧）
+    const radiusOf = (t, lv) => {
+      let r = R0 + (t.startOffset || 0);
+      for (let k = 1; k < lv; k++) r += (k <= 3 ? this.GAP_NEAR : this.GAP_FAR);
+      return r;
+    };
+    this._radiusOf = radiusOf;
     const pos = (i, lv) => {
       const t = TALENTS[i];
       const a = -Math.PI / 2 + (i / N) * TAU + this._rot;
-      // 有跨天赋前置的从"前置那一级旁边"起（startOffset），不挤回最内圈
-      const r = R0 + (t.startOffset || 0) + (lv - 1) * GAP;
+      const r = radiusOf(t, lv);
       return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a };
     };
 
@@ -288,10 +298,33 @@ const TalentsUI = {
   _maxCamDist() {
     let maxR = 0;
     for (const t of TALENTS) {
-      const r = this.R0 + (t.startOffset || 0) + (t.tiers.length - 1) * Talents.LEVEL_GAP;
+      let r = this.R0 + (t.startOffset || 0);
+      for (let k = 1; k < t.tiers.length; k++) r += (k <= 3 ? this.GAP_NEAR : this.GAP_FAR);
       if (r > maxR) maxR = r;
     }
     return Math.max(this._homeCamDist(), maxR + 40);
+  },
+
+  // 【展开动画】：打开窗口时天赋从根节点向外"长"出来（按半径延迟，近的先出）。
+  // 只在 open 时播一次；拖动/旋转重排不会重播（否则每次转都闪）。
+  _playSpawn() {
+    const vp = this.refs.viewport;
+    if (!vp) return;
+    vp.classList.remove('spawning');
+    void vp.offsetWidth;
+    // 每个节点的延迟按它到根的距离算（最多 0.5s）
+    for (const key of Object.keys(this._nodes)) {
+      const el = this._nodes[key];
+      const parts = key.split(':');
+      const t = Talents.byKey(parts[0]);
+      if (!t) continue;
+      const lv = parseInt(parts[1], 10) || 1;
+      const r = this.R0 + (t.startOffset || 0) + Math.max(0, lv - 1) * this.GAP_FAR;
+      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(r * 0.5)) + 'ms');
+    }
+    vp.classList.add('spawning');
+    clearTimeout(this._spawnT);
+    this._spawnT = setTimeout(() => vp.classList.remove('spawning'), 1200);
   },
 
   _queuePlace() {
@@ -631,6 +664,7 @@ const TalentsUI = {
     this.refs.root.classList.remove('hidden');
     this._camDist = this._homeCamDist();
     this._place();
+    this._playSpawn();
     this.refresh();
     setTimeout(() => this._place(), 30);
     setTimeout(() => this._place(), 120);

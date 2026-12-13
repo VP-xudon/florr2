@@ -2072,6 +2072,17 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-node:hover { transform: scale(1.14); z-index: 6; }
 /* 已买：满色 + 白圈，和"未买"一眼分开 */
 .tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .9); }
+/* 【展开动画】：窗口打开时天赋从根向外依次"长"出来。
+   --spawn-delay 由 JS 按到根的距离写进每个节点（近的先出）。 */
+.tal-viewport.spawning .tal-node {
+  animation: talSpawn .34s cubic-bezier(.2, .8, .3, 1.2) backwards;
+  animation-delay: var(--spawn-delay, 0ms);
+}
+@keyframes talSpawn {
+  from { transform: scale(0.1); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
 /* 长按中：3 秒内呼吸越来越快（用户："点好了才停下变为原来大小"）。
    --hold-ms 由 JS 写入（= HOLD_MS），动画时长固定 0.3s 一圈，靠 alternate 反复呼吸。 */
 .tal-node.holding {
