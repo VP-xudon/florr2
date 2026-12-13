@@ -22,7 +22,7 @@ ASSET_LIST.push(['mob3ring', 'assets/entities/3_ring.svg?v=' + ASSET_VER]);
 ASSET_LIST.push(['mob12_h', 'assets/mobs/12_h.svg?v=' + ASSET_VER]);
 ASSET_LIST.push(['mob12_b', 'assets/mobs/12_b.svg?v=' + ASSET_VER]);
 
-// 运行参数：仅保留开发用 ?hp=N（调试血量）。
+// 运行参数：?magician / ?mode / ?lang / ?touch 等调试开关（?hp=N 已移除，血量走 Health 天赋）。
 // 语言 / 移动方式 / 调试模式由设置窗口管理，存 Cookie（见 util.js -> Settings）。
 // 支持逗号与 & 混搭的自由组合：?hp=1000 与 ?hp=1000 等价（其余键忽略）。
 const _params = new URLSearchParams(location.search.replace(/,/g, '&'));

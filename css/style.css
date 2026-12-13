@@ -2047,6 +2047,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 图标：维基原版 SVG（tools/vectorize.py 从 PNG 转出来，已收紧到符号包围盒），
    铺满圆圈内部（留一点边给描边） */
 .tal-glyph {
+  /* 圆直径 88（2.0x），但符号尺寸【不变】= 34px —— 用户要的正是"相对图标看起来缩小了" */
   width: 34px; height: 34px; display: block; pointer-events: none;
   object-fit: contain;
 }
@@ -2080,7 +2081,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 @keyframes talBreath {
   from { transform: scale(1); }
-  to { transform: scale(1.22); }
+  to { transform: scale(1.08); }
 }
 
 /* 解锁瞬间：整个视口震一下（用户："整个界面同步震动"） */
@@ -2119,14 +2120,19 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 /* 右上角花费小圆：圆角边框 + 数字，实时由 JS 写入 */
 .tal-cost {
-  position: absolute; right: -9px; top: -9px;
-  min-width: 19px; height: 19px; padding: 0 3px; box-sizing: border-box;
-  border-radius: 10px; background: #2b2b33; border: 2px solid #fdfefd;
-  color: #fdfefd; font: 800 10px/15px 'Ubuntu', sans-serif; text-align: center;
+  position: absolute; right: -8px; top: -8px;
+  min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 11px; background: #2b2b33; border: 2px solid #fdfefd;
+  color: #fdfefd; font: 800 11px/18px 'Ubuntu', sans-serif; text-align: center;
   pointer-events: none;
 }
 /* 已买的圆不显示花费（它已经付过了）；不可买的仍然显示，方便规划 */
 .tal-node.owned .tal-cost { display: none; }
+/* 【关键】.next 的 filter: brightness(.62) 会作用到【所有子元素】，包括花费角标 ——
+   于是"能点但没点"的天赋，右上角的天赋点数也被压暗了（用户报的问题）。
+   这里把角标反向提亮回来，保持它和正常状态一样清晰。 */
+.tal-node.next .tal-cost { filter: brightness(1.62) saturate(1.2); }
+.tal-node.locked .tal-cost { filter: brightness(1.55); }
 
 /* 列名：贴在每个天赋第 1 级上方，一列一个 */
 .tal-col-name {

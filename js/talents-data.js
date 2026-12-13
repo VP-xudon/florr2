@@ -24,6 +24,7 @@ const TALENTS = [
   "name": "Petal Health",
   "x": -660,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -120,6 +121,7 @@ const TALENTS = [
   "name": "Loadout",
   "x": -1056,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -176,6 +178,7 @@ const TALENTS = [
   "name": "Antennae",
   "x": -1320,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -215,6 +218,7 @@ const TALENTS = [
   "name": "Reach",
   "x": -1188,
   "y": 0,
+  "startOffset": 96,
   "wired": true,
   "tiers": [
    {
@@ -254,6 +258,7 @@ const TALENTS = [
   "name": "Duplicator",
   "x": -924,
   "y": 0,
+  "startOffset": 288,
   "wired": false,
   "tiers": [
    {
@@ -299,6 +304,7 @@ const TALENTS = [
   "name": "Magnetism",
   "x": -792,
   "y": 0,
+  "startOffset": 384,
   "wired": true,
   "tiers": [
    {
@@ -318,6 +324,7 @@ const TALENTS = [
   "name": "Reload",
   "x": 1056,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -414,6 +421,7 @@ const TALENTS = [
   "name": "Petal Rotation",
   "x": 924,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -470,6 +478,7 @@ const TALENTS = [
   "name": "Health",
   "x": -528,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -566,6 +575,7 @@ const TALENTS = [
   "name": "Second Chance",
   "x": -396,
   "y": 0,
+  "startOffset": 192,
   "wired": false,
   "tiers": [
    {
@@ -593,6 +603,7 @@ const TALENTS = [
   "name": "Medic",
   "x": -264,
   "y": 0,
+  "startOffset": 0,
   "wired": false,
   "tiers": [
    {
@@ -680,6 +691,7 @@ const TALENTS = [
   "name": "Summoner",
   "x": 1320,
   "y": 0,
+  "startOffset": 0,
   "wired": false,
   "tiers": [
    {
@@ -767,6 +779,7 @@ const TALENTS = [
   "name": "Sharp Edges",
   "x": 0,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -853,6 +866,7 @@ const TALENTS = [
   "name": "Body Toxicity",
   "x": 132,
   "y": 0,
+  "startOffset": 480,
   "wired": false,
   "tiers": [
    {
@@ -871,6 +885,7 @@ const TALENTS = [
   "name": "Luck",
   "x": 1188,
   "y": 0,
+  "startOffset": 0,
   "wired": true,
   "tiers": [
    {
@@ -967,6 +982,7 @@ const TALENTS = [
   "name": "Poison",
   "x": 264,
   "y": 0,
+  "startOffset": 0,
   "wired": false,
   "tiers": [
    {
@@ -1000,6 +1016,7 @@ const TALENTS = [
   "name": "Concentrated Poison",
   "x": 396,
   "y": 0,
+  "startOffset": 192,
   "wired": false,
   "tiers": [
    {
@@ -1018,6 +1035,7 @@ const TALENTS = [
   "name": "Salvaging",
   "x": 528,
   "y": 0,
+  "startOffset": 0,
   "wired": false,
   "tiers": [
    {
@@ -1072,6 +1090,7 @@ const TALENTS = [
   "name": "Crafting",
   "x": 660,
   "y": 0,
+  "startOffset": 0,
   "wired": false,
   "tiers": [
    {
@@ -1141,6 +1160,7 @@ const TALENTS = [
   "name": "Talented Crafting",
   "x": 792,
   "y": 0,
+  "startOffset": 96,
   "wired": false,
   "tiers": [
    {
@@ -1168,6 +1188,7 @@ const TALENTS = [
   "name": "Rigid Body",
   "x": -132,
   "y": 0,
+  "startOffset": 384,
   "wired": false,
   "tiers": [
    {
@@ -1188,7 +1209,7 @@ const Talents = {
   list: TALENTS,
   // 同一天赋相邻等级的纵向间距（UI 渲染每个等级的圆时用同一个数，
   // 改这里 = 整棵树的行距一起变，不用去改 CSS）
-  LEVEL_GAP: 84,
+  LEVEL_GAP: 96,
   byKey(key) {
     for (let i = 0; i < TALENTS.length; i++) if (TALENTS[i].key === key) return TALENTS[i];
     return null;
