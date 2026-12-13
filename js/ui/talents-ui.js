@@ -244,9 +244,9 @@ const TalentsUI = {
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
-    // 【根节点钉在下底边中心】（用户反复强调，别再动）
+    // 【根节点钉在下底边中心】
     const cx = W / 2;
-    const cy = H - 34;
+    const cy = H - 30;
     const rootPos = { x: cx, y: cy };
     this._rootPos = rootPos;
 
@@ -256,72 +256,62 @@ const TalentsUI = {
     const idxOf = {};
     order.forEach((k, i) => { idxOf[k] = i; });
 
-    // 【视野内展开 / 视野外压缩】—— 正版 florr 的做法：
-    // 每条分支的径向间距按"它离视野正上方有多偏"自适应。
-    //   正上方（面向玩家）= 完全展开；两侧 = 压到最短（重叠也无所谓，反正看不全）。
-    // 旋转时角度连续变化 -> k 连续变化 -> 位置平滑过渡，不会跳。
-    // 【R0 必须够大】：18 条分支铺在 180° 里，相邻只隔 10°。
-    // 要在 R0 处不重叠，弧长 10°*π/180*R0 必须 >= 圆直径 -> R0 >= 150。
-    // 取 130 起步（留一点余量给两侧压缩后仍能辨认），正对视野的再放到 210。
-    const R0_MIN = Math.max(110, Math.min(W, H) * 0.28);
-    const R0_MAX = R0_MIN * 1.55;
-    const GAP_MIN = Math.max(20, Math.min(W, H) * 0.042);
-    const GAP_MAX = GAP_MIN * 2.6;
-    const DEPTH_STEP = Math.min(22, GAP_MIN * 0.8);
-    const nodeR = Math.max(11, Math.min(26, GAP_MAX * 0.42));
+    // 【视野 = 正上方 ±78°】。只有这个范围内的分支会被渲染；
+    // 视野外的直接 display:none —— 用户口径："下面的多挤都可以，而且不要露出来"。
+    // 所以下方再挤也不会影响视野内，视野内只有 7~8 条分支、每条 20°，天然不重叠。
+    // 【视野窄一点】：只放 5 条分支进来（±50°）。视野越窄，每条分到的角度越大，
+    // 第一级才能在 R0 处不重叠（这是"上面不挤"的唯一办法 —— 不加大 R0 就减分支数）。
+    const VIEW_HALF = 0.72;          // 41°（视野内 4 条分支，每条 20°）
+    const R0 = 140;                  // 弧长 20°*π/180*140 ≈ 49 > 圆直径 48 -> 不重叠
+    const GAP = 46;                  // 同分支相邻等级的径向间距
+    const BEND = 0.05;               // 【分支弯曲】：每往外一级，角度偏 2.9°
+    const nodeR = 24;                // 圆半径（直径 48，接近正版的观感）
     this._nodeR = nodeR;
-    this._R0 = R0_MAX; this._GAP = GAP_MAX;
-    this._geo = { cx, cy, W, H, R0_MIN, R0_MAX, GAP_MIN, GAP_MAX, DEPTH_STEP, nodeR };
+    this._R0 = R0; this._GAP = GAP;
+    this._geo = { cx, cy, W, H, R0, GAP, BEND, nodeR, VIEW_HALF };
 
-    // 分支 i 的"朝向系数"：1 = 正对视野（正上方），0 = 背对
-    const facing = (a) => {
-      let d = a - (-Math.PI / 2);           // 与正上方的夹角
+    const angleOf = (i) => -Math.PI / 2 + ((i + 0.5) / N) * TAU + this._rot;
+    // 视野内判定（用分支第 1 级的角度）
+    const inView = (a) => {
+      let d = a + Math.PI / 2;
       while (d > Math.PI) d -= TAU;
       while (d < -Math.PI) d += TAU;
-      return Math.max(0, Math.cos(d));       // 0..1
+      return Math.abs(d) <= VIEW_HALF;
     };
 
+    // 第 lv 级的位置：径向 + 沿角度【弯一点】（BEND），必要时自然卷曲
     const pos = (key, lv) => {
       const i = idxOf[key] | 0;
-      const a = -Math.PI + ((i + 0.5) / N) * Math.PI + this._rot;   // 上半圆铺开
-      const k = facing(a);
-      const r0 = R0_MIN + (R0_MAX - R0_MIN) * k;
-      const gap = GAP_MIN + (GAP_MAX - GAP_MIN) * k;
-      const r = r0 + (depths[key] || 0) * DEPTH_STEP * k + (lv - 1) * gap;
-      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a, k };
+      const a0 = angleOf(i);
+      const a = a0 + (lv - 1) * BEND;          // 越往外越偏，形成弯曲的分支
+      const r = R0 + (depths[key] || 0) * 14 + (lv - 1) * GAP;
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a, a0 };
     };
 
+    const segs = [];
+    const seg = (x1, y1, x2, y2, cls, d) => {
+      segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
+    };
+
+    const R = nodeR;
     for (const t of TALENTS) {
+      const a0 = angleOf(idxOf[t.key] | 0);
+      const show = inView(a0);
       for (let lv = 1; lv <= t.tiers.length; lv++) {
         const el = this._nodes[t.key + ':' + lv];
         if (!el) continue;
+        if (!show) { el.style.display = 'none'; continue; }
+        el.style.display = '';
         const p = pos(t.key, lv);
         el.style.left = p.x + 'px';
         el.style.top = p.y + 'px';
         el.style.width = el.style.height = (nodeR * 2) + 'px';
         el.style.margin = (-nodeR) + 'px 0 0 ' + (-nodeR) + 'px';
-        el.style.setProperty('--glyph-size', Math.round(nodeR * 1.7) + 'px');
+        // 图标框 = 圆的 2.2 倍（SVG 的 viewBox 比符号大，符号只占 ~40%，所以要放大才够看）
+        el.style.setProperty('--glyph-size', Math.round(nodeR * 2.2) + 'px');
       }
-    }
-    this.refs.rootNode.style.left = rootPos.x + 'px';
-    this.refs.rootNode.style.top = rootPos.y + 'px';
-
-    // ---- 连线：天赋内直线（同一条射线）+ 跨天赋柔性曲线 ----
-    const R = nodeR;
-    const segs = [];
-    const seg = (x1, y1, x2, y2, cls, d) => {
-      segs.push(`<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${d ? ' data-d="' + d + '"' : ''}/>`);
-    };
-    const curve = (a, b, cls, d) => {
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const dx0 = mx - rootPos.x, dy0 = my - rootPos.y;
-      const l0 = Math.hypot(dx0, dy0) || 1;
-      const bow = Math.min(30, Math.hypot(b.x - a.x, b.y - a.y) * 0.2);
-      const cx0 = mx + dx0 / l0 * bow, cy0 = my + dy0 / l0 * bow;
-      segs.push(`<path class="${cls}" data-d="${d}" d="M ${a.x} ${a.y} Q ${cx0} ${cy0} ${b.x} ${b.y}"/>`);
-    };
-
-    for (const t of TALENTS) {
+      if (!show) continue;
+      // 连线（只画视野内的分支）
       for (let lv = 1; lv < t.tiers.length; lv++) {
         const a = pos(t.key, lv), b = pos(t.key, lv + 1);
         const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
@@ -331,16 +321,26 @@ const TalentsUI = {
       const p1 = pos(t.key, 1);
       if (first.req && Talents.byKey(first.req.key)) {
         const pre = Talents.byKey(first.req.key);
-        const from = pos(pre.key, Math.min(first.req.level, pre.tiers.length));
-        const dx = p1.x - from.x, dy = p1.y - from.y, len = Math.hypot(dx, dy) || 1;
-        curve({ x: from.x + dx / len * R, y: from.y + dy / len * R },
-          { x: p1.x - dx / len * R, y: p1.y - dy / len * R }, 'tal-link tal-link-curve', t.key + ':1');
+        const preA = angleOf(idxOf[pre.key] | 0);
+        if (inView(preA)) {
+          const from = pos(pre.key, Math.min(first.req.level, pre.tiers.length));
+          const dx = p1.x - from.x, dy = p1.y - from.y, len = Math.hypot(dx, dy) || 1;
+          // 跨分支用【虚线曲线】：控制点从中点往圆心方向拉，形成向内收的弧
+          const mx = (from.x + p1.x) / 2, my = (from.y + p1.y) / 2;
+          const pull = 0.18;
+          const cx0 = mx + (rootPos.x - mx) * pull, cy0 = my + (rootPos.y - my) * pull;
+          segs.push(`<path class="tal-link tal-link-curve" data-d="${t.key}:1" `
+            + `d="M ${from.x + dx / len * R} ${from.y + dy / len * R} Q ${cx0} ${cy0} ${p1.x - dx / len * R} ${p1.y - dy / len * R}"/>`);
+        }
       } else {
         const dx = p1.x - rootPos.x, dy = p1.y - rootPos.y, len = Math.hypot(dx, dy) || 1;
-        seg(rootPos.x + dx / len * 28, rootPos.y + dy / len * 28,
+        seg(rootPos.x + dx / len * 26, rootPos.y + dy / len * 26,
           p1.x - dx / len * R, p1.y - dy / len * R, 'tal-link tal-link-root', t.key + ':1');
       }
     }
+
+    this.refs.rootNode.style.left = rootPos.x + 'px';
+    this.refs.rootNode.style.top = rootPos.y + 'px';
     this.refs.links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     this.refs.links.setAttribute('width', W);
     this.refs.links.setAttribute('height', H);

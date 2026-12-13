@@ -2002,10 +2002,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  /* 窗口回到常规大小（用户："窗口太大了"）。
-     装不下不要紧：视野内的分支展开、视野外的压缩重叠，靠滚轮转过来看。 */
-  width: min(620px, calc(100vw - 120px));
-  height: min(470px, calc(100vh - 90px));
+  /* 窗口回到常规大小（用户两次说"太大了"） */
+  width: min(560px, calc(100vw - 120px));
+  height: min(430px, calc(100vh - 90px));
   max-height: none;
   background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
   transform-origin: left bottom;
@@ -2031,8 +2030,12 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-viewport.dragging { cursor: grabbing; }
 .tal-links { position: absolute; left: 0; top: 0; pointer-events: none; }
 /* 连线：默认灰，两端都买过 = 白（一眼看出点了哪条线） */
-.tal-link { stroke: rgba(0, 0, 0, .30); stroke-width: 4; fill: none; stroke-linecap: round; }
-.tal-link.on { stroke: #fdfefd; stroke-width: 5; }
+/* 连线：正版是【虚线点线】，很淡，不抢图标 */
+.tal-link {
+  stroke: rgba(0, 0, 0, .22); stroke-width: 4; fill: none;
+  stroke-linecap: round; stroke-dasharray: 2 9;
+}
+.tal-link.on { stroke: rgba(255, 255, 255, .55); stroke-width: 4.5; }
 .tal-link-root { stroke: rgba(0, 0, 0, .34); stroke-width: 5; }
 /* 跨天赋的柔性曲线：和直线同样的观感，只是形状是弧 */
 .tal-link-curve { fill: none; stroke-linecap: round; }
@@ -2117,8 +2120,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
    于是 common（绿）和 super（近黑）灰出来的深浅完全不同（用户："怎么深浅还不一"）。
    现在直接覆盖成同一个背景色 + 同一个描边色，所有不可点的圆长得一模一样。 */
 .tal-node.locked {
-  background: #6f6f78 !important;
-  border-color: #4a4a52 !important;
+  background: #5b5b64 !important;
+  border-color: #45454d !important;
   filter: none;
 }
 .tal-node.locked .tal-glyph { fill: #9a9aa4; stroke: #9a9aa4; opacity: .55; }
@@ -2134,21 +2137,17 @@ body.touch-ui .chat-float { max-width: 46vw; }
   user-select: none; pointer-events: none;
 }
 /* 右上角花费小圆：圆角边框 + 数字，实时由 JS 写入 */
+/* 花费数字：和正版一样【直接写在圆外右上角】——红字 + 黑描边，没有小圆框 */
 .tal-cost {
-  position: absolute; right: -8px; top: -8px;
-  min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box;
-  border-radius: 11px; background: #2b2b33;
-  /* 【描边色 = 大图标本身的描边色】（--tal-edge 由 JS 按稀有度算） */
-  border: 2px solid var(--tal-edge, #2b2b33);
-  color: #fdfefd;
-  font: 800 11px/18px 'Ubuntu', sans-serif; text-align: center;
-  pointer-events: none;
-  /* 数字：白色 + 黑描边（和卡面数值同款观感） */
-  -webkit-text-stroke: 2.5px #000;
+  position: absolute; right: -6px; top: -14px;
+  font: 800 14px/1 'Ubuntu', sans-serif;
+  color: #ff3b3b;
+  -webkit-text-stroke: 3px #000;
   paint-order: stroke fill;
+  pointer-events: none; white-space: nowrap;
 }
-/* 天赋点不够买这一级：数字变淡红（描边仍是黑的） */
-.tal-node.cant .tal-cost { color: #ff9a9a; }
+/* 天赋点不够买这一级：数字变暗红 */
+.tal-node.cant .tal-cost { color: #8e3b3b; }
 /* 已买的圆不显示花费（它已经付过了）；不可买的仍然显示，方便规划 */
 .tal-node.owned .tal-cost { display: none; }
 /* 【关键】.next 的 filter: brightness(.62) 会作用到【所有子元素】，包括花费角标 ——
@@ -2169,7 +2168,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* 右上角 TP（在 .win-head 下方，不挡标题与叉叉） */
 .tal-tp {
-  position: absolute; right: 12px; top: 46px; z-index: 4;
+  position: absolute; left: 12px; top: 46px; z-index: 4;
   display: flex; align-items: baseline; gap: 4px;
   padding: 3px 14px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 16px;
   pointer-events: none; overflow: visible;
@@ -2202,8 +2201,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
   paint-order: stroke fill;
 }
 /* 数值颜色：与卡面里 Damage / Health 的属性色同一套（红 / 绿） */
-.tal-body-v.dmg { color: #ff6b6b; }
-.tal-body-v.hp { color: #7eef6d; }
+/* 正版两个数值都是红字（白字描边），不分伤害/血量 */
+.tal-body-v.dmg { color: #ff5a5a; }
+.tal-body-v.hp { color: #ff5a5a; }
 
 /* 右下角 RESET */
 .tal-reset {

@@ -6,7 +6,9 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { AccountStore } = require('../server/db');
+const vm = require('vm');
+const { AccountStore, sanitizeState } = require('../server/db');
+const { loadWorld, binInputDecode } = require('../server');
 
 const ROOT = path.resolve(__dirname, '..');
 const PORT = 8095;
@@ -34,6 +36,98 @@ let failed = 0;
 function check(name, cond, extra) {
   if (!cond) failed++;
   console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ('  -> ' + JSON.stringify(extra))));
+}
+
+function runRefactorModuleTests() {
+  const { ctx } = loadWorld();
+  const LocalServer = vm.runInContext('LocalServer', ctx);
+  const Player = vm.runInContext('Player', ctx);
+  const emptySlots = vm.runInContext('emptySlots', ctx);
+  const world = new LocalServer();
+  const player = new Player();
+  const id = 77001;
+  const sess = {
+    id, player, name: 'RefactorTest', accountId: id, inventory: Object.create(null),
+    taken: Object.create(null), talents: Object.create(null), events: [], slotEpoch: 0,
+    slotSig: '', stateRev: 0, dirty: false,
+  };
+  player.sess = sess;
+  player.slots = emptySlots(player);
+  player.subSlots = emptySlots(player);
+  player.recompute();
+  world.sessions.set(id, sess);
+  world.player = player;
+
+  // I1：天赋先恢复后确定容量，第六格的主/副槽存档必须保留。
+  const savedSlots = Array(6).fill(null);
+  savedSlots[5] = { key: 'p1', rarity: 'common' };
+  const account = {
+    id, kind: 'guest', name: 'RefactorTest', rev: 0, level: 1, xp: 0,
+    state: {
+      inventory: {}, taken: {}, talents: { loadout: 1 }, slots: savedSlots,
+      subSlots: Array(6).fill(null), dex: {},
+    },
+  };
+  world.applyAccount(id, account);
+  check('I1 扩槽档恢复保留第六格', player.slots.length === 6
+    && player.slots[5] && player.slots[5].type.key === 'p1', player.slots.map((c) => c && c.type.key));
+
+  // I2/I5：历史 slug 与规范 key 统一计数，待装备台账不在 64 张处截断且能过存档清洗。
+  sess.inventory = Object.assign(Object.create(null), { 'basic|common': 4, 'p1|common': 1 });
+  check('I5 旧 slug 与规范 key 合并计数', world._invCount(sess, 'p1|common') === 5, sess.inventory);
+  world._invSet(sess, 'p1|common', 5);
+  check('I5 写回时只保留规范键', sess.inventory['p1|common'] === 5 && !sess.inventory['basic|common'], sess.inventory);
+  sess.taken = Object.create(null);
+  world._takenAdd(sess, 'p1|common', 80);
+  const clean = sanitizeState(world.serializeSession(id).state);
+  check('I2 80 张待装备台账完整序列化', clean.taken['p1|common'] === 80, clean.taken);
+
+  // I3：成功拾取只经权威库存入口并标记会话待落库。
+  player.x = 0; player.y = 0;
+  world._dropClaims = new Map([[9, { key: 'p1|common', x: 0, y: 0, owner: id, exp: 10 }]]);
+  let dirties = 0;
+  world.markDirty = (sid) => { if (sid === id) dirties++; };
+  const pickup = world.pickup([9], id);
+  check('I3 成功拾取增加库存且标脏', pickup && pickup.picked === 1 && dirties === 1, { pickup, dirties });
+
+  // I4：容量错误与缺失 epoch 不采信；合法 epoch + take 台账可以正常装备。
+  world.accountsEnabled = true;
+  world.adminCheck = () => false;
+  sess.slotEpoch = 0;
+  sess.taken = Object.assign(Object.create(null), { 'p1|common': 1 });
+  const wire = (arr) => arr.map((c) => c ? { key: c.type.key, rarity: c.rarity, lunge: c.lunge } : null);
+  const main = wire(player.slots), sub = wire(player.subSlots), hold = Array(main.length).fill(false);
+  world.syncLoadout(main, hold, id, sub, undefined);
+  const missingRejected = player.slots[0] == null && sess.events.some((e) => e.kind === 'slotsAuth' && e.epoch === 0);
+  world.syncLoadout(main.slice(0, 5), hold.slice(0, 5), id, sub, 0);
+  const oversizedRejected = player.slots.length === 6 && sess.events.some((e) => e.kind === 'profileChanged');
+  main[0] = { key: 'p1', rarity: 'common', lunge: 0 };
+  world.syncLoadout(main, hold, id, sub, 0);
+  check('I4 非法槽位/缺失 epoch 拒绝，合法台账装备可通过', missingRejected && oversizedRejected
+    && player.slots[0] && player.slots[0].type.key === 'p1' && !(sess.taken['p1|common'] > 0),
+    { missingRejected, oversizedRejected, slot0: player.slots[0] && player.slots[0].type.key, taken: sess.taken });
+
+  // N1：binary 输入拒绝非有限数与越界分量；会话入口将 JSON Infinity 安全归零。
+  const badPacket = Buffer.alloc(14);
+  badPacket[0] = 0x02;
+  badPacket.writeFloatLE(Infinity, 1);
+  badPacket.writeFloatLE(0, 5);
+  badPacket[9] = 0;
+  badPacket.writeFloatLE(100, 10);
+  const validPacket = Buffer.from(badPacket);
+  validPacket.writeFloatLE(0.5, 1);
+  world.applyInput({ dx: Infinity, dy: 0, mode: 'reach' }, id);
+  const invalidInputNeutral = sess.input.dx === 0 && sess.input.dy === 0 && sess.input.mode === 'normal';
+  world.applyInput({ dx: 0.5, dy: -0.25, mode: 'reach' }, id);
+  check('N1 非有限 binary/JSON 输入拒绝且合法向量保持', binInputDecode(badPacket) === null
+    && binInputDecode(validPacket).dx === 0.5 && invalidInputNeutral
+    && sess.input.dx === 0.5 && sess.input.dy === -0.25 && sess.input.mode === 'reach', sess.input);
+
+  // C1：召唤物 followEnt 指向主人时图鉴按主人记录。
+  const beforeDexDirty = dirties;
+  world._dexRecord({ isSummon: true, followEnt: player }, { type: { id: 'unit_mob' }, rarity: 'common' });
+  check('C1 followEnt 召唤物击杀归属主人', sess.dex && sess.dex.unit_mob && sess.dex.unit_mob.has('common')
+    && dirties === beforeDexDirty + 1, sess.dex && Array.from(sess.dex.unit_mob || []));
 }
 
 async function api(p, body, opts) {
@@ -107,6 +201,11 @@ function connect(joinPayload) {
     const events = [];
     let nextId = 1;
     let joined = null;
+    const recordEvent = (ev) => {
+      if (!ev) return;
+      if (ev.kind === 'slotsAuth' && joined && Number.isSafeInteger(ev.epoch)) joined.slotEpoch = ev.epoch;
+      events.push(ev);
+    };
     const c = {
       ws,
       events,
@@ -128,9 +227,9 @@ function connect(joinPayload) {
       if (m.t === 'joined') { joined = m; resolve(c); return; }
       // 事件随快照同帧下发（snap.evs），单独的 evt 帧只在少数路径出现
       if (m.t === 'snap' && m.snap && m.snap.evs) {
-        m.snap.evs.forEach((x) => x && events.push(x));
+        m.snap.evs.forEach(recordEvent);
       }
-      if (m.t === 'evt') { (m.evs || [m.ev]).forEach((x) => x && events.push(x)); return; }
+      if (m.t === 'evt') { (m.evs || [m.ev]).forEach(recordEvent); return; }
       if (m.t === 'ack' && pending.has(m.id)) {
         const p = pending.get(m.id);
         pending.delete(m.id);
@@ -143,6 +242,7 @@ function connect(joinPayload) {
 }
 
 async function main() {
+  runRefactorModuleTests();
   fs.mkdirSync(path.dirname(DB), { recursive: true });
   for (const f of [DB, DB + '-wal', DB + '-shm']) fs.rmSync(f, { force: true });
   // 子进程日志写【文件】而不是管道：这个仓库的脚本常在受限沙箱里跑，
@@ -242,7 +342,7 @@ async function main() {
   const baseKey = (before.state.slots[0] && before.state.slots[0].key) || 'p1';
   const cheat = (before.state.slots || []).slice();
   cheat[0] = { key: baseKey, rarity: 'eternal' };
-  a2.send({ t: 'loadout', slots: cheat });
+  a2.send({ t: 'loadout', slots: cheat, slotEpoch: a2.joined().slotEpoch });
   await sleep(400);
   const afterCheat = await a2.req('profile');
   const cheatSlots = (afterCheat.state.slots || []).map((c) => (c ? c.key + '|' + c.rarity : null));
@@ -310,7 +410,7 @@ async function main() {
     const slotCard = { key: invKey.slice(0, bar), rarity: invKey.slice(bar + 1) };
     const slots = (afterCheat.state.slots || []).slice();
     slots[slots.length - 1] = slotCard;
-    a2.send({ t: 'loadout', slots });
+    a2.send({ t: 'loadout', slots, slotEpoch: a2.joined().slotEpoch });
     await sleep(400);
     const afterOk = await a2.req('profile');
     const okSlots = (afterOk.state.slots || []).map((c) => (c ? c.key + '|' + c.rarity : null));
@@ -323,6 +423,38 @@ async function main() {
   check('客户端 add 不能凭空造卡', !!(forge && forge.error), forge);
   const invAfterForge = await a2.req('inv', { op: 'get' });
   check('凭空造出来的卡没有进背包', !invAfterForge.inventory[baseKey + '|eternal'], invAfterForge.inventory);
+
+  // ---------- P1) 批量写穿 COMMIT 失败：内存 rev/dirty 不得提前推进 ----------
+  await api('/api/admin/inventory', {
+    key: adminKey, id: accA.id, op: 'add', petal: baseKey, rarity: 'common', n: 1,
+  });
+  await sleep(700);
+  let faultStore = new AccountStore(DB).open({});
+  const beforeFault = faultStore.loadState(accA.id);
+  const beforeFaultInv = (beforeFault.state.inventory[invKey] || 0);
+  const beforeFaultTaken = (beforeFault.state.taken[invKey] || 0);
+  faultStore.db.exec(`
+    CREATE TABLE wb_commit_guard (parent_id INTEGER NOT NULL REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TRIGGER wb_fail_flush AFTER UPDATE OF data ON accounts WHEN NEW.id = ${Number(accA.id)}
+    BEGIN INSERT INTO wb_commit_guard(parent_id) VALUES(-999); END;
+  `);
+  faultStore.close();
+  const faultTake = await a2.req('inv', { op: 'take', key: invKey, n: 1 });
+  await sleep(500);
+  faultStore = new AccountStore(DB).open({});
+  const rolledBack = faultStore.loadState(accA.id);
+  check('P1 故障注入使整批 COMMIT 回滚', (rolledBack.state.inventory[invKey] || 0) === beforeFaultInv
+    && (rolledBack.state.taken[invKey] || 0) === beforeFaultTaken, { beforeFaultInv, beforeFaultTaken, after: rolledBack.state });
+  faultStore.db.exec('DROP TRIGGER wb_fail_flush; DROP TABLE wb_commit_guard;');
+  faultStore.close();
+  await sleep(1700);
+  faultStore = new AccountStore(DB).open({});
+  const retried = faultStore.loadState(accA.id);
+  check('P1 COMMIT 失败后 dirty 保留并在下一轮重试成功', !!faultTake
+    && (retried.state.inventory[invKey] || 0) === beforeFaultInv - 1
+    && (retried.state.taken[invKey] || 0) === beforeFaultTaken + 1,
+    { beforeFaultInv, beforeFaultTaken, after: retried.state, log: log.slice(-500) });
+  faultStore.close();
 
   // ---------- 8) rev 冲突：库被外部改过 -> 以库为准 ----------
   const ext = new AccountStore(DB).open({});

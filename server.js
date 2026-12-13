@@ -633,12 +633,13 @@ function binSnapFrame(snap) {
 }
 
 function binInputDecode(buf) {
-  if (!buf || buf.length < BIN.INPUT_LEN || buf[0] !== BIN.INPUT) return null;
+  if (!buf || buf.length !== BIN.INPUT_LEN || buf[0] !== BIN.INPUT) return null;
   const dx = buf.readFloatLE(1);
   const dy = buf.readFloatLE(5);
   const viewR = buf.readFloatLE(10);
+  // 移动意图必须是有限、归一化分量；否则拒绝整条帧，不让 NaN/Infinity 进入模拟。
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) > 1 || Math.abs(dy) > 1) return null;
   const input = { dx, dy, mode: INPUT_MODE_IDS[buf[9]] || 'normal' };
-  // 非法值一律当"没上报"，绝不把 NaN 传进模拟
   if (Number.isFinite(viewR) && viewR > 0) input.viewR = viewR;
   return input;
 }
@@ -985,14 +986,18 @@ const api = new AccountApi({
   // 带 rev 乐观锁：库里的 rev 与会话记的不一致 = 库被外部改过（管理端 / 手工 SQL /
   // 另一个进程），此时库是唯一权威 —— 丢弃会话里的旧值、用库重灌，绝不覆盖别人的修改。
   // pendingConflicts：给了就只登记、不在这里 reload（调用方在事务提交后再处理）
-  function flushSession(sessId, accountId, pendingConflicts) {
+  // pendingSaves：批量事务里延迟更新内存 rev/dirty，COMMIT 失败时保留可重试状态。
+  function flushSession(sessId, accountId, pendingConflicts, pendingSaves) {
     if (!accountId || sessId == null) return false;
     const s = srv.session(sessId);
     const snap = srv.serializeSession(sessId);
     if (!snap) return false;
     const res = store.saveState(accountId, snap.state, snap.level, snap.xp, s ? s.stateRev : undefined);
     if (res.ok) {
-      if (s) { s.stateRev = res.rev; s.dirty = false; }
+      if (s) {
+        if (pendingSaves) pendingSaves.push({ sess: s, rev: res.rev });
+        else { s.stateRev = res.rev; s.dirty = false; }
+      }
       return true;
     }
     if (res.conflict) {
@@ -1047,15 +1052,23 @@ const api = new AccountApi({
     // 那是「这条记录不写了」的语义，不能因为它在事务里就整体回滚 —— 所以冲突处理
     // 推迟到提交之后再做。
     const conflicts = [];
+    const saved = [];
+    let committed = false;
     try {
       store.tx(() => {
         for (const sess of list) {
-          try { flushSession(sess.id, sess.accountId, conflicts); }
+          try { flushSession(sess.id, sess.accountId, conflicts, saved); }
           catch (e) { console.error('[db] 写穿失败 #' + sess.id + '：', e && e.stack || e); }
         }
       });
+      committed = true;
     } catch (e) {
       console.error('[db] 写穿事务失败：', e && e.stack || e);
+    }
+    // 只有整批 COMMIT 成功才推进内存 rev、清 dirty；失败时库已回滚，内存必须可重试。
+    if (committed) for (const item of saved) {
+      item.sess.stateRev = item.rev;
+      item.sess.dirty = false;
     }
     for (const id of conflicts) reloadAccountState(id, 'rev 冲突');
   }
@@ -2274,7 +2287,7 @@ module.exports = {
   // dev/ 的基准与协议测试要跑【同一份】实现：
   //   _bench_net.js 量开销，_test_net_thin.js 验"省掉的字段能被客户端无损补回"。
   // 复制一份到 dev/ 里只会得到一个和线上无关的数（这条纪律见 dev/_test_portal.js 的注释）。
-  compactSnapshot, binSnapFrame, q1, q2, q3,
+  compactSnapshot, binSnapFrame, binInputDecode, q1, q2, q3,
   quantEnts, quantPetals, quantPlayers, quantProjectiles, quantWebs,
   thinMobConst, thinPetals,
   // 字段清单是 loadWorld() 时才从 vm 里取出来的（let 变量），所以必须用取值函数
