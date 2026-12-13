@@ -875,7 +875,11 @@ class Game {
     //   2560x1440 -> 1.33；3840x2160 -> 1.60（夹住）；1366x768 -> 0.80（夹住）
     // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
     const uiK = Math.max(0.8, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
-    try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
+    try {
+      document.documentElement.style.setProperty('--ui-k', String(uiK));
+      // 准备页只在“大屏”时放大（不缩小）：开始界面本来就该醒目，缩到 1 以下没意义。
+      document.documentElement.style.setProperty('--ui-kb', String(Math.max(1, uiK)));
+    } catch (e) { /* 无 document */ }
     // 缩放变了：所有"clientWidth × dpr"建缓冲的画布都要按新倍率重画一遍
     // （canvas 的后备缓冲不会跟着 CSS zoom 变大，见 util.js 的 canvasPix）。
     if (this._uiKPrev !== undefined && this._uiKPrev !== uiK) {

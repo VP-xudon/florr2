@@ -1354,12 +1354,17 @@ const UI = {
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = canvasPix(2);
     let vw = 0, vh = 0;
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);   // 缩放 / 换显示器后要重读
-      vw = window.innerWidth; vh = window.innerHeight;
-      cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+      // 准备页整体挂了 CSS zoom（--ui-kb，见 style.css）：元素的【布局盒子】= 视口 / zoom，
+      // 所以画布的绘制空间要按布局算，后备缓冲再乘回 zoom ——
+      // 否则花瓣只铺满左上角 1/zoom 的一块、还被拉伸。
+      const z = parseFloat(getComputedStyle(el).zoom) || 1;
+      dpr = Math.min(3, (window.devicePixelRatio || 1) * z);
+      vw = window.innerWidth / z; vh = window.innerHeight / z;
+      cv.width = Math.max(1, Math.round(vw * dpr));
+      cv.height = Math.max(1, Math.round(vh * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
