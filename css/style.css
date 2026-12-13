@@ -65,7 +65,7 @@ body {
 
 /* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
-  position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 10px;
+  position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 3px;
   pointer-events: auto; z-index: 45;
 }
 .dockbtn {
@@ -85,6 +85,7 @@ body {
 /* 左上角按钮组：设置（最左）+ 生物图鉴（右移一格） */
 #topBtns {
   position: absolute; left: 8px; top: 6px;
+  zoom: 0.85;                     /* 左上角按钮整体缩到 85%（用户口径：小 15%） */
   display: flex; align-items: center; gap: 3px;   /* 两个图标靠得更近 */
   /* 49：高于准备页(48)，开始界面也能点；低于 Loading 蒙版(50)，加载时仍被盖住 */
   pointer-events: auto; z-index: 49;
@@ -820,9 +821,10 @@ body {
 #connectInner {
   position: relative; display: flex; flex-direction: column;
   align-items: center; gap: 62px; margin-top: -34px;
-  /* 标题/按钮/玩家名跟着窗口大小等比缩放（--ui-kb = --ui-k，Game._resize 写）。
+  /* 准备页整块（标题 + 登录按钮 + 玩家名）在等比缩放的基础上再 ×0.8（用户口径：小 20%）。
+     --ui-kb = --ui-k，由 Game._resize 写。
      挂在这里而不是 #connect 上：底板必须永远铺满整屏，见上面的注释。 */
-  zoom: var(--ui-kb, 1);
+  zoom: calc(var(--ui-kb, 1) * 0.8);
 }
 /* 标题：Ubuntu 800 纯白 + 纯黑描边（与卡牌/名牌同款漫画字） */
 #connectTitle {
