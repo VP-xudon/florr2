@@ -54,6 +54,9 @@ body {
   width: 184px; height: 55px;
   pointer-events: none; z-index: 46;
   user-select: none;
+  /* 左上角玩家框不在 #ui 里（它是 body 直属的 HUD 层），所以必须自己吃一次 --ui-k，
+     否则窗口/卡槽在缩，它却一直是设计尺寸 —— 看起来就是"比例不对、头像和名字条挤在一起"。 */
+  zoom: var(--ui-k, 1);
 }
 #playerHud canvas { position: absolute; display: block; }
 #phFx   { left: 0; top: -30px; width: 184px; height: 120px; z-index: 1; pointer-events: none; }
