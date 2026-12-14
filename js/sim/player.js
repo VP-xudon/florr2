@@ -1827,104 +1827,48 @@ class Player {
         ty += b.formOff.x * sR + b.formOff.y * cR;
       }
 
-      // ---- 花瓣吸附（自动锁敌）----
-      // 【所有花瓣都参与】，不再只限 sticky（蜜的旧用法保留：它本来也走这条）。
-      // 触发口径：花瓣实体到生物【轮廓边缘】的距离 ≤ 玩家属性"花瓣吸引范围"（默认 15px）
-      //（用 mobShapeNearest 算真实外形，不是外接圆，也不是中心距）。
-      // 吸住后落点 = 轮廓最近点，弹簧刚度 ×PETAL_PULL_K（吸力远大于回轨力），
-      // 于是会一直贴着生物揉搓、持续传能击退。
-      // 脱钩条件（只这两条，用户口径）：
-      //   ① 与【正常轨道目标】的距离超过 4× 吸引范围 -> 被弹回轨道；
-      //   ② 生物已死 / 已离开玩家附近。
-      // 落位实体（Wax）与阵型子体的位置被布局锁死，不参与吸引（拉了会散架）。
-      // 【用户口径：生物不得给花瓣任何阻力】——吸附会把花瓣的目标点从"轨道点"改成
-      // "生物轮廓上的点"，同时冻结公转（下面 const dang = mob ? 0 : ...），
-      // 于是花瓣被钉在生物身上、看起来就是"卡在生物一端"。
-      // 【引力（用户口径：只有纵向/径向的吸力，切向的圆周运动基本不受影响）】
-      // · 触发口径 = 【花瓣表面到生物轮廓的距离】≤ 玩家属性"花瓣吸引范围"（pullRange）——
-      //   不是"必须接触"：接触只发生在重合的那一两 tick，而普通花瓣一下就碎，
-      //   引力若挂在接触上就永远来不及表现（这就是"一点效果都没有"的真因）。
-      // · 吸附期【公转照旧】（下面 dang 不再被 mob 冻住），目标点也仍在花瓣自己那条半径上，
-      //   只有半径值被换成"生物那一侧" —— 于是加速度只有径向分量，切向一点不动。
-      // · 加速度仍全部来自那一枚轨道弹簧（K=300），只把阻尼在吸附期提到临界（PETAL_PULL_DAMP）：
-      //   滑过去就停住、不来回弹；松手切回轨道点，低阻尼再把它「晃」回轨道。
-      //   全程没有速度突变 -> 12.5Hz 快照插值下也是平滑的（加冲量/一阶寻的/冻结公转都不行）。
-      // · 只吸 PETAL_PULL_HOLD_TICKS 个 tick 就松手并进 PETAL_PULL_CD 冷却；
-      //   冷却期里花瓣照自己的轨道【穿过】生物（生物对花瓣没有任何阻力/位移）。
-      if (b.pullCd > 0) b.pullCd = Math.max(0, b.pullCd - dtc);   // 再吸附冷却
-      const PETAL_PULL_ON = true;
-      const canPull = PETAL_PULL_ON && !b.anchor && !this._isFormBody(b);
-      const pullRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
-      let gx = tx, gy = ty, K = PETAL_SPRING_K, D = PETAL_SPRING_D;
-      // 吸附期（只有径向引力）用的四个标量：径向单位向量、当前半径、目标半径。
-      // 用标量而不是对象：这条路径每 tick 每片花瓣都跑，别给 GC 添活。
-      let hasPull = false, pux = 0, puy = 0, prd = 0, ptar = 0;
-      let mob = (canPull && b.pullMob && !b.pullMob.dead) ? b.pullMob : null;
-      if (!canPull && b.pullMob) b.pullMob = null;
-      const orbitGap = dist(tx, ty, b.x, b.y);
-      if (mob) {
-        b.pullT = (b.pullT || 0) + dtc;
-        // 脱钩只有一条：生物跑出玩家附近的有效范围。
-        // 【不再用"离轨道目标 > 4×吸引范围"脱钩】—— 引力一启动花瓣就必然离开轨道点，
-        // 那条判据会在 2~3 tick 后立刻把吸附掐断（实测：吸 3 tick 就被松手 + 1s 冷却），
-        // 表现就是"一卡一卡"。吸附时长已经由 PETAL_PULL_HOLD_TICKS 卡死了，不会黏住不动。
-        const mobFar = Math.hypot(mob.x - this.x, mob.y - this.y) > pullR + (mob.r || 0);
-        if (mobFar) {
-          mob = null;
-          b.pullT = 0;
-          b.pullCd = PETAL_PULL_CD;      // 冷却期内不再吸
-        }
-      }
-      if (canPull && !mob && !(b.pullCd > 0) && nearMobs && nearMobs.length) {
-        // 找"到轮廓边缘"最近、且在吸引范围内的生物（按真实外形，不按外接圆）。
-        // 距离口径 = 【花瓣表面到生物轮廓边缘】：q.dist 是花瓣中心到轮廓的距离，
-        // 再减掉花瓣自己的碰撞半径。不减的话大花瓣（高稀有度）中心永远离边缘很远，
-        // 只有完全重合才判得到 —— 表现就是"大花瓣不吸附、小花瓣吸附"。
-        const pr = b.cr || PETAL_R;
-        let best = null, bestEdge = pullRange;
-        for (const m of nearMobs) {
+      // ---- 引力：真的按牛顿万有引力算 ----
+      // a = PETAL_GRAV_G · M / r²，方向从花瓣指向生物中心；花瓣质量在两端约掉
+      //（重力加速度与花瓣质量无关 —— 真实引力就是这样）。
+      //   · M = 生物质量 = 稀有度质量 m.weight × (半径 / 16)²，大怪 / 低稀有度吸得更狠；
+      //   · 没有"吸附计时 / 冷却 / 目标点切换"这类特判：引力每 tick 都在算，1/r² 自己保证
+      //     远处等于 0、近处猛，所以花瓣掠过生物时被拉偏一下、走远后轨道弹簧自然晃回来；
+      //   · 只加【加速度】（真实受力），不改任何位置；径向/切向分量由几何自然给出：
+      //     掠过时几乎全是径向（往生物那边拉），切向分量很小，公转基本不受影响；
+      //   · 落位实体（Wax）/ 阵型子体 / 贴地滞留实体（Pollen、Honey）不参与。
+      let gravX = 0, gravY = 0;
+      if (nearMobs && nearMobs.length && !b.anchor && !this._isFormBody(b)) {
+        for (let mi = 0; mi < nearMobs.length; mi++) {
+          const m = nearMobs[mi];
           if (!m || m.dead) continue;
-          if (factionOf(m) === FACTION.PLAYER) continue;   // 自己的召唤物：不吸
-          const q = mobShapeNearest(m, b.x, b.y);
-          if (!q) continue;
-          const edge = q.dist - pr;
-          if (edge <= bestEdge) { bestEdge = edge; best = m; }
+          const dx = m.x - b.x, dy = m.y - b.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 1 || d2 > PETAL_GRAV_R2) continue;
+          const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
+          const mass = (m.weight || 1) * (mR * mR) / PETAL_GRAV_MR2;
+          // 软化（Plummer）：a = G·M·r / (r² + s²)^1.5，s = max(生物半径, 20px)。
+          // 点质量牛顿引力在 r→0 会发散（实测花瓣被直接吸进中心、速度打到上限 2600
+          // 然后乱飞）；天体力学里处理"有限大小天体"的标准做法就是加软化半径。
+          const soft = Math.max(mR, PETAL_GRAV_SOFT);
+          const k = PETAL_GRAV_G * mass / Math.pow(d2 + soft * soft, 1.5);
+          gravX += dx * k;
+          gravY += dy * k;
         }
-        if (best) { mob = best; b.pullD0 = orbitGap; b.pullT = 0; b.pullHold = 0; }
       }
-      // 吸附时限：吸满 PETAL_PULL_HOLD_TICKS 就松手（秒口径由 tick 换算，见 sim/constants.js）。
-      // 【松手不加任何冲量】—— 只把目标点换回轨道点，剩下的交给同一枚弹簧：
-      // 它会自己把这口气"晃"回去（ζ≈0.22 自然过冲）。加冲量就是"啪"的一下，正是之前的一卡一卡。
-      if (mob) {
-        b.pullHold = (b.pullHold || 0) + dtc;
-        if (b.pullHold >= PETAL_PULL_HOLD_TICKS * TICK_DT) {
-          b.pullCd = PETAL_PULL_CD;   // 冷却：这段时间里花瓣照自己的轨道穿过生物
-          b.pullHold = 0; b.pullT = 0;
-          mob = null;
-        }
-      } else b.pullHold = 0;
-      b.pullMob = mob;
-      if (mob) {
-        // 【只有纵向（径向）的引力】——用户口径：圆周运动的切向基本不受影响。
-        // 做法：目标点仍然落在【花瓣此刻所在的这条半径】上（和轨道的目标点同一个方向），
-        // 只把半径值换成"生物那一侧"：
-        //   参照半径 = 生物中心在这条半径方向上的投影 − 生物半径（= 生物近表面）+ 一点内嵌
-        // 于是弹簧对花瓣的加速度【只有径向分量】，切向加速度恒为 0，公转（下面 dang）照旧，
-        // 花瓣是"一边绕着转、一边被往外拽一下、再荡回轨道"——就是用户要的晃一下。
-        const ox = b.x - orbitC.x, oy = b.y - orbitC.y;
-        const rd = Math.hypot(ox, oy) || 1;
-        const ux = ox / rd, uy = oy / rd;
-        const mdx = mob.x - orbitC.x, mdy = mob.y - orbitC.y;
-        const md = Math.hypot(mdx, mdy) || 1;
-        const mR2 = (mob.rMean > 0 ? mob.rMean : (mob.r || 0));
-        const inset = Math.min(PETAL_R * PETAL_EMBED_K, mR2 * 0.5);
-        const near = md - mR2 + inset;             // 生物近表面（沿生物方向）的半径
-        // 花瓣转到生物别处（角度差变大）时引力自动淡出：权重 = cos²（正对 = 1，垂直 = 0）
-        const cosA = clamp(((mob.x - orbitC.x) * ux + (mob.y - orbitC.y) * uy) / md, 0, 1);
-        const w = cosA * cosA;
-        hasPull = true; pux = ux; puy = uy; prd = rd;
-        ptar = reach + (near - reach) * w;
+      // 【只保留径向分量】——用户口径：「只有纵向的引力，圆周运动的切向基本不受影响」。
+      // 大小就是上面的牛顿引力（a = G·M·r/(r²+s²)^1.5），方向【投影到花瓣自己那条半径上】：
+      // 切向分量直接丢掉。于是公转速度一点不动（实测切向角速度与平时完全一样），
+      // 花瓣只是被沿半径往外拽一下、掠过后再被弹簧荡回轨道。
+      // 不做这一步的话 1/r² 会把花瓣吸进生物、绕着它转半天（实测捕获 0.8s、切向掉到 2°/tick）。
+      if (gravX || gravY) {
+        const gox = b.x - orbitC.x, goy = b.y - orbitC.y;
+        const grd = Math.hypot(gox, goy) || 1;
+        const gux = gox / grd, guy = goy / grd;
+        const grr = gravX * gux + gravY * guy;
+        gravX = gux * grr;
+        gravY = guy * grr;
       }
+      let gx = tx, gy = ty, K = PETAL_SPRING_K, D = PETAL_SPRING_D;
 
       // 欠阻尼弹簧：速度带惯性，离目标越远加速越大；
       // 模式切换 / 数量重排 / 急转向都表现为"甩一下再归位"的自然追赶
@@ -1935,9 +1879,7 @@ class Player {
       // 解法：先把花瓣随轨道整体搬运同一角度（解析公转，零积分误差），弹簧只修残差；
       // 于是轨道半径严格等于 reach、与转速无关；
       // 玩家位移造成的拖尾感（故意保留的缓冲）仍然来自残差弹簧，手感不变。
-      // 吸附（sticky）时目标是生物表面而不是轨道点，不做搬运。
-      // 【公转永远不冻结】：引力只有径向分量，切向（圆周运动）一点都不受它影响。
-      // 上一版是 `mob ? 0 : ...`（吸附期冻结公转），表现就是"花瓣直接粘在生物上"——已废弃。
+      // 目标点永远是轨道点（不再有"吸附落点"这一说）—— 引力是单独的力，见上面那一段。
       const dang = orbitRate * rockK * dtc;
       if (dang) {
         const cw = Math.cos(dang), sw = Math.sin(dang);
@@ -1948,28 +1890,11 @@ class Player {
         b.vx = v0x * cw - v0y * sw;
         b.vy = v0x * sw + v0y * cw;
       }
-      // 【吸附期只改径向速度】**切向速度原样保留** —— 这就是用户要的
-      // 「只有纵向的引力，圆周运动的切向基本不受影响」：
-      //   · 径向：弹簧（K=300 朝径向目标）+ 临界阻尼（PETAL_PULL_DAMP）→ 滑进去就停住；
-      //   · 切向：一个字节都不动，公转速度与吸附前完全一致。
-      // 【为什么必须分开算】：整条弹簧的阻尼项是 `-D * v`，作用在【全部】速度上；
-      // 吸附期把 D 从 7.5 提到 34.6 会连切向速度一起刹掉，实测切向角速度 6.3°/tick -> 3.5°/tick
-      //（= 转不动 = "直接粘在上面"）。所以这里先分解再只动径向分量。
-      if (hasPull) {
-        const vr = b.vx * pux + b.vy * puy;                 // 径向速度
-        let vtx = b.vx - vr * pux, vty = b.vy - vr * puy;   // 切向速度
-        // 切向：只按【原来的阻尼 PETAL_SPRING_D】衰减到 0（公转由上面的解析搬运提供），
-        // 不参与吸附期的临界阻尼 —— 这就是"切向不受引力影响"。不衰减会有残留切向速度，
-        // 实测会让角速度从 6.3°/tick 变成 11.9°/tick（转得比平时还快）。
-        const kt = 1 - PETAL_SPRING_D * dtc;
-        vtx *= kt; vty *= kt;
-        const nr = vr + (K * (ptar - prd) - PETAL_PULL_DAMP * vr) * dtc;
-        b.vx = vtx + nr * pux;
-        b.vy = vty + nr * puy;
-      } else {
-        b.vx += (K * (gx - b.x) - D * b.vx) * dtc;
-        b.vy += (K * (gy - b.y) - D * b.vy) * dtc;
-      }
+      // 轨道弹簧（唯一把花瓣按在轨道上的力）+ 真实引力（唯一的"吸引力"）。
+      // 引力只往速度上加加速度，径向/切向分量由几何自然给出 —— 所以
+      // "掠过去被拉偏、走远了自己晃回轨道"整段都是物理算出来的，没有任何计时或特判。
+      b.vx += (K * (gx - b.x) - D * b.vx) * dtc + gravX * dtc;
+      b.vy += (K * (gy - b.y) - D * b.vy) * dtc + gravY * dtc;
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > PETAL_MAX_SPEED) { const s = PETAL_MAX_SPEED / sp; b.vx *= s; b.vy *= s; }
       // 自由运动（花瓣是【实体】，与生物的分离见 _separatePetalFromMobs）

@@ -790,7 +790,6 @@ class Game {
       for (const v of this.remotePlayers.values()) v.gone = true;
       this.remotePlayers.clear();
     }
-    if (this.player) { this.player.pullMob = null; }
     if (typeof UI !== 'undefined' && UI.syncInventoryFromServer) {
       UI.syncInventoryFromServer().catch(() => null);
     }
@@ -2168,17 +2167,6 @@ class Game {
         }
         ctx.stroke();
       }
-
-      // 吸附连线：当前贴住哪只生物（便于确认吸附/松手是否符合预期）
-      ctx.strokeStyle = 'rgba(255,225,77,.45)';
-      ctx.beginPath();
-      for (const b of p.petals || []) {
-        const m = b.pullMob;
-        if (!m || b.dead) continue;
-        ctx.moveTo(b.x, b.y);
-        ctx.lineTo(m.x, m.y);
-      }
-      ctx.stroke();
 
       // 场地型实体（网）：不是硬碰撞箱，只是一个"状态施加范围"——
       // 所以画成虚线圆，和实线碰撞箱区分开。数据源与绘制同源：p.netWebs。
