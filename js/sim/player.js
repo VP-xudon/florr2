@@ -1840,10 +1840,19 @@ class Player {
       // 【用户口径：生物不得给花瓣任何阻力】——吸附会把花瓣的目标点从"轨道点"改成
       // "生物轮廓上的点"，同时冻结公转（下面 const dang = mob ? 0 : ...），
       // 于是花瓣被钉在生物身上、看起来就是"卡在生物一端"。
-      // 现在整段关闭：花瓣按自己的轨道正常穿过生物，只在接触时结算伤害。
-      // 想恢复"自动锁敌"把 PETAL_PULL_ON 改回 true 即可（代码全部保留）。
+      // 现在整段关闭（PETAL_PULL_ON = false）：花瓣按自己的轨道正常穿过生物，只在接触时结算伤害。
+      // 想恢复"范围自动锁敌"把 PETAL_PULL_ON 改回 true 即可（代码全部保留）。
+      //
+      // 【接触驱动吸附】（用户口径：打中必须被吸向生物中心，而且要看得出来）：
+      // PetalFX._contactHit 在接触期间只做两件事 —— 置 b.pullMob、续 b.contactT（秒，会自己衰减）。
+      // 位移全部走本方法：目标点换成"生物轮廓最近点沿外法线【往体内】嵌一段"，
+      // 一阶阻尼寻的（v = PETAL_PULL_SEEK × 剩余距离），公转冻结（下面 dang = 0）。
+      // 接触结束 contactT 归零 -> 目标点回到轨道点 -> 低阻尼弹簧（ζ≈0.22）把它甩回去，明显过冲。
+      // 接触时长由 PETAL_PULL_HOLD_TICKS 卡住，不会永久黏住（黏住 = 伤害 25 次/秒，平衡直接废）。
+      if (b.contactT > 0) b.contactT = Math.max(0, b.contactT - dtc);
+      const contactPull = (b.contactT > 0) && !!b.pullMob && !b.pullMob.dead;
       const PETAL_PULL_ON = false;
-      const canPull = PETAL_PULL_ON && !b.anchor && !this._isFormBody(b);
+      const canPull = (PETAL_PULL_ON || contactPull) && !b.anchor && !this._isFormBody(b);
       const pullRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
       let gx = tx, gy = ty, K = PETAL_SPRING_K;
       let mob = canPull ? b.pullMob : null;
@@ -1851,7 +1860,7 @@ class Player {
       if (mob && mob.dead) mob = null;
       const orbitGap = dist(tx, ty, b.x, b.y);
       if (b.pullCd > 0) b.pullCd = Math.max(0, b.pullCd - dtc);   // 再吸附冷却
-      if (mob) {
+      if (mob && !contactPull) {
         b.pullT = (b.pullT || 0) + dtc;
         // 脱钩：与正常轨道目标拉开超过 4 倍吸引范围（被拉太远就弹回去）；生物跑出有效范围
         const breakAt = pullRange * PETAL_PULL_BREAK_K;
@@ -1881,12 +1890,19 @@ class Player {
       }
       b.pullMob = mob;
       if (mob) {
-        // 落点 = 轮廓上的最近点 + 外法线 × 轻微嵌入量。
+        // 落点 = 轮廓上的最近点【沿外法线往生物体内嵌】一段（PETAL_EMBED_K × 花瓣半径）。
         // 用轮廓而不是外接圆：凹处/细长处花瓣才不会悬在空气里（就是"飘一下"的来源）。
+        // 【往体内嵌，不是往外顶】——以前是 +0.55×PETAL_R（花瓣中心在轮廓外 17.6px，
+        // 等于只把"相切"提前了半个花瓣），肉眼根本看不出被吸进去；
+        // 现在花瓣中心真的进到轮廓里面，并且对小花（半径本身还没花瓣大）
+        // 钳在 0.5×生物半径，不会直接穿到中心另一侧。
         const q = mobShapeNearest(mob, b.x, b.y);
-        if (q) { gx = q.x + q.nx * (PETAL_R * 0.55); gy = q.y + q.ny * (PETAL_R * 0.55); }
+        if (q) {
+          const mR2 = (mob.rMean > 0 ? mob.rMean : (mob.r || 0));
+          const inset = Math.min(PETAL_R * PETAL_EMBED_K, mR2 * 0.5);
+          gx = q.x - q.nx * inset; gy = q.y - q.ny * inset;
+        }
         else { gx = mob.x; gy = mob.y; }   // 无外形时不吸附，落在生物中心附近
-        K = PETAL_SPRING_K * PETAL_PULL_K;               // 吸附力远大于回轨力：吸上就难回来
       }
 
       // 欠阻尼弹簧：速度带惯性，离目标越远加速越大；
@@ -1909,8 +1925,17 @@ class Player {
         b.vx = v0x * cw - v0y * sw;
         b.vy = v0x * sw + v0y * cw;
       }
-      b.vx += (K * (gx - b.x) - PETAL_SPRING_D * b.vx) * dtc;
-      b.vy += (K * (gy - b.y) - PETAL_SPRING_D * b.vy) * dtc;
+      if (mob) {
+        // 吸附期：一阶阻尼寻的 —— 速度直接等于"剩余距离 × PETAL_PULL_SEEK"。
+        // 【为什么不复用上面的弹簧】：PETAL_PULL_K 刚度(300×3.2=960) + 固定阻尼 7.5 -> ζ≈0.12，
+        // 显式积分在 dt=1/25 下会甩飞（实测速度冲到上限 2600、花瓣被抛到 400px 外）。
+        // 一阶寻的对任何 dt 都稳定，且收敛速度只由 PETAL_PULL_SEEK 决定（可调"吸得多快"）。
+        b.vx = (gx - b.x) * PETAL_PULL_SEEK;
+        b.vy = (gy - b.y) * PETAL_PULL_SEEK;
+      } else {
+        b.vx += (K * (gx - b.x) - PETAL_SPRING_D * b.vx) * dtc;
+        b.vy += (K * (gy - b.y) - PETAL_SPRING_D * b.vy) * dtc;
+      }
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > PETAL_MAX_SPEED) { const s = PETAL_MAX_SPEED / sp; b.vx *= s; b.vy *= s; }
       // 自由运动（花瓣是【实体】，与生物的分离见 _separatePetalFromMobs）

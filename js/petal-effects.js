@@ -408,9 +408,7 @@ const PetalFX = {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
     // ① 一次接触只结算一次命中脉冲（kbT 冷却）。
-    let justHit = false;
     if (!(b.kbT > 0)) {
-      justHit = true;      // 这一拍刚打中：下面 ③ 的"弹出"冲量只在这里发
       // 【官方口径：命中 = 减速，不是击退】打中一下，生物变慢一小段时间，位置不动。
       // 所有花瓣完全相同，与稀有度 / 等级 / 花瓣血量 / 速度一律无关
       // （旧实现在这里传一次冲量，已废弃，见 sim/constants.js 的 MOB_SLOW_ON_HIT_*）。
@@ -437,45 +435,40 @@ const PetalFX = {
       }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 【生物吸引花瓣】（用户明确要求，且要"明显"）。
-    // 【为什么以前看不出来】：原来是直接改坐标（每 tick 挪 3.2px），而 `_syncPetals` 的
-    // 轨道弹簧（K=300）下一帧就把这 3.2px 拉回去了 —— 净位移≈0.5px，肉眼=没有吸力。
-    // 正确做法是【给速度一个朝生物中心的加速度】，让弹簧去对抗真实动量：
-    //   · 稳态嵌入量 ≈ PETAL_PULL_ACC / PETAL_SPRING_K（默认 2600/300 ≈ 8.7px，还会随速度更深）
-    //   · 接触结束瞬间弹簧把花瓣甩回轨道 —— 因为阻尼压低（ζ≈0.22），会明显过冲，
-    //     于是"打中 -> 被吸进去 -> 弹出 -> 弹回轨道"这一串才看得见。
-    // 同时保留一个硬上限（want），保证花瓣中心不会跑到生物另一侧。
-    {
-      const dx = b.x - m.x, dy = b.y - m.y;
-      const d = Math.hypot(dx, dy) || 1;
-      const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
-      const pR = b.cr || PETAL_R || 0;
-      const want = Math.max(mR * 0.15, mR - pR * PETAL_EMBED_K);
-      if (b.vx == null) { b.vx = 0; b.vy = 0; }
-      // 加速度朝生物中心（只在还没陷进 want 之前给，避免持续叠加把花瓣拽到中心）
-      if (d > want) {
-        const dt = (c.dt != null && c.dt > 0) ? c.dt : 0.04;
-        const acc = PETAL_PULL_ACC * (1 + 0.6 * Math.min(1, (d - want) / Math.max(1, pR * 2)));
-        b.vx -= (dx / d) * acc * dt;
-        b.vy -= (dy / d) * acc * dt;
+    // ② 【生物吸引花瓣】（用户明确要求：打中就被吸向生物中心，而且必须看得出来）。
+    // 【唯一实现通道】= Player._syncPetals 里那条既有的"吸附"支路（PETAL_PULL_K 刚度、
+    //   目标点换成生物轮廓最近点、冻结公转）。这里只负责【开关 + 计时】：
+    //     · 接触开始 -> b.pullMob = m、b.contactT 续期 -> 花瓣真的被拽到生物身上；
+    //     · 吸满 PETAL_PULL_HOLD_TICKS 个 tick -> 松手 + 弹出冲量（③）-> 回轨道时明显过冲。
+    // 【绝不在这里改坐标 / 加速度】：`_syncPetals` 的轨道弹簧 K=300 下一帧就把位移抹平，
+    //   实测吸 4 tick 中心距只动 3px（屏幕上等于没吸力）—— 这条路已经删掉了。
+    // 每次接触只吸一小段（不能永久黏住：黏住 = 接触伤害每 tick 结算，25 次/秒，平衡直接废），
+    // 松手后进 PETAL_PULL_CD 冷却 —— 冷却期里花瓣【照旧穿过生物】，不会立刻又被吸住。
+    const tick = (c.tick != null) ? c.tick : null;
+    const contiguous = (tick != null) && (b.glueTick === tick - 1);   // 上一 tick 也在接触
+    if (tick != null) b.glueTick = tick;
+    const cooling = (b.pullCd || 0) > 0;      // 再吸附冷却（由 _syncPetals 每 tick 递减）
+    if (!contiguous || cooling) b.glueT = 0;  // 新一次接触 / 冷却期：计时归零
+    const holding = !cooling && ((b.glueT || 0) < PETAL_PULL_HOLD_TICKS);
+    if (holding) {
+      b.glueT = (b.glueT || 0) + 1;
+      b.pullMob = m;
+      b.contactT = PETAL_PULL_HOLD_TICKS * TICK_DT;   // 秒：_syncPetals 每 tick 递减
+    } else if (b.pullMob === m) {
+      b.pullMob = null;
+      b.contactT = 0;
+      if (!cooling) {
+        b.pullCd = PETAL_PULL_CD;      // 松手 -> 冷却期内不再吸，花瓣继续走自己的轨道
+        // ③ 松手那一拍的"弹出"：一次接触只弹这一次，给花瓣一个【背离生物】的速度冲量
+        //    -> "吸进去 -> 弹出来 -> 低阻尼弹簧再甩一下 -> 回到轨道"整套过冲才看得见。
+        //    这里只改花瓣自己的速度，生物一点不动（生物对花瓣没有任何阻力）。
+        if (PETAL_RECOIL > 0) {
+          const dx = b.x - m.x, dy = b.y - m.y;
+          const d = Math.hypot(dx, dy) || 1;
+          b.vx += (dx / d) * PETAL_RECOIL;
+          b.vy += (dy / d) * PETAL_RECOIL;
+        }
       }
-      // 硬上限（兜底）：万一速度冲到很深，坐标仍然钳在 want 之外
-      const over = d - want;
-      if (over > 0) {
-        const step = Math.min(over, PETAL_EMBED_STEP);
-        b.x -= (dx / d) * step;
-        b.y -= (dy / d) * step;
-      }
-    }
-    // ③ 命中那一拍的"弹出"：一次接触只弹一次（与上面 kbT 同一节流），
-    //    给花瓣一个【背离生物】的速度冲量 —— 于是"吸进去 -> 弹出来 -> 弹簧拉回轨道"
-    //    这套过冲在屏幕上真的看得见（纯靠弹簧自己做不到这么干脆的弹出）。
-    //    这里只改花瓣自己的速度，生物仍然一点不动。
-    if (justHit && PETAL_RECOIL > 0) {
-      const dx = b.x - m.x, dy = b.y - m.y;
-      const d = Math.hypot(dx, dy) || 1;
-      b.vx += (dx / d) * PETAL_RECOIL;
-      b.vy += (dy / d) * PETAL_RECOIL;
     }
     // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
     //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
