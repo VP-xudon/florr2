@@ -465,6 +465,11 @@ const PETAL_GRAV_R2 = 260 * 260;       // 只算这个半径内的生物（再�
 // Plummer 软化半径（px）：点质量 1/r² 在 r→0 会发散（实测花瓣被吸进中心、速度打到上限后乱飞）。
 // a = G·M·r / (r² + s²)^1.5，s = max(生物半径, 这个值)。
 const PETAL_GRAV_SOFT = 40;
+// 向内吸的下限（× 轨道半径）：花瓣被往里拉时不会低于这个半径。
+// 没有这条的话，生物贴在玩家另一侧时半径会掉到 1.7px（花瓣直接糊在花朵身上）。
+const PETAL_GRAV_IN_FLOOR = 0.55;
+// 质量上限：immovable（岩石等）的 m.weight 是 Infinity，不钳住会把花瓣速度顶到上限乱飞。
+const PETAL_GRAV_MAX_MASS = 2;
 // 生物 ↔ 生物（召唤物 vs 敌对生物）的接触皮肤（px）。
 // physicsPush 会把重叠完全消掉，所以伤害判定必须自带一点余量才判得到"贴着"；
 // 花瓣早就有 PETAL_CONTACT_SKIN、花朵本体用 +0.5，唯独召唤物这条链路漏了 ——

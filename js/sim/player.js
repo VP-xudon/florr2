@@ -1845,7 +1845,11 @@ class Player {
           const d2 = dx * dx + dy * dy;
           if (d2 < 1 || d2 > PETAL_GRAV_R2) continue;
           const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
-          const mass = (m.weight || 1) * (mR * mR) / PETAL_GRAV_MR2;
+          // 【质量必须有限】：岩石（immovable）的 m.weight 是 Infinity —— 直接拿它算引力
+          // 会让花瓣的速度瞬间打到上限 2600 到处乱飞（实测轨道半径一直在 21px 打摆）。
+          const mwRaw = (m.weight > 0) ? m.weight : 1;
+          const mw = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
+          const mass = mw * (mR * mR) / PETAL_GRAV_MR2;
           // 软化（Plummer）：a = G·M·r / (r² + s²)^1.5，s = max(生物半径, 20px)。
           // 点质量牛顿引力在 r→0 会发散（实测花瓣被直接吸进中心、速度打到上限 2600
           // 然后乱飞）；天体力学里处理"有限大小天体"的标准做法就是加软化半径。
@@ -1864,7 +1868,16 @@ class Player {
         const gox = b.x - orbitC.x, goy = b.y - orbitC.y;
         const grd = Math.hypot(gox, goy) || 1;
         const gux = gox / grd, guy = goy / grd;
-        const grr = gravX * gux + gravY * guy;
+        let grr = gravX * gux + gravY * guy;
+        // 向内吸（grr < 0）时不许把花瓣拽进花心：越接近 0.55×轨道半径 越弱，到线上直接归零。
+        // 实测不加这条时（生物贴在玩家另一侧）半径会掉到 1.7px —— 花瓣直接糊在花朵身上；
+        // 只做"到线归零"的硬闸也不行（速度惯性会冲过去，实测冲到 12.8px），所以用软闸。
+        if (grr < 0) {
+          const floor = reach * PETAL_GRAV_IN_FLOOR;
+          const band = reach * 0.25;
+          if (grd <= floor) grr = 0;
+          else if (grd < floor + band) grr *= (grd - floor) / band;
+        }
         gravX = gux * grr;
         gravY = guy * grr;
       }

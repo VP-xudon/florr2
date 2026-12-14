@@ -290,10 +290,13 @@ _combatTickFor(p) {
   //   kbT = 传能冷却：击退是【离散事件】，一次接触只传一次动能（PetalFX 自己判）；
   //   伤害 = 【每 tick 结算一次，一次就是完整面板值】，没有冷却、没有摊平系数。
   const TICK_DT = SNAP_DT;
+  // 本会话的战斗 tick 号：Interval 类花瓣（Glass）的冷却要按【每一只生物】各算一份，
+  // 需要一个单调的 tick 数来记"下次允许打到这只生物是第几 tick"。
+  const tickNo = (p._combatTick = (p._combatTick || 0) + 1);
   for (const b of p.petals) {
     if (b.kbT > 0) b.kbT = Math.max(0, b.kbT - TICK_DT);
-    // Interval 冷却（Glass）：与 kbT 一样是每 tick 递减的实体计时
-    if (b.intervalT > 0) b.intervalT = Math.max(0, b.intervalT - TICK_DT);
+    // Interval 冷却（Glass）不再是"这片花瓣的整体计时"——现在是【按生物】各存一份
+    // 到期 tick 号（b.ivExp: Map<netId, tick>），见下面的接触结算段。
   }
   for (const projectile of this.hornetProjectiles.values()) {
     if (projectile.dead || projectile.exiting) continue;
@@ -545,11 +548,16 @@ _combatTickFor(p) {
       // 双向走【同一个公式】：伤害方 dmg - 受击方 armor，钳到 0，全额扣，不做任何削峰。
       // 所以"伤害 ≥ 耐久"就是当 tick 直接碎（common 瓢虫 10 vs common basic 10、
       // rare 瓢虫 90 vs 任何低稀有度花瓣，都是一下没），不会出现"贴着磨一会才碎"。
-      // Interval 冷却（Glass）：本次接触不结算伤害，等冷却结束才允许下一次。
-      // 与 reload 是两件事：reload 管"这张卡什么时候重新长出一片"，
-      // Interval 管"同一片实体两次伤害之间至少隔多久"。
+      // Interval 冷却（Glass）：官方口径 = 【对每一只生物】1 秒打一次（不是"这片花瓣整体
+      // 1 秒一次"）。拿花瓣当唯一计时器的话，打蚁穴里一堆蚂蚁时 1 秒只能打掉 1 只 ——
+      // 所以这里按【生物】各记一份到期 tick 号：碰到哪只、哪只没在冷却就立刻结算，
+      // 一片玻璃扫过一堆蚂蚁就是一串伤害（"哗啦啦打一堆"）。
       const interval = st.interval || 0;
-      if (interval > 0 && (b.intervalT || 0) > 0) { if (m.dead) break; continue; }
+      const ivKey = (m.netId != null) ? m.netId : m;   // 有 netId 用 netId，没有就拿对象本身当键
+      if (interval > 0 && b.ivExp) {
+        const exp = b.ivExp.get(ivKey) || 0;
+        if (exp > tickNo) { if (m.dead) break; continue; }
+      }
       const attack = PetalFX.damageOf(b, m, p, st.dmg);
       const toMob = this._dmg(attack, m.armor);
       // 【统一实体接口】能不能挨打只问 PetalFX.canBeHit（noHealth = 不参与实体结算）
@@ -576,7 +584,15 @@ _combatTickFor(p) {
           }
         }
       }
-      if (interval > 0) b.intervalT = interval;    // 结算完立刻进入 Interval 冷却
+      if (interval > 0) {
+        // 只给【这一只生物】上冷却：别的生物不受影响
+        if (!b.ivExp) b.ivExp = new Map();
+        b.ivExp.set(ivKey, tickNo + Math.max(1, Math.round(interval * TICK_HZ)));
+        // 陈旧的到期记录顺手清掉（不然跟着花瓣活一辈子）
+        if (b.ivExp.size > 64) {
+          for (const [k, v] of b.ivExp) if (v <= tickNo) b.ivExp.delete(k);
+        }
+      }
       if (canBeHit) {
         // 攻击磨损：按最大耐久比例、每 tick 磨损（PETAL_ATTACK_DUR 本来就是按 25Hz 定的）
         // wearK：体积型花瓣（月石）一次压住很多只生物，需要按数据缩小自磨损。
