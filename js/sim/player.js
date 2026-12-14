@@ -1840,32 +1840,35 @@ class Player {
       // 【用户口径：生物不得给花瓣任何阻力】——吸附会把花瓣的目标点从"轨道点"改成
       // "生物轮廓上的点"，同时冻结公转（下面 const dang = mob ? 0 : ...），
       // 于是花瓣被钉在生物身上、看起来就是"卡在生物一端"。
-      // 【引力（用户口径：打中要被吸向生物中心，而且必须看得出来）】
+      // 【引力（用户口径：要很流畅地吸过去，有点像晃一下）】
       // · 触发口径 = 【花瓣表面到生物轮廓的距离】≤ 玩家属性"花瓣吸引范围"（pullRange）——
       //   不是"必须接触"：接触只发生在重合的那一两 tick，而普通花瓣一下就碎，
       //   引力若挂在接触上就永远来不及表现（这就是"一点效果都没有"的真因）。
-      // · 吸进去的位移 = 目标点换成"生物轮廓最近点沿外法线往体内嵌一段"，
-      //   一阶阻尼寻的（v = PETAL_PULL_SEEK × 剩余距离），同时冻结公转（下面 dang = 0）。
-      // · 只吸 PETAL_PULL_HOLD_TICKS 个 tick，然后松手 + PETAL_RECOIL 弹出冲量
-      //   -> 低阻尼弹簧（ζ≈0.22）把它甩回轨道时明显过冲；接着 PETAL_PULL_CD 冷却，
+      // · 吸过去≠另算一套运动：目标点换成"生物轮廓最近点沿外法线往体内嵌一段"，
+      //   加速度仍然全部来自下面那一枚轨道弹簧（K=300 / ζ≈0.22），公转冻结（dang = 0）。
+      //   目标一切换，花瓣就被弹簧「甩」过去；松手切回轨道点，它自己再「晃」回来。
+      //   没有任何速度突变 -> 12.5Hz 快照插值下也是平滑的（加冲量/一阶寻的都会一卡一卡）。
+      // · 只吸 PETAL_PULL_HOLD_TICKS 个 tick 就松手并进 PETAL_PULL_CD 冷却；
       //   冷却期里花瓣照自己的轨道【穿过】生物（生物对花瓣没有任何阻力/位移）。
       if (b.pullCd > 0) b.pullCd = Math.max(0, b.pullCd - dtc);   // 再吸附冷却
       const PETAL_PULL_ON = true;
       const canPull = PETAL_PULL_ON && !b.anchor && !this._isFormBody(b);
       const pullRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
-      let gx = tx, gy = ty, K = PETAL_SPRING_K;
+      let gx = tx, gy = ty, K = PETAL_SPRING_K, D = PETAL_SPRING_D;
       let mob = (canPull && b.pullMob && !b.pullMob.dead) ? b.pullMob : null;
       if (!canPull && b.pullMob) b.pullMob = null;
       const orbitGap = dist(tx, ty, b.x, b.y);
       if (mob) {
         b.pullT = (b.pullT || 0) + dtc;
-        // 脱钩：与正常轨道目标拉开超过 4 倍吸引范围（被拉太远就弹回去）；生物跑出有效范围
-        const breakAt = pullRange * PETAL_PULL_BREAK_K;
+        // 脱钩只有一条：生物跑出玩家附近的有效范围。
+        // 【不再用"离轨道目标 > 4×吸引范围"脱钩】—— 引力一启动花瓣就必然离开轨道点，
+        // 那条判据会在 2~3 tick 后立刻把吸附掐断（实测：吸 3 tick 就被松手 + 1s 冷却），
+        // 表现就是"一卡一卡"。吸附时长已经由 PETAL_PULL_HOLD_TICKS 卡死了，不会黏住不动。
         const mobFar = Math.hypot(mob.x - this.x, mob.y - this.y) > pullR + (mob.r || 0);
-        if (orbitGap > breakAt || mobFar) {
+        if (mobFar) {
           mob = null;
           b.pullT = 0;
-          b.pullCd = PETAL_PULL_CD;      // 冷却期内不再黏同一片区域
+          b.pullCd = PETAL_PULL_CD;      // 冷却期内不再吸
         }
       }
       if (canPull && !mob && !(b.pullCd > 0) && nearMobs && nearMobs.length) {
@@ -1885,19 +1888,12 @@ class Player {
         }
         if (best) { mob = best; b.pullD0 = orbitGap; b.pullT = 0; b.pullHold = 0; }
       }
-      // 吸附时限：吸满 PETAL_PULL_HOLD_TICKS 就松手（秒口径由 tick 换算，见 sim/constants.js）
+      // 吸附时限：吸满 PETAL_PULL_HOLD_TICKS 就松手（秒口径由 tick 换算，见 sim/constants.js）。
+      // 【松手不加任何冲量】—— 只把目标点换回轨道点，剩下的交给同一枚弹簧：
+      // 它会自己把这口气"晃"回去（ζ≈0.22 自然过冲）。加冲量就是"啪"的一下，正是之前的一卡一卡。
       if (mob) {
         b.pullHold = (b.pullHold || 0) + dtc;
         if (b.pullHold >= PETAL_PULL_HOLD_TICKS * TICK_DT) {
-          // 松手那一拍给一个【背离生物】的弹出冲量：花瓣吸进去 -> 弹出来 ->
-          // 低阻尼弹簧再甩一下 -> 回轨道，这一整套过冲才看得见。
-          // 只改花瓣自己的速度，生物一点不动（生物对花瓣没有任何阻力）。
-          if (PETAL_RECOIL > 0) {
-            const dx = b.x - mob.x, dy = b.y - mob.y;
-            const d = Math.hypot(dx, dy) || 1;
-            b.vx += (dx / d) * PETAL_RECOIL;
-            b.vy += (dy / d) * PETAL_RECOIL;
-          }
           b.pullCd = PETAL_PULL_CD;   // 冷却：这段时间里花瓣照自己的轨道穿过生物
           b.pullHold = 0; b.pullT = 0;
           mob = null;
@@ -1918,6 +1914,9 @@ class Player {
           gx = q.x - q.nx * inset; gy = q.y - q.ny * inset;
         }
         else { gx = mob.x; gy = mob.y; }   // 无外形时不吸附，落在生物中心附近
+        // 吸附期【只加大阻尼】（ζ 0.22 -> 1.0 临界阻尼）：吸过去是滑进去就停住，
+        // 不会围着生物来回弹（那才是"抖"）。刚度不变，所以吸过去的快慢与轨道手感一致。
+        D = PETAL_PULL_DAMP;
       }
 
       // 欠阻尼弹簧：速度带惯性，离目标越远加速越大；
@@ -1940,17 +1939,14 @@ class Player {
         b.vx = v0x * cw - v0y * sw;
         b.vy = v0x * sw + v0y * cw;
       }
-      if (mob) {
-        // 吸附期：一阶阻尼寻的 —— 速度直接等于"剩余距离 × PETAL_PULL_SEEK"。
-        // 【为什么不复用上面的弹簧】：PETAL_PULL_K 刚度(300×3.2=960) + 固定阻尼 7.5 -> ζ≈0.12，
-        // 显式积分在 dt=1/25 下会甩飞（实测速度冲到上限 2600、花瓣被抛到 400px 外）。
-        // 一阶寻的对任何 dt 都稳定，且收敛速度只由 PETAL_PULL_SEEK 决定（可调"吸得多快"）。
-        b.vx = (gx - b.x) * PETAL_PULL_SEEK;
-        b.vy = (gy - b.y) * PETAL_PULL_SEEK;
-      } else {
-        b.vx += (K * (gx - b.x) - PETAL_SPRING_D * b.vx) * dtc;
-        b.vy += (K * (gy - b.y) - PETAL_SPRING_D * b.vy) * dtc;
-      }
+      // 【吸附期也用这同一个弹簧，只是目标点换成生物身上的点】——
+      // 用户口径：「要很流畅地吸过去，有点像晃一下」。
+      // 以前试过一阶寻的（v = 速率 × 剩余距离）和松手时的弹出冲量：都是"啪"一下到位 / "啪"一下
+      // 弹开，配上 12.5Hz 快照插值就成了"一卡一卡"。改成目标的切换之后，
+      // 所有加速度都来自这一枚调好的弹簧（K=300、ζ≈0.22）：吸过去是甩过去、松手是甩回来，
+      // 中间没有任何速度突变 —— 视觉上就是平滑地晃一下。
+      b.vx += (K * (gx - b.x) - D * b.vx) * dtc;
+      b.vy += (K * (gy - b.y) - D * b.vy) * dtc;
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > PETAL_MAX_SPEED) { const s = PETAL_MAX_SPEED / sp; b.vx *= s; b.vy *= s; }
       // 自由运动（花瓣是【实体】，与生物的分离见 _separatePetalFromMobs）
