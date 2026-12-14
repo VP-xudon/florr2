@@ -297,6 +297,9 @@ _combatTickFor(p) {
     if (b.kbT > 0) b.kbT = Math.max(0, b.kbT - TICK_DT);
     // Interval 冷却（Glass）不再是"这片花瓣的整体计时"——现在是【按生物】各存一份
     // 到期 tick 号（b.ivExp: Map<netId, tick>），见下面的接触结算段。
+    // 引力来源每 tick 清零：只有【这一 tick 真的碰到】的生物才会在下面被重新写上 ——
+    // 也就是"花瓣碰撞箱接触到生物才产生引力"。PetalFX/Player 那边只读 b.gravMob，不再自己找目标。
+    b.gravMob = null;
   }
   for (const projectile of this.hornetProjectiles.values()) {
     if (projectile.dead || projectile.exiting) continue;
@@ -500,6 +503,10 @@ _combatTickFor(p) {
       // 2s 后的移除由 Player._syncPetals 负责（服务端副本同样跑那套，因此两侧一致）。
       const hit = entityHitMob(m, b);          // Wax 用自己的六边形，其余用圆
       if (!hit) continue;
+      // 【引力只由接触触发】——花瓣碰撞箱碰到这只生物，就把它记成本 tick 的引力源；
+      // 大小/方向由 Player._syncPetals 按万有引力算（a = G·M·r/(r²+s²)^1.5，只取径向分量）。
+      // 不接触 = 不记 = 没有引力：不给远处生物任何"隔空吸"，也不按物种特调。
+      b.gravMob = m;
       const st = petalStatsFor(b.card.type, b.card.rarity);
       const pt = b.card.type || {};
       // 没有血量的花瓣（Glass）：不初始化 hp，也不挨打/磨损（它本来就打不碎）
