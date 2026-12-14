@@ -1830,7 +1830,7 @@ class Player {
       // ---- 引力：真的按牛顿万有引力算 ----
       // a = PETAL_GRAV_G · M / r²，方向从花瓣指向生物中心；花瓣质量在两端约掉
       //（重力加速度与花瓣质量无关 —— 真实引力就是这样）。
-      //   · M = 生物质量 = 稀有度质量 m.weight × (半径 / 16)²，大怪 / 低稀有度吸得更狠；
+      //   · M = 生物质量 = m.weight（本身已经 ∝ 直径²：稀有度越大越重），钳到 PETAL_GRAV_MAX_MASS；
       //   · 没有"吸附计时 / 冷却 / 目标点切换"这类特判：引力每 tick 都在算，1/r² 自己保证
       //     远处等于 0、近处猛，所以花瓣掠过生物时被拉偏一下、走远后轨道弹簧自然晃回来；
       //   · 只加【加速度】（真实受力），不改任何位置；径向/切向分量由几何自然给出：
@@ -1844,16 +1844,18 @@ class Player {
           const dx = m.x - b.x, dy = m.y - b.y;
           const d2 = dx * dx + dy * dy;
           if (d2 < 1 || d2 > PETAL_GRAV_R2) continue;
-          const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
-          // 【质量必须有限】：岩石（immovable）的 m.weight 是 Infinity —— 直接拿它算引力
-          // 会让花瓣的速度瞬间打到上限 2600 到处乱飞（实测轨道半径一直在 21px 打摆）。
+          // 【质量 = m.weight，不要再乘一遍面积】—— m.weight 已经 = (直径/基准直径)²
+          //（rarityWeight，障碍型 ×5），再乘 (半径/16)² 就是面积²：实测 super 蚂蚁
+          // 质量变成 226，隔着 400px 把花瓣拽到 259px 外（用户截图）。
+          // 【也必须有限】：岩石（immovable）的 m.weight 是 Infinity —— 直接算会把花瓣
+          // 速度顶到上限 2600 到处乱飞（实测轨道半径一直在 21px 打摆）。
           const mwRaw = (m.weight > 0) ? m.weight : 1;
-          const mw = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
-          const mass = mw * (mR * mR) / PETAL_GRAV_MR2;
-          // 软化（Plummer）：a = G·M·r / (r² + s²)^1.5，s = max(生物半径, 20px)。
+          const mass = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
+          // 软化（Plummer）：a = G·M·r / (r² + s²)^1.5。
           // 点质量牛顿引力在 r→0 会发散（实测花瓣被直接吸进中心、速度打到上限 2600
           // 然后乱飞）；天体力学里处理"有限大小天体"的标准做法就是加软化半径。
-          const soft = Math.max(mR, PETAL_GRAV_SOFT);
+          // 固定用 PETAL_GRAV_SOFT（不跟生物半径走）：大怪不该因为"体积大"反而吸得更弱。
+          const soft = PETAL_GRAV_SOFT;
           const k = PETAL_GRAV_G * mass / Math.pow(d2 + soft * soft, 1.5);
           gravX += dx * k;
           gravY += dy * k;
