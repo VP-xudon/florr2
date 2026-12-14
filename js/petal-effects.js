@@ -408,7 +408,9 @@ const PetalFX = {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
     // ① 一次接触只结算一次命中脉冲（kbT 冷却）。
+    let justHit = false;
     if (!(b.kbT > 0)) {
+      justHit = true;      // 这一拍刚打中：下面 ③ 的"弹出"冲量只在这里发
       // 【官方口径：命中 = 减速，不是击退】打中一下，生物变慢一小段时间，位置不动。
       // 所有花瓣完全相同，与稀有度 / 等级 / 花瓣血量 / 速度一律无关
       // （旧实现在这里传一次冲量，已废弃，见 sim/constants.js 的 MOB_SLOW_ON_HIT_*）。
@@ -435,27 +437,45 @@ const PetalFX = {
       }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 花瓣朝生物【碰撞箱中心】嵌进去一点：每 tick 一小步，平滑、不是脉冲。
-    //【这是"生物吸引花瓣"的效果，用户明确要求保留】：花瓣贴上去后会往生物中心靠一小段，
-    // 视觉上像被生物吸住/咬住，而不是滑开。生物一侧仍然完全不受力（花瓣不是障碍，见
-    // net/combat.js 的接触段）；上限 = max(半径×0.35, 半径 - 花瓣半径×PETAL_EMBED_K)，
-    // 所以只会"嵌入一点"，不会穿到生物背后。
-    // 注意：这和"把花瓣钉在轮廓上"的吸附（Player._syncPetals 的 PETAL_PULL_ON）是两回事 ——
-    // 那个会冻结公转，已经关掉；这里只改位置、每秒最多 PETAL_EMBED_STEP×25 ≈ 80px。
+    // ② 【生物吸引花瓣】（用户明确要求，且要"明显"）。
+    // 【为什么以前看不出来】：原来是直接改坐标（每 tick 挪 3.2px），而 `_syncPetals` 的
+    // 轨道弹簧（K=300）下一帧就把这 3.2px 拉回去了 —— 净位移≈0.5px，肉眼=没有吸力。
+    // 正确做法是【给速度一个朝生物中心的加速度】，让弹簧去对抗真实动量：
+    //   · 稳态嵌入量 ≈ PETAL_PULL_ACC / PETAL_SPRING_K（默认 2600/300 ≈ 8.7px，还会随速度更深）
+    //   · 接触结束瞬间弹簧把花瓣甩回轨道 —— 因为阻尼压低（ζ≈0.22），会明显过冲，
+    //     于是"打中 -> 被吸进去 -> 弹出 -> 弹回轨道"这一串才看得见。
+    // 同时保留一个硬上限（want），保证花瓣中心不会跑到生物另一侧。
     {
       const dx = b.x - m.x, dy = b.y - m.y;
-      const d = Math.sqrt(dx * dx + dy * dy);
+      const d = Math.hypot(dx, dy) || 1;
       const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
       const pR = b.cr || PETAL_R || 0;
-      // 下限 0.35 -> 0.15：允许一直陷到「离生物中心只剩 15% 半径」的位置。
-      // 小生物（半径 10px 上下）原来几乎吸不动，看起来像没吸力。
       const want = Math.max(mR * 0.15, mR - pR * PETAL_EMBED_K);
-      const over = (d > 1e-6) ? d - want : 0;
+      if (b.vx == null) { b.vx = 0; b.vy = 0; }
+      // 加速度朝生物中心（只在还没陷进 want 之前给，避免持续叠加把花瓣拽到中心）
+      if (d > want) {
+        const dt = (c.dt != null && c.dt > 0) ? c.dt : 0.04;
+        const acc = PETAL_PULL_ACC * (1 + 0.6 * Math.min(1, (d - want) / Math.max(1, pR * 2)));
+        b.vx -= (dx / d) * acc * dt;
+        b.vy -= (dy / d) * acc * dt;
+      }
+      // 硬上限（兜底）：万一速度冲到很深，坐标仍然钳在 want 之外
+      const over = d - want;
       if (over > 0) {
         const step = Math.min(over, PETAL_EMBED_STEP);
         b.x -= (dx / d) * step;
         b.y -= (dy / d) * step;
       }
+    }
+    // ③ 命中那一拍的"弹出"：一次接触只弹一次（与上面 kbT 同一节流），
+    //    给花瓣一个【背离生物】的速度冲量 —— 于是"吸进去 -> 弹出来 -> 弹簧拉回轨道"
+    //    这套过冲在屏幕上真的看得见（纯靠弹簧自己做不到这么干脆的弹出）。
+    //    这里只改花瓣自己的速度，生物仍然一点不动。
+    if (justHit && PETAL_RECOIL > 0) {
+      const dx = b.x - m.x, dy = b.y - m.y;
+      const d = Math.hypot(dx, dy) || 1;
+      b.vx += (dx / d) * PETAL_RECOIL;
+      b.vy += (dy / d) * PETAL_RECOIL;
     }
     // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
     //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
