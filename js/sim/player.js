@@ -1840,27 +1840,24 @@ class Player {
       // 【用户口径：生物不得给花瓣任何阻力】——吸附会把花瓣的目标点从"轨道点"改成
       // "生物轮廓上的点"，同时冻结公转（下面 const dang = mob ? 0 : ...），
       // 于是花瓣被钉在生物身上、看起来就是"卡在生物一端"。
-      // 现在整段关闭（PETAL_PULL_ON = false）：花瓣按自己的轨道正常穿过生物，只在接触时结算伤害。
-      // 想恢复"范围自动锁敌"把 PETAL_PULL_ON 改回 true 即可（代码全部保留）。
-      //
-      // 【接触驱动吸附】（用户口径：打中必须被吸向生物中心，而且要看得出来）：
-      // PetalFX._contactHit 在接触期间只做两件事 —— 置 b.pullMob、续 b.contactT（秒，会自己衰减）。
-      // 位移全部走本方法：目标点换成"生物轮廓最近点沿外法线【往体内】嵌一段"，
-      // 一阶阻尼寻的（v = PETAL_PULL_SEEK × 剩余距离），公转冻结（下面 dang = 0）。
-      // 接触结束 contactT 归零 -> 目标点回到轨道点 -> 低阻尼弹簧（ζ≈0.22）把它甩回去，明显过冲。
-      // 接触时长由 PETAL_PULL_HOLD_TICKS 卡住，不会永久黏住（黏住 = 伤害 25 次/秒，平衡直接废）。
-      if (b.contactT > 0) b.contactT = Math.max(0, b.contactT - dtc);
-      const contactPull = (b.contactT > 0) && !!b.pullMob && !b.pullMob.dead;
-      const PETAL_PULL_ON = false;
-      const canPull = (PETAL_PULL_ON || contactPull) && !b.anchor && !this._isFormBody(b);
+      // 【引力（用户口径：打中要被吸向生物中心，而且必须看得出来）】
+      // · 触发口径 = 【花瓣表面到生物轮廓的距离】≤ 玩家属性"花瓣吸引范围"（pullRange）——
+      //   不是"必须接触"：接触只发生在重合的那一两 tick，而普通花瓣一下就碎，
+      //   引力若挂在接触上就永远来不及表现（这就是"一点效果都没有"的真因）。
+      // · 吸进去的位移 = 目标点换成"生物轮廓最近点沿外法线往体内嵌一段"，
+      //   一阶阻尼寻的（v = PETAL_PULL_SEEK × 剩余距离），同时冻结公转（下面 dang = 0）。
+      // · 只吸 PETAL_PULL_HOLD_TICKS 个 tick，然后松手 + PETAL_RECOIL 弹出冲量
+      //   -> 低阻尼弹簧（ζ≈0.22）把它甩回轨道时明显过冲；接着 PETAL_PULL_CD 冷却，
+      //   冷却期里花瓣照自己的轨道【穿过】生物（生物对花瓣没有任何阻力/位移）。
+      if (b.pullCd > 0) b.pullCd = Math.max(0, b.pullCd - dtc);   // 再吸附冷却
+      const PETAL_PULL_ON = true;
+      const canPull = PETAL_PULL_ON && !b.anchor && !this._isFormBody(b);
       const pullRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
       let gx = tx, gy = ty, K = PETAL_SPRING_K;
-      let mob = canPull ? b.pullMob : null;
+      let mob = (canPull && b.pullMob && !b.pullMob.dead) ? b.pullMob : null;
       if (!canPull && b.pullMob) b.pullMob = null;
-      if (mob && mob.dead) mob = null;
       const orbitGap = dist(tx, ty, b.x, b.y);
-      if (b.pullCd > 0) b.pullCd = Math.max(0, b.pullCd - dtc);   // 再吸附冷却
-      if (mob && !contactPull) {
+      if (mob) {
         b.pullT = (b.pullT || 0) + dtc;
         // 脱钩：与正常轨道目标拉开超过 4 倍吸引范围（被拉太远就弹回去）；生物跑出有效范围
         const breakAt = pullRange * PETAL_PULL_BREAK_K;
@@ -1886,8 +1883,26 @@ class Player {
           const edge = q.dist - pr;
           if (edge <= bestEdge) { bestEdge = edge; best = m; }
         }
-        if (best) { mob = best; b.pullD0 = orbitGap; b.pullT = 0; }
+        if (best) { mob = best; b.pullD0 = orbitGap; b.pullT = 0; b.pullHold = 0; }
       }
+      // 吸附时限：吸满 PETAL_PULL_HOLD_TICKS 就松手（秒口径由 tick 换算，见 sim/constants.js）
+      if (mob) {
+        b.pullHold = (b.pullHold || 0) + dtc;
+        if (b.pullHold >= PETAL_PULL_HOLD_TICKS * TICK_DT) {
+          // 松手那一拍给一个【背离生物】的弹出冲量：花瓣吸进去 -> 弹出来 ->
+          // 低阻尼弹簧再甩一下 -> 回轨道，这一整套过冲才看得见。
+          // 只改花瓣自己的速度，生物一点不动（生物对花瓣没有任何阻力）。
+          if (PETAL_RECOIL > 0) {
+            const dx = b.x - mob.x, dy = b.y - mob.y;
+            const d = Math.hypot(dx, dy) || 1;
+            b.vx += (dx / d) * PETAL_RECOIL;
+            b.vy += (dy / d) * PETAL_RECOIL;
+          }
+          b.pullCd = PETAL_PULL_CD;   // 冷却：这段时间里花瓣照自己的轨道穿过生物
+          b.pullHold = 0; b.pullT = 0;
+          mob = null;
+        }
+      } else b.pullHold = 0;
       b.pullMob = mob;
       if (mob) {
         // 落点 = 轮廓上的最近点【沿外法线往生物体内嵌】一段（PETAL_EMBED_K × 花瓣半径）。

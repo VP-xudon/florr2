@@ -290,9 +290,6 @@ _combatTickFor(p) {
   //   kbT = 传能冷却：击退是【离散事件】，一次接触只传一次动能（PetalFX 自己判）；
   //   伤害 = 【每 tick 结算一次，一次就是完整面板值】，没有冷却、没有摊平系数。
   const TICK_DT = SNAP_DT;
-  // 本会话的战斗 tick 号：接触吸附（PetalFX._contactHit）靠它判断"上一 tick 是不是也在接触"，
-  // 从而区分"接触开始 / 持续 / 结束"。每步 +1，两端各自计数（只做相邻比较，不是跨端键）。
-  const tickNo = (p._combatTick = (p._combatTick || 0) + 1);
   for (const b of p.petals) {
     if (b.kbT > 0) b.kbT = Math.max(0, b.kbT - TICK_DT);
     // Interval 冷却（Glass）：与 kbT 一样是每 tick 递减的实体计时
@@ -539,7 +536,7 @@ _combatTickFor(p) {
       // 不传递击退的花瓣（Glass）：跳过传能
       if (!pt.noKnockback) {
         PetalFX.onHit(b, p, {
-          dt: TICK_DT, tick: tickNo, mob: m, hit, approach, relN, jmass, jshare,
+          dt: TICK_DT, mob: m, hit, approach, relN, jmass, jshare,
           wP, wM, shareP, shareM, kbBoost
         });
       }

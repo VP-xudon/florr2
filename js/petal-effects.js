@@ -435,41 +435,13 @@ const PetalFX = {
       }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 【生物吸引花瓣】（用户明确要求：打中就被吸向生物中心，而且必须看得出来）。
-    // 【唯一实现通道】= Player._syncPetals 里那条既有的"吸附"支路（PETAL_PULL_K 刚度、
-    //   目标点换成生物轮廓最近点、冻结公转）。这里只负责【开关 + 计时】：
-    //     · 接触开始 -> b.pullMob = m、b.contactT 续期 -> 花瓣真的被拽到生物身上；
-    //     · 吸满 PETAL_PULL_HOLD_TICKS 个 tick -> 松手 + 弹出冲量（③）-> 回轨道时明显过冲。
-    // 【绝不在这里改坐标 / 加速度】：`_syncPetals` 的轨道弹簧 K=300 下一帧就把位移抹平，
-    //   实测吸 4 tick 中心距只动 3px（屏幕上等于没吸力）—— 这条路已经删掉了。
-    // 每次接触只吸一小段（不能永久黏住：黏住 = 接触伤害每 tick 结算，25 次/秒，平衡直接废），
-    // 松手后进 PETAL_PULL_CD 冷却 —— 冷却期里花瓣【照旧穿过生物】，不会立刻又被吸住。
-    const tick = (c.tick != null) ? c.tick : null;
-    const contiguous = (tick != null) && (b.glueTick === tick - 1);   // 上一 tick 也在接触
-    if (tick != null) b.glueTick = tick;
-    const cooling = (b.pullCd || 0) > 0;      // 再吸附冷却（由 _syncPetals 每 tick 递减）
-    if (!contiguous || cooling) b.glueT = 0;  // 新一次接触 / 冷却期：计时归零
-    const holding = !cooling && ((b.glueT || 0) < PETAL_PULL_HOLD_TICKS);
-    if (holding) {
-      b.glueT = (b.glueT || 0) + 1;
-      b.pullMob = m;
-      b.contactT = PETAL_PULL_HOLD_TICKS * TICK_DT;   // 秒：_syncPetals 每 tick 递减
-    } else if (b.pullMob === m) {
-      b.pullMob = null;
-      b.contactT = 0;
-      if (!cooling) {
-        b.pullCd = PETAL_PULL_CD;      // 松手 -> 冷却期内不再吸，花瓣继续走自己的轨道
-        // ③ 松手那一拍的"弹出"：一次接触只弹这一次，给花瓣一个【背离生物】的速度冲量
-        //    -> "吸进去 -> 弹出来 -> 低阻尼弹簧再甩一下 -> 回到轨道"整套过冲才看得见。
-        //    这里只改花瓣自己的速度，生物一点不动（生物对花瓣没有任何阻力）。
-        if (PETAL_RECOIL > 0) {
-          const dx = b.x - m.x, dy = b.y - m.y;
-          const d = Math.hypot(dx, dy) || 1;
-          b.vx += (dx / d) * PETAL_RECOIL;
-          b.vy += (dy / d) * PETAL_RECOIL;
-        }
-      }
-    }
+    // ② 【生物吸引花瓣】不在这里做 —— 唯一实现在 Player._syncPetals 的"引力"支路
+    //    （按【花瓣表面到生物轮廓的距离】触发，接触前就开始吸，吸满 PETAL_PULL_HOLD_TICKS
+    //     个 tick 松手并弹出）。
+    // 【为什么不能在这里做】：① 这里改坐标 / 加速度会被 `_syncPetals` 的轨道弹簧 K=300
+    //    下一帧抹平（实测吸 4 tick 中心距只动 3px = 屏幕上看不见）；
+    //    ② 这里只在【接触】那几 tick 调得到，而普通花瓣打一下就碎（common basic hp 10
+    //    vs mob dmg 10），接触帧数 = 1 -> 引力永远来不及表现。
     // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
     //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
 
