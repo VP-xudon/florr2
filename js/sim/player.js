@@ -1827,58 +1827,46 @@ class Player {
         ty += b.formOff.x * sR + b.formOff.y * cR;
       }
 
-      // ---- 引力：真的按牛顿万有引力算，而且【只由接触触发】----
-      // 引力源 = b.gravMob，由战斗结算（net/combat.js）在"花瓣碰撞箱这一 tick 碰到某只生物"
-      // 时写下、每 tick 先清零。没碰到就没有引力源 —— 不存在隔空吸，也不按物种特调。
-      // 大小 = Plummer 软化后的牛顿引力：a = G·M·r / (r² + s²)^1.5
-      //   · 花瓣的质量在两端约掉（重力加速度与花瓣质量无关 —— 真实引力就是这样）；
-      //   · M = 生物的 m.weight（本身就是 (直径/基准)²，稀有度越高越重；岩石的 Infinity 要钳住）；
-      //   · s = max(生物半径, PETAL_GRAV_SOFT)：点质量 1/r² 在 r→0 会发散（实测花瓣被吸进中心、
-      //     速度打到上限后乱飞）；天体力学里处理"有限大小天体"的标准做法就是加软化半径。
-      //     跟着生物半径走是必须的：super 蚂蚁半径 170，花瓣贴着它就是 200px 开外，
-      //     用固定 40px 的软化半径算出来的引力直接归零（用户报了"baby ant 引力完全消失"）。
+      // ---- 引力：牛顿万有引力，进入"花瓣吸引范围"就生效 ----
+      // 触发 = 花瓣表面到生物碰撞圆的距离 ≤ 玩家属性"花瓣吸引范围"（pullRange）。
+      // 源点 = 生物碰撞圆【朝玩家的近端那一点】：圆心沿"指向玩家"的方向退一个生物半径。
+      //   （不是圆心 —— 大怪的圆心隔着上百像素，拿圆心当源点花瓣得飞很远才算"靠近"。）
+      // 大小 = Plummer 软化的牛顿引力 a = G·M·r/(r²+s²)^1.5，方向【从花瓣指向源点】，
+      //   纵/横向分量都算（用户口径：进入范围后纵横都有引力）。
+      //   · 花瓣质量在两端约掉（重力加速度与花瓣质量无关）；M = 生物的 m.weight（∝ 直径²）；
+      //   · s = max(生物半径, PETAL_GRAV_SOFT)：super 蚂蚁半径 115，花瓣贴着它就离圆心 150px 开外，
+      //     软化半径不跟着生物半径走的话引力直接归零（用户报"baby ant 引力完全消失"）。
       //   · 只加【加速度】（真实受力），不改位置；落位实体（Wax）/ 阵型子体不参与。
       let gravX = 0, gravY = 0;
-      const gm = b.gravMob;
-      if (gm && !gm.dead && !b.anchor && !this._isFormBody(b)) {
-        const dx = gm.x - b.x, dy = gm.y - b.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > 1) {
-          const mR = (gm.rMean > 0 ? gm.rMean : (gm.r || 0));
+      if (nearMobs && nearMobs.length && !b.anchor && !this._isFormBody(b)) {
+        const pr = b.cr || PETAL_R;
+        const gRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
+        for (let mi = 0; mi < nearMobs.length; mi++) {
+          const m = nearMobs[mi];
+          if (!m || m.dead) continue;
+          const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
+          // 范围：花瓣表面到生物碰撞圆（外接圆）的距离
+          const cdx0 = m.x - b.x, cdy0 = m.y - b.y;
+          const cd0 = Math.hypot(cdx0, cdy0);
+          if (cd0 - mR - pr > gRange) continue;
+          // 源点：圆心朝玩家的近端
+          const pdx = this.x - m.x, pdy = this.y - m.y;
+          const pd = Math.hypot(pdx, pdy) || 1;
+          const sx = m.x + (pdx / pd) * mR, sy = m.y + (pdy / pd) * mR;
+          const dx = sx - b.x, dy = sy - b.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 1) continue;
           const soft = Math.max(mR, PETAL_GRAV_SOFT);
-          const mwRaw = (gm.weight > 0) ? gm.weight : 1;
+          const mwRaw = (m.weight > 0) ? m.weight : 1;
           const mass = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
           const k0 = PETAL_GRAV_G * mass / Math.pow(d2 + soft * soft, 1.5);
           const dd = Math.sqrt(d2);
           // 加速度封顶（通用上限，不按物种分档）：大怪的质量是 common 的 100 多倍，
-          // 不封顶的话超级蚂蚁一接触就把花瓣拽出轨道 130px 以上（用户刚抱怨过"太远了"）。
-          // 封顶后：小怪约 17px、大怪约 30px 的径向位移，都在"看得见但不离谱"的范围。
+          // 不封顶的话一进范围就把花瓣整根拽走（用户抱怨过"到一定位置再拉"）。
           const k = (k0 * dd > PETAL_GRAV_MAX_ACC) ? (PETAL_GRAV_MAX_ACC / dd) : k0;
-          gravX = dx * k;
-          gravY = dy * k;
+          gravX += dx * k;
+          gravY += dy * k;
         }
-      }
-      // 【只保留径向分量】——用户口径：「只有纵向的引力，圆周运动的切向基本不受影响」。
-      // 大小就是上面的牛顿引力（a = G·M·r/(r²+s²)^1.5），方向【投影到花瓣自己那条半径上】：
-      // 切向分量直接丢掉。于是公转速度一点不动（实测切向角速度与平时完全一样），
-      // 花瓣只是被沿半径往外拽一下、掠过后再被弹簧荡回轨道。
-      // 不做这一步的话 1/r² 会把花瓣吸进生物、绕着它转半天（实测捕获 0.8s、切向掉到 2°/tick）。
-      if (gravX || gravY) {
-        const gox = b.x - orbitC.x, goy = b.y - orbitC.y;
-        const grd = Math.hypot(gox, goy) || 1;
-        const gux = gox / grd, guy = goy / grd;
-        let grr = gravX * gux + gravY * guy;
-        // 向内吸（grr < 0）时不许把花瓣拽进花心：越接近 0.55×轨道半径 越弱，到线上直接归零。
-        // 实测不加这条时（生物贴在玩家另一侧）半径会掉到 1.7px —— 花瓣直接糊在花朵身上；
-        // 只做"到线归零"的硬闸也不行（速度惯性会冲过去，实测冲到 12.8px），所以用软闸。
-        if (grr < 0) {
-          const floor = reach * PETAL_GRAV_IN_FLOOR;
-          const band = reach * 0.25;
-          if (grd <= floor) grr = 0;
-          else if (grd < floor + band) grr *= (grd - floor) / band;
-        }
-        gravX = gux * grr;
-        gravY = guy * grr;
       }
       let gx = tx, gy = ty, K = PETAL_SPRING_K, D = PETAL_SPRING_D;
 
