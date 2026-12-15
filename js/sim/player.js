@@ -1849,10 +1849,10 @@ class Player {
           const cdx0 = m.x - b.x, cdy0 = m.y - b.y;
           const cd0 = Math.hypot(cdx0, cdy0);
           if (cd0 - mR - pr > gRange) continue;
-          // 源点：圆心朝玩家的近端
-          const pdx = this.x - m.x, pdy = this.y - m.y;
-          const pd = Math.hypot(pdx, pdy) || 1;
-          const sx = m.x + (pdx / pd) * mR, sy = m.y + (pdy / pd) * mR;
+          // 源点 = 生物碰撞圆【朝这片花瓣的近端那一点】：圆心沿"指向花瓣"的方向退一个生物半径
+          //（不是朝玩家 —— 口径是"该花瓣的近端"）。方向向量就是上面那个 -（花瓣→圆心）。
+          const pd = cd0 || 1;
+          const sx = m.x - (cdx0 / pd) * mR, sy = m.y - (cdy0 / pd) * mR;
           const dx = sx - b.x, dy = sy - b.y;
           const d2 = dx * dx + dy * dy;
           if (d2 < 1) continue;
