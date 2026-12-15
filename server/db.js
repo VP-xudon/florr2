@@ -469,46 +469,92 @@ class AccountStore {
 
   // 迁移：只加列、不动数据。老库缺哪列补哪列，一次到位，不需要人工干预。
   // 判定一律走 PRAGMA 读到的真实列名，所以重复执行安全（不会因为版本号没更新而漏迁移）。
+  //
+  // 【为什么要把"每张表"都补一遍列】：以前只补 accounts。老备份里只要别的表缺一列
+  //（例如 auth_keys 少 ua、banned_ips 少 by_admin、oauth_links 少 email），
+  // 就表现为"老备份一开就 /api/auth 报错"—— 因为那条链路上的 INSERT/SELECT 都点了列名。
+  // 现在把"每张表该有哪些列"写成一张清单，缺什么补什么；缺表由 _createSchema 的
+  // CREATE TABLE IF NOT EXISTS 负责，两边合起来才是"完整迁移"。
   _migrate() {
+    // 迁移前先给老库留一份原样副本（只留一次；已经是当前版本的库不会动）
+    // before == null（连 meta 都没有的老库）按 0 处理：仍然要备份
+    const beforeRaw = this._schemaVersionBefore();
+    const before = (beforeRaw == null) ? 0 : beforeRaw;
+    let added = 0;
+    if (before < SCHEMA_VERSION) {
+      try {
+        const bk = this.file + '.pre-v' + before + '.bak';
+        if (!fs.existsSync(bk)) { fs.copyFileSync(this.file, bk); console.log('[db] 迁移前备份：' + bk); }
+      } catch (e) { console.log('[db] 迁移前备份失败（继续迁移）：' + (e && e.message)); }
+    }
+    const addCol = (table, name, ddl, note) => {
+      let cols = [];
+      try { cols = this._q('PRAGMA table_info(' + table + ')').all().map((c) => String(c.name)); }
+      catch (e) { return; }
+      if (!cols.length || cols.indexOf(name) >= 0) return;   // 表不存在 / 列已存在
+      try {
+        this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + ddl);
+        added++;
+        console.log('[db] 迁移：' + table + ' 表补上 ' + name + ' 列（' + note + '）');
+      } catch (e) {
+        console.log('[db] 迁移失败：' + table + '.' + name + ' -> ' + (e && e.message || e));
+      }
+    };
+    // ---- accounts ----
+    addCol('accounts', 'rev', 'rev INTEGER NOT NULL DEFAULT 0', '写库乐观锁');
+    // 封禁：ban_until = 【解禁时刻】（unix 秒，0 = 无封禁），ban_perm=1 表示永久。
+    // 两者分开存，"永久"就不必依赖一个魔法时间戳（2100 年也会到期）。
+    addCol('accounts', 'ban_until', 'ban_until INTEGER NOT NULL DEFAULT 0', '解禁时刻');
+    addCol('accounts', 'ban_perm', 'ban_perm INTEGER NOT NULL DEFAULT 0', '永久封禁标记');
+    addCol('accounts', 'ban_at', 'ban_at INTEGER NOT NULL DEFAULT 0', '封禁时刻（审计）');
+    // 最近一次访问的 IP：管理端要能"就地封禁这个 IP"，否则无从知道该封哪个。
+    addCol('accounts', 'last_ip', "last_ip TEXT NOT NULL DEFAULT ''", '最近访问 IP');
+    // 谁封的：账户封禁同样要能追责（IP 封禁表一直有 by_admin，账户侧以前只有 ban_at）。
+    addCol('accounts', 'ban_by', "ban_by TEXT NOT NULL DEFAULT ''", '封禁操作人（审计）');
+    // 名字是否已定死：游客随便改；第一次绑定第三方账号之后就固定（用户口径）。
+    addCol('accounts', 'name_locked', 'name_locked INTEGER NOT NULL DEFAULT 0', '绑定后名字不可改');
+    // 对外展示的账户 ID（uid）：主键 id 保持整数不动（外键 auth_keys/oauth_links 都指它），
+    // 展示用的编号单独一列，这样"重排编号"不需要动任何外键 —— 零迁移风险。
+    addCol('accounts', 'uid', "uid TEXT NOT NULL DEFAULT ''", '对外展示的账户 ID');
+
+    // ---- auth_keys（/api/auth 那条链路上的表，少一列就 500）----
+    addCol('auth_keys', 'ua', "ua TEXT NOT NULL DEFAULT ''", '绑定时的 UA');
+    addCol('auth_keys', 'last_seen', 'last_seen INTEGER NOT NULL DEFAULT 0', '最后一次用这枚 key');
+    addCol('auth_keys', 'created_at', 'created_at INTEGER NOT NULL DEFAULT 0', '绑定时刻');
+
+    // ---- banned_ips ----
+    addCol('banned_ips', 'by_admin', "by_admin TEXT NOT NULL DEFAULT ''", '封禁操作人');
+    addCol('banned_ips', 'created_at', 'created_at INTEGER NOT NULL DEFAULT 0', '封禁时刻');
+
+    // ---- oauth_links（第三方绑定）----
+    addCol('oauth_links', 'email', "email TEXT NOT NULL DEFAULT ''", '第三方邮箱');
+    addCol('oauth_links', 'name', "name TEXT NOT NULL DEFAULT ''", '第三方昵称');
+    addCol('oauth_links', 'created_at', 'created_at INTEGER NOT NULL DEFAULT 0', '首次绑定时刻');
+    addCol('oauth_links', 'last_used', 'last_used INTEGER NOT NULL DEFAULT 0', '最后使用时刻');
+
+    // ---- 公会 ----
+    addCol('guilds', 'motd', "motd TEXT NOT NULL DEFAULT ''", '公会公告');
+    addCol('guilds', 'created_at', 'created_at INTEGER NOT NULL DEFAULT 0', '建会时刻');
+    addCol('guild_members', 'joined_at', 'joined_at INTEGER NOT NULL DEFAULT 0', '入会时刻');
+    addCol('guild_requests', 'created_at', 'created_at INTEGER NOT NULL DEFAULT 0', '申请时刻');
+
+    // ---- 数据修补（都是幂等的 UPDATE）----
     let cols = [];
     try { cols = this._q('PRAGMA table_info(accounts)').all().map((c) => String(c.name)); }
     catch (e) { cols = []; }
     if (cols.length) {
-      const add = (name, ddl, note) => {
-        if (cols.indexOf(name) >= 0) return;
-        this.db.exec('ALTER TABLE accounts ADD COLUMN ' + ddl);
-        console.log('[db] 迁移：accounts 表补上 ' + name + ' 列（' + note + '）');
-      };
-      add('rev', 'rev INTEGER NOT NULL DEFAULT 0', '写库乐观锁');
-      // 封禁：ban_until = 【解禁时刻】（unix 秒，0 = 无封禁），ban_perm=1 表示永久。
-      // 两者分开存，"永久"就不必依赖一个魔法时间戳（2100 年也会到期）。
-      add('ban_until', 'ban_until INTEGER NOT NULL DEFAULT 0', '解禁时刻');
-      add('ban_perm', 'ban_perm INTEGER NOT NULL DEFAULT 0', '永久封禁标记');
-      add('ban_at', 'ban_at INTEGER NOT NULL DEFAULT 0', '封禁时刻（审计）');
-      // 最近一次访问的 IP：管理端要能"就地封禁这个 IP"，否则无从知道该封哪个。
-      add('last_ip', "last_ip TEXT NOT NULL DEFAULT ''", '最近访问 IP');
-      // 谁封的：账户封禁同样要能追责（IP 封禁表一直有 by_admin，账户侧以前只有 ban_at）。
-      add('ban_by', "ban_by TEXT NOT NULL DEFAULT ''", '封禁操作人（审计）');
-      // 名字是否已定死：游客随便改；第一次绑定第三方账号之后就固定（用户口径）。
-      // 只有管理员能改名/解锁（管理端 update 的 name 分支绕开这个锁）。
-      add('name_locked', 'name_locked INTEGER NOT NULL DEFAULT 0', '绑定后名字不可改');
       // 老库里已经有绑定的账户（正常不会有）：按已绑定处理，名字一并锁住。
       try {
         this.db.exec("UPDATE accounts SET name_locked = 1 WHERE id IN (SELECT account_id FROM oauth_links)");
       } catch (e) { /* oauth_links 还不存在：忽略 */ }
       // 游客的名字改成【不唯一】之后，name_key 不能再跟着名字走：
       // 老库里游客的 name_key 是 guest #0042 这种骨架，会和后来的改名撞键。
-      // 一次性把它们换成合成键 g#<id>（改完游客名随便叫，只有正式账户按名字查）。
-      // v7：名字彻底不再当键用（登录已删，名字只是展示）。
-      // 所有行的 name_key 一律改成不撞的合成键 a#<id>，这样谁都能随便改名、随便重名。
+      // 一次性把它们换成合成键 a#<id>（v7 起名字彻底不再当键用，登录已删，名字只是展示）。
       try {
         this.db.exec("UPDATE accounts SET name_key = 'a#' || id WHERE name_key NOT LIKE 'a#%'");
-      } catch (e) { /* 老库没有 name_key 列：忽略 */ }
-      // 对外展示的账户 ID（uid）：主键 id 保持整数不动（外键 auth_keys/oauth_links 都指它），
-      // 展示用的编号单独一列，这样"重排编号"不需要动任何外键 —— 零迁移风险。
-      add('uid', "uid TEXT NOT NULL DEFAULT ''", '对外展示的账户 ID');
+      } catch (e) { console.log('[db] 迁移：name_key 归一化失败 -> ' + (e && e.message || e)); }
       // 老库一次性把 uid 补齐（幂等：只填空的）。规则见 _assignUids()。
-      try { this._assignUids(); } catch (e) { /* 结构异常时跳过，下次启动再试 */ }
+      try { this._assignUids(); } catch (e) { console.log('[db] 迁移：uid 补齐失败 -> ' + (e && e.message || e)); }
     }
     // 【一个账户在同一平台只留一个绑定】。主键是 (provider, subject)，所以同一个第三方号
     // 不可能绑到两个账户上；但反方向一直没管：一个账户可以攒出好几个同平台的绑定
@@ -524,6 +570,19 @@ class AccountStore {
       )`);
     } catch (e) { /* 老 SQLite 没有窗口函数：忽略（运行时 bindSubject 仍会保证唯一） */ }
     this._setMeta('schema_version', String(SCHEMA_VERSION));
+    if (before < SCHEMA_VERSION) {
+      console.log('[db] 迁移完成：schema v' + before + ' -> v' + SCHEMA_VERSION + '（补了 ' + added + ' 列）');
+    }
+  }
+
+  // 迁移前记录的库结构版本（meta 里没有就返回 null）
+  _schemaVersionBefore() {
+    try {
+      const r = this._q('SELECT v FROM meta WHERE k = ?').get('schema_version');
+      if (!r) return 0;
+      const n = parseInt(String(r.v), 10);
+      return Number.isFinite(n) ? n : 0;
+    } catch (e) { return null; }
   }
 
   // 给 uid 为空的行分配对外编号（幂等，只填空的）：
@@ -545,7 +604,9 @@ class AccountStore {
       else if (/^g\d+$/.test(u)) usedG.add(Number(u.slice(1)));
     }
     if (!empty.length) return;
-    const nextNum = () => { let n = 0; while (usedNum.has(n)) n++; usedNum.add(n); return String(n); };
+    // 【从 1 开始发号】：0 固定留给 VP_xudon，不能让第一个正式账户把 0 占了
+    //（老库里没有 VP_xudon 时就会出现"某人的 #0"这种事）。
+    const nextNum = () => { let n = 1; while (usedNum.has(n)) n++; usedNum.add(n); return String(n); };
     const nextG = () => { let n = 1; while (usedG.has(n)) n++; usedG.add(n); return 'g' + n; };
     // 先按"优先级"排序再发号：VP_xudon > 管理员 > 正式账户 > 游客
     const rank = (r) => {
