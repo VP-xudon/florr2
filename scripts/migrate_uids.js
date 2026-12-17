@@ -1,11 +1,10 @@
 // scripts/migrate_uids.js — 账户对外编号（uid）迁移
 //
-// 规则：
-//   · 管理员优先靠前，顺次递增（数字段从 1 开始，0 不发给任何人）；
+// 用户口径：
+//   · VP_xudon 固定 uid = 0；
+//   · 管理员优先靠前，顺次递增（从 1 开始，0 留给 VP_xudon）；
 //   · 其余正式账户接着顺次递增；
 //   · 游客改成 g 开头（g1, g2, …），排在后方。
-// 编号只看身份（管理员 > 正式账户 > 游客）与入库顺序，与名字无关 ——
-// 旧版按名字给 "VP_xudon" 留了 0 号，那是 dev 自己加的规则，谁改名成 VP_xudon 都能拿到，已删。
 //
 // 【只改展示编号，不动主键 id】：auth_keys / oauth_links 的外键都指向 id，
 // 重排主键会让所有外键失效（SQLite 没有 ON UPDATE CASCADE）。
@@ -64,8 +63,9 @@ function readAccounts(db) {
   return db.prepare('SELECT id, name, kind, ' + adminExpr + ', ' + uidExpr + ' FROM accounts ORDER BY id ASC').all();
 }
 
-// 排序优先级：管理员 > 正式账户 > 游客；同类内按 id 升序（保持历史顺序）。名字不参与。
+// 排序优先级：VP_xudon(0) > 管理员 > 正式账户 > 游客；同类内按 id 升序（保持历史顺序）。
 function rank(r) {
+  if (String(r.name || '') === 'VP_xudon') return 0;
   if (Number(r.is_admin)) return 1;
   if (String(r.kind) === 'guest') return 3;
   return 2;
@@ -94,6 +94,7 @@ function planUids(rows, force) {
     const from = String(r.uid || '');
     let to;
     if (!force && from && kept.has(from)) to = from;                    // 默认：已有编号一律不动
+    else if (String(r.name || '') === 'VP_xudon' && !numUsed.has(0)) { numUsed.add(0); to = '0'; }
     else if (String(r.kind) === 'guest') to = nextG();
     else to = nextNum();
     plan.push({ id: Number(r.id), name: r.name, kind: r.kind, isAdmin: !!r.is_admin, from, to });
@@ -201,7 +202,9 @@ function planUids(rows, force) {
     if (seen.has(u)) { console.error('[migrate] 编号重复：' + u); bad++; }
     seen.add(u);
   }
-  console.log('[migrate] 完成：' + after.length + ' 个账户，编号唯一 ' + seen.size + ' 个');
+  const vp = after.find((a) => String(a.uid) === '0');
+  console.log('[migrate] 完成：' + after.length + ' 个账户，编号唯一 ' + seen.size + ' 个，VP_xudon=0 '
+    + (vp ? '已设置' : '（没有叫 VP_xudon 的账户）'));
   try { db.close(); } catch (e) { /* ignore */ }
   if (bad) { console.error('[migrate] 校验失败（' + bad + ' 处问题）'); process.exit(1); }
 })();
