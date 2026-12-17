@@ -586,12 +586,14 @@ class AccountStore {
   }
 
   // 给 uid 为空的行分配对外编号（幂等，只填空的）：
-  //   · VP_xudon 固定 0（用户口径）；
   //   · 管理员优先靠前，顺次 1,2,3…
   //   · 其余正式账户接着顺次递增；
   //   · 游客用 g 前缀（g1,g2,g3…）排在后方。
   // 数字段与 g 段各自独立编号，互不影响。已有 uid 的行一律不动 ——
   // 玩家记住的是自己的编号，重排会让所有人"账号变了"。
+  // 【不再有"VP_xudon 固定 0"这条】：那是 dev 那版自己加的（提交 5c11f43 里写着"用户口径"），
+  // 而且是【按名字】判的 —— 谁把名字改成 VP_xudon 就能拿到 #0，纯属白送的特殊号。
+  // 编号只看身份（管理员 > 正式账户 > 游客）与入库顺序，与名字无关。
   _assignUids() {
     const rows = this._q('SELECT id, name, kind, is_admin, uid FROM accounts ORDER BY id ASC').all();
     const usedNum = new Set();
@@ -604,23 +606,18 @@ class AccountStore {
       else if (/^g\d+$/.test(u)) usedG.add(Number(u.slice(1)));
     }
     if (!empty.length) return;
-    // 【从 1 开始发号】：0 固定留给 VP_xudon，不能让第一个正式账户把 0 占了
-    //（老库里没有 VP_xudon 时就会出现"某人的 #0"这种事）。
+    // 数字段从 1 开始（0 不发给任何人；已有 '0' 的行不动）
     const nextNum = () => { let n = 1; while (usedNum.has(n)) n++; usedNum.add(n); return String(n); };
     const nextG = () => { let n = 1; while (usedG.has(n)) n++; usedG.add(n); return 'g' + n; };
-    // 先按"优先级"排序再发号：VP_xudon > 管理员 > 正式账户 > 游客
+    // 先按"优先级"排序再发号：管理员 > 正式账户 > 游客
     const rank = (r) => {
-      if (String(r.name || '') === 'VP_xudon') return 0;
       if (Number(r.is_admin)) return 1;
       if (String(r.kind) === 'guest') return 3;
       return 2;
     };
     empty.sort((a, b) => (rank(a) - rank(b)) || (Number(a.id) - Number(b.id)));
     for (const r of empty) {
-      let uid;
-      if (String(r.name || '') === 'VP_xudon' && !usedNum.has(0)) { usedNum.add(0); uid = '0'; }
-      else if (String(r.kind) === 'guest') uid = nextG();
-      else uid = nextNum();
+      const uid = (String(r.kind) === 'guest') ? nextG() : nextNum();
       this._q('UPDATE accounts SET uid = ? WHERE id = ?').run(uid, r.id);
     }
   }
