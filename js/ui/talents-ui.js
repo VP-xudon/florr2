@@ -80,6 +80,7 @@ const TalentsUI = {
       <div class="tal-body" id="talBody">
         <div class="tal-body-row"><span class="tal-body-k" id="talBodyDmgK"></span><b class="tal-body-v dmg" id="talBodyDmg">0</b></div>
         <div class="tal-body-row"><span class="tal-body-k" id="talBodyHpK"></span><b class="tal-body-v hp" id="talBodyHp">0</b></div>
+        <div class="tal-body-row hidden" id="talBodyPoisonRow"><span class="tal-body-k" id="talBodyPoisonK"></span><b class="tal-body-v poison" id="talBodyPoison">0</b></div>
       </div>
       <button class="tal-reset" id="talReset"></button>
       <div class="tal-hint" id="talHint"></div>`;
@@ -98,6 +99,9 @@ const TalentsUI = {
       bodyHp: root.querySelector('#talBodyHp'),
       bodyDmgK: root.querySelector('#talBodyDmgK'),
       bodyHpK: root.querySelector('#talBodyHpK'),
+      bodyPoison: root.querySelector('#talBodyPoison'),
+      bodyPoisonK: root.querySelector('#talBodyPoisonK'),
+      bodyPoisonRow: root.querySelector('#talBodyPoisonRow'),
     };
     this._build();
     this._bindInput();
@@ -111,6 +115,7 @@ const TalentsUI = {
     // 左下角两个属性：和卡面悬浮框一样是 "名称: 数值"（冒号同色，数值用各自的色）
     if (this.refs.bodyDmgK) this.refs.bodyDmgK.textContent = I18N.t('UI/Talents/BodyDamage') + ':';
     if (this.refs.bodyHpK) this.refs.bodyHpK.textContent = I18N.t('UI/Talents/BodyHealth') + ':';
+    if (this.refs.bodyPoisonK) this.refs.bodyPoisonK.textContent = I18N.t('UI/Talents/BodyPoison') + ':';
   },
 
   // 玩家本体的数值（服务端 recompute 算出来的，含天赋加成），实时刷
@@ -124,6 +129,17 @@ const TalentsUI = {
     }
     if (this.refs.bodyHp && this.refs.bodyHp.textContent !== String(hp)) {
       this.refs.bodyHp.textContent = String(hp);
+    }
+    // Body Poison：只有点了 Body Toxicity 天赋才显示（wiki 口径）
+    const bt = p.talentBodyToxicity || 0;
+    if (this.refs.bodyPoisonRow) {
+      this.refs.bodyPoisonRow.classList.toggle('hidden', !(bt > 0));
+      if (bt > 0) {
+        const bv = Math.round(dmg * bt * (p.talentPoisonMul || 1));
+        if (this.refs.bodyPoison && this.refs.bodyPoison.textContent !== String(bv)) {
+          this.refs.bodyPoison.textContent = String(bv);
+        }
+      }
     }
   },
 
@@ -522,7 +538,8 @@ const TalentsUI = {
   async _buy(t, lv, el) {
     if (this._busy) return;
     const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
-    if (lv !== cur + 1) { this._flashHint(I18N.t('UI/Talents/Err/Prereq')); return; }
+    if (lv <= cur) return;
+    // 允许长按任意未解锁的等级：服务端会连带前置一起买（wiki 口径），TP 不够时回 no_tp
     this._busy = true;
     try {
       const r = await this.game.net.request('talents', { op: 'buy', key: t.key, level: lv });

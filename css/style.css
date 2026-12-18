@@ -2204,6 +2204,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 正版两个数值都是红字（白字描边），不分伤害/血量 */
 .tal-body-v.dmg { color: #ff5a5a; }
 .tal-body-v.hp { color: #ff5a5a; }
+.tal-body-v.poison { color: #c07ae8; }
 
 /* 右下角 RESET */
 .tal-reset {

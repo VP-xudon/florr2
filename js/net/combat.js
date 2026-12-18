@@ -7,6 +7,37 @@
 
 const CombatSystem = {
 // 5) 战斗结算：固定 25 tick/s（SNAP_DT）
+// ---------------- 玩家对生物施毒（Poison / Concentrated Poison / Body Toxicity 天赋） ----------------
+// 毒的施加与结算都走 StatusFX 的 'poison' 层（与生物对玩家施毒同一个注册项）：
+//   · value = 每秒伤害（dps），durTicks = 持续 tick；
+//   · src = 施加者（玩家对象）—— 同一玩家刷新自己的层，不同玩家各占一层相加；
+//   · 扣血由 _tickMobPoison 每 tick 经 _hitMob 结算（无视护甲：_hitMob 不再过 _dmg）。
+// 返回写入的层（没写返回 null）。
+_applyMobPoison(m, total, durSec, p) {
+  if (!m || m.dead || !(total > 0) || !(durSec > 0)) return null;
+  if (typeof StatusFX === 'undefined') return null;
+  const mul = (p && p.talentPoisonMul) || 1;          // Poison 天赋：所有毒伤 ×1.0625^级
+  let dps = (total / durSec) * mul;
+  let dur = durSec;
+  // Concentrated Poison：毒每秒 +20%，持续 -16.7%（总伤害大致不变，跳得更快更短）
+  if (p && p.talentConcPoison) { dps *= 1.2; dur *= (1 - 0.167); }
+  const durTicks = Math.max(1, Math.round(dur * TICK_HZ));
+  if (m.poisonBy !== p) m.poisonBy = p;               // 结算时用来把伤害记在施加者头上
+  return StatusFX.add(m, 'poison', { durTicks, value: dps, src: p || null });
+},
+
+// 每 tick 对醒着的生物结算毒伤。由 sysMobs 在 m.update 之后调用（服务端权威）。
+_tickMobPoison(m, dt) {
+  if (!m || m.dead || !(dt > 0) || typeof StatusFX === 'undefined') return;
+  const rec = StatusFX.get(m, 'poison');
+  if (!rec || !(rec.value > 0)) return;
+  const dmg = rec.value * dt;
+  if (!(dmg > 0)) return;
+  // 来源玩家：m.poisonBy（多次施加可能是不同玩家，取最后一次；同源层合并后数值已累计）
+  const from = (m.poisonBy && !m.poisonBy.dead) ? m.poisonBy : (m.poisonBy || null);
+  this._hitMob(m, dmg, from);
+},
+
 sysCombat(dt) {
   this._combatAcc += dt;
   while (this._combatAcc >= SNAP_DT) {
@@ -615,6 +646,10 @@ _combatTickFor(p) {
       //（Player.hurt → hurtInvuln 受伤无敌帧），全项目唯一带无敌帧的实体。
       const toFlower = this._dmg(m.dmg, p.armor);
       if (toMob > 0) this._hitMob(m, toMob, p);
+      // Body Toxicity 天赋：碰撞时额外造成 0.6×体伤的毒，持续 1 秒（wiki 口径）
+      if (!m.dead && p.talentBodyToxicity > 0) {
+        this._applyMobPoison(m, p.bodyDmg * p.talentBodyToxicity, 1, p);
+      }
       if (toFlower > 0) {
         const hurt = p.hurt(toFlower, m);
         // 中毒（蜘蛛等）：命中花朵就把该稀有度的中毒总量施加给玩家。

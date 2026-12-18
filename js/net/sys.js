@@ -182,6 +182,8 @@ sysMobs(dt) {
     // 绝不能用 awake —— 它是边跑边填的，排在后面的敌人对前面的召唤物不可见。
     const target = (factionOf(m) === FACTION.PLAYER && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
     m.update(dt, target, this.map, cand);
+    // 生物身上的毒（玩家施加的）：每 tick 经 _hitMob 结算一次（见 combat.js _tickMobPoison）
+    if (!m.dead && this._tickMobPoison) this._tickMobPoison(m, dt);
     if (m.hornet && m.hornet.projectiles && m.hornet.projectiles.length) {
       for (const projectile of m.hornet.projectiles) {
         projectile.owner = m;
@@ -607,8 +609,10 @@ _spawnSummon(src, card, def, owner) {
   // 实际减伤比例被放大 4 倍（common 兵蚁 armor 1 挡 25 dmg 的召唤物 = 挡掉 4%，
   // 却按本体口径挡住 1/10 的伤害）。armor 允许小数（_dmg 是纯减法）。
   // exp 归零：召唤物被打死不给经验，否则玩家可以刷自己的蛋。
+  // Summoner 天赋：召唤物血量 ×倍率（wiki：100% → 115% → … → 404.56%）
+  const smMul = (owner && owner.talentSummonerMul) || 1;
   const st = Object.assign({}, base, {
-    hp: base.hp * k,
+    hp: base.hp * k * smMul,
     dmg: (base.dmg || 0) * k,
     armor: (base.armor != null ? base.armor : (MOB_ARMOR[card.rarity] || 0)) * k,
     exp: 0

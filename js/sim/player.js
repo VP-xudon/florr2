@@ -210,11 +210,29 @@ class Player {
       this.talentExtraSlots = slotAdd || 0;
       // Rigid Body：碰撞不吃冲量（physicsPush 读这个标记）
       this.noKnockback = !!lvOf('rigidBody');
+      // 毒伤倍率（Poison）：所有玩家造成的毒伤 ×1.0625^级（eff 已累乘）
+      const pMul = effOf('poison');
+      this.talentPoisonMul = pMul || 1;
+      // Concentrated Poison：毒每秒 +20%、持续 -16.7%（施加毒时由 _applyMobPoison 消费）
+      this.talentConcPoison = !!lvOf('concentratedPoison');
+      // Body Toxicity：碰撞时附带 0.6×体伤的毒，持续 1 秒（0 = 未点）
+      const bt = effOf('bodyToxicity');
+      this.talentBodyToxicity = bt || 0;
+      // Summoner：召唤物血量倍率（_spawnSummon 生成时乘到 maxHp 上）
+      const sm = effOf('summoner');
+      this.talentSummonerMul = sm || 1;
+      // Duplicator 等级（_syncPetals 的多体花瓣副本数消费）
+      this.talentDuplicator = lvOf('duplicator');
     } else {
       this.talentHpMul = 1;
       this.talentPetalHpMul = 1;
       this.talentReloadMul = 1;
       this.talentExtraSlots = 0;
+      this.talentPoisonMul = 1;
+      this.talentConcPoison = false;
+      this.talentBodyToxicity = 0;
+      this.talentSummonerMul = 1;
+      this.talentDuplicator = 0;
     }
   }
 
@@ -1386,14 +1404,29 @@ class Player {
 
     // Light 多体：一个槽由 N 个独立光点组成（等同装了 N 个单体 Light），
     // 每个光点各占一个轨道位 —— 所以轨道总数 = Σ 各槽光点数。
-    const cntOf = (card) => (card && CardRenderer.lightSubCount)
+    // 【Duplicator 天赋】多体花瓣额外多一份副本（wiki：≥2 副本的花瓣 +1 份）。
+    // baseOf 是不含天赋的基础副本数（血量仍按它均分，新增那份不摊薄原副本血量）；
+    // cntOf 是实际生成的实体数。Super 级（3）起最左槽也 +1（super/eternal 需 Eternal 级解除）。
+    const dupLv = this.talentDuplicator | 0;
+    const baseOf = (card) => (card && CardRenderer.lightSubCount)
       ? CardRenderer.lightSubCount(card.type, card.rarity) : 1;
+    const cntOf = (card, isLeftmost) => {
+      const base = baseOf(card);
+      if (!(dupLv > 0) || !card || !card.type) return base;
+      if (card.type.stackable === false) return base;        // 不可堆叠花瓣不参与
+      if (base >= 2) return base + 1;
+      if (dupLv >= 3 && isLeftmost) {
+        const hi = (card.rarity === 'super' || card.rarity === 'eternal');
+        if (!hi || dupLv >= 4) return base + 1;
+      }
+      return base;
+    };
     // 【阵型多体】：整坨共享中心角；formationOrbitSpots 可额外预留角位（Orange 用于避让邻瓣）。
     // 其余一卡多体（Light / Pollen）仍然是每个实体各占一个轨道位、各自独立飞。
-    const spotOf = (card) => (card && card.type && card.type.formation)
-      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOf(card);
+    const spotOf = (card, isLeftmost) => (card && card.type && card.type.formation)
+      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOf(card, isLeftmost);
     let totalSpots = 0;
-    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]]);
+    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]], k === 0);
     const spotStep = totalSpots > 0 ? TAU / totalSpots : 0;
 
     // 同步实体列表：同一张卡保留其运动状态；新出现的实体从人物中心出生。
@@ -1463,8 +1496,9 @@ class Player {
     for (let k = 0; k < n; k++) {
       const slotIndex = equipped[k];
       const card = this.slots[slotIndex];
-      const cnt = cntOf(card);
-      const nSpot = spotOf(card);   // 本槽占用几个轨道位（阵型型恒为 1）
+      const cnt = cntOf(card, k === 0);
+      const baseCnt = baseOf(card);
+      const nSpot = spotOf(card, k === 0);   // 本槽占用几个轨道位（阵型型恒为 1）
       const myBase = spotBase;      // 该槽占用的第一个轨道位（装填中也照占，保持排布稳定）
       spotBase += nSpot;
       if (!this.reloadDone(slotIndex)) continue;    // 装填中：占位但不生成
@@ -1476,7 +1510,7 @@ class Player {
       // 否则会被除以 N 变成 1.25，完全失真。
       // 没有血量的花瓣（Glass）：实体也没有 hp（打不碎），不能走 "hp 缺失就补 30" 的回退
       const cardHp = st.hp > 0 ? st.hp : (card.type.noHealth ? 0 : 30);
-      const maxHp = (cnt > 1 && !card.type.formation) ? cardHp / cnt : cardHp;
+      const maxHp = (baseCnt > 1 && !card.type.formation) ? cardHp / baseCnt : cardHp;
       const gen = this._petalGen[slotIndex] | 0;
       // 【匹配同一张卡不能只认对象身份】：换排 / 主副槽互换交换的是卡对象本身，
       // 服务端 syncLoadout 按 (key, rarity) 复用旧对象、客户端 _tickReload 也按它判，

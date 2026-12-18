@@ -79,20 +79,32 @@ const TalentSystem = {
     const from = cur[key] | 0;
     const to = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(targetLevel) || 0)));
     if (to <= from) return { ok: false, error: 'no_change' };
-    // 逐级校验前置（不能一口气跳过中间层）。
-    // 【必须用渐进副本 work】：像 Health 这种"每级都依赖自己上一级"的天赋，
-    // 从 L1 一次买到 L3 时，L3 的前置是 "Health >= 2" —— 那是本次购买【过程中】才满足的。
-    // 拿原始快照 cur 去校验会永远看到 health=1，于是 L3 判 need_prereq，
-    // 表现就是"一次买多级只买到第一级"（这条是实测出来的，不是推演）。
+    // 【自动连带前置】（wiki：长按一个天赋会把它以及所有前置一起解锁，只要 TP 够）。
+    // 递归把目标级升上去：每级的前置（含同天赋上一级、跨天赋前置）不满足就一并升到所需等级。
+    // work 是渐进副本 —— 同天赋上一级是本次购买过程中才满足的。
     const work = Object.assign({}, cur);
-    for (let l = from + 1; l <= to; l++) {
-      if (!Talents.reqMet(key, l, work)) return { ok: false, error: 'need_prereq' };
-      work[key] = l;
+    const raise = (k, lv) => {
+      const tt = Talents.byKey(k);
+      if (!tt) return false;
+      const curLv = work[k] | 0;
+      if (lv <= curLv) return true;
+      for (let l = curLv + 1; l <= lv; l++) {
+        const tier = Talents.tier(k, l);
+        if (!tier) return false;
+        if (tier.req && !raise(tier.req.key, tier.req.level)) return false;
+        work[k] = l;
+      }
+      return true;
+    };
+    if (!raise(key, to)) return { ok: false, error: 'need_prereq' };
+    // 总花费 = 所有被提升的天赋的逐级花费之和
+    let cost = 0;
+    for (const k of Object.keys(work)) {
+      const a = cur[k] | 0, b = work[k] | 0;
+      if (b > a) cost += Talents.costBetween(k, a, b);
     }
-    const cost = Talents.costBetween(key, from, to);
     if (cost > this.talentAvailable(sessId)) return { ok: false, error: 'no_tp' };
-    cur[key] = to;
-    this._applyTalents(sessId, cur);
+    this._applyTalents(sessId, work);
     return { ok: true, bought: to - from, cost, level: to };
   },
 

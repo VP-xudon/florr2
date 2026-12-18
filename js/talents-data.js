@@ -259,7 +259,7 @@ const TALENTS = [
   "x": -726,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "legendary",
@@ -268,7 +268,8 @@ const TALENTS = [
     "req": {
      "key": "loadout",
      "level": 4
-    }
+    },
+    "effect": 1
    },
    {
     "rarity": "ultra",
@@ -277,7 +278,8 @@ const TALENTS = [
     "req": {
      "key": "duplicator",
      "level": 1
-    }
+    },
+    "effect": 2
    },
    {
     "rarity": "super",
@@ -286,7 +288,8 @@ const TALENTS = [
     "req": {
      "key": "duplicator",
      "level": 2
-    }
+    },
+    "effect": 3
    },
    {
     "rarity": "eternal",
@@ -295,7 +298,8 @@ const TALENTS = [
     "req": {
      "key": "duplicator",
      "level": 3
-    }
+    },
+    "effect": 4
    }
   ]
  },
@@ -703,13 +707,14 @@ const TALENTS = [
   "x": 1122,
   "y": 0,
   "startOffset": 0,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "common",
     "cost": 2,
     "desc": "Increases Health of summoned mobs from 100% to 115%.",
-    "req": null
+    "req": null,
+    "effect": 1.15
    },
    {
     "rarity": "unusual",
@@ -718,7 +723,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 1
-    }
+    },
+    "effect": 1.3225
    },
    {
     "rarity": "rare",
@@ -727,7 +733,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 2
-    }
+    },
+    "effect": 1.5209
    },
    {
     "rarity": "epic",
@@ -736,7 +743,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 3
-    }
+    },
+    "effect": 1.749
    },
    {
     "rarity": "legendary",
@@ -745,7 +753,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 4
-    }
+    },
+    "effect": 2.0114
    },
    {
     "rarity": "mythic",
@@ -754,7 +763,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 5
-    }
+    },
+    "effect": 2.3131
    },
    {
     "rarity": "ultra",
@@ -763,7 +773,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 6
-    }
+    },
+    "effect": 2.66
    },
    {
     "rarity": "super",
@@ -772,7 +783,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 7
-    }
+    },
+    "effect": 3.059
    },
    {
     "rarity": "eternal",
@@ -781,7 +793,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 8
-    }
+    },
+    "effect": 4.0456
    }
   ]
  },
@@ -878,7 +891,7 @@ const TALENTS = [
   "x": 330,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "ultra",
@@ -887,7 +900,8 @@ const TALENTS = [
     "req": {
      "key": "sharpEdges",
      "level": 6
-    }
+    },
+    "effect": 0.6
    }
   ]
  },
@@ -994,13 +1008,14 @@ const TALENTS = [
   "x": 462,
   "y": 0,
   "startOffset": 0,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "common",
     "cost": 1,
     "desc": "Increases all Poison damage by 6.25%.",
-    "req": null
+    "req": null,
+    "effect": 1.0625
    },
    {
     "rarity": "unusual",
@@ -1009,7 +1024,8 @@ const TALENTS = [
     "req": {
      "key": "poison",
      "level": 1
-    }
+    },
+    "effect": 1.12890625
    },
    {
     "rarity": "rare",
@@ -1018,7 +1034,68 @@ const TALENTS = [
     "req": {
      "key": "poison",
      "level": 2
-    }
+    },
+    "effect": 1.199462890625
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.2744293212890625
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.3540811548233032
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.4387112270842473
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.5286306787768875
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.624170096175318
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.7256807271862753
    }
   ]
  },
@@ -1028,7 +1105,7 @@ const TALENTS = [
   "x": 594,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "super",
@@ -1037,7 +1114,8 @@ const TALENTS = [
     "req": {
      "key": "poison",
      "level": 3
-    }
+    },
+    "effect": 1.2
    }
   ]
  },
