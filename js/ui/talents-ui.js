@@ -6,7 +6,8 @@
 //     每个天赋是一条链（等级沿链向外），跨天赋前置从前置那一级旁边分叉出去；
 //     10 个根分支按子树大小铺满 360°，弹簧+排斥松弛一次 → 边长≈84、两两≥70；
 //   · 视野外的节点【不隐藏】，由 viewport overflow 自然裁掉（边缘能看到被切掉一半的圆
-//     和根部密集的虚线，和官方一致）；拖拽/滚轮平移整棵树查看屏幕外的部分；
+//     和根部密集的虚线，和官方一致）；滚轮 = 转盘旋转（根不动），
+//     离正上方越近距离越大、越往下方越小（正下方压到 35%，挤在花下面），转到上方又展开；
 //   · 每个等级一个圆（直径 64、环厚 5、白符号 45.4%）；长按 1.5 秒解锁；解锁爆粒子。
 //
 // 数据：TALENTS（js/talents-data.js）
@@ -19,7 +20,6 @@ const TalentsUI = {
   open_: false,
   info: null,
   _rot: 0,             // 圆盘旋转角（左右拖 = 转盘）
-  _drag: null,
   _nodes: null,
   _busy: false,
   _tip: null,
@@ -239,55 +239,44 @@ const TalentsUI = {
     if (this._tl) return this._tl;
     const g = this._treeGraph();
     const nodes = g.nodes, edges = g.edges, kids = g.kids;
-    // 子树权重（节点数）→ 决定每个根分支占多少角度，保证各支有空间、不挤
-    const weight = {};
-    const w = (k) => {
-      if (weight[k] != null) return weight[k];
-      let s = Talents.byKey(k).tiers.length;
-      for (const c of (kids[k] || [])) s += w(c);
-      return (weight[k] = s);
-    };
-    const total = g.rootKids.reduce((s, k) => s + w(k), 0);
     const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
-    // 初始摆放：链沿角度向外，每级带一点固定弯度（不僵硬）
+    // 【固定编码的相对关系】：每条链每往外一级固定弯 0.04±0.09 rad（2°~7°/级），
+    // 9 级链累计弯 20°~60° —— 不是直挺挺的放射线，而是参考维基那种蜷曲分支。
     const place = (key, ox, oy, ang, step) => {
       const t = Talents.byKey(key);
-      const bend = (((hash(key) % 7) - 3) * 0.012);
+      const bend = 0.04 + (((hash(key) % 7) - 3) * 0.03);
       let px = ox, py = oy;
       for (let lv = 1; lv <= t.tiers.length; lv++) {
         const a = ang + bend * (lv - 1);
-        const d = (lv === 1) ? step : 84;
+        const d = (lv === 1) ? step : 86;
         px += Math.cos(a) * d; py += Math.sin(a) * d;
         const n = nodes[g.idx[key + ':' + lv]];
         n.x = px; n.y = py; n.ix = px; n.iy = py;
-        // 挂在这一级上的跨天赋子分支（左右交替分叉）
         const cs = (kids[key] || []).filter((c) => {
           const r = Talents.byKey(c).tiers[0].req;
           return r && r.key === key && Math.min(r.level, t.tiers.length) === lv;
         });
         cs.forEach((c, ci) => {
           const side = (ci % 2 === 0) ? 1 : -1;
-          const off = side * (0.55 + 0.12 * Math.floor(ci / 2));
-          place(c, px, py, a + off, 84);
+          const off = side * (0.58 + 0.12 * Math.floor(ci / 2));
+          place(c, px, py, a + off, 86);
         });
       }
     };
-    let cum = 0;
-    for (const k of g.rootKids) {
-      const ww = w(k);
-      const frac = (cum + ww / 2) / total;
-      const ang = -Math.PI / 2 + (frac - 0.5) * TAU;   // frac=0.5 正上方，0/1 正下方（屏幕外）
-      cum += ww;
-      place(k, 0, 0, ang, 112);
+    // 根分支均匀铺满 360°（36° 一个）：任何旋转角度下正上方都至少有一支，
+    // 不会出现"转到某个角度顶部空一大片"的情况。
+    const nRoot = g.rootKids.length;
+    for (let i = 0; i < nRoot; i++) {
+      place(g.rootKids[i], 0, 0, -Math.PI / 2 + (i * TAU / nRoot), 114);
     }
-    // 松弛：弹簧保持边长（84/112）+ 两两排斥保持 ≥ 70 + 轻微回拉锚点（保持树形不飘）
+    // 一次性松弛（结果固定缓存）：弹簧保持边长（86 / 根边 114）+ 两两排斥 ≥ 72
     const root = { x: 0, y: 0 };
-    const MIN_D = 70;
-    for (let it = 0; it < 120; it++) {
+    const MIN_D = 72;
+    for (let it = 0; it < 160; it++) {
       for (const e of edges) {
         const a = e.a < 0 ? root : nodes[e.a];
         const b = nodes[e.b];
-        let dx = b.x - a.x, dy = b.y - a.y;
+        const dx = b.x - a.x, dy = b.y - a.y;
         const d = Math.hypot(dx, dy) || 1;
         const diff = ((d - e.len) / d) * 0.5 * 0.25;
         if (e.a >= 0) { a.x += dx * diff; a.y += dy * diff; }
@@ -307,6 +296,11 @@ const TalentsUI = {
       }
       for (const n of nodes) { n.x += (n.ix - n.x) * 0.01; n.y += (n.iy - n.y) * 0.01; }
     }
+    // 转成相对根的极坐标（转盘旋转 + 朝向缩放都基于它）
+    for (const n of nodes) {
+      n.phi = Math.atan2(n.y, n.x);
+      n.r = Math.hypot(n.x, n.y);
+    }
     this._tl = { nodes, edges };
     return this._tl;
   },
@@ -318,37 +312,50 @@ const TalentsUI = {
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
-    // 根节点（花）钉在窗口下底边中心；平移量由拖拽/滚轮改
+    // 根节点钉在窗口下底边正中心、稍微往上一点
     const cx = W / 2;
-    const cy = H - 58;
+    const cy = H - 80;
     this._geo = { cx, cy, W, H };
-    const pan = this._pan || { x: 0, y: 0 };
     const lay = this._treeLayout();
-    const nodeR = 32;                    // 圆直径 64（官方 75/660 比例）
+    const nodeR = 32;
     this._nodeR = nodeR;
     const R = nodeR;
-
-    // 全部节点都摆（视野外的由 viewport overflow:hidden 自然裁掉，不再 display:none）
-    for (const n of lay.nodes) {
+    const rot = this._rot || 0;
+    // 【离上方中心越近距离越大，越往下方中心越小】（用户口径）：
+    //   d = 节点当前角度与正上方的夹角；k = (1+cos d)/2（正上=1，两侧=0.5，正下=0）；
+    //   scale = K_MIN + (1-K_MIN) * k^P —— 正上方完全展开，越往两侧/下方压得越紧，
+    //   正下方只剩 35%（挤在花下面/窗口下沿，转过来又会展开）。
+    const K_MIN = 0.35, P = 0.25;
+    const scr = new Array(lay.nodes.length);
+    for (let i = 0; i < lay.nodes.length; i++) {
+      const n = lay.nodes[i];
+      const ang = n.phi + rot;
+      let d = ang + Math.PI / 2;
+      while (d > Math.PI) d -= TAU;
+      while (d < -Math.PI) d += TAU;
+      const k = 0.5 + 0.5 * Math.cos(d);
+      const f = K_MIN + (1 - K_MIN) * Math.pow(k, P);
+      const r = n.r * f;
+      const x = cx + Math.cos(ang) * r;
+      const y = cy + Math.sin(ang) * r;
+      scr[i] = { x, y };
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
-      el.style.left = (cx + pan.x + n.x) + 'px';
-      el.style.top = (cy + pan.y + n.y) + 'px';
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
       el.style.width = el.style.height = (nodeR * 2) + 'px';
       el.style.margin = (-nodeR) + 'px 0 0 ' + (-nodeR) + 'px';
       el.style.setProperty('--glyph-size', Math.round(nodeR * 2 * 0.454) + 'px');
     }
-    const rx = cx + pan.x, ry = cy + pan.y;
+    const rx = cx, ry = cy;
     this.refs.rootNode.style.left = rx + 'px';
     this.refs.rootNode.style.top = ry + 'px';
     this._rootPos = { x: rx, y: ry };
 
-    // 连线：全部虚线（链边 + 跨天赋边 + 根边），端点各让出圆的半径
-    const P = (i) => ({ x: cx + pan.x + lay.nodes[i].x, y: cy + pan.y + lay.nodes[i].y });
     const segs = [];
     for (const e of lay.edges) {
-      const a = e.a < 0 ? { x: rx, y: ry } : P(e.a);
-      const b = P(e.b);
+      const a = e.a < 0 ? { x: rx, y: ry } : scr[e.a];
+      const b = scr[e.b];
       const ra = e.a < 0 ? 42 : R;
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const x1 = a.x + dx / len * ra, y1 = a.y + dy / len * ra;
@@ -382,8 +389,7 @@ const TalentsUI = {
     for (const n of lay.nodes) {
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
-      const r = Math.hypot(n.x, n.y);
-      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(r * 0.5)) + 'ms');
+      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(n.r * 0.5)) + 'ms');
     }
     vp.classList.add('spawning');
     clearTimeout(this._spawnT);
@@ -396,56 +402,13 @@ const TalentsUI = {
     requestAnimationFrame(() => this._place());
   },
 
-  // ---------------- 输入：拖拽 / 滚轮 = 平移整棵树 ----------------
+  // ---------------- 输入：滚轮 = 转盘旋转（不拖拽） ----------------
   _bindInput() {
     const vp = this.refs.viewport;
-    const clampPan = () => {
-      const g = this._geo || { W: 560, H: 380 };
-      const limX = Math.max(400, g.W * 0.9);
-      const limY = Math.max(500, g.H * 1.2);
-      if (!this._pan) this._pan = { x: 0, y: 0 };
-      this._pan.x = Math.max(-limX, Math.min(limX, this._pan.x));
-      this._pan.y = Math.max(-limY, Math.min(limY, this._pan.y));
-    };
-    vp.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this._drag = {
-        id: e.pointerId, x: e.clientX, y: e.clientY,
-        panX: (this._pan && this._pan.x) || 0,
-        panY: (this._pan && this._pan.y) || 0,
-        moved: false,
-      };
-      try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    });
-    vp.addEventListener('pointermove', (e) => {
-      if (!this._drag || e.pointerId !== this._drag.id) return;
-      const dx = e.clientX - this._drag.x;
-      const dy = e.clientY - this._drag.y;
-      // 6px 死区：按住不动（长按解锁/看悬浮框）时画面完全静止
-      if (!this._drag.moved) {
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-        this._drag.moved = true;
-        vp.classList.add('dragging');
-      }
-      if (!this._pan) this._pan = { x: 0, y: 0 };
-      this._pan.x = this._drag.panX + dx;
-      this._pan.y = this._drag.panY + dy;
-      clampPan();
-      this._queuePlace();
-    });
-    const end = (e) => {
-      if (!this._drag || (e && e.pointerId !== this._drag.id)) return;
-      this._drag = null;
-      vp.classList.remove('dragging');
-    };
-    vp.addEventListener('pointerup', end);
-    vp.addEventListener('pointercancel', end);
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      if (!this._pan) this._pan = { x: 0, y: 0 };
-      this._pan.x -= (e.deltaX || 0) * 0.8;
-      this._pan.y -= (e.deltaY || 0) * 0.8;
-      clampPan();
+      // 转盘：滚动 = 整棵树绕根旋转；根在圆心/下底边中心不动
+      this._rot = (this._rot || 0) + (e.deltaY + e.deltaX) * 0.0016;
       this._queuePlace();
     }, { passive: false });
   },
@@ -568,7 +531,7 @@ const TalentsUI = {
     return map[r] || r;
   },
 
-  // ---------------- 长按 3 秒解锁 ----------------
+  // ---------------- 长按 1.5 秒解锁 ----------------
   _beginHold(t, lv, el) {
     this._endHold();
     const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
@@ -775,7 +738,7 @@ const TalentsUI = {
     this.open_ = true;
     this._localize();
     this.refs.root.classList.remove('hidden');
-    this._pan = { x: 0, y: 0 };
+    this._rot = 0;
     this._place();
     this._playSpawn();
     this._startFace();

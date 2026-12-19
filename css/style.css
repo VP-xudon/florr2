@@ -2027,11 +2027,10 @@ body.touch-ui .chat-float { max-width: 46vw; }
    旋转时由 JS 重算 left/top（不做整层 transform，图标就不会跟着转倒）。 */
 .tal-viewport {
   position: relative; flex: 1 1 auto; min-height: 0;
-  overflow: hidden; cursor: grab; touch-action: none;
+  overflow: hidden; cursor: default; touch-action: none;
   background: #db5a5a;
   border-radius: 0 0 10px 10px;
 }
-.tal-viewport.dragging { cursor: grabbing; }
 .tal-links { position: absolute; left: 0; top: 0; pointer-events: none; }
 /* 连线：官方是【深红粗虚线】（#b14949，宽 6，划 11 空 9，圆头），已买/未买同色 */
 .tal-link {
