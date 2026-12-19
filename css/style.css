@@ -745,6 +745,24 @@ body {
 }
 /* 格子 = grid 列宽（一行固定 5 张），卡牌再贴满格子 —— 窗口放大/缩小，卡片同比跟着变。 */
 .cardcell { position: relative; width: var(--bag-cell); height: var(--bag-cell); border-radius: 10px; cursor: pointer; }   /* 仓库格子 = 主槽尺寸，卡面贴满 */
+/* 每次打开背包：卡牌错峰旋转弹出，过冲后轻轻回正；动画加在格子外层，不干扰卡面绘制。 */
+.cardcell.bag-enter {
+  z-index: 3;
+  transform-origin: center center;
+  animation: bag-card-enter .48s cubic-bezier(.18, .88, .28, 1.25) both;
+  animation-delay: var(--bag-enter-delay, 0ms);
+}
+@keyframes bag-card-enter {
+  0%   { transform: scale(.18) rotate(-22deg); opacity: 0; }
+  58%  { transform: scale(1.12) rotate(7deg); opacity: 1; }
+  78%  { transform: scale(.96) rotate(-2deg); }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cardcell.bag-enter,
+  .craft-stage.enter .craft-slot,
+  .tal-viewport.spawning .tal-node { animation: none !important; }
+}
 
 /* 拖拽幽灵 / 飞入动画 */
 .flyghost {
@@ -2127,7 +2145,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
    能买（next）= 白字；买不起/前置未满足 = 淡红 #ff6666（截图实测）。 */
 .tal-cost {
   position: absolute; right: -2px; top: -1px;
-  font: 800 21px/1 'Ubuntu', sans-serif;
+  font: 800 var(--cost-size, 21px)/1 'Ubuntu', sans-serif;
   color: #ff6666;
   -webkit-text-stroke: 3px #000;
   paint-order: stroke fill;
@@ -2149,20 +2167,20 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* 左上角 TP：官方是【深红圆形徽章 + 白色大数字】+ 右侧白色 "Talent Points/天赋点"（黑描边） */
 .tal-tp {
-  position: absolute; left: 12px; top: 44px; z-index: 4;
-  display: flex; align-items: center; gap: 10px;
+  position: absolute; left: 12px; top: 2px; z-index: 6;
+  display: flex; align-items: center; gap: 8px;
   pointer-events: none;
 }
 .tal-tp b {
-  width: 46px; height: 46px; box-sizing: border-box;
+  width: 38px; height: 38px; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center;
   border-radius: 50%; background: #b14949;
-  font: 800 28px/1 'Ubuntu', sans-serif; color: #fff;
-  -webkit-text-stroke: 3px #000; paint-order: stroke fill;
+  font: 800 24px/1 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 2.6px #000; paint-order: stroke fill;
 }
 .tal-tp span {
-  font: 800 21px/1 'Ubuntu', sans-serif; color: #fff;
-  -webkit-text-stroke: 3px #000; paint-order: stroke fill;
+  font: 800 18px/1 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 2.6px #000; paint-order: stroke fill;
   white-space: nowrap;
 }
 

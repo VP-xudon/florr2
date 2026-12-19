@@ -7,7 +7,7 @@
 //     10 个根分支按子树大小铺满 360°，弹簧+排斥松弛一次 → 边长≈84、两两≥70；
 //   · 视野外的节点【不隐藏】，由 viewport overflow 自然裁掉（边缘能看到被切掉一半的圆
 //     和根部密集的虚线，和官方一致）；滚轮 = 转盘旋转（根不动），
-//     离正上方越近距离越大、越往下方越小（正下方压到 35%，挤在花下面），转到上方又展开；
+//     节点到根的距离固定不变；按朝向缩放节点本身（正上方 1.08×、正下方 0.32×）；
 //   · 每个等级一个圆（直径 64、环厚 5、白符号 45.4%）；长按 1.5 秒解锁；解锁爆粒子。
 //
 // 数据：TALENTS（js/talents-data.js）
@@ -240,15 +240,21 @@ const TalentsUI = {
     const g = this._treeGraph();
     const nodes = g.nodes, edges = g.edges, kids = g.kids;
     const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
-    // 【固定编码的相对关系】：每条链每往外一级固定弯 0.04±0.09 rad（2°~7°/级），
-    // 9 级链累计弯 20°~60° —— 不是直挺挺的放射线，而是参考维基那种蜷曲分支。
+    // 【固定编码的相对关系】——参考官方维基的蜷曲分支：
+    //   每级角度 = 基角 + dir*0.14*(lv-1) + 0.45*sin(0.9*lv+ph1) + 0.20*sin(1.8*lv+ph2)
+    //   · dir（±1）、ph1/ph2 由天赋 key 哈希固定 → 每条链有自己的"左弯 / 右弯 / 先左后右"；
+    //   · 线性项让长链整体弧形弯出去（9 级最多 ~55°），谐波项让它左右扭动；
+    //   · 跨天赋子分支再往左右交替分叉 ±0.62 rad 后继续蜷曲。
+    const EDGE = 82, ROOT_E = 118;
     const place = (key, ox, oy, ang, step) => {
       const t = Talents.byKey(key);
-      const bend = 0.04 + (((hash(key) % 7) - 3) * 0.03);
+      const h = Math.abs(hash(key));
+      const ph1 = (h % 628) / 100, ph2 = ((h >> 3) % 628) / 100;
+      const dir = ((h >> 5) % 2 === 0) ? 1 : -1;
       let px = ox, py = oy;
       for (let lv = 1; lv <= t.tiers.length; lv++) {
-        const a = ang + bend * (lv - 1);
-        const d = (lv === 1) ? step : 86;
+        const a = ang + dir * 0.14 * (lv - 1) + 0.45 * Math.sin(lv * 0.9 + ph1) + 0.20 * Math.sin(lv * 1.8 + ph2);
+        const d = (lv === 1) ? step : EDGE;
         px += Math.cos(a) * d; py += Math.sin(a) * d;
         const n = nodes[g.idx[key + ':' + lv]];
         n.x = px; n.y = py; n.ix = px; n.iy = py;
@@ -258,8 +264,8 @@ const TalentsUI = {
         });
         cs.forEach((c, ci) => {
           const side = (ci % 2 === 0) ? 1 : -1;
-          const off = side * (0.58 + 0.12 * Math.floor(ci / 2));
-          place(c, px, py, a + off, 86);
+          const off = side * (0.62 + 0.14 * Math.floor(ci / 2));
+          place(c, px, py, a + off, EDGE);
         });
       }
     };
@@ -267,18 +273,19 @@ const TalentsUI = {
     // 不会出现"转到某个角度顶部空一大片"的情况。
     const nRoot = g.rootKids.length;
     for (let i = 0; i < nRoot; i++) {
-      place(g.rootKids[i], 0, 0, -Math.PI / 2 + (i * TAU / nRoot), 114);
+      place(g.rootKids[i], 0, 0, -Math.PI / 2 + (i * TAU / nRoot), ROOT_E);
     }
-    // 一次性松弛（结果固定缓存）：弹簧保持边长（86 / 根边 114）+ 两两排斥 ≥ 72
+    // 一次性松弛（结果固定缓存）：弱弹簧（k=0.10，别把弯曲拉直）+ 两两排斥 ≥ 78
+    // + 回拉锚点 0.03（保持蜷曲形状不飘）
     const root = { x: 0, y: 0 };
-    const MIN_D = 72;
-    for (let it = 0; it < 160; it++) {
+    const MIN_D = 78;
+    for (let it = 0; it < 200; it++) {
       for (const e of edges) {
         const a = e.a < 0 ? root : nodes[e.a];
         const b = nodes[e.b];
         const dx = b.x - a.x, dy = b.y - a.y;
         const d = Math.hypot(dx, dy) || 1;
-        const diff = ((d - e.len) / d) * 0.5 * 0.25;
+        const diff = ((d - e.len) / d) * 0.5 * 0.10;
         if (e.a >= 0) { a.x += dx * diff; a.y += dy * diff; }
         b.x -= dx * diff; b.y -= dy * diff;
       }
@@ -294,7 +301,7 @@ const TalentsUI = {
           }
         }
       }
-      for (const n of nodes) { n.x += (n.ix - n.x) * 0.01; n.y += (n.iy - n.y) * 0.01; }
+      for (const n of nodes) { n.x += (n.ix - n.x) * 0.03; n.y += (n.iy - n.y) * 0.03; }
     }
     // 转成相对根的极坐标（转盘旋转 + 朝向缩放都基于它）
     for (const n of nodes) {
@@ -312,20 +319,21 @@ const TalentsUI = {
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
-    // 根节点钉在窗口下底边正中心、稍微往上一点
+    // 根节点钉在窗口下底边正中心、稍微往上一点（底部留 52px）
     const cx = W / 2;
-    const cy = H - 80;
+    const cy = H - 52;
     this._geo = { cx, cy, W, H };
     const lay = this._treeLayout();
-    const nodeR = 32;
-    this._nodeR = nodeR;
-    const R = nodeR;
     const rot = this._rot || 0;
-    // 【离上方中心越近距离越大，越往下方中心越小】（用户口径）：
-    //   d = 节点当前角度与正上方的夹角；k = (1+cos d)/2（正上=1，两侧=0.5，正下=0）；
-    //   scale = K_MIN + (1-K_MIN) * k^P —— 正上方完全展开，越往两侧/下方压得越紧，
-    //   正下方只剩 35%（挤在花下面/窗口下沿，转过来又会展开）。
-    const K_MIN = 0.35, P = 0.25;
+    // 【和原点的距离不变，缩放其它】（用户口径）：
+    //   · 每个节点到根的距离 r 固定（不随旋转拉伸/收缩）——正下方的分支就老老实实待在
+    //     窗口下沿之外，不会因为被拉近而露出来；
+    //   · 缩放的是节点本身（圆/符号/数字）：k = (1+cos d)/2（正上=1、两侧=0.5、正下=0），
+    //     scale = S_MIN + (S_MAX-S_MIN)*k^P —— 正上方 1.08×（≈69px），两侧 k=.5 -> 0.49×（≈31px），
+    //     正下方 0.20×（≈13px），上下差别 5.4 倍、上/侧也有 2.2 倍；越往下缩得越快。
+    const S_MIN = 0.20, S_MAX = 1.08, P = 1.6;
+    const BASE_R = 32;                     // 基准圆半径（直径 64）
+    this._nodeR = BASE_R;
     const scr = new Array(lay.nodes.length);
     for (let i = 0; i < lay.nodes.length; i++) {
       const n = lay.nodes[i];
@@ -334,18 +342,25 @@ const TalentsUI = {
       while (d > Math.PI) d -= TAU;
       while (d < -Math.PI) d += TAU;
       const k = 0.5 + 0.5 * Math.cos(d);
-      const f = K_MIN + (1 - K_MIN) * Math.pow(k, P);
-      const r = n.r * f;
-      const x = cx + Math.cos(ang) * r;
-      const y = cy + Math.sin(ang) * r;
-      scr[i] = { x, y };
+      const sc = S_MIN + (S_MAX - S_MIN) * Math.pow(k, P);
+      const x = cx + Math.cos(ang) * n.r;
+      const y = cy + Math.sin(ang) * n.r;
+      const rr = BASE_R * sc;
+      // 顶部被窗口上沿切掉一半的、以及落到根节点下方（窗口下沿）的，直接不画：
+      // 避免"上方天赋被挡住/切掉"和"能看到下方的天赋"。
+      const hidden = (y - rr < 2) || (y > cy + 6);
+      scr[i] = { x, y, r: rr, hidden };
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
+      if (hidden) { el.style.display = 'none'; continue; }
+      el.style.display = '';
       el.style.left = x + 'px';
       el.style.top = y + 'px';
-      el.style.width = el.style.height = (nodeR * 2) + 'px';
-      el.style.margin = (-nodeR) + 'px 0 0 ' + (-nodeR) + 'px';
-      el.style.setProperty('--glyph-size', Math.round(nodeR * 2 * 0.454) + 'px');
+      el.style.width = el.style.height = (rr * 2) + 'px';
+      el.style.margin = (-rr) + 'px 0 0 ' + (-rr) + 'px';
+      el.style.borderWidth = Math.max(1.6, 5 * sc).toFixed(1) + 'px';
+      el.style.setProperty('--glyph-size', Math.round(rr * 2 * 0.454) + 'px');
+      el.style.setProperty('--cost-size', Math.max(13, 21 * sc).toFixed(1) + 'px');
     }
     const rx = cx, ry = cy;
     this.refs.rootNode.style.left = rx + 'px';
@@ -354,12 +369,14 @@ const TalentsUI = {
 
     const segs = [];
     for (const e of lay.edges) {
-      const a = e.a < 0 ? { x: rx, y: ry } : scr[e.a];
+      if (e.a >= 0 && scr[e.a].hidden) continue;
       const b = scr[e.b];
-      const ra = e.a < 0 ? 42 : R;
+      if (b.hidden) continue;
+      const a = e.a < 0 ? { x: rx, y: ry, r: 42 } : scr[e.a];
+      const ra = e.a < 0 ? 42 : a.r;
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const x1 = a.x + dx / len * ra, y1 = a.y + dy / len * ra;
-      const x2 = b.x - dx / len * R, y2 = b.y - dy / len * R;
+      const x2 = b.x - dx / len * b.r, y2 = b.y - dy / len * b.r;
       segs.push(`<line class="tal-link${e.kind === 'root' ? ' tal-link-root' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" data-d="${e.d}"/>`);
     }
     this.refs.links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
