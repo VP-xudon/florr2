@@ -2020,9 +2020,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  /* 窗口回到常规大小（用户两次说"太大了"） */
+  /* 官方截图窗口 ≈ 637×637（近正方形）→ 折算成 560×560 */
   width: min(560px, calc(100vw - 120px));
-  height: min(430px, calc(100vh - 90px));
+  height: min(560px, calc(100vh - 80px));
   max-height: none;
   /* 官方配色（截图取色）：底 #db5a5a、边 #b14949 */
   background: #db5a5a; border-color: #b14949; border-radius: 13.5px;
@@ -2065,7 +2065,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 根节点 = 玩家本体（直接调 Player.drawFace 画在 canvas 上，和主人物/HUD 头像同一份代码）。
    120px 画布：脸直径 ~80px（1.3 倍天赋圆），四周留出饰品（触角）的位置。 */
 .tal-root {
-  position: absolute; width: 120px; height: 120px; z-index: 3;
+  position: absolute; width: 130px; height: 130px; z-index: 3;
   user-select: none; pointer-events: none;
 }
 .tal-root-cv { display: block; width: 100%; height: 100%; }
@@ -2087,7 +2087,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-node {
   position: absolute; box-sizing: border-box;
   border-radius: 50%;
-  border: 5px solid var(--tal-ring, #606060);
+  border: 5px solid var(--tal-ring, #606060);  /* 圆直径 68 时环厚 5（官方 6/77） */
   background: var(--tal-fill, #777777);
   display: flex; align-items: center; justify-content: center;
   padding: 0; cursor: pointer; outline: none;
