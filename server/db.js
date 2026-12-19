@@ -10,17 +10,14 @@
 //   · 密码用 scrypt + 每账户独立随机盐，验证走 timingSafeEqual（不泄露前缀匹配信息）。
 //   · 账户 ↔ key 是【多对多的一张表】（auth_keys）：一个账户可以有多个异地登录的 key，
 //     一枚 key 只能对应一个账户。查 key 就是查这张表 —— 不存在两份互相漂移的副本。
-//   · 所有写操作都在事务里；id=1 的内置管理员不可删除、不可降权。
+//   · 管理员身份只由配置中的 adminIds 决定；数据库里的 is_admin 仅作客户端摘要缓存。
 //
-// 号段
-//   id 1        : 内置管理员（初始化时创建，密码只在首次生成时打印一次）
-//   id 2..9999  : 临时游客。在空号里【随机】挑一个（不按顺序发号，避免账号量可枚举）；
-//                 号段满了才覆盖【最久没上线】的那个，连同它的全部 key 一起删，
-//                 旧页面凭旧 key 就登不上新账户（key 行已不存在）。
-//   id >= 10000 : 正式账户。注册时把游客状态整体搬到新号，游客号回收。
-//   · 名字（官方口径）：游客的名字可以随时改、且【不唯一】—— 官方本来就没有账号，
-//     名字只是展示。所以游客的 name_key 是一个永不会撞的合成键（g#<id>），
-//     只有正式账户才把名字当查询键（登录要按名字找人），那里的唯一性由 UNIQUE 索引兜底。
+// 身份编号
+//   · 启动不会自动创建 Admin，也不会默认授予管理员权限；账户类型与权限不依赖 id 号段。
+//   · id 是数据库内部主键，账户创建时从持久化高水位单调递增；删除后不复用。
+//   · uid 是单独的展示编号，数字 UID 与 gN 游客 UID 均独立保存；新发编号不回填已知历史空洞。
+//   · kind 表示账户状态，不从 id 号段推断。游客号量达到旧范围上限时不会覆盖旧存档。
+//   · 游客名是展示文本，可重复；name_key 使用合成键 a#<id>，不拿名称作唯一查询键。
 'use strict';
 
 const fs = require('fs');
@@ -47,7 +44,6 @@ try {
 const GUEST_MIN = 2;
 const GUEST_MAX = 9999;
 const USER_MIN = 10000;
-const ADMIN_ID = 1;
 // 公会人数上限（官方口径 100 人）
 const GUILD_MAX = 100;
 // 库结构版本：加列/加表时 +1，_migrate() 负责把老库补到当前版本（只加不改，不动数据）。
@@ -242,6 +238,28 @@ function sanitizeState(raw) {
       talents[k] = Math.min(v, 99);
     }
   }
+  // 天赋 loadouts（1-5 槽）：形状与 talents 相同；白名单不收就会在落库时蒸发了
+  const sanTal = (src) => {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    let n = 0;
+    for (const k of Object.keys(src)) {
+      if (n++ >= 64) break;
+      if (typeof k !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(k)) continue;
+      const v = Math.floor(Number(src[k]));
+      if (!Number.isFinite(v) || v <= 0) continue;
+      out[k] = Math.min(v, 99);
+    }
+    return out;
+  };
+  const talentLoadouts = [];
+  if (Array.isArray(s.talentLoadouts)) {
+    for (let i = 0; i < 5; i++) {
+      const src = s.talentLoadouts[i];
+      talentLoadouts.push(src && typeof src === 'object' ? sanTal(src) : null);
+    }
+  }
+  const talentLoadout = Math.max(0, Math.min(4, Math.floor(Number(s.talentLoadout)) || 0));
   return {
     inventory: inv,
     dex,
@@ -253,6 +271,8 @@ function sanitizeState(raw) {
     pendingResult: pr ? { key: pr.key + '|' + pr.rarity, count: Math.max(1, Math.min(1e6, Math.floor(Number(s.pendingResult.count) || 1))) } : null,
     taken,
     talents,
+    talentLoadout,
+    talentLoadouts,
   };
 }
 
@@ -371,7 +391,6 @@ class AccountStore {
     this.db.exec('PRAGMA busy_timeout = 5000');
     this.db.exec('PRAGMA secure_delete = ON');     // 删除账户时把页清零，残片不可恢复
     this._createSchema();
-    this._seedAdmin();
     try { fs.chmodSync(this.file, 0o600); } catch (e) { /* Windows 上无效，忽略 */ }
     return this;
   }
@@ -465,6 +484,25 @@ class AccountStore {
       CREATE INDEX IF NOT EXISTS idx_gr_account ON guild_requests(account_id);
     `);
     this._migrate();
+    this._initIdentityCounters();
+  }
+
+  // 建立身份分配高水位。首次升级时从现存数据推导，再持久化；之后只增不减。
+  // 展示 uid 的下个值不低于内部 id 高水位，避免旧号段内潜在历史展示编号重被发放。
+  _initIdentityCounters() {
+    const maxIdRow = this._q('SELECT COALESCE(MAX(id), 1) AS n FROM accounts').get();
+    const idFloor = Math.max(2, (Number(maxIdRow && maxIdRow.n) || 1) + 1);
+    const rows = this._q('SELECT uid FROM accounts').all();
+    let maxNumUid = 0, maxGuestUid = 0;
+    for (const row of rows) {
+      const uid = String(row.uid || '');
+      if (/^\d+$/.test(uid)) maxNumUid = Math.max(maxNumUid, Number(uid));
+      else if (/^g\d+$/.test(uid)) maxGuestUid = Math.max(maxGuestUid, Number(uid.slice(1)));
+    }
+    const current = (key) => Math.max(0, Number(this._meta(key, '0')) || 0);
+    this._setMeta('next_account_id', Math.max(idFloor, current('next_account_id')));
+    this._setMeta('next_uid_number', Math.max(idFloor, maxNumUid + 1, current('next_uid_number')));
+    this._setMeta('next_guest_uid', Math.max(idFloor, maxGuestUid + 1, current('next_guest_uid')));
   }
 
   // 迁移：只加列、不动数据。老库缺哪列补哪列，一次到位，不需要人工干预。
@@ -481,7 +519,7 @@ class AccountStore {
     const beforeRaw = this._schemaVersionBefore();
     const before = (beforeRaw == null) ? 0 : beforeRaw;
     let added = 0;
-    if (before < SCHEMA_VERSION) {
+    if (before < SCHEMA_VERSION && this.file !== ':memory:') {
       try {
         const bk = this.file + '.pre-v' + before + '.bak';
         if (!fs.existsSync(bk)) { fs.copyFileSync(this.file, bk); console.log('[db] 迁移前备份：' + bk); }
@@ -604,10 +642,16 @@ class AccountStore {
       else if (/^g\d+$/.test(u)) usedG.add(Number(u.slice(1)));
     }
     if (!empty.length) return;
-    // 【从 1 开始发号】：0 固定留给 VP_xudon，不能让第一个正式账户把 0 占了
-    //（老库里没有 VP_xudon 时就会出现"某人的 #0"这种事）。
-    const nextNum = () => { let n = 1; while (usedNum.has(n)) n++; usedNum.add(n); return String(n); };
-    const nextG = () => { let n = 1; while (usedG.has(n)) n++; usedG.add(n); return 'g' + n; };
+    // 从已见过的最大编号及内部 id 高水位之后发号，不填历史空洞：
+    // 空洞可能对应已删除账户的旧展示号，重用会造成身份混淆。
+    const maxId = rows.reduce((m, r) => Math.max(m, Number(r.id) || 0), 1);
+    let maxNum = 0, maxG = 0;
+    for (const n of usedNum) maxNum = Math.max(maxNum, n);
+    for (const n of usedG) maxG = Math.max(maxG, n);
+    let nextNumValue = Math.max(maxId + 1, maxNum + 1, Number(this._meta('next_uid_number', '0')) || 0);
+    let nextGValue = Math.max(maxId + 1, maxG + 1, Number(this._meta('next_guest_uid', '0')) || 0);
+    const nextNum = () => { while (usedNum.has(nextNumValue)) nextNumValue++; usedNum.add(nextNumValue); return String(nextNumValue++); };
+    const nextG = () => { while (usedG.has(nextGValue)) nextGValue++; usedG.add(nextGValue); return 'g' + nextGValue++; };
     // 先按"优先级"排序再发号：VP_xudon > 管理员 > 正式账户 > 游客
     const rank = (r) => {
       if (String(r.name || '') === 'VP_xudon') return 0;
@@ -638,14 +682,6 @@ class AccountStore {
     if (!s) s = this._stmt[sql] = this.db.prepare(sql);
     return s;
   }
-
-  // 【不再自动创建内置 Admin（#1）】：用户口径 —— 这个账户根本登不了
-  // （没有 key 能绑到它身上，也没有密码），留着只会占住 1 号位，还让
-  // "不可删除 / 不可封禁 / 不可降权" 那一整套保护逻辑永远指向一个幽灵。
-  // 管理员现在【只】认 config.json 的 adminIds（见 AccountApi.isAdminId）。
-  // 老库里如果已经有这个空壳，用 scripts/migrate_uids.js --apply --drop-admin 清掉。
-  // 方法保留为空实现：open() 仍会调用它（幂等无副作用），以后要恢复只改这里。
-  _seedAdmin() { /* 故意留空：见上面的注释 */ }
 
   close() {
     if (this.db) { try { this.db.close(); } catch (e) { /* ignore */ } }
@@ -686,6 +722,12 @@ class AccountStore {
   }
 
   get(id) { return AccountStore.row(this._q('SELECT * FROM accounts WHERE id = ?').get(id)); }
+
+  // UID 不是主键，遗留库中可能存在重复；最多返回两行供调用者识别歧义，不能默取第一行。
+  getUidMatches(uid) {
+    return this._q('SELECT * FROM accounts WHERE uid = ? ORDER BY id ASC LIMIT 2').all(String(uid))
+      .map((r) => AccountStore.row(r));
+  }
 
   getByName(name) {
     const key = String(name || '').trim().toLowerCase();
@@ -736,63 +778,42 @@ class AccountStore {
   }
 
   // ---- 游客 ----
-  // 号段 2..9999，【顺次取最小空号】（用户口径：账户 id 分配改为顺次递增，不再随机）。
-  // 号段真的占满才覆盖最久没上线的游客（连同它的 key）。
-  // skip(id) = 这个号【不许被覆盖】（调用方传 isOnline：在线的人不能被一个刷号的挤掉）。
+  // 内部 id 与展示 uid 都单调递增、永久不复用。删除账户只撤销关联，不把身份编号重新发给别人。
+  // 旧调用方传入的 skip 保留为兼容参数；不再因游客号段达到上限而覆盖存档。
   createGuest(skip) {
-    this._evicted = 0;
-    const used = new Set(this._q('SELECT id FROM accounts WHERE id BETWEEN ? AND ?').all(GUEST_MIN, GUEST_MAX)
-      .map((r) => Number(r.id)));
-    let id = 0;
-    for (let i = GUEST_MIN; i <= GUEST_MAX; i++) if (!used.has(i)) { id = i; break; }
-    if (!id) {
-      id = this._evictOldestGuest(skip);
-      // 号段满且【所有】游客都在线/都还很新：宁可不发号，也不能把人家的存档删掉。
-      if (!id) return null;
-    }
-    const t = nowSec();
-    // 对外编号：取最小的 gN（g 段与数字段互不影响，见 _assignUids）。
-    let uid = '';
+    this.db.exec('BEGIN IMMEDIATE');
     try {
-      const gs = new Set(this._q("SELECT uid FROM accounts WHERE uid LIKE 'g%'").all()
-        .map((r) => Number(String(r.uid).slice(1))).filter((n) => Number.isFinite(n) && n > 0));
-      let g = 1;
-      while (gs.has(g)) g++;
-      uid = 'g' + g;
-    } catch (e) { uid = ''; }
-    // name_key 用合成键而不是名字骨架：游客名字不唯一、随时可改（官方口径），
-    // 拿名字当键的话第二个游客叫同一个名字就会被 UNIQUE 索引挡掉。
-    this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data,uid)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, guestName(id), 'a#' + id, 'guest', null, null, 0, 1, 0, t, t, '{}', uid);
-    return this.get(id);
+      const maxIdRow = this._q('SELECT COALESCE(MAX(id), 1) AS n FROM accounts').get();
+      const idFloor = Math.max(2, (Number(maxIdRow && maxIdRow.n) || 1) + 1);
+      let id = Math.max(idFloor, Number(this._meta('next_account_id', '2')) || 2);
+      while (this._q('SELECT 1 AS x FROM accounts WHERE id = ?').get(id)) id++;
+      if (!Number.isSafeInteger(id) || id <= 1) throw new Error('account id space exhausted');
+
+      const maxGRow = this._q("SELECT MAX(CAST(substr(uid, 2) AS INTEGER)) AS n FROM accounts WHERE uid GLOB 'g[0-9]*'").get();
+      const uidFloor = Math.max(idFloor, (Number(maxGRow && maxGRow.n) || 0) + 1);
+      let uidN = Math.max(uidFloor, Number(this._meta('next_guest_uid', '1')) || 1);
+      let uid = 'g' + uidN;
+      while (this._q('SELECT 1 AS x FROM accounts WHERE uid = ?').get(uid)) uid = 'g' + (++uidN);
+      if (!Number.isSafeInteger(uidN) || uidN < 1) throw new Error('guest uid space exhausted');
+
+      const t = nowSec();
+      // name_key 用合成键而不是名字骨架：游客名字不唯一、随时可改（官方口径），
+      // 拿名字当键的话第二个游客叫同一个名字就会被 UNIQUE 索引挡掉。
+      this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data,uid)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, guestName(id), 'a#' + id, 'guest', null, null, 0, 1, 0, t, t, '{}', uid);
+      this._setMeta('next_account_id', id + 1);
+      this._setMeta('next_guest_uid', uidN + 1);
+      this.db.exec('COMMIT');
+      return this.get(id);
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
+      throw e;
+    }
   }
 
-  // 号段满时被覆盖掉的游客 id（没有则为 0）。调用方要把它名下的在线会话踢掉 ——
-  // 账户已经不存在了，继续跑只会往一个不存在的 id 写存档（UPDATE 影响 0 行，静默丢数据）。
-  takeEvictedId() { const v = this._evicted || 0; this._evicted = 0; return v; }
-
-  // 覆盖规则（三条都要满足，宁可发不出号也不误删真玩家）：
-  //   ① 不在线（skip 判）；② 最近 24 小时没露过面；③ 仍然是最久没上线的那个。
-  //   真到没人能满足时退一步：忽略 ②，但【绝不】越过 ① —— 在线玩家的存档永远不动。
-  //   以前只按 last_seen 排，而 last_seen 只在鉴权/写库时刷新：挂着打怪的玩家时间戳
-  //   可能是几小时前的，于是刷号的人可以精确地把真人顶掉（连带 DELETE 掉整份存档）。
-  _evictOldestGuest(skip) {
-    const isFree = (x) => !(skip && skip(Number(x.id)));
-    const now = nowSec();
-    const rows = this._q(`SELECT id, last_seen FROM accounts WHERE kind = 'guest' ORDER BY last_seen ASC`).all();
-    let pick = 0;
-    for (const x of rows) { if (isFree(x) && now - Number(x.last_seen || 0) >= 24 * 3600) { pick = Number(x.id); break; } }
-    if (!pick) for (const x of rows) { if (isFree(x)) { pick = Number(x.id); break; } }
-    if (!pick) return 0;
-    const id = pick;
-    // 删账户 + 它的全部 key：旧页面拿旧 key 就查不到任何账户了
-    this._q('DELETE FROM auth_keys WHERE account_id = ?').run(id);
-    this._q('DELETE FROM accounts WHERE id = ?').run(id);
-    console.log('[db] 游客号段已满，覆盖最久未上线的游客 #' + id);
-    this._evicted = id;
-    return id;
-  }
+  // 兼容旧 API：新建游客不再覆盖任何现存账户。
+  takeEvictedId() { return 0; }
 
   // last_seen 只在【跨过一分钟】时才写：它是审计字段，不是精确时钟，
   // 而 synchronous=FULL 下每次写都值一次 fsync（实测 2ms 主线程）。
@@ -915,19 +936,52 @@ class AccountStore {
   //   · auth_keys    全部搬过去 —— 否则被移除那个账户上的浏览器下次打开会各自变成新游客
   //                  （玩家看到的就是"我另一个号没了"），搬过去之后它们直接变成保留账户
   //   · 名字 / 存档 / 等级   一律保留 keepId 的（被移除账户的那份随账户一起消失）
-  //   · 管理员标记   keepId 不动；如果 dropId 是管理员而 keepId 不是，【不提权】
-  //                  （管理员只认 config.json 的 adminIds，见 api.js 的 _syncAdmin）
+  //   · 管理员状态不在合并逻辑中迁移：唯一事实源是 config.json 的 adminIds。
   mergeAccounts(keepId, dropId, provider, subject, info) {
-    const keep = this.get(keepId), drop = this.get(dropId);
-    if (!keep || !drop) return { ok: false, error: 'no_account' };
     if (keepId === dropId) return { ok: false, error: 'same_account' };
-    const t = nowSec();
+
+    // 先取得写锁，再校验和迁移，避免跨进程并发修改绑定/公会关系时绕过冲突检查。
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const keep = this.get(keepId), drop = this.get(dropId);
+      if (!keep || !drop) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'no_account' };
+      }
+      // 合并不可静默丢掉另一份身份或公会归属：同平台绑定不同 subject、或两边属于
+      // 不同公会时先拒绝，由上层明确提示/处理；相同公会的重复成员关系可无损折叠。
+      const providerConflict = this._q(`SELECT 1 AS x FROM oauth_links a JOIN oauth_links b
+        ON a.provider = b.provider AND a.subject <> b.subject
+        WHERE a.account_id = ? AND b.account_id = ? LIMIT 1`).get(keepId, dropId);
+      if (providerConflict) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'provider_conflict' };
+      }
+      const keepGuild = this.guildOf(keepId), dropGuild = this.guildOf(dropId);
+      if (keepGuild && dropGuild && keepGuild.id !== dropGuild.id) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'guild_conflict' };
+      }
+
+      const t = nowSec();
       this._q('UPDATE oauth_links SET account_id = ? WHERE account_id = ?').run(keepId, dropId);
       this._q('UPDATE auth_keys SET account_id = ? WHERE account_id = ?').run(keepId, dropId);
-      // 触发这次合并的那个第三方身份：确保它确实落在保留账户上
-      //（正常情况下上面的 UPDATE 已经带过来了，这里兜一次"绑定还没落库"的边界）
+      // 相同公会里两边都是成员时保留 keep 的入会记录；否则把 drop 的关系迁给 keep。
+      if (keepGuild && dropGuild) {
+        this._q('DELETE FROM guild_members WHERE account_id = ?').run(dropId);
+        this._q('UPDATE guilds SET leader_id = ? WHERE leader_id = ? AND id = ?')
+          .run(keepId, dropId, keepGuild.id);
+      } else if (dropGuild) {
+        this._q('UPDATE guild_members SET account_id = ? WHERE account_id = ?').run(keepId, dropId);
+        this._q('UPDATE guilds SET leader_id = ? WHERE leader_id = ?').run(keepId, dropId);
+      }
+      // 待处理申请也属于账户状态；合并重复申请时保留 keep 的原申请时间。
+      this._q(`INSERT OR IGNORE INTO guild_requests(guild_id, account_id, created_at)
+        SELECT guild_id, ?, created_at FROM guild_requests WHERE account_id = ?`).run(keepId, dropId);
+      this._q('DELETE FROM guild_requests WHERE account_id = ?').run(dropId);
+      if (keepGuild) this._q('DELETE FROM guild_requests WHERE account_id = ? AND guild_id = ?').run(keepId, keepGuild.id);
+
+      // 触发这次合并的第三方身份：确保它确实落在保留账户上。
       if (provider && subject) {
         const i = info || {};
         this._q(`INSERT INTO oauth_links(provider, subject, account_id, email, name, created_at, last_used)
@@ -938,7 +992,7 @@ class AccountStore {
             String(i.email || '').slice(0, 200), String(i.name || '').slice(0, 64), t, t);
       }
       this._q('DELETE FROM accounts WHERE id = ?').run(dropId);
-      // 有绑定就不再是游客（与 bindSubject 同一口径）；名字仍然先不锁，交给取名画面
+      // 有绑定就不再是游客（与 bindSubject 同一口径）；名字仍然先不锁，交给取名画面。
       this._q("UPDATE accounts SET kind = 'bound' WHERE id = ? AND kind = 'guest'").run(keepId);
       this.db.exec('COMMIT');
     } catch (e) {
@@ -1060,22 +1114,41 @@ class AccountStore {
     return { ok: true, guild: this.guildRow(guildId) };
   }
 
-  // 退会：最后一个人走了就把公会一起删掉（空公会没有存在意义，还会占着名字和标签）。
+  // 退会 / 删除账户共用的关系清理：最后一个人走了就删空公会；会长离开则交给最早入会成员。
+  // 同时清除无成员记录但仍指向该账户的异常 leader_id，避免删除后留下不可管理的公会。
+  _removeGuildReferences(accountId) {
+    const ids = this._q(`SELECT guild_id AS id FROM guild_members WHERE account_id = ?
+                        UNION SELECT id FROM guilds WHERE leader_id = ?`).all(accountId, accountId)
+      .map((r) => Number(r.id));
+    for (const guildId of ids) {
+      const g = this.guildRow(guildId);
+      this._q('DELETE FROM guild_members WHERE account_id = ? AND guild_id = ?').run(accountId, guildId);
+      const first = this._q('SELECT account_id FROM guild_members WHERE guild_id = ? ORDER BY joined_at ASC, account_id ASC LIMIT 1')
+        .get(guildId);
+      if (!first) {
+        // 申请表没有外键约束；解散公会时一并删除引用，避免孤儿申请长期留库。
+        this._q('DELETE FROM guild_requests WHERE guild_id = ?').run(guildId);
+        this._q('DELETE FROM guilds WHERE id = ?').run(guildId);
+      } else if (g && g.leaderId === Number(accountId)) {
+        this._q('UPDATE guilds SET leader_id = ? WHERE id = ?').run(Number(first.account_id), guildId);
+      }
+    }
+    this._q('DELETE FROM guild_requests WHERE account_id = ?').run(accountId);
+    return ids.length > 0;
+  }
+
   removeGuildMember(accountId) {
-    const g = this.guildOf(accountId);
-    if (!g) return { ok: false, error: 'no_guild' };
-    this._q('DELETE FROM guild_members WHERE account_id = ?').run(accountId);
-    if (g.count <= 1) {
-      this._q('DELETE FROM guilds WHERE id = ?').run(g.id);
-      return { ok: true, removed: true };
+    const hadMembership = !!this._q('SELECT 1 AS x FROM guild_members WHERE account_id = ?').get(accountId);
+    if (!hadMembership) return { ok: false, error: 'no_guild' };
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this._removeGuildReferences(accountId);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
+      throw e;
     }
-    // 会长自己跑了：把会长交给最早入会的那个人，避免公会没有会长（转让 / 邀请 / 公告全废）。
-    if (g.leaderId === Number(accountId)) {
-      const nx = this._q('SELECT account_id FROM guild_members WHERE guild_id = ? ORDER BY joined_at ASC, account_id ASC LIMIT 1')
-        .get(g.id);
-      if (nx) this._q('UPDATE guilds SET leader_id = ? WHERE id = ?').run(Number(nx.account_id), g.id);
-    }
-    return { ok: true, removed: false };
+    return { ok: true, removed: !this.guildOf(accountId) };
   }
 
   setGuildMotd(guildId, motd) {
@@ -1184,30 +1257,55 @@ class AccountStore {
   }
 
   // 把某枚 key 接到某个账户上（登录 / 绑定时用）：原游客号没别的 key 就顺手回收。
+  // 绑定与游客回收放在同一事务；被回收账户的第三方/公会/申请引用也走统一清理。
   attachKeyToAccount(key, accountId, ua) {
-    const prev = this.accountByKey(key);
-    this.bindKey(key, accountId, ua);
-    this.touch(accountId, true);
     let deletedId = 0;
-    if (prev && prev.id !== accountId && prev.kind === 'guest' && this.keyCount(prev.id) === 0) {
-      this._q('DELETE FROM accounts WHERE id = ?').run(prev.id);
-      deletedId = prev.id;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!this.get(accountId)) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'not_found', deletedId: 0 };
+      }
+      const prev = this.accountByKey(key);
+      this.bindKey(key, accountId, ua);
+      this.touch(accountId, true);
+      if (prev && prev.id !== accountId && prev.kind === 'guest' && this.keyCount(prev.id) === 0) {
+        this._q('DELETE FROM oauth_links WHERE account_id = ?').run(prev.id);
+        this._removeGuildReferences(prev.id);
+        this._q('DELETE FROM accounts WHERE id = ?').run(prev.id);
+        deletedId = prev.id;
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
+      throw e;
     }
     return { ok: true, deletedId };
   }
 
   // ---- 退登：删掉这枚 key 的绑定（其它设备不受影响）----
   logout(key) {
-    const accId = this.unbindKey(key);
-    if (!accId) return { ok: true, deletedId: 0 };
-    const acc = this.get(accId);
-    let deletedId = 0;
-    // 游客没有密码，key 全没了就永远登不回来 -> 直接回收，别占号段
-    if (acc && acc.kind === 'guest' && this.keyCount(acc.id) === 0) {
-      this._q('DELETE FROM accounts WHERE id = ?').run(acc.id);
-      deletedId = acc.id;
+    let result = { ok: true, deletedId: 0 };
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const accId = this.unbindKey(key);
+      if (accId) {
+        const acc = this.get(accId);
+        result.account = acc;
+        // 游客没有第三方登录方式，最后一枚 key 退出后账户不可恢复，按统一生命周期清引用。
+        if (acc && acc.kind === 'guest' && this.keyCount(acc.id) === 0) {
+          this._q('DELETE FROM oauth_links WHERE account_id = ?').run(acc.id);
+          this._removeGuildReferences(acc.id);
+          this._q('DELETE FROM accounts WHERE id = ?').run(acc.id);
+          result.deletedId = acc.id;
+        }
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
+      throw e;
     }
-    return { ok: true, account: acc, deletedId };
+    return result;
   }
 
   // ---- 改名（官方口径：随时能改，不唯一） ----
@@ -1344,7 +1442,6 @@ class AccountStore {
   setBan(id, { until, perm, by }) {
     const acc = this.get(id);
     if (!acc) return { ok: false, error: 'not_found' };
-    if (Number(id) === ADMIN_ID) return { ok: false, error: 'protected' };
     const p = perm ? 1 : 0;
     const u = p ? 0 : Math.max(0, Math.floor(Number(until) || 0));
     if (!p && u <= nowSec()) return { ok: false, error: 'bad_until' };
@@ -1363,12 +1460,15 @@ class AccountStore {
   }
 
   remove(id) {
-    if (Number(id) === ADMIN_ID) return { ok: false, error: 'protected' };
-    const acc = this.get(id);
-    if (!acc) return { ok: false, error: 'not_found' };
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      if (!this.get(id)) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'not_found' };
+      }
       this._q('DELETE FROM auth_keys WHERE account_id = ?').run(id);
+      this._q('DELETE FROM oauth_links WHERE account_id = ?').run(id);
+      this._removeGuildReferences(id);
       this._q('DELETE FROM accounts WHERE id = ?').run(id);
       this.db.exec('COMMIT');
     } catch (e) {
@@ -1405,7 +1505,6 @@ class AccountStore {
       sets.push('name_locked = ?'); vals.push(p.nameLocked ? 1 : 0);
     }
     if (p.isAdmin != null) {
-      if (acc.id === ADMIN_ID && !p.isAdmin) return { ok: false, error: 'protected' };
       sets.push('is_admin = ?'); vals.push(p.isAdmin ? 1 : 0);
     }
     if (p.guild != null) {
@@ -1449,5 +1548,5 @@ module.exports = {
   sanitizeState,
   guestName,
   sha256hex,
-  GUEST_MIN, GUEST_MAX, USER_MIN, ADMIN_ID,
+  GUEST_MIN, GUEST_MAX, USER_MIN,
 };

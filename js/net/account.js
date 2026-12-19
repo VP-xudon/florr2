@@ -56,6 +56,27 @@ const AccountSystem = {
           if (v > 0) sess.talents[k] = v;
         }
       }
+      // 天赋 loadouts（1-5）：逐槽恢复（同样的 key/level 校验）
+      sess.talentLoadout = Math.max(0, Math.min(4, Math.floor(Number(st.talentLoadout)) || 0));
+      sess.talentLoadouts = [null, null, null, null, null];
+      if (Array.isArray(st.talentLoadouts)) {
+        for (let i = 0; i < 5; i++) {
+          const src = st.talentLoadouts[i];
+          if (!src || typeof src !== 'object' || typeof Talents === 'undefined') continue;
+          const out = {};
+          for (const k of Object.keys(src)) {
+            const t = Talents.byKey(k);
+            if (!t) continue;
+            const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(src[k])) || 0));
+            if (v > 0) out[k] = v;
+          }
+          sess.talentLoadouts[i] = out;
+        }
+      }
+      // 老存档没有 loadouts 字段：把当前天赋当作槽 1
+      if (!sess.talentLoadouts[sess.talentLoadout]) {
+        sess.talentLoadouts[sess.talentLoadout] = Object.assign({}, sess.talents);
+      }
       if (p) p.talents = sess.talents;
       if (p && typeof p.recompute === 'function') p.recompute();
 
@@ -163,6 +184,8 @@ const AccountSystem = {
         pendingResult: sess.pendingResult || null,
         // 天赋只存"买到第几级"；TP 是派生值，不落库（见 js/net/talents.js 的注释）
         talents: sess.talents || {},
+        talentLoadout: sess.talentLoadout | 0,
+        talentLoadouts: (Array.isArray(sess.talentLoadouts) ? sess.talentLoadouts : []).map((x) => (x ? Object.assign({}, x) : null)),
       },
     };
   },
