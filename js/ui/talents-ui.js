@@ -239,72 +239,31 @@ const TalentsUI = {
     if (this._tl) return this._tl;
     const g = this._treeGraph();
     const nodes = g.nodes, edges = g.edges, kids = g.kids;
-    const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
-    // 【官方排布】看图实测：相邻圆中心距 ≈ 100px（圆直径 77 的 1.3 倍），
-    // 链基本是直的分段折线、带轻微左右弯，整体像铺满窗口的"星座树"。
-    // 按窗口 560 折算：间距 ≈ 90px。每级角度只带轻微偏转（±0.18 rad 谐波 + 小漂移）。
-    const EDGE = 90, ROOT_E = 116;
-    const place = (key, ox, oy, ang, step) => {
+    // 【之字形折叠链】参考官方截图：每条天赋链沿射线向外，但每级左右交替偏 ±atan(LAT/r)，
+    // 形成"折来折去"的折线；跨天赋子分支从父级节点左右交替分叉后继续折叠。
+    // 半径范围：R0=110，步长 DR=40，9 级最大 r=430（窗口 560 上方留得下）。
+    const R0 = 110, DR = 40, LAT = 27;
+    const place = (key, rStart, angBase) => {
       const t = Talents.byKey(key);
-      const h = Math.abs(hash(key));
-      const ph1 = (h % 628) / 100, ph2 = ((h >> 3) % 628) / 100;
-      const dir = ((h >> 5) % 2 === 0) ? 1 : -1;
-      let px = ox, py = oy;
       for (let lv = 1; lv <= t.tiers.length; lv++) {
-        const a = ang + dir * 0.05 * (lv - 1) + 0.18 * Math.sin(lv * 0.9 + ph1) + 0.08 * Math.sin(lv * 1.8 + ph2);
-        const d = (lv === 1) ? step : EDGE;
-        px += Math.cos(a) * d; py += Math.sin(a) * d;
+        const r = rStart + lv * DR;
+        const sign = (lv % 2 === 0) ? 1 : -1;
+        const phi = angBase + sign * Math.atan2(LAT, r);
         const n = nodes[g.idx[key + ':' + lv]];
-        n.x = px; n.y = py; n.ix = px; n.iy = py;
+        n.phi = phi; n.r = r;
         const cs = (kids[key] || []).filter((c) => {
-          const r = Talents.byKey(c).tiers[0].req;
-          return r && r.key === key && Math.min(r.level, t.tiers.length) === lv;
+          const rr = Talents.byKey(c).tiers[0].req;
+          return rr && rr.key === key && Math.min(rr.level, t.tiers.length) === lv;
         });
         cs.forEach((c, ci) => {
           const side = (ci % 2 === 0) ? 1 : -1;
-          const off = side * (0.62 + 0.14 * Math.floor(ci / 2));
-          place(c, px, py, a + off, EDGE);
+          place(c, r, phi + side * (0.52 + 0.10 * Math.floor(ci / 2)));
         });
       }
     };
-    // 根分支均匀铺满 360°（36° 一个）：任何旋转角度下正上方都至少有一支，
-    // 不会出现"转到某个角度顶部空一大片"的情况。
     const nRoot = g.rootKids.length;
     for (let i = 0; i < nRoot; i++) {
-      place(g.rootKids[i], 0, 0, -Math.PI / 2 + (i * TAU / nRoot), ROOT_E);
-    }
-    // 一次性松弛（结果固定缓存）：弱弹簧（k=0.10，别把弯曲拉直）+ 两两排斥 ≥ 72
-    // + 回拉锚点 0.03（保持蜷曲形状不飘）
-    const root = { x: 0, y: 0 };
-    const MIN_D = 82;
-    for (let it = 0; it < 180; it++) {
-      for (const e of edges) {
-        const a = e.a < 0 ? root : nodes[e.a];
-        const b = nodes[e.b];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const d = Math.hypot(dx, dy) || 1;
-        const diff = ((d - e.len) / d) * 0.5 * 0.12;
-        if (e.a >= 0) { a.x += dx * diff; a.y += dy * diff; }
-        b.x -= dx * diff; b.y -= dy * diff;
-      }
-      for (let i = 0; i < nodes.length; i++) {
-        for (let j = i + 1; j < nodes.length; j++) {
-          const a = nodes[i], b = nodes[j];
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const d = Math.hypot(dx, dy) || 0.01;
-          if (d < MIN_D) {
-            const push = ((MIN_D - d) / d) * 0.5 * 0.5;
-            a.x -= dx * push; a.y -= dy * push;
-            b.x += dx * push; b.y += dy * push;
-          }
-        }
-      }
-      for (const n of nodes) { n.x += (n.ix - n.x) * 0.03; n.y += (n.iy - n.y) * 0.03; }
-    }
-    // 转成相对根的极坐标（转盘旋转 + 朝向缩放都基于它）
-    for (const n of nodes) {
-      n.phi = Math.atan2(n.y, n.x);
-      n.r = Math.hypot(n.x, n.y);
+      place(g.rootKids[i], R0 - DR, -Math.PI / 2 + (i * TAU / nRoot));
     }
     this._tl = { nodes, edges };
     return this._tl;
@@ -317,23 +276,41 @@ const TalentsUI = {
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
-    // 根节点钉在下底边正中心、稍微往上一点（底部留 60px，官方 69/637 折算）
+    // 根节点钉在下底边正中心、稍微往上一点（底部留 60px）
     const cx = W / 2;
     const cy = H - 60;
     this._geo = { cx, cy, W, H };
     const lay = this._treeLayout();
     const rot = this._rot || 0;
-    const R = 34;                          // 圆直径 68（官方 77/637 × 560）
+    const R = 34;
     this._nodeR = R;
+    const PAD = 36;
+    const A_WARP = 0.22;
 
-    // 官方排布：固定间距（≈90px），不做朝向距离缩放；滚轮只做整体旋转。
-    // 所有节点都渲染，超出窗口的由 viewport 自然裁掉（官方截图边缘也有被裁的半圆）。
+    // 【距离梯度】d = 当前角度与正上方夹角；k = (1+cos d)/2；
+    //   f = 0.05 + 0.95 * k^2.2 —— 上方间距大，越往下越小（下方虚线密集）；
+    //   角度透视压缩 d' = d + 0.22*sin d —— 上方展开、下方收拢；
+    //   半径夹到窗口内边界 lim，保证任何旋转角度按钮都不溢出。
     const scr = new Array(lay.nodes.length);
     for (let i = 0; i < lay.nodes.length; i++) {
       const n = lay.nodes[i];
-      const ang = n.phi + rot;
-      const x = cx + Math.cos(ang) * n.r;
-      const y = cy + Math.sin(ang) * n.r;
+      let raw = n.phi + rot;
+      let d = raw - (-Math.PI / 2);
+      while (d > Math.PI) d -= TAU;
+      while (d < -Math.PI) d += TAU;
+      const dw = d + A_WARP * Math.sin(d);
+      const ang = -Math.PI / 2 + dw;
+      const k = 0.5 + 0.5 * Math.cos(dw);
+      const f = 0.05 + 0.95 * Math.pow(k, 2.2);
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      let lim = 1e9;
+      if (dx > 1e-6) lim = Math.min(lim, (W - PAD - cx) / dx);
+      else if (dx < -1e-6) lim = Math.min(lim, (cx - PAD) / (-dx));
+      if (dy > 1e-6) lim = Math.min(lim, (H - PAD - cy) / dy);
+      else if (dy < -1e-6) lim = Math.min(lim, (cy - PAD) / (-dy));
+      const rr = Math.min(n.r * f, Math.max(4, lim));
+      const x = cx + dx * rr;
+      const y = cy + dy * rr;
       scr[i] = { x, y, r: R };
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;

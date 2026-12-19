@@ -34,13 +34,14 @@ body {
 }
 
 /* HUD */
-/* 【整体 UI 缩放】以 1440×900 为 1.0（用户当前分辨率），屏幕越大 UI 越大、越小 UI 越小。
-   --ui-k 由 js/game.js 的 _resize() 按 min(W/1440, H/900) 写进 :root，夹在 0.75~1.75。
+/* 【整体 UI 缩放】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
+   基准 1920×1080 = 1.0；窗口越小 UI 越小、窗口越大 UI 越大（夹在 0.6~1.6）。
+   --ui-k 由 js/game.js 的 _resize() 按 min(innerWidth/1920, innerHeight/1080) 写进 :root。
    用 zoom 而不是 transform:scale —— zoom 会同时缩放【布局尺寸】，
    子元素的 getBoundingClientRect 返回真实像素，点击命中/拖拽坐标都不用换算；
    transform 只是视觉缩放，rect 仍是原尺寸，拖卡和悬浮框会整体错位。
-   【缩放对象是 #ui 整棵树】：窗口（背包/合成/图鉴/设置/公会/账户）、装备卡槽、
-   左下角按钮、HUD 全部同比放大，不再出现"屏幕变大但窗口还是那么大"。
+   【缩放对象是 #ui 整棵树】：窗口（背包/合成/图鉴/设置/公会/账户/天赋）、装备卡槽、
+   左下角按钮、HUD 全部同比放大，不再出现"窗口变大但窗口还是那么大"。
    canvas 世界层在 #ui 之外，不受影响（世界的缩放由 screenK 单独管）。 */
 #ui { position: absolute; inset: 0; pointer-events: none; zoom: var(--ui-k, 1); }
 /* #hud 只是 #ui 内的一层容器，自己【不再】缩放（否则和 #ui 叠成双重缩放） */
@@ -848,7 +849,7 @@ body {
   position: relative; display: flex; flex-direction: column;
   align-items: center; gap: 62px; margin-top: -34px;
   /* 准备页整块（标题 + 登录按钮 + 玩家名）在等比缩放的基础上再 ×0.8（用户口径：小 20%）。
-     --ui-kb = --ui-k，由 Game._resize 写。
+     --ui-kb 与 --ui-k 同步，由 Game._resize 按窗口视口大小一起写。
      挂在这里而不是 #connect 上：底板必须永远铺满整屏，见上面的注释。 */
   zoom: calc(var(--ui-kb, 1) * 0.8);
 }
