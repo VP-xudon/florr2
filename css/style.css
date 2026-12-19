@@ -1331,6 +1331,12 @@ body.touch-ui .chat-float { max-width: 46vw; }
   max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
   scrollbar-width: thin;
 }
+.acc-sec {
+  margin: 4px 0 1px; padding: 2px 8px; border-radius: 3px;
+  background: rgba(0, 0, 0, .28); color: #ffe9a8;
+  font: 800 11px/1.5 'Ubuntu', sans-serif; letter-spacing: .3px;
+}
+.acc-sec:first-child { margin-top: 0; }
 .acc-item {
   display: grid; grid-template-columns: 52px 1fr 42px 10px; align-items: center; gap: 6px;
   text-align: left; padding: 5px 8px; border: none; border-radius: 4px;

@@ -585,13 +585,23 @@ class AccountStore {
     } catch (e) { return null; }
   }
 
-  // 给 uid 为空的行分配对外编号（幂等，只填空的）：
-  //   · VP_xudon 固定 0（用户口径）；
-  //   · 管理员优先靠前，顺次 1,2,3…
-  //   · 其余正式账户接着顺次递增；
-  //   · 游客用 g 前缀（g1,g2,g3…）排在后方。
-  // 数字段与 g 段各自独立编号，互不影响。已有 uid 的行一律不动 ——
-  // 玩家记住的是自己的编号，重排会让所有人"账号变了"。
+  // 对外编号（uid）规则：
+  //   · 游客（kind='guest'）  -> g + 数字（g1, g2, g3…）
+  //   · 正式账户（绑定过）    -> 纯数字（1, 2, 3…）
+  // 两段各自独立、各自顺延：新号 = 该段已用的最大号 + 1（不复用空号）。
+  // 已经有 uid 的行一律不动 —— 玩家记住的是自己的编号，重排会让所有人"账号变了"。
+  _uidsMax() {
+    let num = 0, g = 0;
+    for (const r of this._q('SELECT uid FROM accounts').all()) {
+      const u = String(r.uid || '');
+      if (/^\d+$/.test(u)) num = Math.max(num, Number(u));
+      else if (/^g(\d+)$/.test(u)) g = Math.max(g, Number(u.slice(1)));
+    }
+    return { num, g };
+  }
+
+  // 给 uid 为空的行补号（幂等，只填空的）。管理员 > 正式账户 > 游客 依次发号。
+  // VP_xudon 固定 0（库里没有 0 号时才会给到）；数字段本身从 1 起。
   _assignUids() {
     const rows = this._q('SELECT id, name, kind, is_admin, uid FROM accounts ORDER BY id ASC').all();
     const usedNum = new Set();
@@ -604,11 +614,9 @@ class AccountStore {
       else if (/^g\d+$/.test(u)) usedG.add(Number(u.slice(1)));
     }
     if (!empty.length) return;
-    // 【从 1 开始发号】：0 固定留给 VP_xudon，不能让第一个正式账户把 0 占了
-    //（老库里没有 VP_xudon 时就会出现"某人的 #0"这种事）。
-    const nextNum = () => { let n = 1; while (usedNum.has(n)) n++; usedNum.add(n); return String(n); };
-    const nextG = () => { let n = 1; while (usedG.has(n)) n++; usedG.add(n); return 'g' + n; };
-    // 先按"优先级"排序再发号：VP_xudon > 管理员 > 正式账户 > 游客
+    let num = 0, g = 0;
+    for (const v of usedNum) num = Math.max(num, v);
+    for (const v of usedG) g = Math.max(g, v);
     const rank = (r) => {
       if (String(r.name || '') === 'VP_xudon') return 0;
       if (Number(r.is_admin)) return 1;
@@ -617,12 +625,30 @@ class AccountStore {
     };
     empty.sort((a, b) => (rank(a) - rank(b)) || (Number(a.id) - Number(b.id)));
     for (const r of empty) {
+      const guest = String(r.kind) === 'guest';
       let uid;
-      if (String(r.name || '') === 'VP_xudon' && !usedNum.has(0)) { usedNum.add(0); uid = '0'; }
-      else if (String(r.kind) === 'guest') uid = nextG();
-      else uid = nextNum();
+      if (!guest && String(r.name || '') === 'VP_xudon' && !usedNum.has(0)) { usedNum.add(0); uid = '0'; }
+      else if (guest) uid = 'g' + (++g);
+      else uid = String(++num);
       this._q('UPDATE accounts SET uid = ? WHERE id = ?').run(uid, r.id);
     }
+  }
+
+  // 账号种类一变（游客 <-> 正式）就换编号（顺延取号）：
+  //   · 绑定成正式：g123 -> 纯数字（数字段最大号 + 1）
+  //   · 解绑干净变回游客：12 -> g + 数字（g 段最大号 + 1）
+  // 只在"编号格式和种类对不上"时才动，重复调用安全。
+  _syncUidToKind(accountId) {
+    const r = this._q('SELECT id, kind, uid FROM accounts WHERE id = ?').get(accountId);
+    if (!r) return;
+    const u = String(r.uid || '');
+    const guest = String(r.kind) === 'guest';
+    const wantG = /^g\d+$/.test(u);
+    const wantN = /^\d+$/.test(u);
+    if (guest ? wantG : wantN) return;            // 已经对得上
+    const mx = this._uidsMax();
+    const uid = guest ? ('g' + (mx.g + 1)) : String(mx.num + 1);
+    this._q('UPDATE accounts SET uid = ? WHERE id = ?').run(uid, accountId);
   }
 
   _meta(k, def) {
@@ -751,15 +777,8 @@ class AccountStore {
       if (!id) return null;
     }
     const t = nowSec();
-    // 对外编号：取最小的 gN（g 段与数字段互不影响，见 _assignUids）。
-    let uid = '';
-    try {
-      const gs = new Set(this._q("SELECT uid FROM accounts WHERE uid LIKE 'g%'").all()
-        .map((r) => Number(String(r.uid).slice(1))).filter((n) => Number.isFinite(n) && n > 0));
-      let g = 1;
-      while (gs.has(g)) g++;
-      uid = 'g' + g;
-    } catch (e) { uid = ''; }
+    // 对外编号：g + 数字，顺延（g 段最大号 + 1，不复用空号；与 _assignUids 同一条规则）
+    const uid = 'g' + (this._uidsMax().g + 1);
     // name_key 用合成键而不是名字骨架：游客名字不唯一、随时可改（官方口径），
     // 拿名字当键的话第二个游客叫同一个名字就会被 UNIQUE 索引挡掉。
     this._q(`INSERT INTO accounts(id,name,name_key,kind,pass_salt,pass_hash,is_admin,level,xp,created_at,last_seen,data,uid)
@@ -902,6 +921,7 @@ class AccountStore {
     // 【名字先不锁】：官方是绑完之后弹「This pretty little flower is called...」让玩家取一次名字，
     // 取名那一刻才锁死（见 rename()）。以前在这里直接锁，玩家就被永久钉在 Guest #1234 上了。
     this._q("UPDATE accounts SET kind = 'bound' WHERE id = ? AND kind = 'guest'").run(accountId);
+    this._syncUidToKind(accountId);      // 绑定成正式：编号 g+数字 -> 纯数字
     return { ok: true, account: this.get(accountId), replaced: Number(dropped && dropped.changes) || 0 };
   }
 
@@ -940,6 +960,7 @@ class AccountStore {
       this._q('DELETE FROM accounts WHERE id = ?').run(dropId);
       // 有绑定就不再是游客（与 bindSubject 同一口径）；名字仍然先不锁，交给取名画面
       this._q("UPDATE accounts SET kind = 'bound' WHERE id = ? AND kind = 'guest'").run(keepId);
+      this._syncUidToKind(keepId);
       this.db.exec('COMMIT');
     } catch (e) {
       try { this.db.exec('ROLLBACK'); } catch (e2) { /* 已经回滚过 */ }
@@ -975,6 +996,7 @@ class AccountStore {
   unbindAll(accountId) {
     const n = this._q('DELETE FROM oauth_links WHERE account_id = ?').run(accountId);
     this._q("UPDATE accounts SET kind = 'guest' WHERE id = ? AND kind = 'bound'").run(accountId);
+    this._syncUidToKind(accountId);      // 变回游客：编号 纯数字 -> g+数字
     return { ok: true, removed: Number(n && n.changes) || 0, account: this.get(accountId) };
   }
 
@@ -985,6 +1007,7 @@ class AccountStore {
       .run(accountId, String(provider));
     if (!this.isBound(accountId)) {
       this._q("UPDATE accounts SET kind = 'guest' WHERE id = ? AND kind = 'bound'").run(accountId);
+      this._syncUidToKind(accountId);
     }
     return { ok: true, removed: Number(n && n.changes) || 0, account: this.get(accountId) };
   }
@@ -1314,7 +1337,10 @@ class AccountStore {
     const like = raw ? '%' + raw.toLowerCase() + '%' : null;
     const where = like ? 'WHERE LOWER(name) LIKE ? OR CAST(id AS TEXT) LIKE ?' : '';
     const wargs = like ? [like, like] : [];
-    const rows = this._q('SELECT * FROM accounts ' + where + ' ORDER BY id ASC LIMIT ? OFFSET ?')
+    // 【排序】正式账户（kind != 'guest'）在前、游客在后，同类内按 id 升序。
+    // 管理端列表就是这么一屏一屏看的：先看完所有正式账户，往下才是游客。
+    const rows = this._q('SELECT * FROM accounts ' + where
+      + " ORDER BY CASE WHEN kind = 'guest' THEN 1 ELSE 0 END ASC, id ASC LIMIT ? OFFSET ?")
       .all(...wargs, lim, off);
     const total = Number(this._q('SELECT COUNT(*) AS n FROM accounts ' + where).get(...wargs).n);
     return { total, rows: rows.map((r) => AccountStore.row(r)) };

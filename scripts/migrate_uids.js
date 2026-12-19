@@ -1,10 +1,14 @@
-// scripts/migrate_uids.js — 账户对外编号（uid）迁移
+// scripts/migrate_uids.js — 账户对外编号（uid）迁移 / 修复
 //
-// 用户口径：
-//   · VP_xudon 固定 uid = 0；
-//   · 管理员优先靠前，顺次递增（从 1 开始，0 留给 VP_xudon）；
-//   · 其余正式账户接着顺次递增；
-//   · 游客改成 g 开头（g1, g2, …），排在后方。
+// 规则（与 server/db.js 的 _assignUids / _syncUidToKind 完全一致）：
+//   · 游客（kind='guest'）  -> g + 数字（g1, g2, g3…）
+//   · 正式账户（绑定过）    -> 纯数字（1, 2, 3…）
+// 两段各自独立、各自顺延：新号 = 该段已用的最大号 + 1（不复用空号）。
+// 已经有符合本段格式的编号一律不动 —— 玩家记住的是自己的编号，重排会让所有人"账号变了"。
+//
+// 它只修"格式和种类对不上"的行：
+//   · 正式账户却拿着 g 编号（以前游客时拿的号，绑定后没换）-> 换成纯数字（顺延）
+//   · 游客却拿着纯数字编号                                  -> 换成 g+数字（顺延）
 //
 // 【只改展示编号，不动主键 id】：auth_keys / oauth_links 的外键都指向 id，
 // 重排主键会让所有外键失效（SQLite 没有 ON UPDATE CASCADE）。
@@ -12,18 +16,16 @@
 //
 // 用法：
 //   node scripts/migrate_uids.js                       # 预览（只读打开，绝不写库）
-//   node scripts/migrate_uids.js --apply               # 真写（先自动备份）
-//   node scripts/migrate_uids.js --apply --force       # 连已有非空 uid 也重排（默认不碰）
+//   node scripts/migrate_uids.js --apply               # 真写（先复制一份备份）
 //   node scripts/migrate_uids.js --apply --db data/online.db
+//   node scripts/migrate_uids.js --compact --apply     # 另外把两段各自压紧成无空号
+//                                                      #（正式 0..N / 游客 g1..gM，按现有编号先后排）
 //
 // 【为什么预览必须只读】：旧版这里是 new AccountStore(db).open() —— 那会顺带跑
 // 建表 / 加列 / _assignUids() 一堆写操作，"预览"两个字根本不成立：它已经在改库了。
 // 现在规划阶段用 readOnly 连接，一个字都不写；写入只在 --apply 的最后一个事务里发生。
 //
-// 【为什么默认不动已有非空 uid】：玩家记住的是自己的编号，全量重排会让所有人的"账号"变了。
-// 所以默认只给【空编号】补号；要把所有人重排必须显式 --force。
-//
-// 幂等：重复跑结果一样（按"当前 uid 占用情况"重新编号，不会出现重复号）。
+// 幂等：重复跑结果一样（已经合规的行一律不动）。
 'use strict';
 
 const path = require('path');
@@ -31,12 +33,11 @@ const fs = require('fs');
 const { DatabaseSync } = require('node:sqlite');
 
 function parseArgs(argv) {
-  const out = { apply: false, db: null, dropAdmin: false, force: false };
+  const out = { apply: false, db: null, compact: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') out.apply = true;
-    else if (a === '--drop-admin') out.dropAdmin = true;
-    else if (a === '--force') out.force = true;
+    else if (a === '--compact') out.compact = true;
     else if (a === '--db') out.db = argv[++i] || null;
   }
   return out;
@@ -59,50 +60,61 @@ function readAccounts(db) {
   const cols = tableCols(db, 'accounts');
   if (!cols.length) return null;
   const uidExpr = cols.indexOf('uid') >= 0 ? 'uid' : "'' AS uid";
-  const adminExpr = cols.indexOf('is_admin') >= 0 ? 'is_admin' : '0 AS is_admin';
-  return db.prepare('SELECT id, name, kind, ' + adminExpr + ', ' + uidExpr + ' FROM accounts ORDER BY id ASC').all();
+  return db.prepare('SELECT id, name, kind, ' + uidExpr + ' FROM accounts ORDER BY id ASC').all();
 }
 
-// 排序优先级：VP_xudon(0) > 管理员 > 正式账户 > 游客；同类内按 id 升序（保持历史顺序）。
-function rank(r) {
-  if (String(r.name || '') === 'VP_xudon') return 0;
-  if (Number(r.is_admin)) return 1;
-  if (String(r.kind) === 'guest') return 3;
-  return 2;
-}
+function isGuest(r) { return String(r.kind) === 'guest'; }
+function looksG(u) { return /^g\d+$/.test(String(u || '')); }
+function looksN(u) { return /^\d+$/.test(String(u || '')); }
 
-function planUids(rows, force) {
-  const kept = new Set();
-  if (!force) {
-    for (const r of rows) {
-      const u = String(r.uid || '');
-      if (u && /^(\d+|g\d+)$/.test(u)) kept.add(u);
-    }
+// 需要改的才进 plan；新号从两段各自的最大号往后顺延。
+function planUids(rows) {
+  let maxNum = 0, maxG = 0;
+  for (const r of rows) {
+    const u = String(r.uid || '');
+    if (looksN(u)) maxNum = Math.max(maxNum, Number(u));
+    else if (looksG(u)) maxG = Math.max(maxG, Number(u.slice(1)));
   }
-  const numUsed = new Set();
-  const gUsed = new Set();
-  for (const u of kept) {
-    if (/^\d+$/.test(u)) numUsed.add(Number(u));
-    else if (/^g\d+$/.test(u)) gUsed.add(Number(u.slice(1)));
-  }
-  const nextNum = () => { let n = 1; while (numUsed.has(n)) n++; numUsed.add(n); return String(n); };
-  const nextG = () => { let n = 1; while (gUsed.has(n)) n++; gUsed.add(n); return 'g' + n; };
-
-  const sorted = rows.slice().sort((a, b) => (rank(a) - rank(b)) || (Number(a.id) - Number(b.id)));
+  let num = maxNum, g = maxG;
   const plan = [];
-  for (const r of sorted) {
+  for (const r of rows) {
     const from = String(r.uid || '');
-    let to;
-    if (!force && from && kept.has(from)) to = from;                    // 默认：已有编号一律不动
-    else if (String(r.name || '') === 'VP_xudon' && !numUsed.has(0)) { numUsed.add(0); to = '0'; }
-    else if (String(r.kind) === 'guest') to = nextG();
-    else to = nextNum();
-    plan.push({ id: Number(r.id), name: r.name, kind: r.kind, isAdmin: !!r.is_admin, from, to });
+    const guest = isGuest(r);
+    if (guest ? looksG(from) : looksN(from)) continue;        // 已经合规
+    const to = guest ? ('g' + (++g)) : String(++num);
+    plan.push({ id: Number(r.id), name: r.name, kind: r.kind, from, to });
+  }
+  return { plan, maxNum, maxG };
+}
+
+// --compact：把两段各自压紧成无空号（先用"修正后的中间编号"排序，最后写的是当前库里的原值 -> 新值）。
+// 排序规则：先按【当前编号】升序（保持既有的先后），同号再按 id 升序。
+// 正式账户：VP_xudon 固定 0，其余 1..N；游客：g1..gM。
+// mid = 套过 fixPlan 之后的编号（仅用于排序），orig = 库里现在的编号（用于判断要不要写）。
+function planCompact(rows, mid) {
+  const numOf = (u) => (looksN(u) ? Number(u) : Number.MAX_SAFE_INTEGER);
+  const gOf = (u) => (looksG(u) ? Number(String(u).slice(1)) : Number.MAX_SAFE_INTEGER);
+  const guests = rows.filter(isGuest)
+    .slice().sort((a, b) => (gOf(mid.get(Number(a.id))) - gOf(mid.get(Number(b.id)))) || (Number(a.id) - Number(b.id)));
+  const bound = rows.filter((r) => !isGuest(r))
+    .slice().sort((a, b) => (numOf(mid.get(Number(a.id))) - numOf(mid.get(Number(b.id)))) || (Number(a.id) - Number(b.id)));
+  const plan = [];
+  let n = 1;
+  for (const r of bound) {
+    const from = String(r.uid || '');
+    const to = (String(r.name || '') === 'VP_xudon') ? '0' : String(n++);
+    if (from !== to) plan.push({ id: Number(r.id), name: r.name, kind: r.kind, from, to });
+  }
+  let g = 1;
+  for (const r of guests) {
+    const from = String(r.uid || '');
+    const to = 'g' + (g++);
+    if (from !== to) plan.push({ id: Number(r.id), name: r.name, kind: r.kind, from, to });
   }
   return plan;
 }
 
-(async () => {
+(() => {
   const args = parseArgs(process.argv.slice(2));
   const dbFile = resolveDb(args.db);
   if (!fs.existsSync(dbFile)) {
@@ -110,7 +122,8 @@ function planUids(rows, force) {
     process.exit(1);
   }
   console.log('[migrate] 数据库：' + dbFile);
-  console.log('[migrate] 模式：' + (args.apply ? '写入（先自动备份）' : '预览（只读打开，不写库）'));
+  console.log('[migrate] 模式：' + (args.apply ? '写入（先复制备份）' : '预览（只读打开，不写库）')
+    + (args.compact ? ' + --compact（两段各自压紧成无空号）' : ''));
 
   // ---- 规划：只读连接，绝不触发任何迁移/写入 ----
   let rows;
@@ -120,24 +133,30 @@ function planUids(rows, force) {
     ro.close();
   }
   if (!rows) { console.error('[migrate] 这个库里没有 accounts 表'); process.exit(1); }
-  const plan = planUids(rows, args.force);
-  const changed = plan.filter((p) => p.from !== p.to);
-  console.log('\n共 ' + plan.length + ' 个账户，需要写编号 ' + changed.length + ' 个' +
-    (args.force ? '（--force：全量重排）' : '（默认只补空编号，已有编号不动）') + '：\n');
-  const show = changed.length ? changed : plan;
-  for (const p of show.slice(0, 60)) {
-    const tag = p.isAdmin ? '[管理员]' : (p.kind === 'guest' ? '[游客]' : '[账户]');
+  const { plan: fixPlan, maxNum, maxG } = planUids(rows);
+  // --compact 要在"格式已经对得上"的基础上压紧：先算出修正后的中间编号（只用于排序），
+  // 再按它排好、算出最终编号；写入时仍然按库里当前值 -> 最终值。
+  let plan = fixPlan;
+  if (args.compact) {
+    const mid = new Map(rows.map((r) => [Number(r.id), String(r.uid || '')]));
+    for (const p of fixPlan) mid.set(p.id, p.to);
+    plan = planCompact(rows, mid);
+  }
+  console.log('\n共 ' + rows.length + ' 个账户（数字段最大 #' + maxNum + '，g 段最大 g' + maxG + '）');
+  console.log((args.compact ? '压紧后需要改编号的：' : '编号格式与种类对不上、需要改的：') + plan.length + ' 个：\n');
+  for (const p of plan.slice(0, 60)) {
+    const tag = (p.kind === 'guest') ? '[游客]' : '[正式]';
     console.log('  ' + tag + ' id=' + String(p.id).padEnd(6)
       + ' ' + String(p.name || '').padEnd(20)
       + ' ' + (p.from || '(空)').padEnd(8) + ' -> ' + p.to);
   }
-  if (show.length > 60) console.log('  …（还有 ' + (show.length - 60) + ' 个）');
+  if (plan.length > 60) console.log('  …（还有 ' + (plan.length - 60) + ' 个）');
 
   if (!args.apply) {
     console.log('\n预览结束（本脚本没有改过库）。确认无误后加 --apply 写入。');
     return;
   }
-  if (!changed.length) { console.log('\n不需要改任何编号。'); return; }
+  if (!plan.length) { console.log('\n不需要改任何编号。'); return; }
 
   // ---- 备份（先复制一份原样文件，再写）----
   try {
@@ -145,11 +164,11 @@ function planUids(rows, force) {
     fs.copyFileSync(dbFile, bk);
     console.log('\n[migrate] 已备份：' + bk);
   } catch (e) {
-    console.error('[migrate] 备份失败，已中止（不加 --no-backup 不会冒险写库）：' + (e && e.message || e));
+    console.error('[migrate] 备份失败，已中止：' + (e && e.message || e));
     process.exit(1);
   }
 
-  // ---- 写入：一个事务，只改需要改的行，不再"先全部清空"----
+  // ---- 写入：一个事务，只改需要改的行 ----
   const db = new DatabaseSync(dbFile);
   try {
     db.exec('PRAGMA busy_timeout = 5000');
@@ -159,9 +178,7 @@ function planUids(rows, force) {
       console.log('[migrate] accounts 表补上 uid 列');
     }
     const upd = db.prepare('UPDATE accounts SET uid = ? WHERE id = ?');
-    // 两段式：先把"要换到别人占用中的号"的行改成临时值，避免唯一索引冲突；
-    // 但 uid 没有唯一索引，这里只是保持确定性顺序。
-    for (const p of changed) upd.run(p.to, p.id);
+    for (const p of plan) upd.run(p.to, p.id);
     db.exec('COMMIT');
   } catch (e) {
     try { db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
@@ -170,41 +187,20 @@ function planUids(rows, force) {
     process.exit(1);
   }
 
-  // ---- 可选：删掉内置的空壳 Admin ----
-  if (args.dropAdmin) {
-    const shell = db.prepare("SELECT id, name FROM accounts WHERE name = 'Admin' AND kind != 'guest'").all();
-    for (const s of shell) {
-      const keys = db.prepare('SELECT COUNT(*) AS n FROM auth_keys WHERE account_id = ?').get(s.id);
-      if (Number(keys.n) > 0) {
-        console.log('[migrate] 跳过 #' + s.id + ' Admin：它还有 ' + keys.n + ' 枚 key（真的有人在用）');
-        continue;
-      }
-      try {
-        db.exec('BEGIN IMMEDIATE');
-        db.prepare('DELETE FROM oauth_links WHERE account_id = ?').run(s.id);
-        db.prepare('DELETE FROM accounts WHERE id = ?').run(s.id);
-        db.exec('COMMIT');
-        console.log('[migrate] 已删除空壳 Admin 账户 id=' + s.id + '（没有任何 key，登不了）');
-      } catch (e) {
-        try { db.exec('ROLLBACK'); } catch (e2) { /* ignore */ }
-        console.log('[migrate] 删除 Admin 失败：' + (e && e.message || e));
-      }
-    }
-  }
-
   // ---- 校验 ----
-  const after = db.prepare('SELECT id, uid FROM accounts').all();
+  const after = db.prepare('SELECT id, name, kind, uid FROM accounts').all();
   const seen = new Set();
   let bad = 0;
+  let nums = 0, gs = 0;
   for (const a of after) {
     const u = String(a.uid || '');
-    if (!u) { console.error('[migrate] 有账户没分到编号：id=' + a.id); bad++; continue; }
+    if (!u) { console.error('[migrate] 有账户没编号：id=' + a.id); bad++; continue; }
     if (seen.has(u)) { console.error('[migrate] 编号重复：' + u); bad++; }
     seen.add(u);
+    if (isGuest(a)) { if (!looksG(u)) { console.error('[migrate] 游客编号不是 g 形式：' + u); bad++; } else gs++; }
+    else if (!looksN(u)) { console.error('[migrate] 正式账户编号不是纯数字：' + u); bad++; } else nums++;
   }
-  const vp = after.find((a) => String(a.uid) === '0');
-  console.log('[migrate] 完成：' + after.length + ' 个账户，编号唯一 ' + seen.size + ' 个，VP_xudon=0 '
-    + (vp ? '已设置' : '（没有叫 VP_xudon 的账户）'));
+  console.log('[migrate] 完成：' + after.length + ' 个账户（正式 ' + nums + ' / 游客 ' + gs + '），编号唯一 ' + seen.size + ' 个');
   try { db.close(); } catch (e) { /* ignore */ }
   if (bad) { console.error('[migrate] 校验失败（' + bad + ' 处问题）'); process.exit(1); }
 })();

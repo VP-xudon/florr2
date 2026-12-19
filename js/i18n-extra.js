@@ -325,6 +325,8 @@
     'UI/Account/Error/already_banned': 'A ban is already active. Unban first.',
     'UI/Account/Error/bad_id': 'Invalid account id.',
     // ---- 账户管理（管理员） ----
+    'UI/Account/Admin/SecUsers': 'Registered accounts',
+    'UI/Account/Admin/SecGuests': 'Guests',
     'UI/Account/Admin/Search': 'Search by name…',
     'UI/Account/Admin/Refresh': 'Refresh',
     'UI/Account/Admin/Total': '{0} accounts · {1} guests · {2} registered',
@@ -776,6 +778,8 @@
     'UI/Account/Error/already_banned': '该账户已在封禁中，请先解禁。',
     'UI/Account/Error/bad_id': '账户 id 无效。',
     // ---- 账户管理（管理员） ----
+    'UI/Account/Admin/SecUsers': '正式用户',
+    'UI/Account/Admin/SecGuests': '游客',
     'UI/Account/Admin/Search': '按玩家名搜索…',
     'UI/Account/Admin/Refresh': '刷新',
     'UI/Account/Admin/Total': '共 {0} 个账户 · {1} 游客 · {2} 正式',

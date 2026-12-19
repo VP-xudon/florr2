@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=203" />
+  <link rel="stylesheet" href="css/style.css?v=204" />
   <!-- 语言不再由 URL 决定：所有语言包都在下方【同步】加载，具体用哪个由
        用户设置（Cookie，见 util.js -> window.Settings）在 lang.js 里选定。
        语言包必须在 data.js 之前注册（RARITIES/花瓣名在加载时就要取到译文）。 -->
@@ -32,7 +32,7 @@
   <script src="js/lang.js?v=16"></script>
   <!-- 项目自建文案必须在 data.js 之前注册：花瓣/生物名称在 data.js 构建类型表时就会取译文，
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
-  <script src="js/i18n-extra.js?v=77"></script>
+  <script src="js/i18n-extra.js?v=78"></script>
   <script src="js/account.js?v=21"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=17"></script>
@@ -102,7 +102,7 @@
   <!-- F3 调试屏幕：取代原 /pending crash、/show-coord 指令 -->
   <script src="js/ui/debug-screen.js?v=9"></script>
   <script src="js/ui/name-screen.js?v=5"></script>
-  <script src="js/ui/account-ui.js?v=27"></script>
+  <script src="js/ui/account-ui.js?v=28"></script>
   <!-- 公会面板 + 小队面板：DOM 由它自建、窗口互斥登记到 UI._windowTable()；
        必须在 ui.js 之后、game.js 之前（渲染时读 Game.sq / 名牌公会标签） -->
   <script src="js/ui/guild-ui.js?v=6"></script>
