@@ -749,13 +749,13 @@ body {
 .cardcell.bag-enter {
   z-index: 3;
   transform-origin: center center;
-  animation: bag-card-enter .48s cubic-bezier(.18, .88, .28, 1.25) both;
+  animation: bag-card-enter .28s cubic-bezier(.22, .82, .32, 1.12) both;
   animation-delay: var(--bag-enter-delay, 0ms);
 }
 @keyframes bag-card-enter {
-  0%   { transform: scale(.18) rotate(-22deg); opacity: 0; }
-  58%  { transform: scale(1.12) rotate(7deg); opacity: 1; }
-  78%  { transform: scale(.96) rotate(-2deg); }
+  0%   { transform: scale(.78) rotate(-8deg); opacity: .72; }
+  58%  { transform: scale(1.055) rotate(2.5deg); opacity: 1; }
+  82%  { transform: scale(.985) rotate(-.8deg); }
   100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {

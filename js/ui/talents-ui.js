@@ -7,7 +7,7 @@
 //     10 个根分支按子树大小铺满 360°，弹簧+排斥松弛一次 → 边长≈84、两两≥70；
 //   · 视野外的节点【不隐藏】，由 viewport overflow 自然裁掉（边缘能看到被切掉一半的圆
 //     和根部密集的虚线，和官方一致）；滚轮 = 转盘旋转（根不动），
-//     节点到根的距离固定不变；按朝向缩放节点本身（正上方 1.08×、正下方 0.32×）；
+//     按钮固定 64px；按朝向缩放【到根的距离】（正上 1.0 → 正下 0.06，屏幕内梯度明显）；
 //   · 每个等级一个圆（直径 64、环厚 5、白符号 45.4%）；长按 1.5 秒解锁；解锁爆粒子。
 //
 // 数据：TALENTS（js/talents-data.js）
@@ -241,11 +241,11 @@ const TalentsUI = {
     const nodes = g.nodes, edges = g.edges, kids = g.kids;
     const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
     // 【固定编码的相对关系】——参考官方维基的蜷曲分支：
-    //   每级角度 = 基角 + dir*0.14*(lv-1) + 0.45*sin(0.9*lv+ph1) + 0.20*sin(1.8*lv+ph2)
+    //   每级角度 = 基角 + dir*0.20*(lv-1) + 0.45*sin(0.9*lv+ph1) + 0.20*sin(1.8*lv+ph2)
     //   · dir（±1）、ph1/ph2 由天赋 key 哈希固定 → 每条链有自己的"左弯 / 右弯 / 先左后右"；
     //   · 线性项让长链整体弧形弯出去（9 级最多 ~55°），谐波项让它左右扭动；
     //   · 跨天赋子分支再往左右交替分叉 ±0.62 rad 后继续蜷曲。
-    const EDGE = 82, ROOT_E = 118;
+    const EDGE = 76, ROOT_E = 114;
     const place = (key, ox, oy, ang, step) => {
       const t = Talents.byKey(key);
       const h = Math.abs(hash(key));
@@ -253,7 +253,7 @@ const TalentsUI = {
       const dir = ((h >> 5) % 2 === 0) ? 1 : -1;
       let px = ox, py = oy;
       for (let lv = 1; lv <= t.tiers.length; lv++) {
-        const a = ang + dir * 0.14 * (lv - 1) + 0.45 * Math.sin(lv * 0.9 + ph1) + 0.20 * Math.sin(lv * 1.8 + ph2);
+        const a = ang + dir * 0.20 * (lv - 1) + 0.45 * Math.sin(lv * 0.9 + ph1) + 0.20 * Math.sin(lv * 1.8 + ph2);
         const d = (lv === 1) ? step : EDGE;
         px += Math.cos(a) * d; py += Math.sin(a) * d;
         const n = nodes[g.idx[key + ':' + lv]];
@@ -275,10 +275,10 @@ const TalentsUI = {
     for (let i = 0; i < nRoot; i++) {
       place(g.rootKids[i], 0, 0, -Math.PI / 2 + (i * TAU / nRoot), ROOT_E);
     }
-    // 一次性松弛（结果固定缓存）：弱弹簧（k=0.10，别把弯曲拉直）+ 两两排斥 ≥ 78
+    // 一次性松弛（结果固定缓存）：弱弹簧（k=0.10，别把弯曲拉直）+ 两两排斥 ≥ 72
     // + 回拉锚点 0.03（保持蜷曲形状不飘）
     const root = { x: 0, y: 0 };
-    const MIN_D = 78;
+    const MIN_D = 72;
     for (let it = 0; it < 200; it++) {
       for (const e of edges) {
         const a = e.a < 0 ? root : nodes[e.a];
@@ -319,21 +319,21 @@ const TalentsUI = {
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
-    // 根节点钉在窗口下底边正中心、稍微往上一点（底部留 52px）
+    // 根节点钉在下底边正中心、稍微往上一点（底部留 80px）
     const cx = W / 2;
-    const cy = H - 52;
+    const cy = H - 80;
     this._geo = { cx, cy, W, H };
     const lay = this._treeLayout();
     const rot = this._rot || 0;
-    // 【和原点的距离不变，缩放其它】（用户口径）：
-    //   · 每个节点到根的距离 r 固定（不随旋转拉伸/收缩）——正下方的分支就老老实实待在
-    //     窗口下沿之外，不会因为被拉近而露出来；
-    //   · 缩放的是节点本身（圆/符号/数字）：k = (1+cos d)/2（正上=1、两侧=0.5、正下=0），
-    //     scale = S_MIN + (S_MAX-S_MIN)*k^P —— 正上方 1.08×（≈69px），两侧 k=.5 -> 0.49×（≈31px），
-    //     正下方 0.20×（≈13px），上下差别 5.4 倍、上/侧也有 2.2 倍；越往下缩得越快。
-    const S_MIN = 0.20, S_MAX = 1.08, P = 1.6;
-    const BASE_R = 32;                     // 基准圆半径（直径 64）
-    this._nodeR = BASE_R;
+    const R = 32;                          // 固定圆半径（直径 64，不再随朝向缩放按钮）
+    this._nodeR = R;
+    const PAD = 34;                        // 圆到窗口边的留白（半径 32 + 2px）
+
+    // 【距离梯度】（用户口径：不是按钮大小变，是距离变）：
+    //   d = 节点当前角度与正上方的夹角；k = (1+cos d)/2（正上=1、两侧=0.5、正下=0）；
+    //   f = 0.06 + 0.94 * k^2.2 —— 屏幕内梯度明显：正上 1.0、30° 0.77、45° 0.56、
+    //   60° 0.35、75° 0.19、90° 0.10、正下 0.06（平滑缩小，不突变）。
+    // 所有节点都渲染（不 display:none），越靠下距离越短、越挤。
     const scr = new Array(lay.nodes.length);
     for (let i = 0; i < lay.nodes.length; i++) {
       const n = lay.nodes[i];
@@ -342,25 +342,24 @@ const TalentsUI = {
       while (d > Math.PI) d -= TAU;
       while (d < -Math.PI) d += TAU;
       const k = 0.5 + 0.5 * Math.cos(d);
-      const sc = S_MIN + (S_MAX - S_MIN) * Math.pow(k, P);
-      const x = cx + Math.cos(ang) * n.r;
-      const y = cy + Math.sin(ang) * n.r;
-      const rr = BASE_R * sc;
-      // 顶部被窗口上沿切掉一半的、以及落到根节点下方（窗口下沿）的，直接不画：
-      // 避免"上方天赋被挡住/切掉"和"能看到下方的天赋"。
-      const hidden = (y - rr < 2) || (y > cy + 6);
-      scr[i] = { x, y, r: rr, hidden };
+      const f = 0.06 + 0.94 * Math.pow(k, 2.2);
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const rr = n.r * f;
+      scr[i] = { x: cx + dx * rr, y: cy + dy * rr, r: R };
+    }
+    for (let i = 0; i < scr.length; i++) {
+      const n = lay.nodes[i];
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
-      if (hidden) { el.style.display = 'none'; continue; }
+      const x = scr[i].x, y = scr[i].y;
       el.style.display = '';
       el.style.left = x + 'px';
       el.style.top = y + 'px';
-      el.style.width = el.style.height = (rr * 2) + 'px';
-      el.style.margin = (-rr) + 'px 0 0 ' + (-rr) + 'px';
-      el.style.borderWidth = Math.max(1.6, 5 * sc).toFixed(1) + 'px';
-      el.style.setProperty('--glyph-size', Math.round(rr * 2 * 0.454) + 'px');
-      el.style.setProperty('--cost-size', Math.max(13, 21 * sc).toFixed(1) + 'px');
+      el.style.width = el.style.height = (R * 2) + 'px';
+      el.style.margin = (-R) + 'px 0 0 ' + (-R) + 'px';
+      el.style.borderWidth = '5px';
+      el.style.setProperty('--glyph-size', Math.round(R * 2 * 0.454) + 'px');
+      el.style.setProperty('--cost-size', '21px');
     }
     const rx = cx, ry = cy;
     this.refs.rootNode.style.left = rx + 'px';
@@ -369,10 +368,8 @@ const TalentsUI = {
 
     const segs = [];
     for (const e of lay.edges) {
-      if (e.a >= 0 && scr[e.a].hidden) continue;
-      const b = scr[e.b];
-      if (b.hidden) continue;
       const a = e.a < 0 ? { x: rx, y: ry, r: 42 } : scr[e.a];
+      const b = scr[e.b];
       const ra = e.a < 0 ? 42 : a.r;
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const x1 = a.x + dx / len * ra, y1 = a.y + dy / len * ra;
