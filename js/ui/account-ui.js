@@ -492,7 +492,8 @@ const AccountUI = {
     const box = this.refs.admin;
     if (!box.dataset.built) this._buildAdmin(box);
     const q = box.querySelector('#accSearch').value.trim();
-    const res = await Account.adminList(q, 0, 100);
+    // 一次拿满（后端上限 200）：正式用户组 + 游客组都要能一屏看到，别被 100 条截断
+    const res = await Account.adminList(q, 0, 200);
     if (!res.ok) { this._msg('accAdminMsg', Account.errorText(res.error), 'err'); return; }
     this._rows = res.rows || [];
     const total = box.querySelector('#accTotal');
@@ -511,24 +512,39 @@ const AccountUI = {
       list.appendChild(e);
       return;
     }
-    for (const a of this._rows) {
-      const row = document.createElement('button');
-      row.className = 'acc-item' + (a.id === this._sel ? ' on' : '');
-      row.dataset.id = a.id;
-      const kind = a.kind === 'guest' ? 'G' : 'U';
-      // 封禁标记：列表里一眼能看出来（红色 "B"），不必逐个点开详情
-      row.innerHTML = '<span class="acc-item-id">#' + (a.uid != null ? a.uid : a.id) + '</span>'
-        + '<span class="acc-item-name">' + (a.name || '') + '</span>'
-        + '<span class="acc-item-tag">' + kind + (a.isAdmin ? '·A' : '') + '</span>'
-        + (a.banned ? '<span class="acc-item-ban" title="' + I18N.t('UI/Account/Admin/BanStatus') + '">B</span>' : '')
-        + '<span class="acc-item-dot' + (a.online ? ' on' : '') + '"></span>';
-      row.addEventListener('click', () => {
-        this._sel = a.id;
-        this._renderList();
-        if (typeof AdminModal !== 'undefined') AdminModal.open(a.id, () => this._onModalClosed());
-      });
-      list.appendChild(row);
+    // 【分组】正式账户一组在前，游客一组在后（后端也是这个顺序）。
+    // 两组各有一个小标题 + 数量，不会再混在一起。
+    const secs = [
+      { key: 'users', title: I18N.t('UI/Account/Admin/SecUsers'), rows: this._rows.filter((a) => a.kind !== 'guest') },
+      { key: 'guests', title: I18N.t('UI/Account/Admin/SecGuests'), rows: this._rows.filter((a) => a.kind === 'guest') },
+    ];
+    for (const sec of secs) {
+      if (!sec.rows.length) continue;
+      const h = document.createElement('div');
+      h.className = 'acc-sec';
+      h.textContent = sec.title + ' · ' + sec.rows.length;
+      list.appendChild(h);
+      for (const a of sec.rows) this._appendRow(list, a);
     }
+  },
+
+  _appendRow(list, a) {
+    const row = document.createElement('button');
+    row.className = 'acc-item' + (a.id === this._sel ? ' on' : '');
+    row.dataset.id = a.id;
+    const kind = a.kind === 'guest' ? 'G' : 'U';
+    // 封禁标记：列表里一眼能看出来（红色 "B"），不必逐个点开详情
+    row.innerHTML = '<span class="acc-item-id">#' + (a.uid != null ? a.uid : a.id) + '</span>'
+      + '<span class="acc-item-name">' + (a.name || '') + '</span>'
+      + '<span class="acc-item-tag">' + kind + (a.isAdmin ? '·A' : '') + '</span>'
+      + (a.banned ? '<span class="acc-item-ban" title="' + I18N.t('UI/Account/Admin/BanStatus') + '">B</span>' : '')
+      + '<span class="acc-item-dot' + (a.online ? ' on' : '') + '"></span>';
+    row.addEventListener('click', () => {
+      this._sel = a.id;
+      this._renderList();
+      if (typeof AdminModal !== 'undefined') AdminModal.open(a.id, () => this._onModalClosed());
+    });
+    list.appendChild(row);
   },
 
   _onModalClosed() {
