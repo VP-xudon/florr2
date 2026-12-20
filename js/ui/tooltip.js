@@ -551,6 +551,7 @@ Object.assign(UI, {
       cv.id = 'uiOverlay';
       document.body.appendChild(cv);
       this.refs.overlay = cv;
+      if (typeof CanvasGuard !== 'undefined') CanvasGuard.watch(cv);
           this._tipAlpha = 0;
           this._tipPos = null;      // 悬浮框当前位置（相邻卡之间平移用）
               this._tipLastRect = null; // 锚点最后一次有效矩形：锚点被重建后据此原地渐隐
@@ -565,12 +566,11 @@ Object.assign(UI, {
         cv.style.height = innerHeight + 'px';
         cv._dpr = dpr;
       };
+      this._resizeOverlay = resize;
       resize();
-      window.addEventListener('resize', () => {
-        resize();
-        this._rowsVer++;                 // 尺寸变化：失效卡槽矩形缓存
-              CardRenderer.repaintAll();
-            });
+      // 尺寸/UI 缩放变化统一由 Game._resize -> UI.onViewportResize 驱动：
+      // 那个监听在 --ui-k 写完之后才执行，能保证 canvasPix 读到的是新倍率；
+      // 这里不再单独挂 window resize（UI.init 早于 Game.init，先跑会读到旧 --ui-k）。
             // Ubuntu 网络字体就绪后重绘一次（canvas 文字会立刻改用 Ubuntu；离线时自动回退系统字体）
             if (document.fonts && document.fonts.load) {
               Promise.all([

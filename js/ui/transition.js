@@ -216,18 +216,30 @@ const Transition = {
   //   ② 圆内没有任何"页面"，直接露出正在跑的游戏画面。
   // 分两段：beginWarp 收圆到主角身上（屏幕全黑，保持黑）→ 加载新地图 →
   //        endWarp 从主角在新地图里的位置把黑幕散开。
+  // 黑屏保持时长按【完全变黑之后】起算，至少 2 秒；地图缓存命中时也不会一闪而过。
   WARP_VEIL: '#000',
   DUR_WARP_IN: 460,
   DUR_WARP_OUT: 520,
+  WARP_MIN_BLACK_MS: 2000,
 
   beginWarp(cx, cy) {
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
     const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
+    this._warpBlackAt = 0;
     this._showVeil(this.WARP_VEIL);
-    return this._run(W, H, cx, cy, maxR, 0.01, this.DUR_WARP_IN, () => {}, { keep: true });
+    return this._run(W, H, cx, cy, maxR, 0.01, this.DUR_WARP_IN, () => {
+      // 收圆最后一帧 = 屏幕第一次完全变黑，从这一刻开始计至少 2s 的黑屏。
+      this._warpBlackAt = performance.now();
+    }, { keep: true });
   },
 
-  endWarp(cx, cy) {
+  async endWarp(cx, cy) {
+    // 地图加载可能比黑屏最短时长更快（缓存命中）：不足 2s 就补等剩余时间再散开。
+    if (this._warpBlackAt) {
+      const left = this.WARP_MIN_BLACK_MS - (performance.now() - this._warpBlackAt);
+      if (left > 0) await new Promise((r) => setTimeout(r, left));
+      this._warpBlackAt = 0;
+    }
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
     const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
     this._showVeil(this.WARP_VEIL);

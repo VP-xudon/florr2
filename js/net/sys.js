@@ -9,6 +9,9 @@ const SysSystem = {
 // 不再往一个 300 行的 step() 里插代码。前后依赖写在各方法的注释里。
 step(dt) {
   this.t += dt;
+  // 掉落认领回收不依赖活跃玩家：空世界仍持续清理有限期限记录，
+  // 防止玩家离开后永久保留过期 Map 项。实现放在掉落系统，不影响模拟行为。
+  if (typeof this.sysDropClaims === 'function') this.sysDropClaims(dt);
   if (!this.sessions.size || !this.map) return;
   // 掉线超时的会话在这里清掉（放在系统之前：这一步起就不再参与快照/推挤）
   this.purgeDetached();

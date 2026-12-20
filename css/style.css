@@ -35,8 +35,8 @@ body {
 
 /* HUD */
 /* 【整体 UI 缩放】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
-   基准 1920×1080 = 1.0；窗口越小 UI 越小、窗口越大 UI 越大（夹在 0.6~1.6）。
-   --ui-k 由 js/game.js 的 _resize() 按 min(innerWidth/1920, innerHeight/1080) 写进 :root。
+   基准 1280×720 = 1.0；按宽高比例的几何平均缩放（0.65~1.6），拖宽/拖高都会实时变化。
+   --ui-k 由 js/game.js 的 _resize() 按 sqrt((innerWidth/1280)*(innerHeight/720)) 写进 :root。
    用 zoom 而不是 transform:scale —— zoom 会同时缩放【布局尺寸】，
    子元素的 getBoundingClientRect 返回真实像素，点击命中/拖拽坐标都不用换算；
    transform 只是视觉缩放，rect 仍是原尺寸，拖卡和悬浮框会整体错位。
@@ -257,6 +257,8 @@ body {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800;
   text-align: center;
+  /* 死亡面板在 body 上（不在 #ui 里），自己吃一次 --ui-k 才能和别的 UI 同比例缩放 */
+  zoom: var(--ui-k, 1);
   transform: translateY(64px); opacity: 0;
   transition: transform 0.35s cubic-bezier(0.22, 1.2, 0.36, 1), opacity 0.35s ease;
   pointer-events: none;
@@ -2028,8 +2030,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
   /* 官方配色（截图取色）：底 #db5a5a、边 #b14949 */
   background: #db5a5a; border-color: #b14949; border-radius: 13.5px;
   transform-origin: left bottom;
-  /* 节点只保证不向上溢出；左右允许从窗口旁边探出，所以不裁剪 */
-  overflow: visible;
+  /* 节点可以跑到窗口视野外（左右/下方溢出），但必须被窗口边框裁剪拦住 */
+  overflow: hidden;
 }
 #talents .win-head { flex: 0 0 auto; padding: 10px 54px 2px; }
 #talents .win-title { font-size: 24px; -webkit-text-stroke: 3.5px #000; paint-order: stroke fill; }
@@ -2047,7 +2049,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
    旋转时由 JS 重算 left/top（不做整层 transform，图标就不会跟着转倒）。 */
 .tal-viewport {
   position: relative; flex: 1 1 auto; min-height: 0;
-  overflow: visible; cursor: default; touch-action: none;
+  overflow: hidden; cursor: default; touch-action: none;
   background: #db5a5a;
   border-radius: 0 0 10px 10px;
 }

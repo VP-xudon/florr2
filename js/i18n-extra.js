@@ -65,6 +65,12 @@
     'Chat/Command/reload/Paused': 'Reload paused for {0} petal slot(s).',
     'Chat/Command/reload/Resumed': 'Reload resumed for {0} petal slot(s).',
 
+    // ---- /set-level <level> ----
+    'Chat/Command/set-level/Args': '<level>',
+    'Chat/Command/set-level/Description': 'Set your level (XP progress resets to 0)',
+    'Chat/Command/set-level/Usage': 'Usage: /set-level <level> (1-{0})',
+    'Chat/Command/set-level/Done': 'Level set to {0}.',
+
     // ---- 花瓣名称：registry 的英文名是 Moon Rock（slug = moon_rock）----
     // 卡面用短名（与 Egg 同一口径：Name = 卡面，FullName = 悬浮框全称）
     'Petals/moon_rock/Name': 'Moon',
@@ -532,6 +538,12 @@
     'Chat/Command/reload/Redo': '已重新计算 {0} 个花瓣槽的装填时间。',
     'Chat/Command/reload/Paused': '已暂停 {0} 个花瓣槽的装填计时。',
     'Chat/Command/reload/Resumed': '已继续 {0} 个花瓣槽的装填计时。',
+
+    // ---- /set-level <level> ----
+    'Chat/Command/set-level/Args': '<等级>',
+    'Chat/Command/set-level/Description': '将自身等级设为指定等级（本级经验归零）',
+    'Chat/Command/set-level/Usage': '用法：/set-level <等级>（1-{0}）',
+    'Chat/Command/set-level/Done': '等级已设为 {0} 级。',
 
     // ---- 花瓣名称：registry 的英文名是 Moon Rock（slug = moon_rock）----
     // 中文没有简化名：卡面与悬浮框都用"月石"
@@ -1017,6 +1029,7 @@
     "UI/Talents/Owned": "Unlocked",
     "UI/Talents/ResetConfirm": "Reset all talents? Every point is refunded.",
     "UI/Talents/TipCost": "Cost: {0} TP",
+    "UI/Talents/TipTotal": "Total incl. prerequisites: {0} TP",
     "UI/Talents/TipNext": "Next:",
     "UI/Talents/TipMax": "Max level reached",
     "UI/Talents/TipReq": "Requires {0} level {1}",
@@ -1113,6 +1126,7 @@
     "UI/Talents/Owned": "已解锁",
     "UI/Talents/ResetConfirm": "重置全部天赋？已花的天赋点会全部退回。",
     "UI/Talents/TipCost": "花费 {0} TP",
+    "UI/Talents/TipTotal": "含前置共 {0} TP",
     "UI/Talents/TipNext": "下一级：",
     "UI/Talents/TipMax": "已满级",
     "UI/Talents/TipReq": "需要 {0} 达到 {1} 级",

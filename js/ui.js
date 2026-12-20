@@ -217,6 +217,7 @@ const UI = {
   root: null,
   refs: {},
   onBagToggle: null,
+  onTalentsToggle: null,
   onDexToggle: null,
   onSlotClick: null,
   onInvBarClick: null,
@@ -443,11 +444,10 @@ const UI = {
     this._initChatKeys();
 
     this.refs.bagBtn.addEventListener('click', () => { if (this.onBagToggle) this.onBagToggle(); });
-    // 天赋：窗口自己管开关（TalentsUI 内部有 open_ 状态），不走 UI 的窗口互斥表 ——
-    // 它是整屏大图，和背包/合成不是同一类窗口，同时开着也不打架。
+    // 天赋按钮与 X 热键共用 Game.toggleTalents，再由窗口表处理互斥与打开/关闭生命周期。
     if (this.refs.talentsBtn) {
       this.refs.talentsBtn.addEventListener('click', () => {
-        if (typeof TalentsUI !== 'undefined' && TalentsUI.toggle) TalentsUI.toggle();
+        if (this.onTalentsToggle) this.onTalentsToggle();
       });
     }
     this.refs.craftBtn.addEventListener('click', () => { if (this.onCraftToggle) this.onCraftToggle(); });
@@ -577,10 +577,16 @@ const UI = {
     this._windows = {
       bag: {
         el: () => this.refs.inv,
-        // 关着的时候所有改动只标脏，真正打开时才刷新（见 renderInventory）
-        onOpen: () => { if (this._invDirty || !this._invBuilt) this.renderInventory(); }
+        // 打开时同步一次权威库存镜像，再只对当前可见卡牌播放入场动画。
+        onOpen: () => {
+          this.renderInventory();
+          if (this._playInventoryEnter) this._playInventoryEnter();
+        }
       },
-      craft: { el: () => this.refs.craft, onOpen: () => this.renderCraft() },
+      craft: {
+        el: () => this.refs.craft,
+        onOpen: () => { this.renderCraft(); this._craftEnter(); }
+      },
       // 图鉴内容是按需渲染的：只有走 toggleDex 才会调 renderDex，
       // 别的路径（调试/脚本/以后的新调用方）setWindow('dex', true) 会得到一个空窗口。
       // 登记 onOpen 之后，任何打开方式都能正确出内容。
@@ -641,7 +647,11 @@ const UI = {
         if (k === name) continue;
         const o = t[k];
         const oe = o && o.el();
-        if (oe && !oe.classList.contains('hidden')) { oe.classList.add('hidden'); hid = true; }
+        if (oe && !oe.classList.contains('hidden')) {
+          oe.classList.add('hidden');
+          if (o.onClose) o.onClose();
+          hid = true;
+        }
       }
       if (hid) this._hideTip();       // 被关掉的窗口里的悬浮框不能留在屏幕上
     }
@@ -683,6 +693,49 @@ const UI = {
     const t = this._windowTable();
     for (const k in t) if (this.isWindowOpen(k)) return true;
     return false;
+  },
+
+  // 关闭所有已登记窗口：遍历 _windowTable()，以后新增的窗口自动覆盖，不再维护一份手写名单。
+  // 每个窗口都走 setWindow(k, false)，确保 onClose（停定时器/收悬浮框/内部状态）一并执行。
+  closeAllWindows() {
+    // 场景切换/主动关闭：撤销"拖拽临时关闭后恢复"的记忆，避免新场景里又把旧窗口弹回来。
+    if (!this._autoClosing) this._autoClosed = null;
+    const t = this._windowTable();
+    for (const k in t) {
+      if (this.isWindowOpen(k)) this.setWindow(k, false);
+    }
+  },
+
+  // 窗口视口尺寸或 UI 缩放变化后的统一收尾（由 Game._resize 在写完 --ui-k 后调用）：
+  // 缩放变了但布局尺寸（clientWidth）不变，ResizeObserver 不会触发，必须主动更新各画布后备缓冲。
+  onViewportResize() {
+    this._rowsVer++;                          // 卡槽矩形缓存失效
+    if (typeof this._hideTip === 'function') this._hideTip();
+    if (typeof this._resizeOverlay === 'function') this._resizeOverlay();
+    if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
+    if (typeof this._craftFxResize === 'function') this._craftFxResize();
+    if (typeof this.sizePlayerHudForDpr === 'function') this.sizePlayerHudForDpr();
+    if (typeof this._connectBgResize === 'function') this._connectBgResize();
+    this._mmFullPxV = 0;                      // 小地图位图倍率随 uiZoom 变，清掉全图位图缓存
+  },
+
+  // 【Canvas 上下文丢失恢复】（见 util.js 的 CanvasGuard）：
+  // GPU 重置后所有 2D 画布被清空 —— 可见 UI 画布重建后备缓冲并重画，
+  // 各类离屏缓存（SpriteStore / CardRenderer / 地图 / 掉落卡面）由各自注册的回调清空。
+  onCanvasRecover() {
+    try { if (typeof this._resizeOverlay === 'function') this._resizeOverlay(); } catch (e) { /* ignore */ }
+    try { if (typeof this.sizePlayerHudForDpr === 'function') this.sizePlayerHudForDpr(); } catch (e) { /* ignore */ }
+    try { if (typeof this._craftFxResize === 'function') this._craftFxResize(); } catch (e) { /* ignore */ }
+    try { if (typeof this._connectBgResize === 'function') this._connectBgResize(); } catch (e) { /* ignore */ }
+    this._dc = {};                             // 悬浮框里的掉落卡面缓存
+    this._mmFullPxV = 0;
+    try { if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll(); } catch (e) { /* ignore */ }
+    try {
+      if (typeof DexUI !== 'undefined' && this.isWindowOpen && this.isWindowOpen('dex') && this.refs && this.refs.dexBody) {
+        this.renderDex(window.__game);
+      }
+    } catch (e) { /* ignore */ }
+    try { if (typeof TalentsUI !== 'undefined' && TalentsUI.onCanvasRecover) TalentsUI.onCanvasRecover(); } catch (e) { /* ignore */ }
   },
 
   // 分栏切换 + 设置项（写 Cookie；除语言外都当场生效）
@@ -961,6 +1014,9 @@ const UI = {
     this._phFace = el.querySelector('#phFace');
     this._phBars = el.querySelector('#phBars');
     this._phFx = el.querySelector('#phFx');
+    if (typeof CanvasGuard !== 'undefined') {
+      CanvasGuard.watch(this._phFace); CanvasGuard.watch(this._phBars); CanvasGuard.watch(this._phFx);
+    }
     this.sizePlayerHudForDpr();
     this._phParticles = [];
     this._phHoverLevel = false;
@@ -1366,16 +1422,17 @@ const UI = {
     let dpr = canvasPix(2);
     let vw = 0, vh = 0;
     const resize = () => {
-      // 准备页整体挂了 CSS zoom（--ui-kb，见 style.css）：元素的【布局盒子】= 视口 / zoom，
-      // 所以画布的绘制空间要按布局算，后备缓冲再乘回 zoom ——
-      // 否则花瓣只铺满左上角 1/zoom 的一块、还被拉伸。
-      const z = parseFloat(getComputedStyle(el).zoom) || 1;
+      // 准备页内容层 #connectInner 挂了 CSS zoom（--ui-kb）：它的【布局盒子】= 视口 / zoom，
+      // 所以画布绘制空间按布局算，后备缓冲再乘回 zoom；否则花瓣只铺满左上角一块。
+      // 背景画布 #connectPetals 本身不在 zoom 层里，尺寸始终铺满整屏。
+      const z = parseFloat(getComputedStyle(el.querySelector('#connectInner')).zoom) || 1;
       dpr = Math.min(3, (window.devicePixelRatio || 1) * z);
       vw = window.innerWidth / z; vh = window.innerHeight / z;
       cv.width = Math.max(1, Math.round(vw * dpr));
       cv.height = Math.max(1, Math.round(vh * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
+    this._connectBgResize = resize;
     resize();
     window.addEventListener('resize', resize);
 
@@ -1394,7 +1451,11 @@ const UI = {
     let t = 0, last = 0, spawnAcc = 0, typeAcc = 0;
 
     const tick = (now) => {
-      if (!el.parentNode) { window.removeEventListener('resize', resize); return; }
+      if (!el.parentNode) {
+        window.removeEventListener('resize', resize);
+        if (this._connectBgResize === resize) this._connectBgResize = null;
+        return;
+      }
       if (!last) last = now;
       const dt = Math.min(0.05, (now - last) / 1000) || 0.016;
       last = now;
@@ -1973,3 +2034,8 @@ const UI = {
     },
 
 };
+
+// Canvas 上下文丢失恢复（见 util.js 的 CanvasGuard）：UI 画布重建 + 重画
+if (typeof CanvasGuard !== 'undefined') {
+  CanvasGuard.onRecover(() => { if (typeof UI !== 'undefined' && UI.onCanvasRecover) UI.onCanvasRecover(); });
+}

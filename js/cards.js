@@ -1140,6 +1140,15 @@ const CardRenderer = (function () {
     }
   }
 
+  // Canvas 上下文丢失恢复：离屏素材位图缓存清空（下次按需重建），DOM 里的卡面全部重画。
+  if (typeof CanvasGuard !== 'undefined') {
+    CanvasGuard.onRecover(() => {
+      for (const k of Object.keys(_artCv)) delete _artCv[k];
+      for (const k of Object.keys(_redCv)) delete _redCv[k];
+      try { repaintAll(); } catch (e) { /* ignore */ }
+    });
+  }
+
   return {
     prewarm,
     createCard, darken, rarityColor, artCanvas, redArtCanvas, artImage, renderCardTo, repaintAll, paintCard: paint,

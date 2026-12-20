@@ -446,6 +446,12 @@ Object.assign(UI, {
     const r = (srcEl && srcEl.getBoundingClientRect) ? srcEl.getBoundingClientRect() : null;
     if (r && r.width > 0) { x = r.left + r.width / 2; y = r.top + r.height / 2; }
     g.style.transition = 'none';          // 位置完全交给 JS 跟踪，绝不再让 CSS transition 拖后腿
+    // 幽灵盒子必须按 ghostSize()（= 54 × 0.6 × 1.2 × --ui-k）实际落地，
+    // 不能只靠 CSS 的 50.54px：#dragGhost 在 body 上不继承 #ui 的 zoom，
+    // 否则吸附命中按 ghostSize() 算、视觉却仍是 50.54px，缩放后卡面位置与动画终点对不上。
+    g.style.width = ghostSize() + 'px';
+    g.style.height = ghostSize() + 'px';
+    g._boxW = ghostSize();
     g.style.left = x + 'px';
     g.style.top = y + 'px';
     g.style.transform = 'translate(-50%,-50%) scale(1)';

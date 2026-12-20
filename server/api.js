@@ -11,8 +11,7 @@
 //     不返回"这个用户名不存在"这类可枚举信息（登录失败统一 bad_login）。
 'use strict';
 
-// 内置管理员 id：权限规则里反复用到（#1 不可改/不可删、只有它能授管理员）
-const { ADMIN_ID, nameSkeleton } = require('./db');
+// 账户管理员权限唯一由 adminIds 配置决定；本模块不保留隐藏 root id。
 // 洛谷登录：10 位代码用 CSPRNG 生成；取剪贴板/判定代码的纯函数在 server/luogu.js
 const crypto = require('node:crypto');
 const { parsePasteId, hasCode } = require('./luogu');
@@ -329,6 +328,7 @@ class AccountApi {
     // 【只放内存】：合并是"登录回来立刻选"的短流程，服务器重启就作废、重走一次登录即可；
     // 落库反而会留下"玩家关掉页面、这个账户永远挂着一个待合并"的脏状态。
     this._merges = new Map();
+    this._adminIdWarnings = new Set();
     this._sweepT = setInterval(() => this._sweep(), 60 * 1000);
     if (this._sweepT.unref) this._sweepT.unref();
   }
@@ -474,14 +474,9 @@ class AccountApi {
       if (Date.now() - b.guestT > 60 * 60 * 1000) { b.guestT = Date.now(); b.guests = 0; }
       if (b.guests >= RATE.maxNewGuestPerHour) return send(res, 429, { ok: false, error: 'rate_limited' }), true;
       b.guests++;
-      // 号段满时【不许】覆盖在线玩家（isOnline 作为保护条件传下去）：
-      // 以前只按 last_seen 排，而 last_seen 只在鉴权/写库时刷新 —— 挂着打怪的人
-      // 时间戳可能很旧，刷号的人就能精确地把真人顶掉，连带 DELETE 掉整份存档。
-      acc = this.store.createGuest(this.isOnline);
-      if (!acc) return send(res, 429, { ok: false, error: 'guest_full' }), true;
-      // 号段满时被覆盖掉的游客：它的在线会话已经指向一个不存在的账户，必须踢掉
-      const evicted = this.store.takeEvictedId();
-      if (evicted) this.kick(evicted);
+      // 新游客使用不复用的内部 id / 展示 uid；不以号段满为由覆盖任何现存存档。
+      acc = this.store.createGuest();
+      if (!acc) return send(res, 503, { ok: false, error: 'guest_unavailable' }), true;
       this.store.bindKey(key, acc.id, ua);
       isNew = true;
       this.log('[db] 新游客 #' + acc.id + ' ' + acc.name + '（IP ' + ip + '）');
@@ -876,8 +871,8 @@ class AccountApi {
     if (linked) { targetId = linked.id; mode = (cur && cur.id === linked.id) ? 'bind' : 'login'; }
     else if (cur) targetId = cur.id;
     else {
-      const g = this.store.createGuest(this.isOnline);
-      if (!g) throw new Error('guest_full');
+      const g = this.store.createGuest();
+      if (!g) throw new Error('guest_unavailable');
       targetId = g.id;
     }
     const r = this.store.bindSubject(prov, info.subject, targetId, { email: info.email, name: info.name });
@@ -910,27 +905,48 @@ class AccountApi {
   }
 
   // ---- 管理员判定（唯一入口）----
-  // 只看账户号：#1 永远是管理员（第一个绑定的人，防止把自己锁在门外），
-  // 其余一律看 config.json 的 adminIds。不看微软邮箱 / oid / 名字。
+  // 只看配置明确指向的内部 id 或展示 uid；没有默认/保底管理员身份，不看邮箱 / oid / 名字。
   isAdminId(id) {
-    const n = parseInt(id, 10);
-    if (!isFinite(n) || n <= 0) return false;
-    // 【不再有"#1 永远管理员"】：那个内置 Admin 账户登不了（没有 key 能绑上它），
-    // 留着只会让 1 号位变成一个删不掉、改不了、也登不进去的幽灵。
-    // 管理员【只】由 config.json 的 adminIds 决定 —— 所以配了名单才有管理员，
-    // 空名单 = 没有任何管理员（启动日志会明确警告）。
+    const n = Number(id);
+    if (!Number.isSafeInteger(n) || n <= 0) return false;
+    // 管理员【只】由 config.json 的 adminIds 决定；空名单 = 没有任何管理员。
     const fn = this.getAdminIds;
     const set = (typeof fn === 'function') ? fn() : null;
     if (!set || !set.has) return false;
-    // 先按【内部 id】比（老配置写的就是 id）
-    if (set.has(n)) return true;
-    // 再按【对外 uid】比：迁移之后玩家/管理员在面板上看到的是 #0 / #12 / #g7，
-    // 他们照着这个填进 adminIds，所以这里必须认 uid，否则"填了也不生效"。
     const acc = this.store.get(n);
-    if (acc && acc.uid != null && acc.uid !== '') {
-      const u = String(acc.uid);
-      if (set.has(u)) return true;
-      if (/^\d+$/.test(u) && set.has(Number(u))) return true;
+    if (!acc) return false;
+    const uid = acc.uid != null ? String(acc.uid).toLowerCase() : '';
+    if (/^\d+$/.test(uid) && set.has(Number(uid)) && Number(uid) !== n) {
+      const bareUid = Number(uid);
+      if (!this._adminIdWarnings.has(bareUid)) {
+        this._adminIdWarnings.add(bareUid);
+        this.log('[config] adminIds 裸数字 ' + bareUid + ' 也对应账户 uid=' + uid + '（内部 id=' + n + '），已 fail closed；请明确使用 id:' + bareUid + ' 或 uid:' + uid);
+      }
+    }
+    if (set.has('id:' + n)) return true;
+    const matches = (value) => this.store.getUidMatches ? this.store.getUidMatches(value) : [];
+    const uidToken = set.has('uid:' + uid) || (/^g\d+$/.test(uid) && set.has(uid));
+    if (uidToken) {
+      const found = matches(uid);
+      if (found.length === 1 && found[0].id === n) return true;
+      if (!this._adminIdWarnings.has('uid:' + uid)) {
+        this._adminIdWarnings.add('uid:' + uid);
+        this.log('[config] adminIds UID ' + uid + ' 不唯一或不存在，已暂不授权；请检查账户数据');
+      }
+    }
+    if (set.has(n)) {
+      // 历史裸数字可能意指内部 id，也可能意指另一个账户的数字 UID。
+      // 无法安全推断时不给任何一方提权；管理员按日志提示改成 id:N 或 uid:N。
+      const uidRows = matches(String(n));
+      const ambiguous = uidRows.some((a) => a.id !== n);
+      if (ambiguous) {
+        if (!this._adminIdWarnings.has(n)) {
+          this._adminIdWarnings.add(n);
+          this.log('[config] adminIds 中裸数字 ' + n + ' 同时匹配内部 id 与数字 uid，已暂不授权；请明确改为 id:' + n + ' 或 uid:' + n);
+        }
+        return false;
+      }
+      return true;
     }
     return false;
   }
@@ -1271,20 +1287,12 @@ class AccountApi {
   _adminUpdate(acc, body) {
     const id = parseInt(body.id, 10);
     const patch = body.patch || {};
-    // #1 = 内置管理员：任何管理员都不能改它（改名/改经验/改权限/删除一律拒绝）。
-    // 它是"最后的钥匙"：改坏了就没人能再授管理员了。
-    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
-    // 授予/取消管理员：只有 #1 能做，别的管理员连碰都不许碰
-    // 权限不再由库里这一列决定：管理员只看 config.json 的 adminIds（账户号）。
-    // 管理端【不允许】改 isAdmin —— 就算写进去，下一次鉴权 _syncAdmin() 也会改回去。
+    // 管理员身份只由 adminIds 配置管理，不能通过账户资料接口提权。
     if (patch.isAdmin != null) return { code: 400, body: { ok: false, error: 'admin_from_config' } };
-    // 其它管理员：能改等级 / 经验，以及名字本身与名字锁（改名是【客服操作】：
-    // 绑定后玩家自己改不了名字，只有管理端能纠正），但不能改公会、不能动权限。
-    if (acc.id !== ADMIN_ID) {
-      for (const k of Object.keys(patch)) {
-        if (k !== 'level' && k !== 'xp' && k !== 'name' && k !== 'nameLocked') {
-          return { code: 403, body: { ok: false, error: 'no_permission' } };
-        }
+    // 所有配置管理员拥有相同的资料编辑范围；不存在隐藏的 #1 root 账户。
+    for (const k of Object.keys(patch)) {
+      if (k !== 'level' && k !== 'xp' && k !== 'name' && k !== 'nameLocked') {
+        return { code: 403, body: { ok: false, error: 'no_permission' } };
       }
     }
     // 先把在线会话的实时进度落库，否则这次修改会在下一次 flush 时被旧值覆盖
@@ -1306,11 +1314,7 @@ class AccountApi {
   _adminRemove(acc, body) {
     const id = parseInt(body.id, 10);
     if (id === acc.id) return { code: 400, body: { ok: false, error: 'self' } };
-    // 管理员之间不许互相删：只有 #1 能删管理员（以前任何管理员都能把别的管理员删掉）。
-    const target = this.store.get(id);
-    if (target && target.isAdmin && acc.id !== ADMIN_ID) {
-      return { code: 403, body: { ok: false, error: 'no_permission' } };
-    }
+    // 管理员名单本身由部署配置控制；管理员之间不再依赖隐藏的 root 账户分层。
     const r = this.store.remove(id);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     if (this.isOnline(id)) this.kick(id);
@@ -1344,7 +1348,6 @@ class AccountApi {
   // 与 inventory 一样：先 flush 把在线会话的实时进度写回库，改完再 sync 灌回会话。
   _adminSlots(acc, body) {
     const id = parseInt(body.id, 10);
-    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
     const a = this.store.get(id);
     if (!a) return { code: 404, body: { ok: false, error: 'not_found' } };
     if (this.isOnline(id)) this.flush(id);
@@ -1386,13 +1389,10 @@ class AccountApi {
 
   _adminBan(acc, body) {
     const id = parseInt(body.id, 10);
-    if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
-    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
+    if (!Number.isSafeInteger(id) || id <= 0) return { code: 400, body: { ok: false, error: 'bad_id' } };
     if (id === acc.id) return { code: 400, body: { ok: false, error: 'self' } };
     const target = this.store.get(id);
     if (!target) return { code: 404, body: { ok: false, error: 'not_found' } };
-    // 封禁管理员是"拆自己的台"：只有内置管理员(#1)能做，其它管理员一律拒绝。
-    if (target.isAdmin && acc.id !== ADMIN_ID) return { code: 403, body: { ok: false, error: 'no_permission' } };
     // 已封禁 -> 拒绝。客户端据此提示"请先解禁"。
     if (target.banned) return { code: 409, body: { ok: false, error: 'already_banned' } };
 
@@ -1413,18 +1413,7 @@ class AccountApi {
 
   _adminUnban(acc, body) {
     const id = parseInt(body.id, 10);
-    if (!Number.isFinite(id)) return { code: 400, body: { ok: false, error: 'bad_id' } };
-    // 层级：非 #1 不能解 #1 下的封禁，也不能解封管理员。
-    // 以前任何管理员都能随手把别人封的号放出来，封禁形同虚设。
-    const target = this.store.get(id);
-    if (target && acc.id !== ADMIN_ID) {
-      if (target.isAdmin) return { code: 403, body: { ok: false, error: 'no_permission' } };
-      // #1 下的封禁只有 #1 能解（按 #1 当前的名字比，不写死 Admin）
-      const rootName = (this.store.get(ADMIN_ID) || {}).name || 'Admin';
-      if (target.banBy && target.banBy === rootName) {
-        return { code: 403, body: { ok: false, error: 'no_permission' } };
-      }
-    }
+    if (!Number.isSafeInteger(id) || id <= 0) return { code: 400, body: { ok: false, error: 'bad_id' } };
     const r = this.store.clearBan(id);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     this.log('[db] 管理员 ' + acc.name + ' 解禁 #' + id);
@@ -1537,8 +1526,6 @@ class AccountApi {
   // 背包编辑：petal + rarity -> inventory[key] 加减/清零
   _adminInventory(acc, body) {
     const id = parseInt(body.id, 10);
-    // #1 的背包同样不可编辑
-    if (id === ADMIN_ID) return { code: 400, body: { ok: false, error: 'protected' } };
     const a = this.store.get(id);
     if (!a) return { code: 404, body: { ok: false, error: 'not_found' } };
     // 同上：先落库再改，否则改完的背包会被在线会话的旧值覆盖

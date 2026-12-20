@@ -2,12 +2,11 @@
 //
 // 形态（按官方天赋窗口截图 + wiki 还原）：
 //   · 标准窗口：.window + .win-head + .win-close，红底 #db5a5a / 边 #b14949；
-//   · 【树形排布】：根（玩家本体 drawFace 实时画在 canvas 上）钉在窗口下底边中心，
-//     每个天赋是一条链（等级沿链向外），跨天赋前置从前置那一级旁边分叉出去；
-//     10 个根分支按子树大小铺满 360°，弹簧+排斥松弛一次 → 边长≈84、两两≥70；
-//   · 视野外的节点【不隐藏】，由 viewport overflow 自然裁掉（边缘能看到被切掉一半的圆
-//     和根部密集的虚线，和官方一致）；滚轮 = 转盘旋转（根不动），
-//     按钮固定 64px；按朝向缩放【到根的距离】（正上 1.0 → 正下 0.06，屏幕内梯度明显）；
+//   · 【360° 圆盘】：根（玩家本体 drawFace 实时画在 canvas 上）钉在窗口下底边中心稍上，
+//     整棵树以根为圆心做 360° 极坐标排布（每节点到根的距离 r 固定、极角 phi 随滚轮整体旋转）；
+//     所有节点 r ≤ 根到窗口上沿的距离 ⇒ 顶部永不溢出；左右/下方允许跑到窗口视野外，
+//     由 viewport 的 overflow 裁剪（被边框阻拦）。间距靠排斥松弛保证（≥ 77px，圆直径 68）；
+//   · 滚轮 = 转盘刚体旋转（根不动），r 不变所以永远不重合；按钮固定 68px；
 //   · 每个等级一个圆（直径 64、环厚 5、白符号 45.4%）；长按 1.5 秒解锁；解锁爆粒子。
 //
 // 数据：TALENTS（js/talents-data.js）
@@ -85,7 +84,9 @@ const TalentsUI = {
       </div>
       <button class="tal-reset" id="talReset"></button>
       <div class="tal-hint" id="talHint"></div>`;
-    document.body.appendChild(root);
+    // 【必须挂在 #ui 里】：#ui 上有 zoom: var(--ui-k)，窗口/节点才会和其它窗口一起随窗口大小等比缩放。
+    // （挂 body 时天赋窗口永远 560px 不缩放，看起来就是"别的 UI 在缩、它不动"。）
+    (document.getElementById('ui') || document.body).appendChild(root);
     this.refs = {
       root,
       viewport: root.querySelector('#talViewport'),
@@ -106,6 +107,7 @@ const TalentsUI = {
       bodyPoisonK: root.querySelector('#talBodyPoisonK'),
       bodyPoisonRow: root.querySelector('#talBodyPoisonRow'),
     };
+    if (typeof CanvasGuard !== 'undefined' && this.refs.fx) CanvasGuard.watch(this.refs.fx);
     this._build();
     this._bindInput();
     this.refs.reset.addEventListener('click', () => this._reset());
@@ -213,18 +215,22 @@ const TalentsUI = {
     for (const t of TALENTS) {
       for (let lv = 1; lv <= t.tiers.length; lv++) {
         idx[t.key + ':' + lv] = nodes.length;
-        nodes.push({ key: t.key, lv, x: 0, y: 0, ix: 0, iy: 0 });
+        nodes.push({ key: t.key, lv, kids: [] });
       }
     }
     for (const t of TALENTS) {
       for (let lv = 1; lv < t.tiers.length; lv++) {
-        edges.push({ a: idx[t.key + ':' + lv], b: idx[t.key + ':' + (lv + 1)], len: 84, kind: 'chain', d: t.key + ':' + (lv + 1) });
+        const a = idx[t.key + ':' + lv], b = idx[t.key + ':' + (lv + 1)];
+        edges.push({ a, b, len: 84, kind: 'chain', d: t.key + ':' + (lv + 1) });
+        nodes[a].kids.push(b);
       }
       const r = t.tiers[0].req;
       if (r && Talents.byKey(r.key)) {
         const pre = Talents.byKey(r.key);
         const plv = Math.min(r.level, pre.tiers.length);
-        edges.push({ a: idx[pre.key + ':' + plv], b: idx[t.key + ':1'], len: 84, kind: 'cross', d: t.key + ':1' });
+        const a = idx[pre.key + ':' + plv], b = idx[t.key + ':1'];
+        edges.push({ a, b, len: 84, kind: 'cross', d: t.key + ':1' });
+        nodes[a].kids.push(b);
         (kids[pre.key] = kids[pre.key] || []).push(t.key);
       } else {
         rootKids.push(t.key);
@@ -235,81 +241,112 @@ const TalentsUI = {
     return this._tg;
   },
 
-  // ---------------- 布局：同心椭圆弧 + 排斥松弛（不重叠、可刚体旋转） ----------------
-  // 官方天赋盘是一张固定的圆盘：根在底部中央，节点向上扇形铺开。
-  //   · 按树深度（根分支第 1 级 = 第 1 层；旁支从"前置那一级"的下一层继续数）
-  //     把节点分到同心椭圆弧上——上密下疏的圆盘形状，椭圆压进窗口高度（顶部留 PAD），
-  //     左右允许探出窗口两侧（用户口径：旁边可以溢出，上面不行）；
-  //   · 再跑一次确定性的排斥松弛，保证任意两圆圆心距 ≥ 76（圆直径 68，绝不相交）；
-  //   · 结果以相对根的 (dx, dy) 保存，滚轮旋转时整盘绕根【刚体旋转】——距离不变，
-  //     所以怎么转都不会重新挤在一起；只有转到顶到窗口上沿时才沿径向缩回。
+  // ---------------- 布局：360° 极坐标圆盘（固定半径、刚体旋转、永不重叠） ----------------
+  // 约束（用户口径）：
+  //   · 根钉在窗口下底边中心稍上；整张盘以根为圆心做 360° 排布；
+  //   · 每个节点到根的距离 r 在布局时定死 —— 滚轮只把极角整体加旋转角，r 不变，
+  //     所以任意两节点的间距永远不变（怎么转都不会重新挤在一起）；
+  //   · 所有节点 r ≤ Rmax = cy - PAD（根到窗口上沿内边界的距离）⇒ 无论转到哪，
+  //     最高点也在窗口上沿以内（【顶部永不溢出】）；
+  //   · 左右/下方不夹取：节点可以跑到窗口视野外，由 .tal-viewport 的 overflow 裁剪
+  //     （"被边框阻拦"）。允许左右溢出后可用面积翻倍，间距才拉得开（不再挤成一团）。
+  // 算法（只依赖窗口尺寸，结果缓存）：
+  //   1. 按子树大小把 10 个根分支分到 360° 扇区，深度 → 半径，奇数/偶数层左右折出之字形；
+  //   2. 确定性排斥松弛：两两 ≥ MIN_D（圆 68 + 间隙）、边 ≤ EDGE_MAX、径向夹在 [R0, Rmax]；
+  //   3. 转成相对"正上"的极坐标 (r, phi)；旋转时只做 ang = phi + rot。
   _treeLayout(W, H) {
     const key = W + 'x' + H;
     if (this._tl && this._tlKey === key) return this._tl;
     const g = this._treeGraph();
-    const nodes = g.nodes, idx = g.idx, kids = g.kids, rootKids = g.rootKids;
-    const cy = H - 60, PAD = 36, topLim = cy - PAD;
-    const DMAX = 9;
-    const rows = [];
-    for (let d = 0; d <= DMAX + 2; d++) rows[d] = [];
-    const walk = (key2, base) => {
-      const t = Talents.byKey(key2);
-      for (let lv = 1; lv <= t.tiers.length; lv++) {
-        const d = base + lv;
-        const n = nodes[idx[key2 + ':' + lv]];
-        n.depth = d;
-        (rows[d] = rows[d] || []).push(n);
-      }
-      for (const c of (kids[key2] || [])) {
-        const rr = Talents.byKey(c).tiers[0].req;
-        const plv = Math.min(rr.level, t.tiers.length);
-        walk(c, base + plv);
+    const nodes = g.nodes, idx = g.idx, rootKids = g.rootKids;
+    const cy = H - 60, PAD = 36;
+    const Rmax = Math.max(140, cy - PAD);   // 顶部上限：根到上沿的距离（再留 2px 边距）
+    const MAXD = 9;
+    const R0 = Math.min(102, Rmax * 0.26);  // 内圈：根半径 65 + 节点半径 34 = 99，取 102
+    const DR = (Rmax - R0) / (MAXD - 1);
+    const MIN_D = 80, EDGE_MAX = 160, EDGE_PULL = 0.04;
+
+    // 子树大小（含自身）——根分支的扇区宽度按它分配
+    const size = new Array(nodes.length).fill(0);
+    const calc = (i) => {
+      let s = 1;
+      for (const c of nodes[i].kids) s += calc(c);
+      size[i] = s;
+      return s;
+    };
+    for (const k of rootKids) calc(idx[k + ':1']);
+    let total = 0;
+    for (const k of rootKids) total += size[idx[k + ':1']];
+
+    // 1) 初值：扇区 + 深度半径 + 左右折叠（角度 0 = 正上，顺时针）
+    const place = (i, depth, a0, a1, sign) => {
+      const n = nodes[i];
+      const r = R0 + (depth - 1) * DR;
+      const fold = Math.min(0.30, Math.asin(Math.min(0.95, (0.5 * MIN_D) / r)));
+      n.phi = (a0 + a1) / 2 + sign * fold;
+      n.dx = Math.sin(n.phi) * r;
+      n.dy = -Math.cos(n.phi) * r;
+      let cur = a0;
+      for (const c of n.kids) {
+        const w = (a1 - a0) * (size[c] / size[i]);
+        place(c, depth + 1, cur, cur + w, -sign);
+        cur += w;
       }
     };
-    for (const k of rootKids) walk(k, 0);
-    // 初始位置：同心椭圆弧（行 = 深度层），行内从左到右均匀
-    const A0 = 120, DA = 30, B0 = 52, DB = 50;
-    for (let d = 1; d <= DMAX; d++) {
-      const row = rows[d] || [];
-      if (!row.length) continue;
-      const a = A0 + DA * (d - 1);
-      const b = Math.min(B0 + DB * (d - 1), topLim);
-      for (let i = 0; i < row.length; i++) {
-        const t = Math.PI * (1 - (i + 0.5) / row.length);
-        row[i].dx = a * Math.cos(t);
-        row[i].dy = -b * Math.sin(t);
-      }
+    let a = 0;
+    for (const k of rootKids) {
+      const i = idx[k + ':1'];
+      const w = Math.PI * 2 * (size[i] / total);
+      place(i, 1, a, a + w, 1);
+      a += w;
     }
-    // 排斥松弛：只推开不吸引，根固定在原点；顶部不越界、底部不越过根
-    const MIN_D = 76;
-    for (let it = 0; it < 400; it++) {
+
+    // 2) 排斥松弛（确定性）：推开重叠、压住过长的边、径向夹在 [R0, Rmax]
+    for (let it = 0; it < 1500; it++) {
       for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
+        const A = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          let dx = b.dx - a.dx, dy = b.dy - a.dy;
-          let dist = Math.hypot(dx, dy);
-          if (dist < 1e-3) { dx = 1; dy = 0; dist = 1; }
-          if (dist < MIN_D) {
-            const push = (MIN_D - dist) * 0.45;
-            dx /= dist; dy /= dist;
-            a.dx -= dx * push; a.dy -= dy * push;
-            b.dx += dx * push; b.dy += dy * push;
+          const B = nodes[j];
+          let dx = B.dx - A.dx, dy = B.dy - A.dy;
+          let d = Math.hypot(dx, dy);
+          if (d < 1e-4) { dx = Math.cos(i * 1.7 + j); dy = Math.sin(i * 1.7 + j); d = 1; }
+          if (d < MIN_D) {
+            const push = (MIN_D - d) * 0.5;
+            dx /= d; dy /= d;
+            A.dx -= dx * push; A.dy -= dy * push;
+            B.dx += dx * push; B.dy += dy * push;
           }
         }
       }
+      for (const e of g.edges) {
+        const A = e.a < 0 ? null : nodes[e.a];
+        const B = nodes[e.b];
+        let dx = B.dx - (A ? A.dx : 0), dy = B.dy - (A ? A.dy : 0);
+        const d = Math.hypot(dx, dy) || 1;
+        if (d > EDGE_MAX) {
+          const pull = (d - EDGE_MAX) * EDGE_PULL;
+          dx /= d; dy /= d;
+          if (A) { A.dx += dx * pull; A.dy += dy * pull; }
+          B.dx -= dx * pull; B.dy -= dy * pull;
+        }
+      }
       for (const n of nodes) {
-        if (n.dy < -topLim) n.dy = -topLim;
-        if (n.dy > -8) n.dy = -8;
-        // 根（花，半径 65）也是障碍：节点圆心离根至少 100
-        const rd = Math.hypot(n.dx, n.dy);
-        if (rd < 100) {
-          const t = rd < 1e-3 ? 0 : 100 / rd;
-          if (t) { n.dx *= t; n.dy *= t; } else { n.dy = -100; }
+        const r = Math.hypot(n.dx, n.dy);
+        if (r > Rmax) { const t = Rmax / r; n.dx *= t; n.dy *= t; }
+        else if (r < R0) {
+          if (r < 1e-4) { n.dx = 0; n.dy = -R0; }
+          else { const t = R0 / r; n.dx *= t; n.dy *= t; }
         }
       }
     }
-    this._tl = { nodes, edges: g.edges };
+
+    // 3) 转成极坐标（r 固定、phi 相对正上）；不保留平面坐标，防止旋转时误用
+    for (const n of nodes) {
+      n.r = Math.min(Rmax, Math.hypot(n.dx, n.dy));
+      n.phi = Math.atan2(n.dx, -n.dy);
+      delete n.dx; delete n.dy;
+    }
+    this._tl = { nodes, edges: g.edges, Rmax };
     this._tlKey = key;
     return this._tl;
   },
@@ -318,6 +355,16 @@ const TalentsUI = {
     this._placeQueued = false;
     const vp = this.refs.viewport;
     if (!vp) return;
+    // 【窗口尺寸按布局像素固定 560×560】（在 #ui 的 zoom 里会随 --ui-k 等比缩放）。
+    // CSS 里的 min(560px, calc(100vh - 80px)) 是未缩放口径：小窗口时会把布局高度压扁，
+    // 圆盘可用面积变小 → 节点重新挤在一起。这里改成按"视觉尺寸不超出视口"来限：
+    // 只有视觉上真的放不下时才缩布局尺寸，正常窗口永远保持完整的 560×560 圆盘。
+    const zk = (typeof uiZoom === 'function') ? (uiZoom() || 1) : 1;
+    const tw = Math.min(560, Math.floor((window.innerWidth - 24) / zk));
+    const th = Math.min(560, Math.floor((window.innerHeight - 24) / zk));
+    const winEl = this.refs.root;
+    if (winEl && this._winW !== tw) { winEl.style.width = tw + 'px'; this._winW = tw; }
+    if (winEl && this._winH !== th) { winEl.style.height = th + 'px'; this._winH = th; }
     const W = vp.clientWidth, H = vp.clientHeight;
     if (!W || !H) return;
 
@@ -327,26 +374,18 @@ const TalentsUI = {
     this._geo = { cx, cy, W, H };
     const lay = this._treeLayout(W, H);
     const rot = this._rot || 0;
-    const cr = Math.cos(rot), sr = Math.sin(rot);
     const R = 34;
     this._nodeR = R;
-    const PAD = 36;
 
-    // 【刚体旋转 + 仅顶部缩回】布局坐标是相对根的固定平面坐标；
-    // 滚轮旋转 = 整盘绕根刚体旋转（节点间距不变，永不重合）。
-    // 只有转到"顶到窗口上沿"的节点沿径向缩回到 PAD 以内，左右/下方不裁。
+    // 【刚体旋转】每个节点到根的距离 r 是布局时定死的：滚轮只把极角整体加 rot，
+    // 不夹取、不缩放 —— 任意两节点间距恒定（永不重合）；r ≤ cy - PAD 保证顶部永不溢出；
+    // 左右/下方超出视口的部分由 .tal-viewport 的 overflow 裁剪（被边框阻拦）。
     const scr = new Array(lay.nodes.length);
     for (let i = 0; i < lay.nodes.length; i++) {
       const n = lay.nodes[i];
-      let dx = n.dx * cr - n.dy * sr;
-      let dy = n.dx * sr + n.dy * cr;
-      const rr0 = Math.hypot(dx, dy) || 1;
-      if (dy < -1e-6) {
-        const lim = (cy - PAD) / (-dy / rr0);
-        if (rr0 > lim) { const t = lim / rr0; dx *= t; dy *= t; }
-      }
-      const x = cx + dx;
-      const y = cy + dy;
+      const ang = n.phi + rot;
+      const x = cx + Math.sin(ang) * n.r;
+      const y = cy - Math.cos(ang) * n.r;
       scr[i] = { x, y, r: R };
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
@@ -401,7 +440,7 @@ const TalentsUI = {
     for (const n of lay.nodes) {
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
-      const dist = Math.hypot(n.dx || 0, n.dy || 0);
+      const dist = n.r || 0;
       el.style.setProperty('--spawn-delay', Math.min(500, Math.round(dist * 0.5)) + 'ms');
     }
     vp.classList.add('spawning');
@@ -420,8 +459,9 @@ const TalentsUI = {
     const vp = this.refs.viewport;
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      // 转盘：滚动 = 整棵树绕根旋转；根在圆心/下底边中心不动
-      this._rot = (this._rot || 0) + (e.deltaY + e.deltaX) * 0.0016;
+      // 转盘：滚动 = 整张圆盘绕根刚体旋转（根在圆心/下底边中心不动）
+      const twoPi = Math.PI * 2;
+      this._rot = (((this._rot || 0) + (e.deltaY + e.deltaX) * 0.0016) % twoPi + twoPi) % twoPi;
       this._queuePlace();
     }, { passive: false });
   },
@@ -452,6 +492,8 @@ const TalentsUI = {
         if (typeof this.game._resizeSlots === 'function') this.game._resizeSlots();
       }
     }
+    // 左下角 Body Damage / Flower Health / Body Poison 立即跟着新等级刷新（不等 1.5s 轮询）
+    this._syncBody();
     // 数据没变就不动 DOM（tooltip 引擎"锚点位移 > 0.5px 就隐藏"，每次重排都会把悬浮框弄没）
     const sig = JSON.stringify([levels, info && info.available]);
     if (sig === this._lastSig) return;
@@ -467,14 +509,16 @@ const TalentsUI = {
         if (!el) continue;
         const tier = t.tiers[lv - 1];
         const owned = lv <= cur;
-        const isNext = (lv === cur + 1);
-        const prereqOk = isNext ? Talents.reqMet(t.key, lv, levels) : false;
-        const canBuy = isNext && prereqOk && tier.cost <= avail;
+        // 【可以点的都要亮】：任意未解锁等级，只要 TP 够"买下它 + 补齐它的全部前置"
+        // （同天赋低级 + 跨天赋前置，递归累加）就亮成 next 态；
+        // 此时长按/点击会自动连带所有前置一起买（服务端 talentsBuy 的 raise 同一口径）。
+        const need = owned ? 0 : this._buyCost(t.key, lv, levels);
+        const canBuy = !owned && need <= avail;
         el.classList.toggle('owned', owned);
         el.classList.toggle('next', canBuy);
         el.classList.toggle('locked', !owned && !canBuy);
-        // 天赋点不够买这一级 -> 角标数字变淡红（用户口径）
-        el.classList.toggle('cant', !owned && tier.cost > avail);
+        // 连"自己和前置"都买不起 -> 角标数字变淡红（用户口径）
+        el.classList.toggle('cant', !owned && need > avail);
         // 【官方三态配色】owned = 满色；next（可买）= 降饱和压暗（官方实测 saturate .45/brightness .72）；
         // locked（买不起/前置未满足）= 统一灰（#777 / 环 #606060，见 CSS）。
         const col = this._rarityColor(tier.rarity);
@@ -501,6 +545,29 @@ const TalentsUI = {
       const el = this._nodes[keep];
       if (t && el && el.isConnected) this._showTip(t, parseInt(parts[1], 10) || 1, el);
     }
+  },
+
+  // 买到 key 的 lv 级（含所有尚未满足的前置）一共要花多少 TP；数据缺失返回 Infinity。
+  // 口径与服务端 TalentSystem.talentsBuy 里的 raise() 逐行一致（同天赋低级 + 跨天赋前置递归累加），
+  // 保证"客户端亮不亮"和"服务端让不让买"永远同一个答案。
+  _buyCost(key, lv, levels) {
+    const work = Object.assign({}, levels);
+    let cost = 0;
+    const raise = (k, target) => {
+      const tt = Talents.byKey(k);
+      if (!tt) return false;
+      const cur = work[k] | 0;
+      if (target <= cur) return true;
+      for (let l = cur + 1; l <= target; l++) {
+        const tier = tt.tiers[l - 1];
+        if (!tier) return false;
+        if (tier.req && !raise(tier.req.key, tier.req.level)) return false;
+        work[k] = l;
+        cost += tier.cost || 0;
+      }
+      return true;
+    };
+    return raise(key, lv) ? cost : Infinity;
   },
 
   _shade(hex, k) {
@@ -626,7 +693,7 @@ const TalentsUI = {
     const cv = this.refs.fx;
     const vp = this.refs.viewport;
     if (!cv || !vp || !el) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = (typeof canvasPix === 'function') ? canvasPix(3) : Math.min(window.devicePixelRatio || 1, 2);
     const w = vp.clientWidth, h = vp.clientHeight;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
       cv.width = Math.round(w * dpr);
@@ -672,7 +739,7 @@ const TalentsUI = {
     const cv = this.refs.fx;
     if (!cv) return;
     const ctx = cv.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = (typeof canvasPix === 'function') ? canvasPix(3) : Math.min(window.devicePixelRatio || 1, 2);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cv.width / dpr, cv.height / dpr);
     const list = this._fx || [];
@@ -707,6 +774,9 @@ const TalentsUI = {
         lines.push(I18N.tf('UI/Talents/TipReq', { 0: pre ? pre.name : tier.req.key, 1: tier.req.level })
           + (ok ? '' : '  ✗'));
       }
+      // 前置没补齐时，长按会把前置一起买：把"含前置总花费"也写出来，避免看到角标小数字误会
+      const need = this._buyCost(t.key, lv, info.levels || {});
+      if (isFinite(need) && need > (tier.cost | 0)) lines.push(I18N.tf('UI/Talents/TipTotal', { 0: need }));
     } else {
       lines.push(I18N.t('UI/Talents/Owned'));
     }
@@ -790,9 +860,13 @@ const TalentsUI = {
     if (!cv || !p || typeof p.drawFace !== 'function') return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    const S = cv.width;
+    // 窗口在 #ui 的 zoom 里：后备缓冲按 canvasPix（含 --ui-k）放大，缩放后依然清晰
+    const dpr = (typeof canvasPix === 'function') ? canvasPix(2) : 1;
+    const S0 = 120, S = Math.round(S0 * dpr);
+    if (cv.width !== S) { cv.width = S; cv.height = S; }
+    const k = S / S0;
     ctx.clearRect(0, 0, S, S);
-    const cx = S / 2, cy = S / 2, R = 42;
+    const cx = S / 2, cy = S / 2, R = 42 * k;
     ctx.save();
     p.drawFace(ctx, cx, cy, R);
     if (!p.dead && typeof p._drawAccessories === 'function') {
@@ -809,6 +883,14 @@ const TalentsUI = {
       this._faceRaf = requestAnimationFrame(step);
     };
     this._faceRaf = requestAnimationFrame(step);
+  },
+
+  // Canvas 上下文丢失恢复（见 util.js 的 CanvasGuard）：粒子画布作废重建；
+  // 根节点 canvas 每帧重画不用管。
+  onCanvasRecover() {
+    this._fx = [];
+    const cv = this.refs && this.refs.fx;
+    if (cv) { cv.width = 1; cv.height = 1; }
   },
 
   _stopFace() {

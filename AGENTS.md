@@ -97,7 +97,7 @@ python -m http.server 8000
 - 启动先预生成整张花园（约 10s），日志出现 `服务已启动` 后再打开页面。
 
 - **账户数据库**：首次 `node server.js` 会问数据库路径（支持相对 / 绝对 / `files://`；
-  明确拒绝 `http(s)://`），自动建表并创建 id=1 的 `Admin`；密码只打印一次并复制到系统剪贴板。
+  明确拒绝 `http(s)://`），自动建库建表；不创建内置管理员，也不默认授予管理员权限。管理员唯一来源是 `config.json` 的 `adminIds`。
   参数：`--db <path>`、`--config <path>`、`--ms-client-id` / `--ms-client-secret` / `--ms-tenant`、
   `--gh-client-id` / `--gh-client-secret`、`--cp-client-id` / `--cp-client-secret`、
   `--oauth-dev`、`--public-url`、`--trust-proxy`、
@@ -121,7 +121,7 @@ python -m http.server 8000
 
 - URL 参数：`?hp=N`（同时设置当前与最大血量，非法值忽略）、`?touch=1`（桌面强制显示触控层）。
 - 热键：`F3` 调试屏幕、`C` 合成窗口（调试屏幕打开时改为切碰撞箱）、
-  `M` 小地图档位、`Z` 背包、`R` 主副槽整排互换、`1~0` 换列。
+  `X` 天赋、`Z` 背包、`M` 小地图档位、`R` 主副槽整排互换、`1~0` 换列。
 - 设置窗口分 Game / Controls / Graphics / Credits，存 Cookie `florr_settings`：
   语言（重启生效）、键盘移动、调试模式、`showMobHpBar`（显示生物血量条，含顶部 Boss 血条）、
   `showFeedback`（显示反馈数值，伤害/回血飘字）。后四项当场生效，两个图像开关默认开启。
@@ -356,16 +356,16 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 
 | 面 | 规则 |
 |---|---|
-| 身份 | 浏览器 32 字节随机 key，库里只存 `sha256`；`auth_keys` 是唯一事实源。**没有密码**：身份只有两个来源 —— 这台浏览器的 key，或绑定的微软账号（`oauth_links.subject` = 微软 `oid`） |
-| 绑定 | 绑定/登录只走 `GET /api/ms/start` → 微软授权页 → `GET /api/ms/callback`。`state` 是 HMAC 签名串（含 key，10 分钟有效），PKCE 走 S256；id_token 校验 `iss`/`aud`/`exp` 与 JWKS 签名 |
+| 身份 | 浏览器 32 字节随机 key，库里只存 `sha256`；`auth_keys` 是唯一事实源。**没有密码**：身份来自这台浏览器的 key，或账户已绑定的第三方 subject（Microsoft / GitHub / CP / 洛谷） |
+| 绑定 | 绑定/登录先 `POST /api/ms/start`（key 在 JSON body），再跳转微软授权页并回到 `GET /api/ms/callback`。state 只含一次性事务号；服务端内存保管 key/PKCE verifier，并用独立 HttpOnly Cookie 绑定发起浏览器，PKCE 走 S256；id_token 校验 `iss`/`aud`/`exp` 与 JWKS 签名 |
 | 会话 | 重连要过两关：账户一致 **+** `resumeToken`（`joined.rt`，每次入服轮换） |
-| 名字 | **官方口径：只在绑定微软账号之后取一次，取完永久**。游客改名一律 `403 name_guest_locked`（名字是系统发的 `Guest #1234`）；绑定之后 `rename` 成功即写 `name_locked=1`，之后 `403 name_locked`。规则照官方取名画面：`3~13` 字符、只允许字母数字与 `-_`、至少 3 个字母数字、不能连续 `-_`（`server/db.js` 的 `validateName`）。唯一出口是管理端 `/api/admin/update` 的 `name` / `nameLocked`（非 #1 的管理员也可以，属于客服操作） |
+| 名字 | **官方口径：只在绑定第三方账号之后取一次，取完永久**。游客改名一律 `403 name_guest_locked`（名字是系统发的 `Guest #1234`）；绑定之后 `rename` 成功即写 `name_locked=1`，之后 `403 name_locked`。规则照官方取名画面：`3~13` 字符、只允许字母数字与 `-_`、至少 3 个字母数字、不能连续 `-_`（`server/db.js` 的 `validateName`）。唯一出口是管理端 `/api/admin/update` 的 `name` / `nameLocked`（配置管理员均可，属于客服操作） |
 | 换绑 | 管理端 `/api/admin/rebind {id, provider, subject}`：**只解这一个 provider 的旧绑定**再绑新的（`microsoft` / `github` / `cpoauth` / `luogu`；洛谷填 UID、GitHub 填用户名或数字 id、CP 填 sub，前缀归一在 `_adminRebind` 里做）。目标 subject 已被别的账户占用时 `409 link_taken`，不做存档合并。`/api/admin/unbind {id, provider}` 给了 provider 就只解这一个，没给就解全部 |
 | 退登 | 三个粒度（`/api/logout`）：`{}` = 本设备（解绑这枚 key，游客号没人了就回收）；`{all:true}` = 其它设备（保留本机）；`{scope:'all'}` = 全设备（删掉账户上的**全部 key 含本机**，`oauth_links` 原样保留 —— 所以之后还能用第三方登录回到同一个号）。三种都会 `kickKey` 把拿着旧 key 的连接踢掉。客户端 `Account.logoutDevice / logoutOthers / logoutAll`，`_dropKey()` 同时清 localStorage 与 cookie |
-| 管理员 | 唯一判定来源 = `config.json` 的 `adminIds`（**账户号**，就是玩家面板里的 `#1234`，也就是那台浏览器 key 绑定的账户行）。不看微软 email / oid / 名字；`#1` 恒为管理员。`createAdminIds()` 按文件 mtime 热读，改完不用重启；`_admin()` 每次现判（不读库里的旧 `is_admin`），摘要里的 `is_admin` 由 `_syncAdmin()` 双向对齐 |
+| 管理员 | 唯一判定来源 = `config.json` 的 `adminIds`。内部主键用 `id:N`，数字展示 UID 用 `uid:N`，游客展示 UID `gN` 可直接写；裸数字兼容按内部 ID 解释，发生 ID/UID 歧义时 fail closed 并提示。`createAdminIds()` 按文件 mtime 热读，`_admin()` 每次现判；库里的 `is_admin` 仅由 `_syncAdmin()` 对齐，不看第三方 email / oid / 名字，也没有默认管理员账户 |
 | 撞库 | **不再有密码，也就没有撞库锁**。`/api/*` 走每 IP 令牌桶（`maxAuth`/5 分钟，90 次），封禁 IP 在 OAuth 入口同样拦 |
 | 来源 | `ipOf()` **默认不信 `x-forwarded-for`**（只用 socket 地址）；部署在可信反代后面时加 `--trust-proxy` 才读 |
-| 洪泛 | 每连接令牌桶 120/s（突发 240）；聊天 8 条/10s、正文 ≤200 字；每 IP 最多 4 条 WS 连接（`MAX_CONN_PER_IP`） |
+| 洪泛 | WS 每连接限制完整帧 128/s（突发 256）、原始入站字节 128 KiB/s（突发 512 KiB）、单帧/完整消息 256 KiB、分片 64、输入缓冲 512 KiB；输出帧 1 MiB、发送队列 2 MiB；聊天另有消息频率/长度限制；每 IP 最多 4 条 WS 连接（`MAX_CONN_PER_IP`） |
 | 改包 | **血量上限由服务端算**（`baseMaxHp + soilHp`，`?hp=N` 只在单机生效）；移动方向模长钳 1；装备必须对得上 `taken` 台账 |
 | 跨站 | `/api/*` 只收 `application/json` 且校验 `Origin`；WS 握手校验 `Origin` |
 | XSS | 聊天正文一律 `textContent`；CSP 只允许同源脚本 + Google Fonts |
@@ -424,7 +424,7 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 - **封禁中不允许改剩余时间**：`_adminBan` 见到 `target.banned` 直接回 `409 already_banned`。
   这是业务规则（一次封禁 = 一次管理操作，时间不可微调），改时长必须先 `/unban` 再重新封。
 - 封禁立刻生效：在线的话 `kick(id)`；WebSocket `join` 里再挡一次（改过的客户端也进不来）。
-- `#1` 不可封禁；封禁管理员账户只有 `#1` 能做。
+- 不存在固定 ID 的 root 管理员；所有当前由 `adminIds` 授权的账户走同一套管理接口规则，不能封禁或删除自己。若要撤销管理员身份，应从 `adminIds` 移除该身份；删除账户不会回收其内部 ID。
 - 客户端：`/api/auth` 的摘要带 `banned / banPerm / banUntil`，`BanScreen.check(Account.me)`
   命中就铺满整屏并**跳过准备页**（准备页背景就是游戏地图，封禁期间不该露）。
   到期后 `BanScreen` 先 `Account.refresh()` 问服务端，确认不封了才 `location.reload()` ——
@@ -454,8 +454,7 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   停服解封的唯一口子：`node server.js --unban-ip <ip>`。
 - IP 归一化（`normIp`）是匹配正确性的前提：`::ffff:1.2.3.4` → `1.2.3.4`、`::1` → `127.0.0.1`。
   不做归一就会出现"封了 127.0.0.1，实际请求是 ::ffff:127.0.0.1，永远匹配不上"。
-- `accounts.last_ip` 记录最近访问 IP（`/api/auth`、`/api/login`、`/api/register` 时写入），
-  管理端据此"就地封禁这个 IP"——否则管理员根本不知道该封哪个地址。
+- `accounts.last_ip` 记录 `/api/auth` 最近访问 IP，管理端据此"就地封禁这个 IP"——否则管理员根本不知道该封哪个地址。
 - 封禁集合在内存里缓存（`_ipSet()`），只在 `banIp`/`unbanIp` 时失效 ——
   每个静态资源请求都查一次 SQLite 是纯浪费。
 - **注意**：`ipOf` 优先取 `x-forwarded-for`（与限流同一口径）。这要求部署在可信反代
@@ -469,11 +468,9 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 - `state.keyHash` 在 join 时记下（`store.keyHash(key)`）。`login` / `register` / `logout`
   成功后调 `kickKey(hash)`：把**拿着同一枚 key 的所有连接**踢掉（reason `identity`）。
   按账户踢不够 —— key 重绑之后，那些连接的 `accountId` 已经指向旧账户甚至已被删除的行。
-- 账户被删除时必须清掉它的在线会话，否则 `saveState` 的 `UPDATE` 影响 0 行（静默丢进度）：
-  - `register` 回收原游客号 -> 返回 `deletedId`；
-  - `login` 回收原游客号 -> 返回 `deletedId`；
-  - `logout` 回收无 key 的游客 -> 返回 `deletedId`；
-  - `createGuest` 号段满时覆盖最久未上线的游客 -> `takeEvictedId()`。
+- 账户被删除时必须清掉它的在线会话，否则 `saveState` 的 `UPDATE` 影响 0 行（静默丢进度）。`remove()`、游客最后一个 key 退出、key 转移时回收空游客，都必须在同一 SQLite 事务中清理 `auth_keys`、`oauth_links`、公会成员/会长与入会申请引用。
+- 内部 `id` 与展示 `uid` 持久化高水位单调分配，删除后不重用；游客号量不再触发覆盖旧游客存档。遗留配置中的数字 UID/内部 ID 歧义必须通过 `id:N` / `uid:N` 明确，不得猜测提权对象。
+- 账户合并迁移 key、OAuth 和待处理公会申请；相同公会关系可合并。若同平台 subject 或不同公会关系互相冲突，应 fail closed，不可静默丢失身份或公会关系。
 - 同 key 的第二个窗口 join 时，旧连接收到 `reason:'elsewhere'`（不是 `account`）——
   这是"你自己在另一个窗口进了游戏"，客户端据此显示不同文案。
 - **一个账户同时只有一个世界会话**（防"两个自己"），这条不变；变的是被顶掉的那一方

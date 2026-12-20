@@ -51,25 +51,14 @@ git clone https://github.com/VP-xudon/florr2 && cd florr2
 node server.js 8080
 ```
 
-日志里会打印内置管理员（id=1，`Admin`）的随机密码，并尝试复制到剪贴板：
-
-```
-╔═══════════════════════════════════════════════════════╗
-║  已创建内置管理员账户（id=1，不可删除）               ║
-╚═══════════════════════════════════════════════════════╝
-    玩家名 : Admin
-    密码   : xxxxxxxxxxxxxxxx
-    ✓ 密码已复制到剪贴板
-```
-
-**这串密码只显示一次。** 忘了用：
+服务器不创建可直接登录的内置管理员，也没有账户密码。管理员权限由 `config.json` 的 `adminIds` 明确授予；配置文件不进 git，模板见 `config.example.json`：
 
 ```bash
-# 微软登录的凭据放 config.json（不进 git），模板见 config.example.json：
-cp config.example.json config.json   # 然后填 ms.clientId / ms.clientSecret / adminIds
-node server.js 8090                  # 启动日志会打印读到的配置文件与 Azure 要登记的 Redirect URI
-# 账号体系没有密码；换管理员 = 改 config.json 的 adminIds（账户号，改完立刻生效，不用重启）
+cp config.example.json config.json   # 填 provider 凭据与 adminIds
+node server.js 8090                  # 启动日志会打印配置文件与各 provider 的 Redirect URI
 ```
+
+`adminIds` 推荐用 `"id:1234"` 指定内部 ID，数字展示 UID 用 `"uid:1234"`，游客 UID `g42` 可直接写 `"g42"`。裸数字兼容旧配置按内部 ID 解释；若与另一账户的数字 UID 冲突，则 fail closed 并在服务端日志提示，不会猜测授权对象。
 
 ## 4. systemd（推荐）
 

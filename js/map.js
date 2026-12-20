@@ -1069,6 +1069,10 @@ function createGardenMap(data) {
   }
 
   const poly = [[-half, -half], [half, -half], [half, half], [-half, half]];
+  // Canvas 上下文丢失恢复：小地图位图缓存作废（下次绘制时按需重建）
+  if (typeof CanvasGuard !== 'undefined') {
+    CanvasGuard.onRecover(() => { try { _mmCache.clear(); } catch (e) { /* ignore */ } });
+  }
   return {
     R: half, half, tile, width: W, height: H, size: data.size, solid, solidQuad, FW, FH, poly,
     isSolid, solidAtPoint, secretAt, collide, move: moveCircle, moveShape, isInside, randomPoint, spawnPointAwayFrom,

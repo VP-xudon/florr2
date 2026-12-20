@@ -8,7 +8,7 @@
 // /tp 的三种写法都在这里一道闸：/tp <玩家>（对方传到我脚下）、/tp <玩家> me（同上，显式）、
 // /tp me <玩家>（我传到对方脚下）、/tp <x> <y>（我传到坐标）；参数语义见 _tpCommand。
 const ADMIN_COMMANDS = new Set(['/init', '/speed', '/rot-speed', '/summon', '/kill', '/kill-mob',
-  '/reload', '/resphere', '/tp', '/give']);
+  '/reload', '/resphere', '/tp', '/give', '/set-level']);
 
 // /kill-mob 的"这一击伤害"。不能用 Infinity：_hitMob 只给【有限数】记伤害榜
 // （Number.isFinite(toMob)），Infinity 会被跳过 -> dmgByPlayer 空 -> _distributeDrops 一份都发不出来
@@ -204,6 +204,31 @@ _handleCommand(raw, channel, sess) {
     const n = parseFloat(parts[1]);
     if (!Number.isFinite(n) || n < 0.1 || n > 1) return;
     p.rotScale = n;
+  } else if (cmd === '/set-level') {
+    // /set-level <level>：管理员把自己的等级直接设为指定级，本级经验进度归零。
+    // 与「管理端只填等级」同一口径：level = N、xp = 0、xpNext = xpForLevel(N)（满级为 0）。
+    const maxLv = (typeof XP_MAX_LEVEL === 'number') ? XP_MAX_LEVEL : 300;
+    const raw = parts[1];
+    const lv = Number(raw);
+    if (raw == null || !Number.isInteger(lv) || lv < 1 || lv > maxLv) {
+      this._event(sess, {
+        kind: 'sys', channel,
+        text: I18N.tf('Chat/Command/set-level/Usage', { 0: maxLv }, 'Usage: /set-level <level> (1-{0})'),
+      });
+      return;
+    }
+    const n = (typeof LevelMath !== 'undefined' && LevelMath && LevelMath.normalizeLevelXp)
+      ? LevelMath.normalizeLevelXp(lv, 0)
+      : { level: lv, xp: 0, xpNext: (typeof xpForLevel === 'function') ? xpForLevel(lv) : 0 };
+    p.level = n.level;
+    p.xp = n.xp;
+    p.xpNext = (n.level >= maxLv) ? 0 : n.xpNext;
+    // 等级/经验属于持久状态：标脏后走既有写穿路径落库；客户端由下一份快照同步 level/xp/xpNext。
+    if (typeof this.markDirty === 'function') this.markDirty(sess.id);
+    this._event(sess, {
+      kind: 'sys', channel,
+      text: I18N.tf('Chat/Command/set-level/Done', { 0: p.level }, 'Level set to {0}.'),
+    });
   } else if (cmd === '/summon') {
     // /summon <mob_id> <rarity>[<k=v,...>] <count>
     //   参数用方括号追加在稀有度后面，例如：/summon 3 common[type=long] 1

@@ -175,9 +175,19 @@ class Player {
         const t = Talents.tier(k, l);
         return (t && typeof t.effect === 'number') ? t.effect : null;
       };
-      // 花朵基础血量倍率（Health）：作用在"最终 maxHp"上，由 _tickSoil 的平滑逻辑消费
-      const hpMul = effOf('health');
-      if (hpMul) this.talentHpMul = hpMul; else this.talentHpMul = 1;
+      // 花朵基础血量倍率（Health）：直接乘到 maxHp 上，买完立刻生效（不等 Soil 的平滑过渡）。
+      // 只把倍率变化量乘上去（old -> new），重复 recompute 不会叠加；血条按同一比例缩放，
+      // 剩余血量百分比不变。Soil 的平滑目标见 _tickSoil（同样乘这个倍率）。
+      const hpMul = effOf('health') || 1;
+      const prevHpMul = this.talentHpMul || 1;
+      this.talentHpMul = hpMul;
+      if (hpMul !== prevHpMul) {
+        const k = hpMul / prevHpMul;
+        this.maxHp *= k;
+        this.hp = Math.min(this.maxHp, this.hp * k);
+        if (this.dispHp != null) this.dispHp *= k;
+        if (this.ghostHp != null) this.ghostHp *= k;
+      }
       // 花瓣血量倍率（Petal Health）：生成实体时乘到 maxHp 上
       const phMul = effOf('petalHealth');
       this.talentPetalHpMul = phMul || 1;
@@ -635,7 +645,7 @@ class Player {
     if (Math.abs(this.r - targetR) > 0.01) this.r = damp(this.r, targetR, RATE, dt);
     // radiusOnly：远端玩家只做体型过渡（血量上限由快照权威下发，不能再被本地拉走）
     if (radiusOnly) return;
-    const targetMax = this.baseMaxHp + (this.soilHp || 0);
+    const targetMax = this.baseMaxHp * (this.talentHpMul || 1) + (this.soilHp || 0);
     if (Math.abs(this.maxHp - targetMax) > 0.05) {
       const prev = this.maxHp;
       this.maxHp = damp(this.maxHp, targetMax, RATE, dt);

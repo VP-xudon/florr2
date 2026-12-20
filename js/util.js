@@ -41,7 +41,7 @@ function isTypingTarget(el) {
 // 语言重启后生效；其余选项（移动方式 / 调试 / 图像开关）当场生效。
 // 之所以用 Cookie 而不是 URL 参数：这些是用户偏好，不该每次开游戏都拼一遍查询串。
 // 读取时机必须早于 lang.js（语言包要在 data.js 之前定下来），所以放在最靠前的 util.js。
-// 当前 UI 的缩放系数（--ui-k，由 js/game.js 的 _resize 按屏幕尺寸写进 :root）。
+// 当前 UI 的缩放系数（--ui-k，由 js/game.js 的 _resize 按【浏览器窗口视口】大小写进 :root）。
 // 【为什么必须统一读它】：#ui 上挂了 zoom，于是同一块元素有两种坐标空间 ——
 //   · el.clientWidth / offsetLeft 是【布局空间】（zoom 之前的值，canvas 内部就用这个）；
 //   · el.getBoundingClientRect() 返回【渲染空间】（已经乘过 zoom）。
@@ -52,6 +52,86 @@ function uiZoom() {
     const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-k'));
     return (v > 0.05 && v < 5) ? v : 1;
   } catch (e) { return 1; }
+}
+
+// ================= Canvas 2D 上下文丢失自愈 =================
+// 现象（用户报障）：屏幕突然闪黑/闪白一下，之后地图瓦片、昆虫贴图、背包卡面全没了，
+// 只剩每帧重绘的矢量内容（蜘蛛腿、瓢虫轮廓/斑点）。原因是 GPU 进程重启 / 驱动重置 /
+// 浏览器在后台回收显存时，所有 2D canvas 的上下文一起丢失：画布内容被清空，恢复后
+// 浏览器不会替我们重画 —— 每帧重绘的主画布自己回来了，但"只画一次就缓存起来"的
+// 离屏画布（瓦片位图、生物贴图、卡面、小地图位图、掉落卡面）永远停在空白状态。
+// 这里统一监听 contextlost / contextrestored，并定时用一张哨兵画布自检；
+// 一旦发现丢失/恢复，就通知各模块清空离屏缓存并重画可见画布（见各处 onRecover 注册）。
+const CanvasGuard = {
+  _cbs: [],
+  _timer: 0,
+  _sent: null,
+  _sentCtx: null,
+  _inited: false,
+  _checkT: 0,
+  onRecover(fn) { if (typeof fn === 'function') this._cbs.push(fn); },
+  watch(cv) {
+    if (!cv || cv._cgWatch || typeof cv.addEventListener !== 'function') return cv;
+    cv._cgWatch = true;
+    cv.addEventListener('contextlost', () => this._schedule());
+    cv.addEventListener('contextrestored', () => this._schedule());
+    return cv;
+  },
+  _init() {
+    if (this._inited) return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    this._inited = true;
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 2;
+      this._sent = c;
+      this._sentCtx = c.getContext('2d');
+      this._paintSentinel();
+      this.watch(c);
+      // 切回前台 / 窗口重新获得焦点：立刻自检一次（后台回收通常没有事件）
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) this.verify(); });
+      window.addEventListener('focus', () => this.verify());
+      // 定时兜底自检（1×1 像素读回，开销极小）
+      this._checkT = setInterval(() => { if (!document.hidden) this.verify(); }, 4000);
+    } catch (e) { /* 无 DOM（服务端 vm）：跳过 */ }
+  },
+  _paintSentinel() {
+    if (!this._sentCtx) return;
+    if (this._sentCtx.isContextLost && this._sentCtx.isContextLost()) return;
+    try { this._sentCtx.fillStyle = '#123456'; this._sentCtx.fillRect(0, 0, 2, 2); } catch (e) { /* ignore */ }
+  },
+  // 哨兵画布内容没了 = 离屏画布已被浏览器清空 -> 触发恢复
+  verify() {
+    if (!this._inited) this._init();
+    if (!this._sentCtx) return;
+    if (this._sentCtx.isContextLost && this._sentCtx.isContextLost()) return;   // 还没恢复，等 contextrestored
+    let ok = true;
+    try {
+      const d = this._sentCtx.getImageData(0, 0, 1, 1).data;
+      ok = d[3] > 0 && d[0] === 0x12 && d[1] === 0x34 && d[2] === 0x56;
+    } catch (e) { ok = true; }
+    if (!ok) { this._paintSentinel(); this._schedule(); }
+  },
+  _schedule() {
+    if (this._timer) return;
+    this._timer = setTimeout(() => {
+      this._timer = 0;
+      this._paintSentinel();
+      this.recover();
+    }, 80);
+  },
+  recover() {
+    if (this._sentCtx) {
+      // 恢复后哨兵可能也是空的：先补画，再通知各模块重建
+      this._paintSentinel();
+    }
+    for (const fn of this._cbs) {
+      try { fn(); } catch (e) { console.warn('[CanvasGuard] 恢复回调失败:', e); }
+    }
+  },
+};
+if (typeof document !== 'undefined') {
+  try { CanvasGuard._init(); } catch (e) { /* ignore */ }
 }
 
 window.Settings = (function () {

@@ -18,7 +18,7 @@
 //       "clientSecret": "CP OAuth 应用的 Client Secret（public client 可以留空）",
 //       "publicUrl":    "https://你的域名"
 //     },
-//     "adminIds": [1, 9022],
+//     "adminIds": ["id:1234", "uid:7", "g42"],
 //     "trustProxy": false
 //   }
 //
@@ -26,8 +26,8 @@
 // cp 的回调地址在 CP 后台填死，必须是 <站点根>/api/auth/callback/cpoauth。
 // 三个 provider 相互独立：只配一个也能跑，其余的按钮会自动藏掉；同一个账户可以绑多个。
 //
-// adminIds = 【账户号】名单（就是玩家账户面板里那个 #1234，也就是这台浏览器里的 key
-// 绑定的账户行）。管理员只认这一个来源：不看微软邮箱、也没有 --admin-subject 之类的参数。
+// adminIds = 管理员名单：裸数字按内部 id 解释；推荐显式写 id:N。数字展示 UID 用 uid:N，游客展示 UID 可写 gN。
+// 命名冲突时裸数字 fail closed；不能靠邮箱、玩家名或第三方 subject 授权。
 // 改完不用重启：createAdminIds() 每次按文件 mtime 重读（提权要能立刻生效）。
 //
 // 文件不存在不算错误（纯游客/单机照样能跑）；JSON 语法错误直接报出来，别静默降级 ——
@@ -49,7 +49,8 @@ function pickList(v) {
   return [];
 }
 
-// 账户号名单：数组或 "1,9022" 都认；非正整数一律丢掉（拼错不会变成"人人都是管理员"）
+// 管理员名单：数字只表示不复用的内部 id；gN 允许明确表示游客展示 uid。
+// 数字展示 uid 不接受为 uid 别名，因为它与内部 id 语法冲突。
 function pickIds(v) {
   const list = Array.isArray(v) ? v
     : (typeof v === 'string' || typeof v === 'number') ? String(v).split(/[,\s]+/) : [];
@@ -57,12 +58,15 @@ function pickIds(v) {
   for (const x of list) {
     const s = String(x).trim();
     if (!s) continue;
-    // 【两种编号都要收】：内部 id（老配置写的 1234）和对外 uid（迁移后的 0 / 12 / g7）。
-    // 以前只 parseInt，于是 "g1" 直接变 NaN 被丢掉、"0"（VP_xudon）因为 n>0 也被丢掉 ——
-    // 用户按面板上看到的编号填进去，结果静默失效，排查起来毫无线索。
+    // 裸数字维持旧配置的内部 id 语义；命名空间重叠时由鉴权层 fail closed 并提示明确写法。
     if (/^\d+$/.test(s)) {
       const n = Number(s);
-      if (out.indexOf(n) < 0) out.push(n);
+      if (Number.isSafeInteger(n) && n > 0 && out.indexOf(n) < 0) out.push(n);
+    } else if (/^id:\d+$/i.test(s)) {
+      const n = Number(s.slice(3));
+      if (Number.isSafeInteger(n) && n > 0) out.push('id:' + n);
+    } else if (/^uid:\d+$/i.test(s)) {
+      out.push('uid:' + s.slice(4));
     } else if (/^g\d+$/i.test(s)) {
       const u = s.toLowerCase();
       if (out.indexOf(u) < 0) out.push(u);
@@ -90,7 +94,7 @@ function loadConfig(opts) {
     ms: { clientId: '', clientSecret: '', tenant: '', publicUrl: '' },
     github: { clientId: '', clientSecret: '', publicUrl: '' },
     cp: { clientId: '', clientSecret: '', publicUrl: '', scope: '' },
-    adminIds: [],          // 管理员账户号（唯一判定来源）
+    adminIds: [],          // 管理员名单（内部 id / 明确展示 uid）
     trustProxy: null,      // null = 文件里没写，交给调用方的默认值
     rate: {},              // 限流参数（只含文件里写了的键，没写的沿用代码默认值）
     luogu: { enabled: null },   // 洛谷登录：只有开关（云剪贴板固定 www.luogu.com）

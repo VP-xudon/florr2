@@ -4,22 +4,34 @@
 'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const vm = require('vm');
+const { EventEmitter } = require('events');
 const { AccountStore, sanitizeState } = require('../server/db');
-const { loadWorld, binInputDecode } = require('../server');
+const { AccountApi } = require('../server/api');
+const { loadConfig } = require('../server/config');
+const { loadWorld, binInputDecode, WSConn } = require('../server');
 
 const ROOT = path.resolve(__dirname, '..');
 const PORT = 8095;
-const DB = path.join(ROOT, 'dev', '_test', 'sec.db');
+// 每次运行使用独立临时目录，避免覆盖 dev/_test 中其他测试或人工保留的数据。
+const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'florr2-security-'));
+function cleanupTestDir() {
+  if (path.basename(TEST_DIR).startsWith('florr2-security-')) {
+    try { fs.rmSync(TEST_DIR, { recursive: true, force: true }); } catch (e) { /* best-effort temp cleanup */ }
+  }
+}
+const DB = path.join(TEST_DIR, 'sec.db');
+const CFG = path.join(TEST_DIR, 'sec-config.json');
+const LOGFILE = path.join(TEST_DIR, 'sec.log');
 const BASE = 'http://127.0.0.1:' + PORT;
 const WSURL = 'ws://127.0.0.1:' + PORT + '/ws';
 // 管理员名单（config.json 的 adminIds，账户号）：测试自己写这份配置，
 // 所以既不依赖本机的真实 config.json，也不会把真实凭据带进测试。
 // rate：整套用例是同一 IP 连发上百个 /api 请求，默认令牌桶（5 分钟 90 次）会先把测试自己限住，
 // 所以在测试配置里把预算放宽 —— 限流本身另有专门的用例（见 "伪造 XFF" 那段）。
-const CFG = path.join(ROOT, 'dev', '_test', 'sec-config.json');
 function writeCfg(ids) {
   fs.writeFileSync(CFG, JSON.stringify({
     adminIds: ids,
@@ -84,11 +96,58 @@ function runRefactorModuleTests() {
 
   // I3：成功拾取只经权威库存入口并标记会话待落库。
   player.x = 0; player.y = 0;
-  world._dropClaims = new Map([[9, { key: 'p1|common', x: 0, y: 0, owner: id, exp: 10 }]]);
+  world._dropClaims = new Map([[9, { key: 'p1|common', x: 0, y: 0, owner: id, expTick: 10 }]]);
+  world._dropClaimSweepIt = null;
   let dirties = 0;
   world.markDirty = (sid) => { if (sid === id) dirties++; };
   const pickup = world.pickup([9], id);
-  check('I3 成功拾取增加库存且标脏', pickup && pickup.picked === 1 && dirties === 1, { pickup, dirties });
+  const duplicatePickup = world.pickup([9], id);
+  check('I3 成功拾取增加库存且标脏', pickup && pickup.picked === 1
+    && pickup.pickedIds.includes(9) && dirties === 1, { pickup, dirties });
+  check('D3 丢失回执重试只确认、不重复增加库存', duplicatePickup && duplicatePickup.picked === 0
+    && duplicatePickup.alreadyPickedIds.includes(9) && world._invCount(sess, 'p1|common') === 6,
+    { duplicatePickup, count: world._invCount(sess, 'p1|common') });
+
+  // D3：过远的认领保留为可重试状态；移动到有效距离内再认领。
+  world._dropClaims = new Map([[10, { key: 'p1|common', x: 200, y: 0, owner: id, expTick: 100 }]]);
+  player.x = 0;
+  const tooFar = world.pickup([10], id);
+  player.x = 200;
+  const afterMove = world.pickup([10], id);
+  check('D3 距离拒绝回执标记可重试且不消费 claim', tooFar && tooFar.picked === 0
+    && tooFar.retryableIds.includes(10) && world._dropClaims.has(10), { tooFar });
+  check('D3 进入服务端距离后成功领取', afterMove && afterMove.picked === 1
+    && afterMove.pickedIds.includes(10), { afterMove });
+
+  // D3：tick 寿命表同时供前后端使用，有限 claim 自动清除，永久 claim 保留。
+  const lifeTicks = vm.runInContext('DROP_LIFETIME_TICKS', ctx);
+  world.t = 1;
+  world._dropClaims = new Map([
+    [11, { key: 'p1|common', owner: id, expTick: 24 }],
+    [12, { key: 'p1|common', owner: id, expTick: 25 }],
+    [13, { key: 'p1|common', owner: id, expTick: 26 }],
+    [14, { key: 'p1|common', owner: id, expTick: null }],
+  ]);
+  world._dropClaimSweepIt = null;
+  world.sysDropClaims();
+  check('D3 各稀有度寿命以整数 tick 共用定义', lifeTicks.common === 750
+    && lifeTicks.unusual === 1500 && lifeTicks.rare === 2250 && lifeTicks.epic === 3000
+    && lifeTicks.legendary === 3750 && lifeTicks.mythic === 4500 && lifeTicks.ultra === 5250
+    && lifeTicks.super === Infinity && lifeTicks.eternal === Infinity, lifeTicks);
+  check('D3 到期边界含等号，清理有限 claim 且保留未到期/永久项',
+    !world._dropClaims.has(11) && !world._dropClaims.has(12)
+    && world._dropClaims.has(13) && world._dropClaims.has(14), Array.from(world._dropClaims.keys()));
+
+  const originalRollDrops = ctx.rollMobDrops;
+  ctx.rollMobDrops = () => [{ slug: 'basic', svg: null, rarity: 'rare', chance: 0.01 }];
+  world._cloverExtraDropChance = () => 0;
+  world.t = 40 * (1 / 25);
+  const rolled = world._rollDrops({ type: { id: 'drop-test' }, rarity: 'common', x: 0, y: 0 }, player, id);
+  const rolledRec = rolled && world._dropClaims.get(rolled[0].id);
+  check('D3 服务端掷骰登记与发给客户端的稀有度寿命一致', !!rolledRec
+    && rolled[0].lifeTicks === lifeTicks.rare && rolledRec.expTick === 40 + lifeTicks.rare,
+    { rolled, rolledRec });
+  ctx.rollMobDrops = originalRollDrops;
 
   // I4：容量错误与缺失 epoch 不采信；合法 epoch + take 台账可以正常装备。
   world.accountsEnabled = true;
@@ -106,6 +165,34 @@ function runRefactorModuleTests() {
   check('I4 非法槽位/缺失 epoch 拒绝，合法台账装备可通过', missingRejected && oversizedRejected
     && player.slots[0] && player.slots[0].type.key === 'p1' && !(sess.taken['p1|common'] > 0),
     { missingRejected, oversizedRejected, slot0: player.slots[0] && player.slots[0].type.key, taken: sess.taken });
+
+  // 管理员 /set-level <level>：仅管理员可用；精确设到指定等级、本级经验归零并标脏落库。
+  const xpForLevelFn = vm.runInContext('xpForLevel', ctx);
+  const beforeLevel = player.level;
+  sess.events.length = 0;
+  world.adminCheck = () => false;
+  world._handleCommand('/set-level 50', 'local', sess);
+  const setLevelDenied = player.level === beforeLevel
+    && sess.events.some((e) => e.kind === 'sys' && e.text === 'Chat/CommandError/NoPermission');
+  world.adminCheck = () => true;
+  player.level = 1; player.xp = 5; player.xpNext = xpForLevelFn(1);
+  const dirtyBeforeSetLevel = dirties;
+  sess.events.length = 0;
+  world._handleCommand('/set-level 50', 'local', sess);
+  const setLevelOk = player.level === 50 && player.xp === 0 && player.xpNext === xpForLevelFn(50)
+    && dirties === dirtyBeforeSetLevel + 1
+    && sess.events.some((e) => e.kind === 'sys' && /50/.test(String(e.text)));
+  sess.events.length = 0;
+  world._handleCommand('/set-level 0', 'local', sess);
+  const setLevelBad = player.level === 50
+    && sess.events.some((e) => e.kind === 'sys' && /set-level/.test(String(e.text)));
+  sess.events.length = 0;
+  world._handleCommand('/set-level 300', 'local', sess);
+  const setLevelMax = player.level === 300 && player.xp === 0 && player.xpNext === 0;
+  world.adminCheck = () => false;
+  check('ADM /set-level 仅管理员可用、精确设级且经验归零并标脏',
+    setLevelDenied && setLevelOk && setLevelBad && setLevelMax,
+    { setLevelDenied, setLevelOk, setLevelBad, setLevelMax, level: player.level, xp: player.xp, xpNext: player.xpNext });
 
   // N1：binary 输入拒绝非有限数与越界分量；会话入口将 JSON Infinity 安全归零。
   const badPacket = Buffer.alloc(14);
@@ -128,6 +215,351 @@ function runRefactorModuleTests() {
   world._dexRecord({ isSummon: true, followEnt: player }, { type: { id: 'unit_mob' }, rarity: 'common' });
   check('C1 followEnt 召唤物击杀归属主人', sess.dex && sess.dex.unit_mob && sess.dex.unit_mob.has('common')
     && dirties === beforeDexDirty + 1, sess.dex && Array.from(sess.dex.unit_mob || []));
+}
+
+async function runDropClientTests() {
+  const { ctx } = loadWorld();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/game.js'), 'utf8'), ctx, { filename: 'js/game.js' });
+  const Game = vm.runInContext('Game', ctx);
+  const applied = [];
+  const notices = [];
+  ctx.UI = { _applyInventory: (inv) => applied.push(inv) };
+  ctx.Chat = { push: (ev) => notices.push(ev.text) };
+  const game = Object.create(Game.prototype);
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  const drop = (ids) => ({
+    ids: ids.slice(), count: ids.length, picked: true, claimPending: false, fly: 1,
+    sx: 12, sy: 34, x: 90, y: 100, _kind: 'drop', exiting: false,
+  });
+
+  const partial = drop([31, 32]);
+  game.drops = [partial];
+  game.net = { request: () => Promise.resolve({
+    picked: 1, pickedIds: [31], alreadyPickedIds: [], retryableIds: [32], inventory: { 'p1|common': 1 },
+  }) };
+  game._requestDropClaim(partial, 0);
+  await turn();
+  check('D3 客户端部分拾取按 ID 更新背包并恢复未认领部分', partial.ids.length === 1
+    && partial.ids[0] === 32 && partial.count === 1 && !partial.picked && !partial.claimPending
+    && partial.fly === 0 && partial.needsRearm && applied[0]['p1|common'] === 1 && notices.length === 1,
+    { drop: { ids: partial.ids, count: partial.count, fly: partial.fly }, applied, notices });
+
+  let requestCount = 0, inventoryReads = 0;
+  const lostAck = drop([43]);
+  game.drops = [lostAck];
+  game.net = { request: (kind) => {
+    if (kind === 'pickup') {
+      requestCount++;
+      return requestCount === 1 ? Promise.reject(new Error('timeout')) : Promise.resolve({
+        picked: 0, pickedIds: [], alreadyPickedIds: [43], retryableIds: [], inventory: { 'p1|common': 2 },
+      });
+    }
+    inventoryReads++;
+    return Promise.resolve({ inventory: { 'p1|common': 2 } });
+  } };
+  game._requestDropClaim(lostAck, 0);
+  await turn();
+  check('D3 客户端超时后安全重试并识别已确认 tombstone', requestCount === 2
+    && lostAck.ids.length === 0 && lostAck.exiting && applied[applied.length - 1]['p1|common'] === 2,
+    { requestCount, drop: { ids: lostAck.ids, exiting: lostAck.exiting }, applied });
+
+  requestCount = 0;
+  const offline = drop([44]);
+  game.drops = [offline];
+  game.net = { request: (kind) => {
+    if (kind === 'pickup') { requestCount++; return Promise.reject(new Error('offline')); }
+    inventoryReads++;
+    return Promise.resolve({ inventory: { 'p1|common': 2 } });
+  } };
+  game._requestDropClaim(offline, 0);
+  await turn();
+  check('D3 连续网络失败时恢复掉落实体并给出提示、尝试同步库存', requestCount === 2
+    && offline.ids[0] === 44 && offline.count === 1 && !offline.claimPending
+    && offline.fly === 0 && offline.needsRearm && inventoryReads === 1 && notices.length >= 2,
+    { requestCount, inventoryReads, drop: { ids: offline.ids, fly: offline.fly, needsRearm: offline.needsRearm }, notices });
+
+  // 拾取优先填槽：认领回执只把卡记入库存，客户端必须再走 take → 落槽 → loadout 台账。
+  const oldUI = ctx.UI;
+  const popCalls = [];
+  const fillApplied = [];
+  ctx.UI = {
+    _applyInventory: (inv) => fillApplied.push(inv),
+    popSlot: (row, index) => popCalls.push([row, index]),
+  };
+  const petalTypes = vm.runInContext('PETAL_TYPES', ctx);
+  const petalType = petalTypes.find((t) => t.key === 'p1') || petalTypes[0];
+  const p2 = { slots: [null, null], subSlots: [null, null], recompute() {} };
+  const game2 = Object.create(Game.prototype);
+  game2.player = p2;
+  game2.renderInventory = () => {};
+  const invCalls = [];
+  game2.net = { request: (kind, payload) => {
+    invCalls.push({ kind, payload });
+    if (kind === 'inv' && payload && payload.op === 'take') return Promise.resolve({ inventory: { 'p1|common': 0 } });
+    if (kind === 'inv' && payload && payload.op === 'return') return Promise.resolve({ inventory: { 'p1|common': 1 } });
+    return Promise.resolve({});
+  } };
+  const fillOk = await game2.pickupCard(petalType, 'common');
+  check('D3 拾取优先填主槽且先走服务端 take 台账',
+    fillOk && invCalls[0] && invCalls[0].kind === 'inv' && invCalls[0].payload.op === 'take'
+    && p2.slots[0] && p2.slots[0].type.key === petalType.key && p2.slots[0].rarity === 'common'
+    && p2.subSlots[0] == null && popCalls.length === 1 && popCalls[0][0] === 'slot' && popCalls[0][1] === 0,
+    { fillOk, invCalls, slot0: p2.slots[0], popCalls });
+
+  // 整条掉落认领回执链路：新确认的掉落自动填槽；重复回执不会重复取卡。
+  const p3 = { slots: [null, null], subSlots: [null, null], recompute() {} };
+  const game3 = Object.create(Game.prototype);
+  game3.player = p3;
+  game3.renderInventory = () => {};
+  const claimCalls = [];
+  game3.net = { request: (kind, payload) => {
+    claimCalls.push({ kind, payload });
+    if (kind === 'pickup') return Promise.resolve({
+      picked: 1, pickedIds: [101], alreadyPickedIds: [], retryableIds: [], inventory: { 'p1|common': 1 },
+    });
+    if (kind === 'inv' && payload && payload.op === 'take') return Promise.resolve({ inventory: { 'p1|common': 0 } });
+    return Promise.resolve({});
+  } };
+  const autoDrop = Object.assign(drop([101]), {
+    slug: petalType.slug || 'p1', svg: petalType.svg, rarity: 'common', petalType,
+  });
+  game3._requestDropClaim(autoDrop, 0);
+  for (let i = 0; i < 4; i++) await turn();
+  const takeCount1 = claimCalls.filter((c) => c.kind === 'inv' && c.payload.op === 'take').length;
+  game3._autoFillPicked(autoDrop, [101]);
+  await turn();
+  const takeCount2 = claimCalls.filter((c) => c.kind === 'inv' && c.payload.op === 'take').length;
+  check('D3 掉落认领后自动优先填槽且同一掉落不重复取卡',
+    p3.slots[0] && p3.slots[0].type.key === petalType.key && takeCount1 === 1 && takeCount2 === 1
+    && popCalls.some((c) => c[0] === 'slot' && c[1] === 0),
+    { slot0: p3.slots[0], takeCount1, takeCount2, claimCalls, popCalls });
+  ctx.UI = oldUI;
+}
+
+function runIdentityStoreTests() {
+  const store = new AccountStore(':memory:').open({});
+  const guest = () => store.createGuest();
+  check('S1 新库不会创建隐藏的 id=1 管理员', !store.get(1), store.get(1));
+  const first = guest(), second = guest();
+  store.bindKey(newKey(), first.id, 'test');
+  const oldId = first.id, oldUid = first.uid;
+  store.remove(first.id);
+  const third = guest();
+  check('S1 删除账户后内部 id 与展示 uid 均不复用', third.id > second.id && third.uid !== oldUid,
+    { oldId, oldUid, second: { id: second.id, uid: second.uid }, third: { id: third.id, uid: third.uid } });
+
+  const linked = guest(), linkKey = newKey();
+  store.bindKey(linkKey, linked.id, 'test');
+  store.bindSubject('github', 'github:stable-test', linked.id, { name: 'test' });
+  const linkedId = linked.id;
+  store.remove(linked.id);
+  check('S1 删除账户原子清除 key 与 OAuth 关联', !store.accountByKey(linkKey)
+    && !store.accountBySubject('github', 'github:stable-test'), { linkedId });
+
+  const rollbackAcc = guest(), rollbackKey = newKey(), rollbackOwner = guest();
+  store.bindKey(rollbackKey, rollbackAcc.id, 'test');
+  store.bindSubject('github', 'github:rollback-test', rollbackAcc.id, {});
+  const rollbackGuild = store.createGuild('Rollback', 'RG', rollbackAcc.id).guild;
+  const requestGuild = store.createGuild('Request Guild', 'RQ', rollbackOwner.id).guild;
+  const requestApplicant = guest();
+  store.guildRequest(requestGuild.id, requestApplicant.id);
+  store.db.exec('CREATE TRIGGER reject_test_account_delete BEFORE DELETE ON accounts '
+    + 'WHEN OLD.id = ' + Number(rollbackAcc.id) + " BEGIN SELECT RAISE(ABORT, 'test rollback'); END");
+  let removeFailed = false;
+  try { store.remove(rollbackAcc.id); } catch (e) { removeFailed = true; }
+  store.db.exec('DROP TRIGGER reject_test_account_delete');
+  check('S1 删除中途失败时账户、key、OAuth 与会长关系均回滚', removeFailed
+    && !!store.get(rollbackAcc.id) && store.accountByKey(rollbackKey).id === rollbackAcc.id
+    && !!store.accountBySubject('github', 'github:rollback-test')
+    && store.guildRow(rollbackGuild.id).leaderId === rollbackAcc.id,
+    { removeFailed, rollbackAcc: store.get(rollbackAcc.id), rollbackGuild: store.guildRow(rollbackGuild.id) });
+
+  store.db.exec('CREATE TRIGGER reject_test_applicant_delete BEFORE DELETE ON accounts '
+    + 'WHEN OLD.id = ' + Number(requestApplicant.id) + " BEGIN SELECT RAISE(ABORT, 'test rollback'); END");
+  let applicantRemoveFailed = false;
+  try { store.remove(requestApplicant.id); } catch (e) { applicantRemoveFailed = true; }
+  store.db.exec('DROP TRIGGER reject_test_applicant_delete');
+  const rollbackRequests = store.guildRequests(requestGuild.id);
+  check('S1 删除申请人失败时申请记录随事务回滚', applicantRemoveFailed
+    && !!store.get(requestApplicant.id) && rollbackRequests.some((r) => r.id === requestApplicant.id),
+    { applicantRemoveFailed, rollbackRequests });
+  check('S1 删除历史 id=1 不再被隐藏 root 保护', store.remove(1).error === 'not_found', store.get(1));
+
+  const leader = guest(), member = guest(), applicant = guest();
+  const guild = store.createGuild('Identity', 'IG', leader.id).guild;
+  store.addGuildMember(guild.id, member.id);
+  store.guildRequest(guild.id, applicant.id);
+  store.remove(leader.id);
+  const promoted = store.guildRow(guild.id);
+  store.remove(applicant.id);
+  check('S1 删除会长时交接并清理申请引用', promoted && promoted.leaderId === member.id
+    && store.guildRequests(guild.id).length === 0, { promoted, requests: store.guildRequests(guild.id) });
+  store.remove(member.id);
+  check('S1 删除最后成员时解散公会', !store.guildRow(guild.id), guild.id);
+
+  const logoutAcc = guest(), logoutKey = newKey();
+  store.bindKey(logoutKey, logoutAcc.id, 'test');
+  const logoutResult = store.logout(logoutKey);
+  check('S1 游客最后一枚 key 退出后原子回收账户', logoutResult.deletedId === logoutAcc.id
+    && !store.get(logoutAcc.id) && !store.accountByKey(logoutKey), logoutResult);
+
+  const fromGuest = guest(), target = guest(), migrateKey = newKey();
+  store.bindKey(migrateKey, fromGuest.id, 'test');
+  const fromId = fromGuest.id;
+  const attached = store.attachKeyToAccount(migrateKey, target.id, 'test');
+  check('S1 attach 事务迁移 key 并清理空游客', attached.ok && attached.deletedId === fromId
+    && store.accountByKey(migrateKey).id === target.id && !store.get(fromId), attached);
+
+  const keep = guest(), drop = guest(), guildMate = guest();
+  store.bindSubject('github', 'github:merge-keep', keep.id, {});
+  store.bindSubject('cpoauth', 'cp:merge-drop', drop.id, {});
+  const mergeGuild = store.createGuild('Merge Guild', 'MG', keep.id).guild;
+  store.addGuildMember(mergeGuild.id, drop.id);
+  store.addGuildMember(mergeGuild.id, guildMate.id);
+  const merged = store.mergeAccounts(keep.id, drop.id);
+  check('S1 合并保留不同平台绑定及相同公会成员关系', merged.ok
+    && store.linksOf(keep.id).length === 2 && store.guildRow(mergeGuild.id).count === 2
+    && store.guildOf(keep.id).id === mergeGuild.id && !store.get(drop.id), merged);
+
+  const c1 = guest(), c2 = guest();
+  store.bindSubject('github', 'github:conflict-a', c1.id, {});
+  store.bindSubject('github', 'github:conflict-b', c2.id, {});
+  const providerConflict = store.mergeAccounts(c1.id, c2.id);
+  check('S1 同平台不同 OAuth 身份的合并 fail closed', !providerConflict.ok
+    && providerConflict.error === 'provider_conflict' && !!store.get(c2.id), providerConflict);
+
+  const guildA = guest(), guildB = guest();
+  const guildArow = store.createGuild('Merge A', 'MA', guildA.id).guild;
+  store.createGuild('Merge B', 'MB', guildB.id);
+  const guildConflict = store.mergeAccounts(guildA.id, guildB.id);
+  check('S1 不同公会账户合并 fail closed', !guildConflict.ok
+    && guildConflict.error === 'guild_conflict' && !!store.get(guildA.id) && !!store.get(guildB.id)
+    && store.guildOf(guildA.id).id === guildArow.id, guildConflict);
+
+  const ids = [guest(), guest(), guest()];
+  const internal = ids[0], numericUid = ids[1];
+  store._q('UPDATE accounts SET uid = ? WHERE id = ?').run(String(internal.id), numericUid.id);
+  const bare = new AccountApi({ store, adminIds: () => new Set([internal.id]), log: () => {} });
+  const explicitId = new AccountApi({ store, adminIds: () => new Set(['id:' + internal.id]), log: () => {} });
+  const explicitUid = new AccountApi({ store, adminIds: () => new Set(['uid:' + internal.id]), log: () => {} });
+  check('S1 裸数字身份歧义 fail closed，id:/uid: 明确映射', !bare.isAdminId(internal.id)
+    && !bare.isAdminId(numericUid.id) && explicitId.isAdminId(internal.id)
+    && explicitUid.isAdminId(numericUid.id), { internal: internal.id, numericUid: numericUid.id });
+  const duplicateUidA = guest(), duplicateUidB = guest();
+  store._q('UPDATE accounts SET uid = ? WHERE id IN (?, ?)').run('dupe', duplicateUidA.id, duplicateUidB.id);
+  const duplicateUidAdmin = new AccountApi({ store, adminIds: () => new Set(['uid:dupe']), log: () => {} });
+  check('S1 重复展示 UID 不会任取一账户授权', !duplicateUidAdmin.isAdminId(duplicateUidA.id)
+    && !duplicateUidAdmin.isAdminId(duplicateUidB.id), { duplicateUidA: duplicateUidA.id, duplicateUidB: duplicateUidB.id });
+  const retiredId = guest().id;
+  const retiredAdmin = new AccountApi({ store, adminIds: () => new Set([retiredId]), log: () => {} });
+  store.remove(retiredId);
+  check('S1 已删除的配置 ID 不再被判定为管理员', !retiredAdmin.isAdminId(retiredId), retiredId);
+  bare.close(); explicitId.close(); explicitUid.close(); duplicateUidAdmin.close(); retiredAdmin.close();
+  store.close();
+
+  fs.writeFileSync(CFG, JSON.stringify({ adminIds: [42, 'id:42', 'uid:7', 'g3'] }), 'utf8');
+  const parsed = loadConfig({ root: ROOT, file: CFG }).adminIds;
+  check('S1 配置解析支持内部 id、数字 uid 与 gN 明确写法', parsed.includes(42)
+    && parsed.includes('id:42') && parsed.includes('uid:7') && parsed.includes('g3'), parsed);
+}
+
+function makeMaskedFrame(opcode, payload, fin) {
+  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '');
+  const n = data.length;
+  let head;
+  if (n < 126) {
+    head = Buffer.alloc(2); head[1] = 0x80 | n;
+  } else if (n < 65536) {
+    head = Buffer.alloc(4); head[1] = 0x80 | 126; head.writeUInt16BE(n, 2);
+  } else {
+    head = Buffer.alloc(10); head[1] = 0x80 | 127; head.writeUInt32BE(0, 2); head.writeUInt32BE(n, 6);
+  }
+  head[0] = (fin === false ? 0 : 0x80) | opcode;
+  const mask = Buffer.from([3, 7, 11, 19]);
+  const out = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) out[i] = data[i] ^ mask[i & 3];
+  return Buffer.concat([head, mask, out]);
+}
+
+function makeUnmaskedFrame(opcode, payload) {
+  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '');
+  if (data.length >= 126) throw new Error('test frame too large');
+  return Buffer.concat([Buffer.from([0x80 | opcode, data.length]), data]);
+}
+
+function runWebSocketParserTests() {
+  class FakeSocket extends EventEmitter {
+    constructor() { super(); this.destroyed = false; this.writableLength = 0; this.writes = []; }
+    setNoDelay() {}
+    write(frame) { this.writes.push(Buffer.from(frame)); return true; }
+    end() { this.ended = true; }
+    destroy() { this.destroyed = true; this.emit('close'); }
+  }
+  const connect = () => { const socket = new FakeSocket(); return { socket, conn: new WSConn(socket) }; };
+  const valid = connect(), got = [];
+  valid.conn.onmessage = (m) => got.push(m);
+  valid.socket.emit('data', makeMaskedFrame(0x1, 'hello', false));
+  valid.socket.emit('data', makeMaskedFrame(0x0, ' world', true));
+  valid.socket.emit('data', makeMaskedFrame(0x9, 'ping', true));
+  check('S2 合法分片消息组帧并响应 ping', got.length === 1 && got[0] === 'hello world'
+    && valid.socket.writes.some((f) => (f[0] & 0x0f) === 0xA), { got, writes: valid.socket.writes.length });
+
+  const unmasked = connect();
+  unmasked.socket.emit('data', makeUnmaskedFrame(0x1, 'x'));
+  const unmaskedCode = unmasked.socket.writes[0] && unmasked.socket.writes[0].readUInt16BE(2);
+  check('S2 拒绝未掩码客户端帧', unmasked.conn.closed && unmaskedCode === 1002, unmaskedCode);
+
+  const orphan = connect();
+  orphan.socket.emit('data', makeMaskedFrame(0x0, 'x', true));
+  check('S2 拒绝无前置数据帧的 continuation', orphan.conn.closed, orphan.socket.writes[0]);
+
+  const many = connect();
+  many.socket.emit('data', makeMaskedFrame(0x1, '', false));
+  for (let i = 0; i < 64 && !many.conn.closed; i++) many.socket.emit('data', makeMaskedFrame(0x0, '', i === 63));
+  const manyCode = many.socket.writes[0] && many.socket.writes[0].readUInt16BE(2);
+  check('S2 限制分片数量', many.conn.closed && manyCode === 1009, manyCode);
+
+  const oversize = connect();
+  const block = Buffer.alloc(60000, 65);
+  oversize.socket.emit('data', makeMaskedFrame(0x1, block, false));
+  for (let i = 0; i < 4 && !oversize.conn.closed; i++) oversize.socket.emit('data', makeMaskedFrame(0x0, block, i === 3));
+  const oversizeCode = oversize.socket.writes[0] && oversize.socket.writes[0].readUInt16BE(2);
+  check('S2 限制分片累计消息字节', oversize.conn.closed && oversizeCode === 1009, oversizeCode);
+
+  const badOpcode = connect();
+  badOpcode.socket.emit('data', makeMaskedFrame(0x3, 'x', true));
+  const opcodeCode = badOpcode.socket.writes[0] && badOpcode.socket.writes[0].readUInt16BE(2);
+  check('S2 拒绝保留 opcode', badOpcode.conn.closed && opcodeCode === 1002, opcodeCode);
+
+  const slow = connect();
+  slow.socket.writableLength = 2 * 1024 * 1024;
+  slow.conn.send({ t: 'snap', snap: {} });
+  check('S2 慢消费者发送队列超预算时关闭连接', slow.conn.closed && slow.socket.destroyed,
+    { closed: slow.conn.closed, destroyed: slow.socket.destroyed });
+
+  const byteFlood = connect();
+  byteFlood.socket.emit('data', Buffer.alloc(512 * 1024 + 1));
+  const byteCode = byteFlood.socket.writes[0] && byteFlood.socket.writes[0].readUInt16BE(2);
+  check('S2 原始入站字节超突发预算时关闭连接', byteFlood.conn.closed && byteCode === 1008, byteCode);
+
+  const frameFlood = connect();
+  const tinyPing = makeMaskedFrame(0x9, '');
+  for (let i = 0; i < 300 && !frameFlood.conn.closed; i++) frameFlood.socket.emit('data', tinyPing);
+  const frameCode = frameFlood.socket.writes[frameFlood.socket.writes.length - 1]
+    && frameFlood.socket.writes[frameFlood.socket.writes.length - 1].readUInt16BE(2);
+  check('S2 空控制帧洪泛受帧数预算限制', frameFlood.conn.closed && frameCode === 1008, frameCode);
+
+  const closeReason = connect();
+  closeReason.conn.close(1008, '😀'.repeat(40));
+  const closeFrame = closeReason.socket.writes[0];
+  let closeText = '', closeUtf8Ok = false;
+  if (closeFrame) {
+    try { closeText = new TextDecoder('utf-8', { fatal: true }).decode(closeFrame.subarray(4)); closeUtf8Ok = true; }
+    catch (e) { closeUtf8Ok = false; }
+  }
+  check('S2 close reason 按 UTF-8 字符边界截断', closeUtf8Ok
+    && closeFrame.readUInt16BE(2) === 1008 && closeText === '😀'.repeat(30)
+    && closeFrame.length <= 127, { closeText, closeLength: closeFrame && closeFrame.length });
 }
 
 async function api(p, body, opts) {
@@ -243,12 +675,11 @@ function connect(joinPayload) {
 
 async function main() {
   runRefactorModuleTests();
-  fs.mkdirSync(path.dirname(DB), { recursive: true });
-  for (const f of [DB, DB + '-wal', DB + '-shm']) fs.rmSync(f, { force: true });
+  await runDropClientTests();
+  runIdentityStoreTests();
+  runWebSocketParserTests();
   // 子进程日志写【文件】而不是管道：这个仓库的脚本常在受限沙箱里跑，
   // 而 Windows 沙箱下 Node 用 pipe stdio 起子进程会 EPERM（开不出命名管道）。
-  const LOGFILE = path.join(path.dirname(DB), 'sec.log');
-  fs.rmSync(LOGFILE, { force: true });
   const logFd = fs.openSync(LOGFILE, 'a');
   // 一开始【没有任何管理员】：第 7 段证明「不在名单里就不是管理员」，
   // 再把账户号写进配置证明热读生效（不用重启）。
@@ -390,6 +821,24 @@ async function main() {
   const adm = await api('/api/auth', { key: keyAdm });
   check('adminIds 里的账户号 = 管理员（配置热读，不用重启）',
     !!(adm.body.account && adm.body.account.isAdmin), adm.body.account);
+  const keyCoAdmin = newKey(), coAdminAuth = await api('/api/auth', { key: keyCoAdmin });
+  const coAdminId = coAdminAuth.body.account.id;
+  const peerAdminKey = newKey(), peerAdminAuth = await api('/api/auth', { key: peerAdminKey });
+  const peerAdminId = peerAdminAuth.body.account.id;
+  writeCfg([admId, coAdminId, peerAdminId]);
+  const coAdminRefresh = await api('/api/auth', { key: keyCoAdmin });
+  check('配置中的第二位管理员同样获得管理权限',
+    !!(coAdminRefresh.body.account && coAdminRefresh.body.account.isAdmin), coAdminRefresh.body.account);
+  const coAdminBanPeer = await api('/api/admin/ban', { key: keyCoAdmin, id: admId, perm: true });
+  check('配置管理员可封禁其他配置管理员', coAdminBanPeer.status === 200 && coAdminBanPeer.body.ok, coAdminBanPeer.body);
+  const ownerUnbanPeer = await api('/api/admin/unban', { key: keyAdm, id: admId });
+  check('其他配置管理员可解禁管理员账户', ownerUnbanPeer.status === 200 && ownerUnbanPeer.body.ok, ownerUnbanPeer.body);
+  const removePeer = await api('/api/admin/remove', { key: keyCoAdmin, id: peerAdminId });
+  const peerAfterRemoval = await api('/api/auth', { key: peerAdminKey });
+  check('配置管理员可删除其他管理员账户且旧 key 不继承权限', removePeer.status === 200
+    && removePeer.body.ok && peerAfterRemoval.body.account.id !== peerAdminId
+    && !peerAfterRemoval.body.account.isAdmin,
+    { status: removePeer.status, removedId: peerAdminId, replacement: peerAfterRemoval.body.account });
   // 从名单里删掉 -> 管理接口立刻拒绝（现判，不读库里的旧标记）
   writeCfg([]);
   const admDrop = await api('/api/admin/get', { key: keyAdm, id: accA.id });
@@ -435,7 +884,10 @@ async function main() {
   const beforeFaultTaken = (beforeFault.state.taken[invKey] || 0);
   faultStore.db.exec(`
     CREATE TABLE wb_commit_guard (parent_id INTEGER NOT NULL REFERENCES accounts(id) DEFERRABLE INITIALLY DEFERRED);
-    CREATE TRIGGER wb_fail_flush AFTER UPDATE OF data ON accounts WHEN NEW.id = ${Number(accA.id)}
+    CREATE TABLE wb_fail_control (enabled INTEGER NOT NULL);
+    INSERT INTO wb_fail_control(enabled) VALUES(1);
+    CREATE TRIGGER wb_fail_flush AFTER UPDATE OF data ON accounts
+      WHEN NEW.id = ${Number(accA.id)} AND (SELECT enabled FROM wb_fail_control LIMIT 1) = 1
     BEGIN INSERT INTO wb_commit_guard(parent_id) VALUES(-999); END;
   `);
   faultStore.close();
@@ -445,7 +897,9 @@ async function main() {
   const rolledBack = faultStore.loadState(accA.id);
   check('P1 故障注入使整批 COMMIT 回滚', (rolledBack.state.inventory[invKey] || 0) === beforeFaultInv
     && (rolledBack.state.taken[invKey] || 0) === beforeFaultTaken, { beforeFaultInv, beforeFaultTaken, after: rolledBack.state });
-  faultStore.db.exec('DROP TRIGGER wb_fail_flush; DROP TABLE wb_commit_guard;');
+  // 不删触发器/表（跨连接删 schema 会让服务端缓存的语句在边界时刻仍踩到旧触发器）；
+  // 只关闭故障开关，让下一次合法写入自然通过。
+  faultStore.db.exec('UPDATE wb_fail_control SET enabled = 0;');
   faultStore.close();
   await sleep(1700);
   faultStore = new AccountStore(DB).open({});
@@ -625,10 +1079,12 @@ async function main() {
 
 main().then(() => {
   if (srv) srv.kill();
+  cleanupTestDir();
   console.log(failed ? ('\n有 ' + failed + ' 项失败') : '\n全部通过');
   process.exit(failed ? 1 : 0);
 }).catch((e) => {
   console.error(e && e.stack || e);
   if (srv) srv.kill();
+  cleanupTestDir();
   process.exit(1);
 });

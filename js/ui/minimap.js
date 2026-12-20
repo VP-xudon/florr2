@@ -13,10 +13,11 @@ Object.assign(UI, {
     this._mmMode = 0;
     this._mmHover = false;
     this._mmEase = 0;                                   // 0=局部视角 1=全图视角（切换时插值）
-    const W0 = window.innerWidth, s0 = 160 * 0.5;
-    this._mm = { size: s0, span: GARDEN_TILE * 6, x: W0 - s0 - 8, y: 8, alpha: 1, cx: 0, cy: 0 };
+    const z = (typeof uiZoom === 'function') ? uiZoom() : 1;
+    const W0 = window.innerWidth, s0 = 160 * 0.5 * z, off = 8 * z;
+    this._mm = { size: s0, span: GARDEN_TILE * 6, x: W0 - s0 - off, y: off, alpha: 1, cx: 0, cy: 0 };
     this._mmTo = null; this._mmFrom = null; this._mmT = 1;
-    this._mmKey = [s0, GARDEN_TILE * 6, W0 - s0 - 8, 8, 1, 0].join('|');
+    this._mmKey = [s0, GARDEN_TILE * 6, W0 - s0 - off, off, 1, 0].join('|');
     this._mmLast = 0;
     // 地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方
     const nm = document.createElement('div');
@@ -33,9 +34,11 @@ Object.assign(UI, {
     // 命中区域 = 二档地图的矩形（与一档同锚点、尺寸更大）。
     window.addEventListener('mousemove', (e) => {
       if (this._mmMode !== 0) { this._mmHover = false; return; }
-      // 命中区域跟随当前第 1 档尺寸（含 Antennae 视野缩放），指针碰到小地图才展开。
-      const size = this._mm ? this._mm.size : 160 * 0.5;
-      const left = window.innerWidth - size - 8, top = 8;
+      // 命中区域跟随当前第 1 档尺寸（含 Antennae 视野缩放与 --ui-k 等比缩放）
+      const z = (typeof uiZoom === 'function') ? uiZoom() : 1;
+      const size = this._mm ? this._mm.size : 160 * 0.5 * z;
+      const off = 8 * z;
+      const left = window.innerWidth - size - off, top = off;
       this._mmHover = e.clientX >= left - 4 && e.clientX <= left + size + 4
                    && e.clientY >= top - 4 && e.clientY <= top + size + 4;
     });
@@ -66,6 +69,8 @@ Object.assign(UI, {
     const half = map.R || (map.width * (map.tile || 1)) / 2;
     if (!(half > 0)) return;
     const W = window.innerWidth, H = window.innerHeight;
+    const z = (typeof uiZoom === 'function') ? uiZoom() : 1;   // 与其它 UI 同一个等比缩放系数
+    const off = 8 * z;
     const tile = map.tile || GARDEN_TILE;
     const eff = (this._mmMode === 0 && this._mmHover) ? 1 : this._mmMode;
     // full = 「显示全图」的视角（视图回到地图中心，白点用绝对位置）；centered = 「屏幕居中」的位置。
@@ -73,7 +78,7 @@ Object.assign(UI, {
     // 也跟着变成"跟随人物"——于是二档地图像小档一样跟着人走，白点始终停在出生点位置。
     let size, span, alpha, centered, full;
     if (eff === 2) { size = H * 0.6; span = 2 * half; alpha = 0.8; centered = true; full = true; }
-    else if (eff === 1) { size = 160 * 1.2; span = 2 * half; alpha = 1; centered = false; full = true; }
+    else if (eff === 1) { size = 160 * 1.2 * z; span = 2 * half; alpha = 1; centered = false; full = true; }
     else {
       // 第 1 档显示人物周围的局部视野：Antennae 拉远相机（camZoom < 1）后，
       // 边长与覆盖的瓦片数一起按 1/camZoom 放大，比例尺保持不变。
@@ -81,13 +86,13 @@ Object.assign(UI, {
       // 尺寸【固定】，只有覆盖范围随相机缩放变化：Antennae 拉远后同样是这么大一块，
       // 但里面画的地图更多（比例尺 = 屏幕 / 小地图 一致）。
       const zoom = Math.max(0.01, g.camZoom || 1);
-      const base = 160 * 0.5;
+      const base = 160 * 0.5 * z;
       const viewK = clamp(Math.round((1 / zoom) * 20) / 20, 1, 8);
       size = base; span = tile * 6 * viewK;
       alpha = 1; centered = false; full = false;
     }
-    const tx = centered ? (W - size) / 2 : (W - size - 8);
-    const ty = centered ? (H - size) / 2 : 8;
+    const tx = centered ? (W - size) / 2 : (W - size - off);
+    const ty = centered ? (H - size) / 2 : off;
     const key = [size, span, tx, ty, alpha, full ? 1 : 0].join('|');
     if (key !== this._mmKey) {                 // 目标变化 -> 起一段 0.6s 过渡
       this._mmKey = key;
@@ -116,8 +121,9 @@ Object.assign(UI, {
     // 同步地图名位置（地图名始终居中在小地图正下方，随动画平滑跟随）
     const nm = this.refs.mmName;
     if (nm) {
+      nm.style.fontSize = (11.25 * z) + 'px';
       nm.style.left = (this._mm.x + this._mm.size / 2) + 'px';
-      nm.style.top = (this._mm.y + this._mm.size + 6) + 'px';
+      nm.style.top = (this._mm.y + this._mm.size + 6 * z) + 'px';
     }
   },
 

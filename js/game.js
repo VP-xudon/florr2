@@ -13,6 +13,16 @@ const VIEW_BASE = 1;
 // 真实受伤时的屏幕抖动峰值（像素）。按反馈放大到 2.3 倍（原 2.6 -> 5.98），更明显。
 // 衰减沿用既有的 shake -= dt*30。
 const HURT_SHAKE = 5.98;
+// 【UI 缩放基准】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
+// 基准 1280×720（16:9）为 1.0（用户口径：标准大小再放大一档）；按宽、高比例的几何平均缩放，
+// 所以拖宽/拖高都会实时变化，不会因为「取 min」被另一条边锁死（夹在 0.65~1.6）。
+// 参考值：1280×720 -> 1.00；1366×768 -> 1.07；1600×900 -> 1.25；1920×1080 -> 1.50；
+// 2560×1440 -> 1.60（封顶）；1000×600 -> 0.76；960×540 -> 0.70。
+// 准备页 / HUD / 窗口 / 卡槽 / 卡面画布 / 天赋窗口 / 小地图全部共用同一个 --ui-k。
+const UI_BASE_W = 1280;
+const UI_BASE_H = 720;
+const UI_ZOOM_MIN = 0.65;
+const UI_ZOOM_MAX = 1.6;
 
 // 客户端预测位置向服务端权威位置收敛的速率（每秒）与硬吸附阈值（像素）。
 // 客户端只预测"自主移动 + 击退"，接触推挤由服务端计算，所以每帧会有几像素偏差：
@@ -42,7 +52,7 @@ const KEY_ACTION = {
 // 映射目标必须是 e.code 形式（KeyW / ArrowRight …）而不是逻辑动作：
 // 方向由按住的物理键位集合推导，中间再加一层动作映射会丢失组合键。
 const KEY_CODE_FALLBACK = {
-  w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD',
+  w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', x: 'KeyX', z: 'KeyZ',
   arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight',
   ' ': 'Space', shift: 'ShiftLeft'
 };
@@ -200,6 +210,9 @@ class Game {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    // 主画布上下文丢失/恢复监听：GPU 重置后由 CanvasGuard 统一触发各模块重建离屏缓存
+    // （否则瓦片/生物贴图/卡面这些"只画一次"的位图会永久空白）。
+    if (typeof CanvasGuard !== 'undefined') CanvasGuard.watch(canvas);
     // 世界层要大比例缩小采样（贴图按设备像素烘焙，见 SpriteStore._pix），
     // 高质量插值让缩小后的边缘更锐；不设的话某些浏览器会走低质量路径。
     this.ctx.imageSmoothingQuality = 'high';
@@ -272,7 +285,7 @@ class Game {
     this._down = new Set();
     const codeOf = (e) => e.code || KEY_CODE_FALLBACK[(e.key || '').toLowerCase()] || '';
     window.addEventListener('keydown', (e) => {
-      // 焦点在输入框（聊天、账户、管理面板）时一律不抢键：这里会把 w/a/s/d/c/z/r/m/数字
+      // 焦点在输入框（聊天、账户、管理面板）时一律不抢键：这里会把 w/a/s/d/c/x/z/r/m/数字
       // 拦下来做游戏操作，不跳过就会导致"输入框里打不出这些字母"。
       if (isTypingTarget(e.target)) return;
       // 【触控模式下键鼠输入一律无视】（用户口径）：手机/平板接的实体键盘、
@@ -283,7 +296,7 @@ class Game {
         if (c0 !== 'Escape' && c0 !== 'F3') return;
       }
       // 管理端大弹窗开着时，游戏热键一律不响应：弹窗要独占鼠标与键盘（滚动、输入、拖卡），
-      // 否则在弹窗里按 Z/C/R 会把底下的背包、合成窗口打开，看起来像"点透了蒙版"。
+      // 否则在弹窗里按 X/Z/C/R 会把底下的天赋、背包、合成窗口打开，看起来像"点透了蒙版"。
       if (typeof AdminModal !== 'undefined' && AdminModal.isOpen()) return;
       const code = codeOf(e);
       if (!code) return;
@@ -313,7 +326,8 @@ class Game {
           this.toggleCraft();
         }
       }
-      // 背包热键：Z；生物图鉴没有热键，只能点左下角按钮。
+      // 天赋与背包：键盘和左下角按钮统一转到各自的 Game toggle，再由 UI 窗口表处理。
+      if (k === 'x') { e.preventDefault(); this.toggleTalents(); }
       if (k === 'z') { e.preventDefault(); this.toggleBag(); }
       if (k === 'r') { e.preventDefault(); this.swapSlotRows(); }
       if (k === 'm') { e.preventDefault(); if (UI.cycleMinimapMode) UI.cycleMinimapMode(); }
@@ -364,6 +378,7 @@ class Game {
 
     // UI 由 ui.js 动态生成；绑定回调
     UI.onBagToggle = () => this.toggleBag();
+    UI.onTalentsToggle = () => this.toggleTalents();
     UI.onCraftToggle = () => this.toggleCraft();
     UI.onDexToggle = () => this.toggleDex();
     UI.onSettingsToggle = () => this.toggleSettings();
@@ -555,6 +570,8 @@ class Game {
   // 真正的入服：此时服务端才创建玩家实体并开始下发快照。
   joinServer() {
     if (this.joined) return Promise.resolve();
+    // 准备页 → 游戏是场景切换：无论之前开着设置/图鉴/账户等哪个窗口，入服前统一收掉。
+    this.closeAllWindows();
     const ready = this.net ? Promise.resolve() : this.connectServer();
     return ready.then(() => this.net.join({
       map: this.map,
@@ -805,6 +822,7 @@ class Game {
       ? this.map.spawnCheckpointPoint(p.r || 22) : { x: 0, y: 0 };
     p.maxHp = FLOWER_BASE_HP;
     p.baseMaxHp = FLOWER_BASE_HP;   // Soil 加成以它为基准（重置时清掉旧加成）
+    p.talentHpMul = 1;              // 天赋 Health 倍率由紧接着的 p.recompute() 重新乘上
     // 移速 / 转速倍率是【服务端权威的玩家属性】：新会话的服务端玩家是默认值 1，
     // 客户端必须一起归位，否则刚进服就会被拽回（两端速度不一致）。
     p.speedMult = 1;
@@ -911,22 +929,39 @@ class Game {
         SpriteStore.artRedCache = {};
       }
     }
-    // 【UI 等比缩放】：所有元素（窗口 / 按钮 / 卡槽 / 粒子画布 / 准备页 / 左上角玩家框）
-    // 乘同一个系数，保证"在任何屏幕上占的比例一样"。基准 = 1440x810（16:9，≈主流笔记本窗口）：
-    //   1440x810/900 -> 1.00    1392x780 -> 0.96    1280x720 -> 0.89
-    //   2560x1440 -> 1.33，3840x2160 -> 1.60（夹住）
-    // 【只放大、不缩小】：下限 1。以前下限 0.8 会让 1366x768 / 1600x900 这类屏幕
-    // 把按钮、卡槽、窗口整体缩一圈 —— 用户原话"UI 还是太小了"。
-    // 上限 1.6：再大就只是浪费屏幕，4K 屏看到的 UI 和 2.5K 一样多。
-    // 取 min(宽比, 高比)：带鱼屏不会因为宽就整体放大。
-    const uiK = Math.max(1, Math.min(1.6, Math.min(this.W / 1920, this.H / 1080)));
-    try { document.documentElement.style.setProperty('--ui-k', String(uiK)); } catch (e) { /* 无 document */ }
+    // 【UI 等比缩放】只按【浏览器窗口视口】算，不看物理屏幕尺寸：
+    //   · 1280×720 -> 1.00；1366×768 -> 1.07；1600×900 -> 1.25；1920×1080 -> 1.50
+    //   · 2560×1440 -> 1.60（封顶）；1000×600 -> 0.76；960×540 -> 0.70
+    // 用宽高比例的几何平均（而不是 min）：拖宽或拖高任意一边 UI 都会跟着变，
+    // 不会出现「高度恰好是限制项、拖宽度完全没反应」的情况；基准 1280×720 让常见窗口
+    // 的 UI 明显更大（用户口径："标准大小还是小了"），同时小窗口仍按同一比例缩小。
+    const ratioW = this.W / UI_BASE_W;
+    const ratioH = this.H / UI_BASE_H;
+    const uiK = Math.max(UI_ZOOM_MIN, Math.min(UI_ZOOM_MAX, Math.sqrt(ratioW * ratioH)));
+    this._uiK = uiK;
+    try {
+      const root = document.documentElement;
+      root.style.setProperty('--ui-k', String(uiK));
+      root.style.setProperty('--ui-kb', String(uiK));
+    } catch (e) { /* 无 document */ }
+    // 缩放或窗口尺寸变了：卡面 canvas 的 clientWidth 不会变（布局尺寸没变），ResizeObserver 不会触发；
+    // 必须主动重绘卡面、重建 HUD/合成粒子/悬浮层画布后备尺寸，并让卡槽矩形缓存失效。
+    // 注意即使 uiK 被夹在上下限（窗口仍在变、缩放值没变），悬浮层/小地图画布也要按新 innerWidth 重建，
+    // 所以这里每次 _resize 都通知 UI（_resize 只会在窗口尺寸真的变化时被调用）。
+    if (typeof UI !== 'undefined' && UI.onViewportResize) {
+      try { UI.onViewportResize(); } catch (e) { /* UI 尚未初始化 */ }
+    }
   }
 
   toggleBag() {
     const open = !UI.isBagVisible();
     UI.setWindow('bag', open);          // 打开时自动关掉其它窗口
     if (open) this.renderInventory();
+  }
+
+  toggleTalents() {
+    const open = !UI.isWindowOpen('talents');
+    UI.setWindow('talents', open);      // 与背包共用窗口引擎及生命周期回调
   }
 
   // ---------- 合成 ----------
@@ -1342,19 +1377,15 @@ class Game {
     const pickR = (p.r * 2) * DROP_PICK_R;
     for (const d of this.drops) {
       d.update(dt, p);
-      if (!d.fly && !d.exiting && d.popT >= 1 && !p.dead && dist2(d.x, d.y, p.x, p.y) < pickR * pickR) d.pick();
-      if (EntityFX.done(d)) {
-        // 只有"被捡走"的才入包；到期渐隐消失的不给（d.picked 由 DropCard.pick 置位）。
-        // 入包【由服务端结算】：认领这批 id，回执带整份新背包 —— 同一个 id 只能被认领一次。
-        if (d.picked && d.ids && d.ids.length && this.net) {
-          this.net.request('pickup', { ids: d.ids }).then((r) => {
-            if (r && r.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
-              UI._applyInventory(r.inventory);
-            }
-          }).catch(() => {});
-        }
-        continue;
+      const dropDist2 = dist2(d.x, d.y, p.x, p.y);
+      if (d.needsRearm && dropDist2 >= pickR * pickR) d.needsRearm = false;
+      if (!d.fly && !d.exiting && !d.claimPending && !d.needsRearm && d.pickCooldown <= 0
+        && d.popT >= 1 && !p.dead && dropDist2 < pickR * pickR) d.pick();
+      // 飞行动画结束只发起服务端认领；等权威回执后才退场或恢复可拾取视图。
+      if (d.picked && d.fly >= 1 && !d.claimPending && d.ids && d.ids.length && this.net) {
+        this._requestDropClaim(d, 0);
       }
+      if (EntityFX.done(d)) continue;
       // 持续粒子：时长由掉落概率分级（DropCard.fxDur），不再是"Ultra+ 才有"。
       // 0 = 只有落地那一次 burst；Infinity = 永久迸溅（Ultra+ 或 <0.1%）。
       if (!d.fly && d.fxDur > 0 && d.age < d.fxDur) {
@@ -1557,10 +1588,16 @@ class Game {
     if (!items || !items.length || x == null || y == null) return;
     const fresh = [];
     for (const it of items) {
+      const defaultLifeTicks = (DROP_LIFETIME_TICKS[it.rarity] != null)
+        ? DROP_LIFETIME_TICKS[it.rarity] : DROP_LIFETIME_TICKS.common;
+      const lifeTicks = Number.isInteger(it.lifeTicks) && it.lifeTicks >= 0
+        ? it.lifeTicks : (it.lifeTicks === null && defaultLifeTicks === Infinity ? null : defaultLifeTicks);
+      const normalized = Object.assign({}, it, { lifeTicks });
       let merged = false;
       for (const d of this.drops) {
-        if (d.fly || d.exiting || !d.ids) continue;
-        if (d.slug === it.slug && d.rarity === it.rarity && dist(d.x, d.y, x, y) < 120) {
+        if (d.fly || d.claimPending || d.exiting || !d.ids) continue;
+        if (d.slug === it.slug && d.rarity === it.rarity && d.lifeTicks === lifeTicks
+          && dist(d.x, d.y, x, y) < 120) {
           d.count++;
           d.ids.push(it.id);
           const fx = dropFxDuration(it.rarity, it.chance);
@@ -1569,7 +1606,7 @@ class Game {
           break;
         }
       }
-      if (!merged) fresh.push(it);
+      if (!merged) fresh.push(normalized);
     }
     const n = fresh.length;
     const gap = DROP_SIZE * 2.0;              // 卡与卡之间的间距（多张时进一步拉开，避免视觉粘连）
@@ -1579,11 +1616,94 @@ class Game {
       const off = this._dropSpot(x, y, dropLayoutOffset(i, n, gap));
       // 出生在死亡点，由 DropCard 自己"弹"到目标位置（见 DROP_POP_T）
       const d = new DropCard(it.slug, it.svg, it.rarity, type ? type.name : (it.slug || ''),
-        x, y, off, it.chance);
+        x, y, off, it.chance, it.lifeTicks);
       d.ids = [it.id];                        // 拾取时按这些 id 向服务端认领
+      d.petalType = type || null;             // 拾取后优先填槽时直接复用同一份花瓣类型
       this.drops.push(d);
       this.dropSpark(x, y, d.rarity, 'burst', d.size * 0.5);   // 落地烟花在死亡点炸开
     }
+  }
+
+  _dropClaimNotice(key, fallback) {
+    if (typeof Chat !== 'undefined' && Chat.push) {
+      Chat.push({ kind: 'sys', text: (typeof I18N !== 'undefined') ? I18N.t(key, fallback) : fallback });
+    }
+  }
+
+  _finishDropClaim(d) {
+    if (!d) return;
+    d.ids = [];
+    d.count = 0;
+    d.picked = false;
+    d.claimPending = false;
+    EntityFX.despawn(d, { dur: 0.001 });
+  }
+
+  _restoreDropClaim(d, ids) {
+    if (!d || !ids || !ids.length) { this._finishDropClaim(d); return; }
+    d.ids = ids.slice();
+    d.count = d.ids.length;
+    d.picked = false;
+    d.claimPending = false;
+    d.fly = 0;
+    d.x = d.sx; d.y = d.sy;
+    d.fxAlpha = null;
+    d.needsRearm = true;
+    d.pickCooldown = 0.75;
+  }
+
+  _requestDropClaim(d, attempt) {
+    if (!d || !this.net || !d.ids || !d.ids.length) return;
+    const net = this.net;
+    const ids = d.ids.slice();
+    d.claimPending = true;
+    Promise.resolve().then(() => net.request('pickup', { ids })).then((r) => {
+      if (this.net !== net) return;
+      if (!r || !r.inventory || typeof r.inventory !== 'object'
+        || !Number.isInteger(r.picked) || r.picked < 0
+        || !Array.isArray(r.pickedIds) || !Array.isArray(r.alreadyPickedIds)
+        || !Array.isArray(r.retryableIds) || r.picked !== r.pickedIds.length) {
+        throw new Error('invalid pickup reply');
+      }
+      if (typeof UI !== 'undefined' && UI._applyInventory) UI._applyInventory(r.inventory);
+      const requested = new Set(ids);
+      const confirmedList = [];
+      const confirmed = new Set();
+      for (const id of r.pickedIds.concat(r.alreadyPickedIds)) {
+        if (!requested.has(id) || confirmed.has(id)) continue;
+        confirmed.add(id);
+        confirmedList.push(id);
+      }
+      // 服务端已把卡记进库存；这里立刻走「取卡 → 优先填空槽」的统一链路恢复旧拾取体验。
+      // 卡面类型/稀有度来自本地掉落视图（同一份服务端掉落数据），实际装备仍由服务端 take/loadout 校验。
+      if (confirmedList.length) this._autoFillPicked(d, confirmedList);
+      const retryable = new Set(r.retryableIds.filter((id) => requested.has(id)));
+      const retryIds = ids.filter((id) => !confirmed.has(id) && retryable.has(id));
+      const unavailable = ids.filter((id) => !confirmed.has(id) && !retryable.has(id));
+      if (retryIds.length) {
+        this._restoreDropClaim(d, retryIds);
+        this._dropClaimNotice(retryIds.length < ids.length
+          ? 'UI/Drop/PickupPartial' : 'UI/Drop/PickupRetry',
+        retryIds.length < ids.length
+          ? 'Some drops could not be claimed. Move away and back to retry.'
+          : 'Pickup could not be confirmed. Move away and back to retry.');
+      } else {
+        this._finishDropClaim(d);
+        if (unavailable.length) this._dropClaimNotice('UI/Drop/PickupUnavailable',
+          'A drop expired or is no longer available. Inventory was synchronized.');
+      }
+    }).catch(() => {
+      if (this.net !== net) return;
+      if (attempt < 1) { this._requestDropClaim(d, attempt + 1); return; }
+      this._restoreDropClaim(d, ids);
+      this._dropClaimNotice('UI/Drop/PickupNetwork',
+        'Pickup could not be confirmed. The drop is visible again; move away and back to retry.');
+      Promise.resolve().then(() => net.request('inv', { op: 'get' })).then((r) => {
+        if (this.net === net && r && r.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
+          UI._applyInventory(r.inventory);
+        }
+      }).catch(() => {});
+    });
   }
 
   // 高稀有度装备花瓣的光环：在花瓣实体位置持续冒【同稀有度颜色】的圆形粒子（Particle）。
@@ -2310,8 +2430,9 @@ class Game {
     UI.setWindow('settings', !UI.isSettingsVisible());
   }
 
-  // 拖拽开始时关闭所有小窗口（背包/合成/图鉴/设置/账户）
+  // 拖拽开始时关闭所有小窗口（背包/合成/图鉴/设置/账户/天赋/公会）
   closeAllWindows() {
+    if (typeof UI !== 'undefined' && UI.closeAllWindows) { UI.closeAllWindows(); return; }
     UI.setBagVisible(false);
     UI.setCraftVisible(false);
     UI.setDexVisible(false);
@@ -2440,15 +2561,95 @@ class Game {
     this.renderInventory();
   }
 
-  // 拾取掉落：与"点击背包卡"完全同规则 —— 【优先填空槽】（主槽优先、从左到右，主槽满则副槽），
-  // 槽全满才进背包画廊计数。落槽时播"快速渐大"（不是飞入），因为卡是凭空出现在槽里的。
-  pickupCard(type, rarity) {
-    const t = this.firstEmptyAny();
-    if (t && this.addGalleryCard(type, rarity, { type: t.row, index: t.index })) {
-      if (typeof UI !== 'undefined' && UI.popSlot) UI.popSlot(t.row, t.index);
-      return true;
+  // 掉落视图 → 花瓣类型：spawnServerDrops 已把 getPetal(svg) 存进 petalType；
+  // 旧视图/测试对象没有该字段时再按 svg / slug 反查，保证同一条数据口径。
+  _dropPetalType(d) {
+    if (!d) return null;
+    if (d.petalType && d.petalType.key) return d.petalType;
+    if (typeof getPetal === 'function') {
+      const t = getPetal(d.svg);
+      if (t) return t;
     }
-    if (typeof UI !== 'undefined' && UI.addGalleryCount) UI.addGalleryCount(type, rarity);
+    if (typeof PETAL_TYPES !== 'undefined') {
+      return PETAL_TYPES.find((t) => t && (t.key === d.slug || t.slug === d.slug)) || null;
+    }
+    return null;
+  }
+
+  // 认领成功后把本次新确认的掉落卡逐张送入 pickupCard（顺序执行，避免多张卡抢同一个空槽）。
+  // 用 d._autoFillSeen 记录已处理过的掉落 id：重试回执里重复出现 alreadyPickedIds 时不会重复取卡。
+  _autoFillPicked(d, ids) {
+    if (!d || !ids || !ids.length) return;
+    const type = this._dropPetalType(d);
+    const rarity = d.rarity;
+    if (!type || !rarity) return;
+    const seen = d._autoFillSeen || (d._autoFillSeen = new Set());
+    const queue = [];
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      queue.push(id);
+    }
+    if (!queue.length) return;
+    const run = async () => {
+      for (let i = 0; i < queue.length; i++) {
+        if (!this.player || !this.firstEmptyAny()) break;   // 槽满：其余留在库存
+        try { await this.pickupCard(type, rarity); } catch (e) { /* 失败即留在库存，不吞卡 */ }
+      }
+    };
+    run();
+  }
+
+  // 拾取掉落：与"点击背包卡"完全同规则 —— 【优先填空槽】（主槽优先、从左到右，主槽满则副槽），
+  // 槽全满则留在服务端库存（背包画廊）。落槽时播"快速渐大"（不是飞入），因为卡是凭空出现在槽里的。
+  // 【必须走 take → loadout 台账】：掉落认领只负责把卡加进服务端库存；装备必须先经服务端 take
+  // 扣库存并记入 sess.taken，再由下一帧 loadout 消耗台账落槽 —— 直接改本地槽位会被
+  // syncLoadout 判成"凭空装备"并驳回（旧版 pickupCard 直接 addGalleryCard 的断点就在这）。
+  async pickupCard(type, rarity) {
+    const p = this.player;
+    if (!p || !type || !rarity) return false;
+    if (!this.firstEmptyAny()) return false;
+    const offline = (typeof Account !== 'undefined' && Account.offline);
+    const key = type.key + '|' + rarity;
+    if (offline) {
+      // 静态托管 / 单机沙盒：库存是 ∞，服务端 _invSet 不落数；沿用直接落槽的旧体验。
+      const t = this.firstEmptyAny();
+      if (!t) return false;
+      const ok = this.addGalleryCard(type, rarity, { type: t.row, index: t.index });
+      if (ok && typeof UI !== 'undefined' && UI.popSlot) UI.popSlot(t.row, t.index);
+      return ok;
+    }
+    const net = this.net;
+    if (!net || typeof net.request !== 'function') return false;
+    let r;
+    try {
+      r = await net.request('inv', { op: 'take', key, n: 1 });
+    } catch (e) { return false; }
+    if (this.net !== net) return false;
+    if (r && r.inventory && typeof UI !== 'undefined' && UI._applyInventory) UI._applyInventory(r.inventory);
+    if (!r || r.error) return false;
+    // take 期间槽位可能被玩家操作占满：此时把刚取出的卡原路退回库存，不吞卡。
+    const t = this.firstEmptyAny();
+    if (!t) {
+      try {
+        const back = await net.request('inv', { op: 'return', key, n: 1 });
+        if (this.net === net && back && back.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
+          UI._applyInventory(back.inventory);
+        }
+      } catch (e) { /* 台账保留，下次入服/刷新仍可见 */ }
+      return false;
+    }
+    const ok = this.addGalleryCard(type, rarity, { type: t.row, index: t.index });
+    if (!ok) {
+      try {
+        const back = await net.request('inv', { op: 'return', key, n: 1 });
+        if (this.net === net && back && back.inventory && typeof UI !== 'undefined' && UI._applyInventory) {
+          UI._applyInventory(back.inventory);
+        }
+      } catch (e) { /* 同上 */ }
+      return false;
+    }
+    if (typeof UI !== 'undefined' && UI.popSlot) UI.popSlot(t.row, t.index);
     return true;
   }
 
