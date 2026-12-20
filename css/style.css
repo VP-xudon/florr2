@@ -2028,7 +2028,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
   /* 官方配色（截图取色）：底 #db5a5a、边 #b14949 */
   background: #db5a5a; border-color: #b14949; border-radius: 13.5px;
   transform-origin: left bottom;
-  overflow: hidden;
+  /* 节点只保证不向上溢出；左右允许从窗口旁边探出，所以不裁剪 */
+  overflow: visible;
 }
 #talents .win-head { flex: 0 0 auto; padding: 10px 54px 2px; }
 #talents .win-title { font-size: 24px; -webkit-text-stroke: 3.5px #000; paint-order: stroke fill; }
@@ -2046,7 +2047,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
    旋转时由 JS 重算 left/top（不做整层 transform，图标就不会跟着转倒）。 */
 .tal-viewport {
   position: relative; flex: 1 1 auto; min-height: 0;
-  overflow: hidden; cursor: default; touch-action: none;
+  overflow: visible; cursor: default; touch-action: none;
   background: #db5a5a;
   border-radius: 0 0 10px 10px;
 }

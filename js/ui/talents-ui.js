@@ -235,37 +235,82 @@ const TalentsUI = {
     return this._tg;
   },
 
-  _treeLayout() {
-    if (this._tl) return this._tl;
+  // ---------------- 布局：同心椭圆弧 + 排斥松弛（不重叠、可刚体旋转） ----------------
+  // 官方天赋盘是一张固定的圆盘：根在底部中央，节点向上扇形铺开。
+  //   · 按树深度（根分支第 1 级 = 第 1 层；旁支从"前置那一级"的下一层继续数）
+  //     把节点分到同心椭圆弧上——上密下疏的圆盘形状，椭圆压进窗口高度（顶部留 PAD），
+  //     左右允许探出窗口两侧（用户口径：旁边可以溢出，上面不行）；
+  //   · 再跑一次确定性的排斥松弛，保证任意两圆圆心距 ≥ 76（圆直径 68，绝不相交）；
+  //   · 结果以相对根的 (dx, dy) 保存，滚轮旋转时整盘绕根【刚体旋转】——距离不变，
+  //     所以怎么转都不会重新挤在一起；只有转到顶到窗口上沿时才沿径向缩回。
+  _treeLayout(W, H) {
+    const key = W + 'x' + H;
+    if (this._tl && this._tlKey === key) return this._tl;
     const g = this._treeGraph();
-    const nodes = g.nodes, edges = g.edges, kids = g.kids;
-    // 【之字形折叠链】参考官方截图：每条天赋链沿射线向外，但每级左右交替偏 ±atan(LAT/r)，
-    // 形成"折来折去"的折线；跨天赋子分支从父级节点左右交替分叉后继续折叠。
-    // 半径范围：R0=110，步长 DR=40，9 级最大 r=430（窗口 560 上方留得下）。
-    const R0 = 110, DR = 40, LAT = 27;
-    const place = (key, rStart, angBase) => {
-      const t = Talents.byKey(key);
+    const nodes = g.nodes, idx = g.idx, kids = g.kids, rootKids = g.rootKids;
+    const cy = H - 60, PAD = 36, topLim = cy - PAD;
+    const DMAX = 9;
+    const rows = [];
+    for (let d = 0; d <= DMAX + 2; d++) rows[d] = [];
+    const walk = (key2, base) => {
+      const t = Talents.byKey(key2);
       for (let lv = 1; lv <= t.tiers.length; lv++) {
-        const r = rStart + lv * DR;
-        const sign = (lv % 2 === 0) ? 1 : -1;
-        const phi = angBase + sign * Math.atan2(LAT, r);
-        const n = nodes[g.idx[key + ':' + lv]];
-        n.phi = phi; n.r = r;
-        const cs = (kids[key] || []).filter((c) => {
-          const rr = Talents.byKey(c).tiers[0].req;
-          return rr && rr.key === key && Math.min(rr.level, t.tiers.length) === lv;
-        });
-        cs.forEach((c, ci) => {
-          const side = (ci % 2 === 0) ? 1 : -1;
-          place(c, r, phi + side * (0.52 + 0.10 * Math.floor(ci / 2)));
-        });
+        const d = base + lv;
+        const n = nodes[idx[key2 + ':' + lv]];
+        n.depth = d;
+        (rows[d] = rows[d] || []).push(n);
+      }
+      for (const c of (kids[key2] || [])) {
+        const rr = Talents.byKey(c).tiers[0].req;
+        const plv = Math.min(rr.level, t.tiers.length);
+        walk(c, base + plv);
       }
     };
-    const nRoot = g.rootKids.length;
-    for (let i = 0; i < nRoot; i++) {
-      place(g.rootKids[i], R0 - DR, -Math.PI / 2 + (i * TAU / nRoot));
+    for (const k of rootKids) walk(k, 0);
+    // 初始位置：同心椭圆弧（行 = 深度层），行内从左到右均匀
+    const A0 = 120, DA = 30, B0 = 52, DB = 50;
+    for (let d = 1; d <= DMAX; d++) {
+      const row = rows[d] || [];
+      if (!row.length) continue;
+      const a = A0 + DA * (d - 1);
+      const b = Math.min(B0 + DB * (d - 1), topLim);
+      for (let i = 0; i < row.length; i++) {
+        const t = Math.PI * (1 - (i + 0.5) / row.length);
+        row[i].dx = a * Math.cos(t);
+        row[i].dy = -b * Math.sin(t);
+      }
     }
-    this._tl = { nodes, edges };
+    // 排斥松弛：只推开不吸引，根固定在原点；顶部不越界、底部不越过根
+    const MIN_D = 76;
+    for (let it = 0; it < 400; it++) {
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          let dx = b.dx - a.dx, dy = b.dy - a.dy;
+          let dist = Math.hypot(dx, dy);
+          if (dist < 1e-3) { dx = 1; dy = 0; dist = 1; }
+          if (dist < MIN_D) {
+            const push = (MIN_D - dist) * 0.45;
+            dx /= dist; dy /= dist;
+            a.dx -= dx * push; a.dy -= dy * push;
+            b.dx += dx * push; b.dy += dy * push;
+          }
+        }
+      }
+      for (const n of nodes) {
+        if (n.dy < -topLim) n.dy = -topLim;
+        if (n.dy > -8) n.dy = -8;
+        // 根（花，半径 65）也是障碍：节点圆心离根至少 100
+        const rd = Math.hypot(n.dx, n.dy);
+        if (rd < 100) {
+          const t = rd < 1e-3 ? 0 : 100 / rd;
+          if (t) { n.dx *= t; n.dy *= t; } else { n.dy = -100; }
+        }
+      }
+    }
+    this._tl = { nodes, edges: g.edges };
+    this._tlKey = key;
     return this._tl;
   },
 
@@ -280,37 +325,28 @@ const TalentsUI = {
     const cx = W / 2;
     const cy = H - 60;
     this._geo = { cx, cy, W, H };
-    const lay = this._treeLayout();
+    const lay = this._treeLayout(W, H);
     const rot = this._rot || 0;
+    const cr = Math.cos(rot), sr = Math.sin(rot);
     const R = 34;
     this._nodeR = R;
     const PAD = 36;
-    const A_WARP = 0.22;
 
-    // 【距离梯度】d = 当前角度与正上方夹角；k = (1+cos d)/2；
-    //   f = 0.05 + 0.95 * k^2.2 —— 上方间距大，越往下越小（下方虚线密集）；
-    //   角度透视压缩 d' = d + 0.22*sin d —— 上方展开、下方收拢；
-    //   半径夹到窗口内边界 lim，保证任何旋转角度按钮都不溢出。
+    // 【刚体旋转 + 仅顶部缩回】布局坐标是相对根的固定平面坐标；
+    // 滚轮旋转 = 整盘绕根刚体旋转（节点间距不变，永不重合）。
+    // 只有转到"顶到窗口上沿"的节点沿径向缩回到 PAD 以内，左右/下方不裁。
     const scr = new Array(lay.nodes.length);
     for (let i = 0; i < lay.nodes.length; i++) {
       const n = lay.nodes[i];
-      let raw = n.phi + rot;
-      let d = raw - (-Math.PI / 2);
-      while (d > Math.PI) d -= TAU;
-      while (d < -Math.PI) d += TAU;
-      const dw = d + A_WARP * Math.sin(d);
-      const ang = -Math.PI / 2 + dw;
-      const k = 0.5 + 0.5 * Math.cos(dw);
-      const f = 0.05 + 0.95 * Math.pow(k, 2.2);
-      const dx = Math.cos(ang), dy = Math.sin(ang);
-      let lim = 1e9;
-      if (dx > 1e-6) lim = Math.min(lim, (W - PAD - cx) / dx);
-      else if (dx < -1e-6) lim = Math.min(lim, (cx - PAD) / (-dx));
-      if (dy > 1e-6) lim = Math.min(lim, (H - PAD - cy) / dy);
-      else if (dy < -1e-6) lim = Math.min(lim, (cy - PAD) / (-dy));
-      const rr = Math.min(n.r * f, Math.max(4, lim));
-      const x = cx + dx * rr;
-      const y = cy + dy * rr;
+      let dx = n.dx * cr - n.dy * sr;
+      let dy = n.dx * sr + n.dy * cr;
+      const rr0 = Math.hypot(dx, dy) || 1;
+      if (dy < -1e-6) {
+        const lim = (cy - PAD) / (-dy / rr0);
+        if (rr0 > lim) { const t = lim / rr0; dx *= t; dy *= t; }
+      }
+      const x = cx + dx;
+      const y = cy + dy;
       scr[i] = { x, y, r: R };
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
@@ -361,11 +397,12 @@ const TalentsUI = {
     if (!vp) return;
     vp.classList.remove('spawning');
     void vp.offsetWidth;
-    const lay = this._treeLayout();
+    const lay = this._treeLayout(vp.clientWidth || 552, vp.clientHeight || 512);
     for (const n of lay.nodes) {
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
-      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(n.r * 0.5)) + 'ms');
+      const dist = Math.hypot(n.dx || 0, n.dy || 0);
+      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(dist * 0.5)) + 'ms');
     }
     vp.classList.add('spawning');
     clearTimeout(this._spawnT);
