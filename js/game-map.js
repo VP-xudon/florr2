@@ -170,6 +170,9 @@ const GameMapSystem = {
     if (this._warping) return;
     if (!name) return;
     this._warping = true;
+    // 传送门换图是场景切换：黑幕合拢前先统一关闭全部窗口（含天赋/公会/账户等），
+    // 不能只关背包/合成/图鉴/设置 —— 否则换图后窗口还挂在屏幕上。
+    if (typeof this.closeAllWindows === 'function') this.closeAllWindows();
     try {
       // ① 收圆：黑幕从四周合拢到主角身上（圆内还是旧地图，圆外全黑）
       const c0 = this._playerScreen();
@@ -196,6 +199,7 @@ const GameMapSystem = {
   // 这是"画面和权威不一致"的兜底，正常路径永远走 warpTo。
   syncMapFromServer(name, x, y) {
     if (!name || name === this.mapName || this._warping) return;
+    if (typeof this.closeAllWindows === 'function') this.closeAllWindows();
     this.loadMapAssets(name).then((rec) => {
       this.setMap(name, rec, x, y);
     }).catch((e) => console.error('[syncMap]', e));

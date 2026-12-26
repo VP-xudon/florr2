@@ -34,13 +34,14 @@ body {
 }
 
 /* HUD */
-/* 【整体 UI 缩放】以 1440×900 为 1.0（用户当前分辨率），屏幕越大 UI 越大、越小 UI 越小。
-   --ui-k 由 js/game.js 的 _resize() 按 min(W/1440, H/900) 写进 :root，夹在 0.75~1.75。
+/* 【整体 UI 缩放】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
+   基准 1280×720 = 1.0；按宽高比例的几何平均缩放（0.65~1.6），拖宽/拖高都会实时变化。
+   --ui-k 由 js/game.js 的 _resize() 按 sqrt((innerWidth/1280)*(innerHeight/720)) 写进 :root。
    用 zoom 而不是 transform:scale —— zoom 会同时缩放【布局尺寸】，
    子元素的 getBoundingClientRect 返回真实像素，点击命中/拖拽坐标都不用换算；
    transform 只是视觉缩放，rect 仍是原尺寸，拖卡和悬浮框会整体错位。
-   【缩放对象是 #ui 整棵树】：窗口（背包/合成/图鉴/设置/公会/账户）、装备卡槽、
-   左下角按钮、HUD 全部同比放大，不再出现"屏幕变大但窗口还是那么大"。
+   【缩放对象是 #ui 整棵树】：窗口（背包/合成/图鉴/设置/公会/账户/天赋）、装备卡槽、
+   左下角按钮、HUD 全部同比放大，不再出现"窗口变大但窗口还是那么大"。
    canvas 世界层在 #ui 之外，不受影响（世界的缩放由 screenK 单独管）。 */
 #ui { position: absolute; inset: 0; pointer-events: none; zoom: var(--ui-k, 1); }
 /* #hud 只是 #ui 内的一层容器，自己【不再】缩放（否则和 #ui 叠成双重缩放） */
@@ -225,31 +226,27 @@ body {
   position: fixed; left: 0; top: 0; z-index: 500; pointer-events: none;
 }
 
-/* 死亡效果：全屏【边缘晕影】压暗（置于所有 UI 之下、pointer-events:none 不挡交互）
+/* 死亡效果：全屏【径向晕影】压暗（置于所有 UI 之下、pointer-events:none 不挡交互）
    + 面板从屏幕下方滑入渐显（0.35s 回弹曲线）。退出反向，播完再摘除 DOM。
-   【纯色】项目美术规则：禁止任何渐变（linear/radial-gradient），一律纯色。
-   晕影用 inset box-shadow 的模糊做边缘过渡（不是渐变 API），中心只压一点点，
-   所以是"四周黑、中间还看得见"的晕，而不是一整块纯黑。 */
+   【为什么不是 box-shadow】以前用 inset box-shadow 的模糊做边缘过渡，但 box-shadow 沿元素
+   矩形内边界扩散 → 四个角叠加、四边深浅不同，看起来像一圈"方框"（用户反馈"不均匀/方块"）。
+   现在两层晕影都是 canvas：UI._paintVignette 按【到屏幕中心的椭圆距离】逐像素算 alpha
+   （纯色 rgb(8,8,8)，只变 alpha），四周各向同性、四边四角过渡一致；CSS 只管定位与透明度。
+   opacity 由 JS 控制（死亡 0->1 过渡，濒死随血量变化）。 */
+.death-vignette,
+.lowhp-vignette {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; display: block; opacity: 0;
+}
 .death-vignette {
-  position: fixed; inset: 0; z-index: 10;   /* 高于 canvas(0)、低于所有 UI(45+) */
-  pointer-events: none;
-  background: rgba(8, 8, 8, .22);
-  box-shadow: inset 0 0 240px 110px rgba(8, 8, 8, .95);
-  opacity: 0; transition: opacity 0.45s ease;
+  z-index: 10;   /* 高于 canvas(0)、低于所有 UI(45+) */
+  transition: opacity 0.45s ease;
 }
 .death-vignette.on { opacity: 1; }
-
-/* 濒死晕影：血量 ≤30% 时屏幕四周渐渐压暗，随血量平滑变化。
-   与死亡晕影同一套做法（inset box-shadow 做边缘过渡，不是渐变）；
-   强度只由 JS 改 opacity（0 -> LOW_HP_VIG_MAX_OPACITY），这里写的是"满强度"的浓度，
-   所以别把阴影 alpha 拉满 —— 叠到 opacity 1 会糊住整个视野。
-   JS 侧没有最低底座，暗角永远从全透明开始浮现。 */
+/* 濒死晕影：血量 ≤40% 时屏幕四周渐渐压暗，随血量平滑变化。
+   强度只由 JS 改 opacity（0 -> LOW_HP_VIG_MAX_OPACITY），像素 alpha 由 _paintVignette 写死。 */
 .lowhp-vignette {
-  position: fixed; inset: 0; z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
-  pointer-events: none;
-  background: rgba(8, 8, 8, .10);
-  box-shadow: inset 0 0 200px 150px rgba(8, 0, 0, .80);
-  opacity: 0;
+  z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
 }
 .death-overlay {
   position: fixed; inset: 0; z-index: 900;
@@ -262,6 +259,8 @@ body {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   font-family: 'Ubuntu', 'Segoe UI', sans-serif; font-weight: 800;
   text-align: center;
+  /* 死亡面板在 body 上（不在 #ui 里），自己吃一次 --ui-k 才能和别的 UI 同比例缩放 */
+  zoom: var(--ui-k, 1);
   transform: translateY(64px); opacity: 0;
   transition: transform 0.35s cubic-bezier(0.22, 1.2, 0.36, 1), opacity 0.35s ease;
   pointer-events: none;
@@ -772,6 +771,24 @@ body {
 #inventory .win-body::-webkit-scrollbar { width: 0; height: 0; display: none; }
 /* 格子 = grid 列宽（一行固定 5 张），卡牌再贴满格子 —— 窗口放大/缩小，卡片同比跟着变。 */
 .cardcell { position: relative; width: var(--bag-cell); height: var(--bag-cell); border-radius: 10px; cursor: pointer; }   /* 仓库格子 = 主槽尺寸，卡面贴满 */
+/* 每次打开背包：卡牌错峰旋转弹出，过冲后轻轻回正；动画加在格子外层，不干扰卡面绘制。 */
+.cardcell.bag-enter {
+  z-index: 3;
+  transform-origin: center center;
+  animation: bag-card-enter .28s cubic-bezier(.22, .82, .32, 1.12) both;
+  animation-delay: var(--bag-enter-delay, 0ms);
+}
+@keyframes bag-card-enter {
+  0%   { transform: scale(.78) rotate(-8deg); opacity: .72; }
+  58%  { transform: scale(1.055) rotate(2.5deg); opacity: 1; }
+  82%  { transform: scale(.985) rotate(-.8deg); }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cardcell.bag-enter,
+  .craft-stage.enter .craft-slot,
+  .tal-viewport.spawning .tal-node { animation: none !important; }
+}
 
 /* 拖拽幽灵 / 飞入动画 */
 .flyghost {
@@ -858,7 +875,7 @@ body {
   position: relative; display: flex; flex-direction: column;
   align-items: center; gap: 62px; margin-top: -34px;
   /* 准备页整块（标题 + 登录按钮 + 玩家名）在等比缩放的基础上再 ×0.8（用户口径：小 20%）。
-     --ui-kb = --ui-k，由 Game._resize 写。
+     --ui-kb 与 --ui-k 同步，由 Game._resize 按窗口视口大小一起写。
      挂在这里而不是 #connect 上：底板必须永远铺满整屏，见上面的注释。 */
   zoom: calc(var(--ui-kb, 1) * 0.8);
 }
@@ -2085,15 +2102,20 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #talents {
   /* 比背包/合成大：里面是整张天赋树。位置钉在屏幕偏左，和其它窗口同一个锚点 */
   left: 80px; bottom: 16px;
-  /* 窗口回到常规大小（用户两次说"太大了"） */
+  /* 官方截图窗口 ≈ 637×637（近正方形）→ 折算成 560×560 */
   width: min(560px, calc(100vw - 120px));
-  height: min(430px, calc(100vh - 90px));
+  height: min(560px, calc(100vh - 80px));
   max-height: none;
-  background: #B24949; border-color: #8F3A3A; border-radius: 13.5px;
+  /* 官方配色（截图取色）：底 #db5a5a、边 #b14949 */
+  background: #db5a5a; border-color: #b14949; border-radius: 13.5px;
   transform-origin: left bottom;
+  /* 节点可以跑到窗口视野外（左右/下方溢出），但必须被窗口边框裁剪拦住 */
   overflow: hidden;
 }
-#talents .win-head { flex: 0 0 auto; }
+#talents .win-head { flex: 0 0 auto; padding: 10px 54px 2px; }
+#talents .win-title { font-size: 24px; -webkit-text-stroke: 3.5px #000; paint-order: stroke fill; }
+/* 关闭按钮：不再单独放大 —— 与其它窗口统一用 .win-close 的标准尺寸（17px）。
+   之前写 34px 且 top:10px，超出 .win-head 高度被 #talents 的 overflow:hidden 裁掉底边。 */
 #talents .win-body { display: none; }   /* 这个窗口没有 .win-body，内容是下面的 viewport */
 
 /* 解锁粒子层：盖在视口上、不接事件、不参与拖动（坐标在 _burst 里换算） */
@@ -2106,39 +2128,35 @@ body.touch-ui .chat-float { max-width: 46vw; }
    旋转时由 JS 重算 left/top（不做整层 transform，图标就不会跟着转倒）。 */
 .tal-viewport {
   position: relative; flex: 1 1 auto; min-height: 0;
-  overflow: hidden; cursor: grab; touch-action: none;
-  background: #B24949;
+  overflow: hidden; cursor: default; touch-action: none;
+  background: #db5a5a;
   border-radius: 0 0 10px 10px;
 }
-.tal-viewport.dragging { cursor: grabbing; }
 .tal-links { position: absolute; left: 0; top: 0; pointer-events: none; }
-/* 连线：默认灰，两端都买过 = 白（一眼看出点了哪条线） */
-/* 连线：正版是【虚线点线】，很淡，不抢图标 */
+/* 连线：官方是【深红粗虚线】（#b14949，宽 6，划 11 空 9，圆头），已买/未买同色 */
 .tal-link {
-  stroke: rgba(0, 0, 0, .22); stroke-width: 4; fill: none;
-  stroke-linecap: round; stroke-dasharray: 2 9;
+  stroke: #b14949; stroke-width: 6; fill: none;
+  stroke-linecap: round; stroke-dasharray: 11 9;
 }
-.tal-link.on { stroke: rgba(255, 255, 255, .55); stroke-width: 4.5; }
-.tal-link-root { stroke: rgba(0, 0, 0, .34); stroke-width: 5; }
+.tal-link.on { stroke: #b14949; }
+.tal-link-root { stroke: #b14949; stroke-width: 6; }
 /* 跨天赋的柔性曲线：和直线同样的观感，只是形状是弧 */
 .tal-link-curve { fill: none; stroke-linecap: round; }
 /* 横向总线：比竖线更淡，避免横穿整张图时显得像一堵墙 */
 .tal-link-bus { stroke: rgba(0, 0, 0, .20); stroke-width: 4; }
 
-/* 根节点 = 天赋窗口的图标（花心）：树从这里往下长 */
+/* 根节点 = 玩家本体（直接调 Player.drawFace 画在 canvas 上，和主人物/HUD 头像同一份代码）。
+   120px 画布：脸直径 ~80px（1.3 倍天赋圆），四周留出饰品（触角）的位置。 */
 .tal-root {
-  position: absolute; box-sizing: border-box;
-  border-radius: 50%; background: #fdfefd; border: 5px solid #8F3A3A;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 30px; color: #B24949; user-select: none; z-index: 3;
-  pointer-events: none;
+  position: absolute; width: 130px; height: 130px; z-index: 3;
+  user-select: none; pointer-events: none;
 }
+.tal-root-cv { display: block; width: 100%; height: 100%; }
 
-/* 图标：维基原版 SVG（tools/vectorize.py 从 PNG 转出来，已收紧到符号包围盒），
-   铺满圆圈内部（留一点边给描边） */
+/* 图标：维基原版 SVG（已收紧到白色符号包围盒）。
+   官方符号占圆直径 45.4%（wiki 原图实测 34/75），尺寸由 JS 写进 --glyph-size（≈29px）。 */
 .tal-glyph {
-  /* 尺寸由 JS 按圆半径写进 --glyph-size（SVG 的 viewBox 比符号大，框要给到圆的 1.7 倍） */
-  width: var(--glyph-size, 50px); height: var(--glyph-size, 50px);
+  width: var(--glyph-size, 29px); height: var(--glyph-size, 29px);
   display: block; pointer-events: none; object-fit: contain;
 }
 /* 兜底用的内联几何图标（原版 SVG 404 时才出现） */
@@ -2147,21 +2165,18 @@ body.touch-ui .chat-float { max-width: 46vw; }
 /* 深色稀有度（super 近黑）上用白图标会糊：给它加一层深色描边 */
 .tal-node[data-rarity="super"] .tal-glyph { filter: drop-shadow(0 0 1.5px #000); }
 
-/* 每个等级一个圆：三态靠 --tal-color + filter 区分 */
+/* 每个等级一个圆（官方：直径 64、环厚 5 = 直径 8%、环色 = 填充×0.8）：
+   owned 满色 / next 降饱和压暗（JS 写 --tal-fill/--tal-ring）/ locked 统一灰 */
 .tal-node {
   position: absolute; box-sizing: border-box;
   border-radius: 50%;
-  /* 描边 = 该稀有度色的深色版（--tal-edge 由 JS 算），不是纯黑：
-     黑色描边在深色稀有度（super 接近黑）上会糊成一坨，也和卡面"同色系加深"不一致。 */
-  border: 4px solid var(--tal-edge, #2b2b33);
-  background: var(--tal-color, #cccccc);
+  border: 5px solid var(--tal-ring, #606060);  /* 圆直径 68 时环厚 5（官方 6/77） */
+  background: var(--tal-fill, #777777);
   display: flex; align-items: center; justify-content: center;
   padding: 0; cursor: pointer; outline: none;
-  transition: transform .12s ease, filter .12s ease;
+  transition: transform .12s ease;
 }
-.tal-node:hover { transform: scale(1.14); z-index: 6; }
-/* 已买：满色 + 白圈，和"未买"一眼分开 */
-.tal-node.owned { box-shadow: 0 0 0 3px rgba(253, 254, 253, .9); }
+.tal-node:hover { transform: scale(1.08); z-index: 6; }
 /* 【展开动画】：窗口打开时天赋从根向外依次"长"出来。
    --spawn-delay 由 JS 按到根的距离写进每个节点（近的先出）。 */
 .tal-viewport.spawning .tal-node {
@@ -2196,48 +2211,32 @@ body.touch-ui .chat-float { max-width: 46vw; }
   75% { transform: translate(-2px, 1px); }
 }
 
-/* 下一级且买得起：同色偏暗 */
-.tal-node.next { filter: brightness(.62) saturate(.72); }
-/* 买不起 / 还没轮到：统一的中性灰。
-   以前用 filter: grayscale(1) brightness(.5) —— 那是对【原色】做去色压暗，
-   于是 common（绿）和 super（近黑）灰出来的深浅完全不同（用户："怎么深浅还不一"）。
-   现在直接覆盖成同一个背景色 + 同一个描边色，所有不可点的圆长得一模一样。 */
+/* 买不起 / 还没轮到：统一灰（官方取色：填充 #777777、环 #606060、符号仍是白色） */
 .tal-node.locked {
-  background: #5b5b64 !important;
-  border-color: #45454d !important;
-  filter: none;
+  background: #777777;
+  border-color: #606060;
 }
-.tal-node.locked .tal-glyph { fill: #9a9aa4; stroke: #9a9aa4; opacity: .55; }
-/* 原版 SVG 图标是白色符号，不可买时压暗成灰 */
-.tal-node.locked img.tal-glyph { filter: grayscale(1) brightness(.55); opacity: .38; }
-/* 内联 SVG 里有些图标是 stroke 画的（duplicator / magnetism / reload…），
-   只改 fill 它们还是白的，灰化后深浅不一 —— 统一把 stroke 也压成同一个灰。 */
-.tal-node.locked .tal-glyph [stroke="#fff"],
-.tal-node.locked .tal-glyph [stroke="#ffffff"] { stroke: #9a9aa4; }
+/* 可买但未买（next）：颜色由 JS 按 saturate(.45)/brightness(.72) 算好写进变量，
+   不再对整节点套 filter（filter 会把白色符号和花费数字一起压暗）。 */
 .tal-glyph {
   font-size: 22px; line-height: 1; color: #111;
   text-shadow: 0 1px 0 rgba(255, 255, 255, .4);
   user-select: none; pointer-events: none;
 }
 /* 右上角花费小圆：圆角边框 + 数字，实时由 JS 写入 */
-/* 花费数字：和正版一样【直接写在圆外右上角】——红字 + 黑描边，没有小圆框 */
+/* 花费数字：官方样式 —— 圆右上角，Ubuntu 粗体 ~21px，黑描边 3px。
+   能买（next）= 白字；买不起/前置未满足 = 淡红 #ff6666（截图实测）。 */
 .tal-cost {
-  position: absolute; right: -6px; top: -14px;
-  font: 800 14px/1 'Ubuntu', sans-serif;
-  color: #ff3b3b;
+  position: absolute; right: -2px; top: -1px;
+  font: 800 var(--cost-size, 21px)/1 'Ubuntu', sans-serif;
+  color: #ff6666;
   -webkit-text-stroke: 3px #000;
   paint-order: stroke fill;
   pointer-events: none; white-space: nowrap;
 }
-/* 天赋点不够买这一级：数字变暗红 */
-.tal-node.cant .tal-cost { color: #8e3b3b; }
-/* 已买的圆不显示花费（它已经付过了）；不可买的仍然显示，方便规划 */
+.tal-node.next .tal-cost { color: #fff; }
+/* 已买的圆不显示花费（它已经付过了） */
 .tal-node.owned .tal-cost { display: none; }
-/* 【关键】.next 的 filter: brightness(.62) 会作用到【所有子元素】，包括花费角标 ——
-   于是"能点但没点"的天赋，右上角的天赋点数也被压暗了（用户报的问题）。
-   这里把角标反向提亮回来，保持它和正常状态一样清晰。 */
-.tal-node.next .tal-cost { filter: brightness(1.62) saturate(1.2); }
-.tal-node.locked .tal-cost { filter: brightness(1.55); }
 
 /* 列名：贴在每个天赋第 1 级上方，一列一个 */
 .tal-col-name {
@@ -2249,21 +2248,24 @@ body.touch-ui .chat-float { max-width: 46vw; }
   pointer-events: none;
 }
 
-/* 右上角 TP（在 .win-head 下方，不挡标题与叉叉） */
+/* 左上角 TP：官方是【深红圆形徽章 + 白色大数字】+ 右侧白色 "Talent Points/天赋点"（黑描边） */
 .tal-tp {
-  position: absolute; left: 12px; top: 46px; z-index: 4;
-  display: flex; align-items: baseline; gap: 4px;
-  padding: 3px 14px; background: #8F3A3A; border: 3px solid #fdfefd; border-radius: 16px;
-  pointer-events: none; overflow: visible;
+  position: absolute; left: 12px; top: 2px; z-index: 6;
+  display: flex; align-items: center; gap: 8px;
+  pointer-events: none;
 }
-/* 数字要大、要"顶出去"：字号 30 + 行高 0.82，视觉上比外框高 */
 .tal-tp b {
-  font: 800 30px/0.82 'Ubuntu', sans-serif; color: #fdfefd;
-  letter-spacing: -0.5px;
-  -webkit-text-stroke: 3px rgba(0, 0, 0, .45);
-  paint-order: stroke fill;
+  width: 38px; height: 38px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: #b14949;
+  font: 800 24px/1 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 2.6px #000; paint-order: stroke fill;
 }
-.tal-tp span { font: 700 12px/1 'Ubuntu', sans-serif; color: #f3d9d9; }
+.tal-tp span {
+  font: 800 18px/1 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 2.6px #000; paint-order: stroke fill;
+  white-space: nowrap;
+}
 
 /* 左下角 Body Damage / Body Health：格式对齐卡面悬浮框的数值行
    （白色名称 + 冒号、数值用各自的颜色、纯黑描边，和 tooltip 的 stat 行一致） */
@@ -2273,27 +2275,27 @@ body.touch-ui .chat-float { max-width: 46vw; }
   pointer-events: none;
 }
 .tal-body-row { display: flex; align-items: baseline; gap: 4px; }
+/* 官方截图（放大核对）：【属性名称】带颜色（Flower Health 绿 #66ff66 / Body Damage 红 #ff6666），
+   【数字】是白色；两者都是黑描边。 */
 .tal-body-k {
-  font: 800 12px 'Ubuntu', sans-serif; color: #fdfefd;
-  -webkit-text-stroke: 2.5px rgba(0, 0, 0, .8);
-  paint-order: stroke fill;
+  font: 800 14px 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 3px #000; paint-order: stroke fill;
 }
+.tal-body-k.hp { color: #66ff66; }
+.tal-body-k.dmg { color: #ff6666; }
+.tal-body-k.poison { color: #c07ae8; }
 .tal-body-v {
-  font: 800 13px 'Ubuntu', sans-serif;
-  -webkit-text-stroke: 2.5px rgba(0, 0, 0, .8);
-  paint-order: stroke fill;
+  font: 800 15px 'Ubuntu', sans-serif; color: #fff;
+  -webkit-text-stroke: 3px #000; paint-order: stroke fill;
 }
-/* 数值颜色：与卡面里 Damage / Health 的属性色同一套（红 / 绿） */
-/* 正版两个数值都是红字（白字描边），不分伤害/血量 */
-.tal-body-v.dmg { color: #ff5a5a; }
-.tal-body-v.hp { color: #ff5a5a; }
 
 /* 右下角 RESET */
 .tal-reset {
   position: absolute; right: 12px; bottom: 12px; z-index: 4;
-  padding: 7px 18px; background: #d02a2a; color: #fdfefd;
-  border: 3px solid #8F3A3A; border-radius: 9px; cursor: pointer;
-  font: 800 13px 'Ubuntu', sans-serif; letter-spacing: .5px;
+  padding: 7px 18px; background: #c0392b; color: #fff;
+  border: 3px solid #8a2a22; border-radius: 9px; cursor: pointer;
+  font: 800 15px 'Ubuntu', sans-serif; letter-spacing: .5px;
+  -webkit-text-stroke: 2.5px #000; paint-order: stroke fill;
 }
 .tal-reset:hover { background: #e03535; }
 .tal-reset:active { transform: translateY(1px); }

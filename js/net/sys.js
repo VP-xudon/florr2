@@ -9,6 +9,9 @@ const SysSystem = {
 // 不再往一个 300 行的 step() 里插代码。前后依赖写在各方法的注释里。
 step(dt) {
   this.t += dt;
+  // 掉落认领回收不依赖活跃玩家：空世界仍持续清理有限期限记录，
+  // 防止玩家离开后永久保留过期 Map 项。实现放在掉落系统，不影响模拟行为。
+  if (typeof this.sysDropClaims === 'function') this.sysDropClaims(dt);
   if (!this.sessions.size || !this.map) return;
   // 掉线超时的会话在这里清掉（放在系统之前：这一步起就不再参与快照/推挤）
   this.purgeDetached();
@@ -72,7 +75,7 @@ sysPlayer(dt) {
           if (gone) {
             b.holdRespawn = false;
             b.summonUnit = null;
-            b.respawnT = petalReloadOf(b.card) || 60;
+            b.respawnT = (typeof p.reloadTimeOf === 'function' ? p.reloadTimeOf(b.card) : petalReloadOf(b.card)) || 60;
           } else {
             continue;
           }
@@ -182,6 +185,8 @@ sysMobs(dt) {
     // 绝不能用 awake —— 它是边跑边填的，排在后面的敌人对前面的召唤物不可见。
     const target = (factionOf(m) === FACTION.PLAYER && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
     m.update(dt, target, this.map, cand);
+    // 生物身上的毒（玩家施加的）：每 tick 经 _hitMob 结算一次（见 combat.js _tickMobPoison）
+    if (!m.dead && this._tickMobPoison) this._tickMobPoison(m, dt);
     if (m.hornet && m.hornet.projectiles && m.hornet.projectiles.length) {
       for (const projectile of m.hornet.projectiles) {
         projectile.owner = m;
@@ -607,8 +612,10 @@ _spawnSummon(src, card, def, owner) {
   // 实际减伤比例被放大 4 倍（common 兵蚁 armor 1 挡 25 dmg 的召唤物 = 挡掉 4%，
   // 却按本体口径挡住 1/10 的伤害）。armor 允许小数（_dmg 是纯减法）。
   // exp 归零：召唤物被打死不给经验，否则玩家可以刷自己的蛋。
+  // Summoner 天赋：召唤物血量 ×倍率（wiki：100% → 115% → … → 404.56%）
+  const smMul = (owner && owner.talentSummonerMul) || 1;
   const st = Object.assign({}, base, {
-    hp: base.hp * k,
+    hp: base.hp * k * smMul,
     dmg: (base.dmg || 0) * k,
     armor: (base.armor != null ? base.armor : (MOB_ARMOR[card.rarity] || 0)) * k,
     exp: 0
@@ -655,7 +662,7 @@ _destroyPetal(b, owner) {
   b.dead = true;
   EntityFX.despawn(b);          // 权威侧也走同一条离场通道（复活时由 spawn 重新入场）
   const c = b.card;
-  const dur = petalReloadOf(c);
+  const dur = (p && typeof p.reloadTimeOf === 'function') ? p.reloadTimeOf(c) : petalReloadOf(c);
   if (!p) return;
   // 放在地上的实体（Pollen / Honey 脱轨后）：打碎就是打碎，不会"复活"——
   // 它不属于当前这一批，卡槽在脱轨那一刻就已经进入冷却（Honey 的冷却暂停

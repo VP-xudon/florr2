@@ -65,6 +65,12 @@
     'Chat/Command/reload/Paused': 'Reload paused for {0} petal slot(s).',
     'Chat/Command/reload/Resumed': 'Reload resumed for {0} petal slot(s).',
 
+    // ---- /set-level <level> ----
+    'Chat/Command/set-level/Args': '<level>',
+    'Chat/Command/set-level/Description': 'Set your level (XP progress resets to 0)',
+    'Chat/Command/set-level/Usage': 'Usage: /set-level <level> (1-{0})',
+    'Chat/Command/set-level/Done': 'Level set to {0}.',
+
     // ---- 花瓣名称：registry 的英文名是 Moon Rock（slug = moon_rock）----
     // 卡面用短名（与 Egg 同一口径：Name = 卡面，FullName = 悬浮框全称）
     'Petals/moon_rock/Name': 'Moon',
@@ -189,6 +195,10 @@
     'UI/Settings/ApplyNow': 'Changes apply immediately.',
     // ---- 左上角玩家状态框 ----
     'UI/Level/Up': 'Level up! You are now level {0}.',
+    'UI/Drop/PickupRetry': 'Pickup could not be confirmed. Move away and back to retry.',
+    'UI/Drop/PickupPartial': 'Some drops could not be claimed. Move away and back to retry.',
+    'UI/Drop/PickupUnavailable': 'A drop expired or is no longer available. Inventory was synchronized.',
+    'UI/Drop/PickupNetwork': 'Pickup could not be confirmed. The drop is visible again; move away and back to retry.',
     // 状态框/名牌上的等级文字用官方键 UI/LevelBar/Level、UI/Flower/Level（已随官方语言包加载）
     'UI/Level/Level': 'Level {0}',
     'UI/Hud/Hp': 'Health',
@@ -527,6 +537,12 @@
     'Chat/Command/reload/Paused': '已暂停 {0} 个花瓣槽的装填计时。',
     'Chat/Command/reload/Resumed': '已继续 {0} 个花瓣槽的装填计时。',
 
+    // ---- /set-level <level> ----
+    'Chat/Command/set-level/Args': '<等级>',
+    'Chat/Command/set-level/Description': '将自身等级设为指定等级（本级经验归零）',
+    'Chat/Command/set-level/Usage': '用法：/set-level <等级>（1-{0}）',
+    'Chat/Command/set-level/Done': '等级已设为 {0} 级。',
+
     // ---- 花瓣名称：registry 的英文名是 Moon Rock（slug = moon_rock）----
     // 中文没有简化名：卡面与悬浮框都用"月石"
     'Petals/moon_rock/Name': '月石',
@@ -642,6 +658,10 @@
     'UI/Settings/ApplyNow': '改动立即生效。',
     // ---- 左上角玩家状态框 ----
     'UI/Level/Up': '升级！现在是 {0} 级。',
+    'UI/Drop/PickupRetry': '拾取未确认，请离开后再靠近掉落物重试。',
+    'UI/Drop/PickupPartial': '部分掉落未能认领，请离开后再靠近未拾取的掉落物重试。',
+    'UI/Drop/PickupUnavailable': '掉落物已过期或不可用，背包已与服务器同步。',
+    'UI/Drop/PickupNetwork': '拾取结果暂时无法确认，掉落物已恢复显示；请离开后再靠近重试。',
     'UI/Level/Level': '等级 {0}',
     'UI/Hud/Hp': '生命',
     'UI/Hud/Xp': '经验',
@@ -994,12 +1014,15 @@
     "UI/Settings/KeyboardMove": "Keyboard movement",
     "UI/Settings/TouchMode": "Touch controls (joystick)",
     "UI/Talents/Title": "Talents",
+    "UI/Talents/TP": "TP",
     "UI/Talents/Reset": "RESET",
     "UI/Talents/BodyDamage": "Body Damage",
     "UI/Talents/BodyHealth": "Flower Health",
+    "UI/Talents/BodyPoison": "Body Poison",
     "UI/Talents/Owned": "Unlocked",
     "UI/Talents/ResetConfirm": "Reset all talents? Every point is refunded.",
     "UI/Talents/TipCost": "Cost: {0} TP",
+    "UI/Talents/TipTotal": "Total incl. prerequisites: {0} TP",
     "UI/Talents/TipNext": "Next:",
     "UI/Talents/TipMax": "Max level reached",
     "UI/Talents/TipReq": "Requires {0} level {1}",
@@ -1091,12 +1114,15 @@
     "UI/Settings/KeyboardMove": "键盘移动",
     "UI/Settings/TouchMode": "触控操作（摇杆）",
     "UI/Talents/Title": "天赋",
+    "UI/Talents/TP": "天赋点",
     "UI/Talents/Reset": "重置",
     "UI/Talents/BodyDamage": "身体伤害",
     "UI/Talents/BodyHealth": "花朵生命值",
+    "UI/Talents/BodyPoison": "身体毒素",
     "UI/Talents/Owned": "已解锁",
     "UI/Talents/ResetConfirm": "重置全部天赋？已花的天赋点会全部退回。",
     "UI/Talents/TipCost": "花费 {0} TP",
+    "UI/Talents/TipTotal": "含前置共 {0} TP",
     "UI/Talents/TipNext": "下一级：",
     "UI/Talents/TipMax": "已满级",
     "UI/Talents/TipReq": "需要 {0} 达到 {1} 级",

@@ -24,6 +24,8 @@ dev/_*
 !dev/_verify_revoke.js
 # 天赋窗口截图工具（CDP + Edge headless）：改 UI 后靠它自查，必须进库
 !dev/_shot_talents.js
+# 维基拉取脚本（417 页 -> dev/_test/wiki/，wiki 目录本身被忽略，脚本进库）
+!dev/_fetch_wiki.js
 
 # 服务器跑起来在仓库根目录生成的库（正常应在 data/，兜底防手滑）
 *.db

@@ -37,6 +37,10 @@ addSession(id, playerTemplate) {
     // 天赋：{ key: level }。空对象 = 一个都没买。
     // 不在这里给默认等级，靠 applyAccount 从存档灌；没账户的匿名会话就一直是空的。
     talents: Object.create(null),
+    // 天赋 loadouts（官方 1-5 按钮）：5 个槽，null = 还没用过；talentLoadout = 当前槽。
+    // 切换时自动把当前等级写回旧槽、把目标槽灌进 sess.talents（服务端权威）。
+    talentLoadouts: [null, null, null, null, null],
+    talentLoadout: 0,
     slotSig: '',
     // 槽位权威版本号：管理端改槽位 / 库被外部改写时由 _slotAuthEvent 递增，
     // 客户端把拿到的号原样回传（loadout 上行里的 slotEpoch），低于它的上行一律不采信 ——
@@ -52,12 +56,13 @@ addSession(id, playerTemplate) {
   sess.player = p;
   p.slots = (tpl && tpl.slots) ? tpl.slots : this._starterSlots();
   p.name = sess.name;
-  // 血量相关全部从模板继承（maxHp/hp 与血条平滑值）。
-  // 非有限数一律拒绝：Infinity/NaN 灌进权威副本后，战斗、平滑血条、快照都会一路 NaN。
-  p.maxHp = (tpl && Number.isFinite(tpl.maxHp) && tpl.maxHp > 0) ? tpl.maxHp : FLOWER_BASE_HP;
-  p.hp = (tpl && Number.isFinite(tpl.hp)) ? Math.min(tpl.hp, p.maxHp) : p.maxHp;
-  // Soil 的生命上限加成以【模板上限】为基准（权威副本与客户端同口径）
-  p.baseMaxHp = p.maxHp;
+  // 血量上限由服务端按【基础 100 × Health 天赋 + Soil】统一计算；客户端模板里的
+  // maxHp 可能带着旧天赋/旧版本算出来的放大值，直接拿来当 baseMaxHp 会在恢复天赋时再乘一遍。
+  // 模板只保留出生坐标/名字/初始槽位，血量一律从基础值起算。
+  const baseHp = (typeof FLOWER_BASE_HP === 'number') ? FLOWER_BASE_HP : 100;
+  p.maxHp = baseHp;
+  p.hp = baseHp;
+  p.baseMaxHp = baseHp;
   p.recompute();
   // 出生状态统一走 Player.resetForSpawn：出生无敌 + 花瓣实体/世代号/装填 与客户端同源。
   // 少了出生无敌时，服务端副本从第 0 帧起就能被打 -> 客户端被快照置为 dead -> 一碰就死。

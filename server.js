@@ -644,8 +644,22 @@ function binInputDecode(buf) {
   return input;
 }
 
+const WS_MAX_FRAME_BYTES = 256 * 1024;
+const WS_MAX_MESSAGE_BYTES = 256 * 1024;
+const WS_MAX_INPUT_BUFFER_BYTES = 512 * 1024;
+const WS_MAX_FRAGMENTS = 64;
+const WS_FRAGMENT_TIMEOUT_MS = 5000;
+const WS_PARTIAL_FRAME_TIMEOUT_MS = 10000;
+const WS_INPUT_BURST_BYTES = 512 * 1024;
+const WS_INPUT_BYTES_PER_SEC = 128 * 1024;
+const WS_INPUT_FRAME_BURST = 256;
+const WS_INPUT_FRAMES_PER_SEC = 128;
+const WS_MAX_OUTPUT_FRAME_BYTES = 1024 * 1024;
+const WS_MAX_OUTPUT_BUFFER_BYTES = 2 * 1024 * 1024;
+
 function wsFrame(opcode, payload) {
-  const len = payload.length;
+  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '');
+  const len = data.length;
   let head;
   if (len < 126) {
     head = Buffer.allocUnsafe(2);
@@ -661,17 +675,25 @@ function wsFrame(opcode, payload) {
     head.writeUInt32BE(len, 6);
   }
   head[0] = 0x80 | opcode;
-  return Buffer.concat([head, payload]);
+  return Buffer.concat([head, data]);
 }
 
 class WSConn {
   constructor(socket) {
     this.socket = socket;
     this.buf = Buffer.alloc(0);
-    this.frag = null;
+    this.fragParts = null;
+    this.fragBytes = 0;
+    this.fragCount = 0;
     this.fragOp = 0;
+    this.fragTimer = null;
+    this.partialTimer = null;
     this.closed = false;
-    // 客户端在 join 里声明 bin:1 才走二进制：老客户端 / 脚本照旧吃 JSON
+    this.byteTokens = WS_INPUT_BURST_BYTES;
+    this.byteTokenAt = Date.now();
+    this.frameTokens = WS_INPUT_FRAME_BURST;
+    this.frameTokenAt = Date.now();
+    // 客户端在 join 里声明 bin:1 才走二进制：老客户端 / 脚本照旧吃 JSON。
     this.bin = false;
     this.onmessage = null;
     this.onclose = null;
@@ -680,59 +702,160 @@ class WSConn {
     socket.on('close', () => this._closed());
     socket.on('error', () => this._closed());
   }
+  _clearTimers() {
+    if (this.fragTimer) clearTimeout(this.fragTimer);
+    if (this.partialTimer) clearTimeout(this.partialTimer);
+    this.fragTimer = null;
+    this.partialTimer = null;
+  }
   _closed() {
     if (this.closed) return;
     this.closed = true;
+    this._clearTimers();
+    this.fragParts = null;
+    this.buf = Buffer.alloc(0);
     if (this.onclose) this.onclose();
   }
+  _hardClose() {
+    if (this.closed) return;
+    this.closed = true;
+    this._clearTimers();
+    this.fragParts = null;
+    this.buf = Buffer.alloc(0);
+    if (this.onclose) this.onclose();
+    try { this.socket.destroy(); } catch (e) { /* ignore */ }
+  }
+  _armPartialTimer() {
+    if (this.partialTimer) return;
+    this.partialTimer = setTimeout(() => this.close(1002, 'partial frame timeout'), WS_PARTIAL_FRAME_TIMEOUT_MS);
+    if (this.partialTimer.unref) this.partialTimer.unref();
+  }
+  _clearPartialTimer() {
+    if (this.partialTimer) clearTimeout(this.partialTimer);
+    this.partialTimer = null;
+  }
+  _startFragment(opcode, payload) {
+    this.fragParts = [payload];
+    this.fragBytes = payload.length;
+    this.fragCount = 1;
+    this.fragOp = opcode;
+    this.fragTimer = setTimeout(() => this.close(1002, 'fragment timeout'), WS_FRAGMENT_TIMEOUT_MS);
+    if (this.fragTimer.unref) this.fragTimer.unref();
+  }
+  _finishFragment() {
+    const parts = this.fragParts || [];
+    const opcode = this.fragOp;
+    const whole = Buffer.concat(parts, this.fragBytes);
+    if (this.fragTimer) clearTimeout(this.fragTimer);
+    this.fragTimer = null;
+    this.fragParts = null;
+    this.fragBytes = 0;
+    this.fragCount = 0;
+    this.fragOp = 0;
+    this._deliver(opcode, whole);
+  }
+  _chargeInput(bytes) {
+    const now = Date.now();
+    this.byteTokens = Math.min(WS_INPUT_BURST_BYTES,
+      this.byteTokens + Math.max(0, now - this.byteTokenAt) / 1000 * WS_INPUT_BYTES_PER_SEC);
+    this.byteTokenAt = now;
+    if (bytes > this.byteTokens) { this.close(1008, 'input byte rate'); return false; }
+    this.byteTokens -= bytes;
+    return true;
+  }
+  _chargeFrame() {
+    const now = Date.now();
+    this.frameTokens = Math.min(WS_INPUT_FRAME_BURST,
+      this.frameTokens + Math.max(0, now - this.frameTokenAt) / 1000 * WS_INPUT_FRAMES_PER_SEC);
+    this.frameTokenAt = now;
+    if (this.frameTokens < 1) { this.close(1008, 'input frame rate'); return false; }
+    this.frameTokens -= 1;
+    return true;
+  }
+  _deliver(opcode, payload) {
+    if (opcode === 0x2) { this._emit(payload); return; }
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(payload); }
+    catch (e) { this.close(1007, 'invalid utf8'); return; }
+    this._emit(text);
+  }
   _onData(chunk) {
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    if (this.closed || this.socket.destroyed) return;
+    if (!Buffer.isBuffer(chunk)) chunk = Buffer.from(chunk);
+    // 按原始入站字节收费，覆盖未完整组帧、控制帧与分片头，不只统计业务 payload。
+    if (!this._chargeInput(chunk.length)) return;
+    if (this.buf.length + chunk.length > WS_MAX_INPUT_BUFFER_BYTES) {
+      this.close(1009, 'input buffer too large'); return;
+    }
+    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : Buffer.from(chunk);
     for (;;) {
-      if (this.buf.length < 2) return;
+      if (this.buf.length < 2) { this._armPartialTimer(); return; }
       const b0 = this.buf[0], b1 = this.buf[1];
       const fin = (b0 & 0x80) !== 0;
       const opcode = b0 & 0x0f;
       const masked = (b1 & 0x80) !== 0;
       let len = b1 & 0x7f;
       let off = 2;
+      if ((b0 & 0x70) !== 0 || !masked) { this.close(1002, 'bad frame flags'); return; }
+      if (![0x0, 0x1, 0x2, 0x8, 0x9, 0xA].includes(opcode)) { this.close(1002, 'bad opcode'); return; }
       if (len === 126) {
-        if (this.buf.length < 4) return;
+        if (this.buf.length < 4) { this._armPartialTimer(); return; }
         len = this.buf.readUInt16BE(2);
+        if (len < 126) { this.close(1002, 'noncanonical length'); return; }
         off = 4;
       } else if (len === 127) {
-        if (this.buf.length < 10) return;
+        if (this.buf.length < 10) { this._armPartialTimer(); return; }
         const hi = this.buf.readUInt32BE(2), lo = this.buf.readUInt32BE(6);
-        if (hi > 0) { this.close(1009, 'too large'); return; }
+        if (hi !== 0 || lo < 65536) { this.close(hi ? 1009 : 1002, 'bad 64-bit length'); return; }
         len = lo;
         off = 10;
       }
-      if (len > 2 * 1024 * 1024) { this.close(1009, 'too large'); return; }
-      let mask = null;
-      if (masked) {
-        if (this.buf.length < off + 4) return;
-        mask = this.buf.subarray(off, off + 4);
-        off += 4;
-      }
-      if (this.buf.length < off + len) return;
-      let payload = Buffer.from(this.buf.subarray(off, off + len));
+      const control = opcode >= 0x8;
+      if (control && (!fin || len > 125)) { this.close(1002, 'bad control frame'); return; }
+      if (len > WS_MAX_FRAME_BYTES) { this.close(1009, 'frame too large'); return; }
+      if (opcode === 0x8 && len === 1) { this.close(1002, 'bad close frame'); return; }
+      if (this.buf.length < off + 4) { this._armPartialTimer(); return; }
+      const mask = this.buf.subarray(off, off + 4);
+      off += 4;
+      if (this.buf.length < off + len) { this._armPartialTimer(); return; }
+      // 空帧/控制帧同样消耗解析预算，防止大量极短帧绕过纯字节限流。
+      if (!this._chargeFrame()) return;
+      const payload = Buffer.from(this.buf.subarray(off, off + len));
       this.buf = this.buf.subarray(off + len);
-      if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      this._clearPartialTimer();
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
 
-      if (opcode === 0x8) { this.close(1000, ''); return; }
-      if (opcode === 0x9) { this._sendRaw(0xA, payload); continue; }
-      if (opcode === 0xA) continue;
-      if (opcode === 0x0) {
-        if (this.frag) this.frag = Buffer.concat([this.frag, payload]);
-        if (fin && this.frag) {
-          const whole = this.frag; this.frag = null;
-          this._emit(this.fragOp === 0x2 ? whole : whole.toString('utf8'));
+      if (control) {
+        if (opcode === 0x8) {
+          let code = 1000, reason = '';
+          if (payload.length >= 2) {
+            code = payload.readUInt16BE(0);
+            const validCode = (code >= 3000 && code <= 4999)
+              || [1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014].includes(code);
+            if (!validCode) { this.close(1002, 'bad close code'); return; }
+            try { reason = new TextDecoder('utf-8', { fatal: true }).decode(payload.subarray(2)); }
+            catch (e) { this.close(1007, 'invalid close reason'); return; }
+          }
+          this.close(code, reason); return;
         }
+        if (opcode === 0x9) this._sendRaw(0xA, payload);
         continue;
       }
-      if (opcode === 0x1 || opcode === 0x2) {
-        if (!fin) { this.frag = payload; this.fragOp = opcode; continue; }
-        this._emit(opcode === 0x2 ? payload : payload.toString('utf8'));
+      if (opcode === 0x0) {
+        if (!this.fragParts) { this.close(1002, 'unexpected continuation'); return; }
+        this.fragCount++;
+        this.fragBytes += payload.length;
+        if (this.fragCount > WS_MAX_FRAGMENTS || this.fragBytes > WS_MAX_MESSAGE_BYTES) {
+          this.close(1009, 'fragmented message too large'); return;
+        }
+        this.fragParts.push(payload);
+        if (fin) this._finishFragment();
+        continue;
       }
+      if (this.fragParts) { this.close(1002, 'interleaved data frame'); return; }
+      if (fin) this._deliver(opcode, payload);
+      else this._startFragment(opcode, payload);
+      if (this.closed) return;
     }
   }
   // data: string（文本 JSON）或 Buffer（二进制帧）
@@ -741,8 +864,18 @@ class WSConn {
     try { this.onmessage(data); } catch (e) { console.error('[ws] 消息处理失败：', e && e.stack || e); }
   }
   _sendRaw(opcode, payload) {
-    if (this.closed || this.socket.destroyed) return;
-    try { this.socket.write(wsFrame(opcode, payload)); } catch (e) { /* 对端已断开 */ }
+    if (this.closed || this.socket.destroyed) return false;
+    const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '');
+    if (data.length > WS_MAX_OUTPUT_FRAME_BYTES) { this.close(1009, 'output frame too large'); return false; }
+    const frame = wsFrame(opcode, data);
+    const queued = Number(this.socket.writableLength) || 0;
+    if (queued + frame.length > WS_MAX_OUTPUT_BUFFER_BYTES) {
+      if (opcode === 0x8) this._hardClose();
+      else this.close(1013, 'slow consumer');
+      return false;
+    }
+    try { return this.socket.write(frame); }
+    catch (e) { this._closed(); return false; }
   }
   send(obj) {
     if (this.bin && obj && obj.t === 'snap') {
@@ -753,11 +886,26 @@ class WSConn {
   }
   close(code, reason) {
     if (this.closed) return;
-    const payload = Buffer.allocUnsafe(2 + Buffer.byteLength(reason || ''));
+    const reasonParts = [];
+    let reasonBytes = 0, chars = 0;
+    for (const ch of String(reason || '')) {
+      if (chars++ >= 60) break;
+      const part = Buffer.from(ch, 'utf8');
+      if (reasonBytes + part.length > 123) break;
+      reasonParts.push(part);
+      reasonBytes += part.length;
+    }
+    // 按 Unicode code point 截断，保证 close reason 不会从多字节 UTF-8 中间切断。
+    const reasonBuf = Buffer.concat(reasonParts, reasonBytes);
+    const payload = Buffer.allocUnsafe(2 + reasonBuf.length);
     payload.writeUInt16BE(code || 1000, 0);
-    if (reason) payload.write(reason, 2);
+    reasonBuf.copy(payload, 2);
     this._sendRaw(0x8, payload);
+    if (this.closed) return;
     this.closed = true;
+    this._clearTimers();
+    this.fragParts = null;
+    this.buf = Buffer.alloc(0);
     if (this.onclose) this.onclose();
     try { this.socket.end(); } catch (e) { /* ignore */ }
   }
@@ -804,7 +952,8 @@ const store = new AccountStore(dbFile).open({});
   // 新地图的人口在第一个玩家进入时按 tick 分批铺满（见 LocalServer._autoInit）。
   vm.runInContext('window.__srv = new WorldSet()', ctx);
   const srv = vm.runInContext('window.__srv', ctx);
-  // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
+  // 接上账户库：is_admin 仅作客户端摘要缓存；权威权限通过下方 adminCheck 按 config.json 现判。
+  // 血量上限也只由服务端计算（单机模式没有账户库）。
   srv.accountsEnabled = true;
   // 【权限的权威判定注入进世界】：HTTP 侧与游戏侧必须用同一个 isAdminId，
   // 否则撤权只对 HTTP 生效、游戏里照样能 /give（见整改计划 B3）。
@@ -827,7 +976,8 @@ const store = new AccountStore(dbFile).open({});
       + (Date.now() - t0) + 'ms）');
   }
   const map = srv.worlds.get(srv.defaultWorld).map;
-  // 接上账户库：权限只看账户上的 is_admin，血量上限也只由服务端算（单机模式没有这一行）
+  // 接上账户库：is_admin 仅作客户端摘要缓存；权威权限通过下方 adminCheck 按 config.json 现判。
+  // 血量上限也只由服务端计算（单机模式没有账户库）。
   const accountsEnabled = true;
   // 等级<->经验换算的唯一实现（js/sim/level.js，与客户端同一份）。
   // 管理端写库必须走它，否则会出现「改了等级经验没变」这种互不一致的行。
@@ -1046,7 +1196,10 @@ const api = new AccountApi({
   // 单条失败不能拖垮整个循环（脏标记留着，下一次再试）。
   // 【一次 fsync 写完整批】：synchronous=FULL 下每次提交实测 2ms，逐会话提交就是
   // N×2ms 的主线程停顿（一 tick 里 20 个玩家有脏数据 = 40ms，全世界卡一帧）。
-  // 批在一个事务里：要么全成功，要么全回滚，脏标记留着下一次再试。
+  // 批在一个事务里：要么全成功，要么全回滚；失败后保留 dirty 并退避重试，
+  // 避免只能等玩家下一次改数据才再次触发写穿，也避免数据库持续故障时忙循环。
+  let flushRetryTimer = null;
+  let flushRetryDelayMs = 250;
   function flushDirty() {
     const list = [];
     for (const sess of srv.sessions.values()) {
@@ -1077,6 +1230,23 @@ const api = new AccountApi({
       item.sess.dirty = false;
     }
     for (const id of conflicts) reloadAccountState(id, 'rev 冲突');
+
+    const hasDirty = Array.from(srv.sessions.values()).some((sess) => sess.dirty && sess.accountId);
+    if (hasDirty) {
+      if (!flushRetryTimer) {
+        const delay = flushRetryDelayMs;
+        flushRetryDelayMs = Math.min(flushRetryDelayMs * 2, 10000);
+        flushRetryTimer = setTimeout(() => {
+          flushRetryTimer = null;
+          flushDirty();
+        }, delay);
+        if (flushRetryTimer && typeof flushRetryTimer.unref === 'function') flushRetryTimer.unref();
+      }
+    } else {
+      if (flushRetryTimer) clearTimeout(flushRetryTimer);
+      flushRetryTimer = null;
+      flushRetryDelayMs = 250;
+    }
   }
 
   function flushAll() {
@@ -1366,7 +1536,7 @@ const api = new AccountApi({
         // respawn 会重新按这个口径算，所以只要在这里（入服/接回）对齐一次。
         if (accountsEnabled && sess.player) {
           const p = sess.player;
-          const target = (p.baseMaxHp || 100) + (p.soilHp || 0);
+          const target = (p.baseMaxHp || 100) * (p.talentHpMul || 1) + (p.soilHp || 0);
           p.maxHp = target;
           if (!(p.hp > 0) || p.hp > target) p.hp = target;
         }
@@ -2005,7 +2175,9 @@ const api = new AccountApi({
     for (const [conn, st] of clients) {
       if (st.id == null || !st.accountId || conn.closed) continue;
       const sess = srv.session(st.id);
-      if (sess && sess.dirty) flushSession(st.id, st.accountId);
+      if (!sess || !sess.dirty) continue;
+      try { flushSession(st.id, st.accountId); }
+      catch (e) { console.error('[db] 定时落库失败 #' + st.id + '：', e && e.stack || e); }
     }
   }, 1000);
   setInterval(() => { flushAll(); }, 15000);
@@ -2376,6 +2548,7 @@ module.exports = {
   //   _bench_net.js 量开销，_test_net_thin.js 验"省掉的字段能被客户端无损补回"。
   // 复制一份到 dev/ 里只会得到一个和线上无关的数（这条纪律见 dev/_test_portal.js 的注释）。
   compactSnapshot, binSnapFrame, binInputDecode, q1, q2, q3,
+  WSConn, wsFrame,
   quantEnts, quantPetals, quantPlayers, quantProjectiles, quantWebs,
   thinMobConst, thinPetals,
   // 字段清单是 loadWorld() 时才从 vm 里取出来的（let 变量），所以必须用取值函数

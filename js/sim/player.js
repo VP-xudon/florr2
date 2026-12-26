@@ -57,7 +57,7 @@ class Player {
     this.maxInvBar = 8;
     this.maxBackpack = 24;
     this.invuln = 0;
-    // Second Chance 冷却：用墙钟时间戳（不需要每 tick 递减，也不会因为暂停/掉帧算错）
+    // Second Chance 冷却：用模拟时钟 this.clock（秒）记到期时刻；重生时清零（重生后不再冷却）
     this.scCdUntil = 0;
     this.clock = 0;             // 单调递增计时器：InvulnFX 的时间基准（绝对到期时间）
     this.invulnSrc = {};        // 无敌来源表：{ 'spawn'|'hurt'|'petal:xxx': 到期时刻 }
@@ -153,13 +153,20 @@ class Player {
     // 下限 0.1 rad/s：再重也还能转（用户口径）。
     this.rotMax = Math.max(ROT_MIN, PETAL_SPIN + rotBonus);
     this.reachBonus = reachBonus;
-    // 视野放大（Antennae）：0 = 正常视野。相机缩放 = 1/(1+sight)（看得更远）。
+    // 视野（Antennae）：0 = 正常视野。相机缩放 = 1/(1+sight)（看得更远）。
+    // 天赋区的 Antennae 与装备区的 Antennae 取【较大值】（Max），不是叠加。
     this.sightBonus = sightBonus;
+    this.luck = 0;
     // 回血增幅：给 PetalFX.ctx.heal 用（最后结算，只乘一次）
     this.healBonus = healBonus;
     // 花瓣吸引范围（px）：花瓣【到生物轮廓边缘】的距离 ≤ 这个值就被强吸引过去。
     // 默认 PETAL_PULL_BASE_RANGE，数据/能力可加成（PetalFX.bonus 的 pullRange）。
     this.pullRange = Math.max(0, PETAL_PULL_BASE_RANGE + pullBonus);
+    // 掉落物拾取半径加成（Magnetism 天赋，px；与花瓣引力范围 pullRange 无关）
+    this.pickupBonus = 0;
+    // 换卡缓冲时间（秒）：换卡动画开始那一刻计时，等这么久之后才开始该卡自身的装填；
+    // 默认 2.5s，Reload L1~L5 依次缩到 2.0 / 1.5 / 1.0 / 0.5 / 0.0s（L5 时立刻开始装填）。
+    this.talentSwapDelay = 2.5;
 
     // ---------------- 天赋加成（唯一入口）----------------
     // 天赋是"账户级永久加成"，和装备加成一样在 recompute 里【叠加到同一个字段】，
@@ -175,9 +182,24 @@ class Player {
         const t = Talents.tier(k, l);
         return (t && typeof t.effect === 'number') ? t.effect : null;
       };
-      // 花朵基础血量倍率（Health）：作用在"最终 maxHp"上，由 _tickSoil 的平滑逻辑消费
-      const hpMul = effOf('health');
-      if (hpMul) this.talentHpMul = hpMul; else this.talentHpMul = 1;
+      // 花朵基础血量倍率（Health）：按 baseMaxHp × 倍率 + Soil 重算目标上限，
+      // 再按原血量百分比缩放当前血量 —— 重复 recompute / 快照先到都不会叠乘。
+      const hpMul = effOf('health') || 1;
+      const prevHpMul = this.talentHpMul || 1;
+      this.talentHpMul = hpMul;
+      if (hpMul !== prevHpMul) {
+        const baseHp = (this.baseMaxHp > 0) ? this.baseMaxHp : FLOWER_BASE_HP;
+        const prevMax = (this.maxHp > 0) ? this.maxHp : baseHp;
+        const targetMax = baseHp * hpMul + (this.soilHp || 0);
+        if (targetMax > 0) {
+          const ratio = Math.max(0, Math.min(1, this.hp / prevMax));
+          const k = targetMax / prevMax;
+          this.maxHp = targetMax;
+          this.hp = Math.min(this.maxHp, ratio * this.maxHp);
+          if (this.dispHp != null) this.dispHp = Math.min(this.maxHp, this.dispHp * k);
+          if (this.ghostHp != null) this.ghostHp = Math.min(this.maxHp, this.ghostHp * k);
+        }
+      }
       // 花瓣血量倍率（Petal Health）：生成实体时乘到 maxHp 上
       const phMul = effOf('petalHealth');
       this.talentPetalHpMul = phMul || 1;
@@ -187,35 +209,65 @@ class Player {
       // 攻击距离（Reach，px 加算）
       const reachAdd = effOf('reach');
       if (reachAdd) this.reachBonus = (this.reachBonus || 0) + reachAdd;
-      // 视野（Antennae，倍率加算到 sightBonus）
+      // 视野（Antennae）：天赋与装备触角取 Max，不是相加（官方口径：两者不叠加）
       const sightAdd = effOf('antennae');
-      if (sightAdd) this.sightBonus = (this.sightBonus || 0) + sightAdd;
+      this.sightBonus = Math.max(sightBonus, sightAdd || 0);
       // 花瓣转速（Petal Rotation，rad/s 绝对值：天赋直接定死上限）
       const rotAbs = effOf('petalRotation');
       if (rotAbs) this.rotMax = Math.max(this.rotMax, rotAbs);
-      // 装填时间缩减（Reload，比例）：存成倍率，petalReloadOf 消费
+      // 装填时间缩减（Reload，比例）：存成倍率，petalReloadOf 消费；
+      // 同时按等级缩短换卡缓冲（2.5 -> 2.0/1.5/1.0/0.5/0.0s，L5 起为 0）
       const rl = effOf('reload');
       this.talentReloadMul = rl ? Math.max(0.05, 1 - rl) : 1;
-      // 幸运（Luck）：目前只存值，具体花瓣的幸运结算另接
-      const luckV = effOf('luck');
-      if (luckV) this.luck = (this.luck || 0) + luckV;
-      // 治疗倍率（Medic）：healBonus 是"加成量"，天赋给的是"倍率"（1.15 = +15%）
+      this.talentSwapDelay = Math.max(0, 2.5 - 0.5 * Math.min(5, lvOf('reload') | 0));
+      // 治疗倍率（Medic）：healBonus 是"加成量"，天赋给的是"倍率"（1.15 = +15%），与 Basil 相加
       const medMul = effOf('medic');
       if (medMul) this.healBonus = (this.healBonus || 0) + (medMul - 1);
-      // 花瓣拾取范围（Magnetism，px 加算）
+      // 掉落物拾取半径（Magnetism，px 加算；只加在掉落拾取上，不影响花瓣引力范围）
       const magAdd = effOf('magnetism');
-      if (magAdd) this.pullRange = (this.pullRange || 0) + magAdd;
+      this.pickupBonus = magAdd || 0;
       // 额外主槽（Loadout）：由槽位数量入口消费（见 Game._resizeSlots / 服务端 slotsOf）
       const slotAdd = effOf('loadout');
       this.talentExtraSlots = slotAdd || 0;
       // Rigid Body：碰撞不吃冲量（physicsPush 读这个标记）
       this.noKnockback = !!lvOf('rigidBody');
+      // 毒伤倍率（Poison）：所有玩家造成的毒伤 ×1.0625^级（eff 已累乘）
+      const pMul = effOf('poison');
+      this.talentPoisonMul = pMul || 1;
+      // Concentrated Poison：毒每秒 +20%、持续 -16.7%（施加毒时由 _applyMobPoison 消费）
+      this.talentConcPoison = !!lvOf('concentratedPoison');
+      // Body Toxicity：碰撞时附带 0.6×体伤的毒，持续 1 秒（0 = 未点）
+      const bt = effOf('bodyToxicity');
+      this.talentBodyToxicity = bt || 0;
+      // Summoner：召唤物血量倍率（_spawnSummon 生成时乘到 maxHp 上）
+      const sm = effOf('summoner');
+      this.talentSummonerMul = sm || 1;
+      // Duplicator 等级（_syncPetals 的多体花瓣副本数消费）
+      this.talentDuplicator = lvOf('duplicator');
     } else {
       this.talentHpMul = 1;
       this.talentPetalHpMul = 1;
       this.talentReloadMul = 1;
       this.talentExtraSlots = 0;
+      this.talentPoisonMul = 1;
+      this.talentConcPoison = false;
+      this.talentBodyToxicity = 0;
+      this.talentSummonerMul = 1;
+      this.talentDuplicator = 0;
+      this.noKnockback = false;
+      this.luck = 0;
+      this.pickupBonus = 0;
+      this.talentSwapDelay = 2.5;
     }
+  }
+
+  // 花瓣装填时长（秒）：唯一入口 petalReloadOf × Reload 天赋倍率。
+  // 客户端预测副本与服务端权威副本共用这一份，保证两端冷却完全一致。
+  reloadTimeOf(card) {
+    const base = petalReloadOf(card);
+    if (!(base > 0)) return base;
+    const mul = (this.talentReloadMul > 0) ? this.talentReloadMul : 1;
+    return base * mul;
   }
 
   // Second Chance：致命伤时若天赋已点且冷却好了，给一段无敌并留 1 点血。
@@ -223,12 +275,15 @@ class Player {
   _trySecondChance() {
     const lv = (this.talents && this.talents.secondChance) | 0;
     if (lv <= 0) return false;
-    if (Date.now() < (this.scCdUntil || 0)) return false;
-    const dur = (lv >= 2) ? 1.5 : 0.3;                       // 秒
+    if (this.clock < (this.scCdUntil || 0)) return false;    // 冷却按模拟时钟算（秒）
+    const dur = (lv >= 2) ? 1.5 : 0.3;                       // 无敌时长（秒）
     const cdSec = (lv >= 2) ? 30 : 60;
-    this.invuln = Math.max(this.invuln || 0, dur);
-    this.invulnTotal = Math.max(this.invulnTotal || 0, dur);
-    this.scCdUntil = Date.now() + cdSec * 1000;
+    // 必须走 InvulnFX（多来源无敌的唯一入口）：直接写 this.invuln 会被 InvulnFX.tick 的
+    // sync 覆盖回 0（invulnSrc 里没有这一条）→ 实际只有 1 点血、没有无敌，下一击立刻死。
+    // 无敌期间 invulnA -> 1：光晕 + 血条（头顶与左上角 HUD）插值到金色。
+    if (typeof InvulnFX !== 'undefined') InvulnFX.add(this, 'secondChance', dur);
+    else { this.invuln = Math.max(this.invuln || 0, dur); this.invulnTotal = Math.max(this.invulnTotal || 0, dur); }
+    this.scCdUntil = this.clock + cdSec;
     this.hp = 1;
     return true;
   }
@@ -321,6 +376,15 @@ class Player {
     return f;
   }
 
+  // 按当前 slots 重建装填状态（不带换卡缓冲）：出生 / 重生 / 传送 / 载入存档时用。
+  _initReloads() {
+    this.reload = this.slots.map((c) => c ? {
+      card: c, age: 0,
+      dur: this.reloadTimeOf(c)
+    } : null);
+    this.reloadHold = this.slots.map(() => false);
+  }
+
   // 出生 / 重生的唯一重置入口：客户端预测副本与服务端权威副本都必须走这里。
   // 重置字段必须覆盖花瓣实体、_petalGen 与 reloadHold：
   // 世代号残留会让快照键永久失配（花瓣不掉血、不碎），reloadHold 残留会让该槽卡在暂停态。
@@ -348,11 +412,9 @@ class Player {
     this.netPetals = null;                 // 旧快照键映射作废，避免重生瞬间串状态
     // 遁地状态不属于"下一条命"：重生必须清掉，否则会带着隐身出生。
     this.burrowT = 0; this.burrowDur = 0; this.stealth = false;
-    this.reload = this.slots.map((c) => c ? {
-      card: c, age: 0,
-      dur: petalReloadOf(c)
-    } : null);
-    this.reloadHold = this.slots.map(() => false);
+    this._initReloads();
+    // Second Chance 冷却：重生后不再有冷却（直接清零）
+    this.scCdUntil = 0;
     // 传送门状态不属于"下一条命"：重生/换图后不该带着上一次的冷却与旋转
     this.portalSpin = 0; this.portalPull = 0; this.portalFreeT = 0;
     InvulnFX.add(this, 'spawn', FLOWER_SPAWN_INVULN);
@@ -389,11 +451,7 @@ class Player {
     // 落点就在门心，没有这个时间窗就会被同一道门立刻吸回去。
     // 服务端 warp 时置成 PORTAL_COOLDOWN，随快照同步到客户端。
     this.portalFreeT = 0;
-    this.reload = this.slots.map((c) => c ? {
-      card: c, age: 0,
-      dur: petalReloadOf(c)
-    } : null);
-    this.reloadHold = this.slots.map(() => false);
+    this._initReloads();
     return this;
   }
 
@@ -583,7 +641,7 @@ class Player {
       this._petalGen[i] = (this._petalGen[i] | 0) + 1;
       const c = this.slots[i];
       this.reload[i] = c
-        ? { card: c, age: 0, dur: petalReloadOf(c), frozen: true }
+        ? { card: c, age: 0, dur: this.reloadTimeOf(c), frozen: true }
         : null;
     }
     return true;
@@ -617,7 +675,7 @@ class Player {
     if (Math.abs(this.r - targetR) > 0.01) this.r = damp(this.r, targetR, RATE, dt);
     // radiusOnly：远端玩家只做体型过渡（血量上限由快照权威下发，不能再被本地拉走）
     if (radiusOnly) return;
-    const targetMax = this.baseMaxHp + (this.soilHp || 0);
+    const targetMax = this.baseMaxHp * (this.talentHpMul || 1) + (this.soilHp || 0);
     if (Math.abs(this.maxHp - targetMax) > 0.05) {
       const prev = this.maxHp;
       this.maxHp = damp(this.maxHp, targetMax, RATE, dt);
@@ -653,7 +711,7 @@ class Player {
     // 不触发卡片重装。少了这一条，客户端会把该槽冷却重置一遍 -> 之后每次装填都比服务端慢一拍。
     if (b.stationary) return;
     const c = b.card;
-    const dur = petalReloadOf(c);
+    const dur = this.reloadTimeOf(c);
     const cnt = (CardRenderer.lightSubCount) ? CardRenderer.lightSubCount(c.type, c.rarity) : 1;
     if (cnt > 1) {
       // 多实体卡：只有这一个实体进入自己的重装填（服务端权威计时），卡片【不】进入
@@ -905,7 +963,7 @@ class Player {
     if (this.isRemote || !b) return;
     const card = this.slots[b.slotIndex];
     if (!card) return;
-    const r = { card, age: 0, dur: petalReloadOf(card) };
+    const r = { card, age: 0, dur: this.reloadTimeOf(card) };
     // Honey / Wax / 月石：实体还活着的时候卡面不装填（由 _tickReload 的 r.hold 释放）
     if (typeof PetalFX !== 'undefined' && PetalFX.trait(card.type, 'holdReloadUntilDeath')) r.hold = true;
     this.reload[b.slotIndex] = r;
@@ -1116,8 +1174,12 @@ class Player {
       const sameCard = r && r.card && c.type && r.card.type === c.type && r.card.rarity === c.rarity;
       if (sameCard) r.card = c;                 // 沿用进度，只把对象换成新的
       if (!r || (!sameCard && r.card !== c)) {
-        // 冷却时长：唯一入口 petalReloadOf（支持按稀有度，Shovel）
-        this.reload[i] = { card: c, age: 0, dur: petalReloadOf(c) };
+        // 【换卡缓冲】换卡动画开始那一刻开始计时：先等 talentSwapDelay 秒（默认 2.5s，
+        // Reload L1~L5 依次 2.0/1.5/1.0/0.5/0.0s），之后才开始这张卡自身的装填。
+        // 与卡片原 reload 无关；缓冲为 0 时动画还没播完就开始装填。
+        // noHold：计时从动画开始就连续走，不被换卡动画的 reloadHold 暂停。
+        const swap = (this.talentSwapDelay == null) ? 2.5 : this.talentSwapDelay;
+        this.reload[i] = { card: c, age: 0, dur: this.reloadTimeOf(c) + swap, swap, noHold: true };
       } else if (this.burrowT > 0) {
         // 遁地（Shovel）：所有花瓣强制禁用 —— 装填进度清零并冻结，
         // 恢复（_endBurrow）后全部从 0 重新装填。
@@ -1132,8 +1194,9 @@ class Player {
         // 所有"待加载 -> 正常"的转换都遵循这条规则（不保留、不继承旧进度）。
         r.frozen = false;
         r.age = 0;
-      } else if (!this._reloadHeld(i, r, dt) && !r.hold && !r.paused) {
+      } else if ((r.noHold || !this._reloadHeld(i, r, dt)) && !r.hold && !r.paused) {
         // r.paused：/reload pause 冻结该槽的装填计时（再执行一次 resume）
+        // noHold：换卡缓冲从动画开始连续计时（不被 reloadHold 暂停）
         r.age += dt;
       }
       // r.hold：Honey 卡在"放在地上的实体"存活期间暂停冷却，实体全部消失后才开始冷却。
@@ -1182,10 +1245,10 @@ class Player {
       const c = this.slots[i];
       if (!c) continue;
       // 只有【带装填】的花瓣参与（饰品 / 无冷却花瓣的 reload 为 0）
-      if (!(petalReloadOf(c) > 0)) continue;
+      if (!(this.reloadTimeOf(c) > 0)) continue;
       let r = this.reload[i];
       if (!r || r.card !== c) {
-        r = { card: c, age: 0, dur: petalReloadOf(c) };
+        r = { card: c, age: 0, dur: this.reloadTimeOf(c) };
         this.reload[i] = r;
       }
       // 滞留/落位型（Honey / Wax / 月石）：实体还在场时【没有剩余装填】可操作。
@@ -1201,7 +1264,7 @@ class Player {
         r.hold = false;
         r.paused = false;
       } else if (mode === 'redo') {
-        r.dur = petalReloadOf(c);
+        r.dur = this.reloadTimeOf(c);
         r.age = 0;
         r.hold = false;
         r.paused = false;
@@ -1479,14 +1542,29 @@ class Player {
 
     // Light 多体：一个槽由 N 个独立光点组成（等同装了 N 个单体 Light），
     // 每个光点各占一个轨道位 —— 所以轨道总数 = Σ 各槽光点数。
-    const cntOf = (card) => (card && CardRenderer.lightSubCount)
+    // 【Duplicator 天赋】多体花瓣额外多一份副本（wiki：≥2 副本的花瓣 +1 份）。
+    // baseOf 是不含天赋的基础副本数（血量仍按它均分，新增那份不摊薄原副本血量）；
+    // cntOf 是实际生成的实体数。Super 级（3）起最左槽也 +1（super/eternal 需 Eternal 级解除）。
+    const dupLv = this.talentDuplicator | 0;
+    const baseOf = (card) => (card && CardRenderer.lightSubCount)
       ? CardRenderer.lightSubCount(card.type, card.rarity) : 1;
+    const cntOf = (card, isLeftmost) => {
+      const base = baseOf(card);
+      if (!(dupLv > 0) || !card || !card.type) return base;
+      if (card.type.stackable === false) return base;        // 不可堆叠花瓣不参与
+      if (base >= 2) return base + 1;
+      if (dupLv >= 3 && isLeftmost) {
+        const hi = (card.rarity === 'super' || card.rarity === 'eternal');
+        if (!hi || dupLv >= 4) return base + 1;
+      }
+      return base;
+    };
     // 【阵型多体】：整坨共享中心角；formationOrbitSpots 可额外预留角位（Orange 用于避让邻瓣）。
     // 其余一卡多体（Light / Pollen）仍然是每个实体各占一个轨道位、各自独立飞。
-    const spotOf = (card) => (card && card.type && card.type.formation)
-      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOf(card);
+    const spotOf = (card, isLeftmost) => (card && card.type && card.type.formation)
+      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOf(card, isLeftmost);
     let totalSpots = 0;
-    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]]);
+    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]], k === 0);
     const spotStep = totalSpots > 0 ? TAU / totalSpots : 0;
 
     // 同步实体列表：同一张卡保留其运动状态；新出现的实体从人物中心出生。
@@ -1556,8 +1634,9 @@ class Player {
     for (let k = 0; k < n; k++) {
       const slotIndex = equipped[k];
       const card = this.slots[slotIndex];
-      const cnt = cntOf(card);
-      const nSpot = spotOf(card);   // 本槽占用几个轨道位（阵型型恒为 1）
+      const cnt = cntOf(card, k === 0);
+      const baseCnt = baseOf(card);
+      const nSpot = spotOf(card, k === 0);   // 本槽占用几个轨道位（阵型型恒为 1）
       const myBase = spotBase;      // 该槽占用的第一个轨道位（装填中也照占，保持排布稳定）
       spotBase += nSpot;
       if (!this.reloadDone(slotIndex)) continue;    // 装填中：占位但不生成
@@ -1568,8 +1647,9 @@ class Player {
       // （如 Peas 单球 5 血；卡面按【合并口径】显示合计 20，见 PETAL_STAT_DISPLAY），
       // 否则会被除以 N 变成 1.25，完全失真。
       // 没有血量的花瓣（Glass）：实体也没有 hp（打不碎），不能走 "hp 缺失就补 30" 的回退
-      const cardHp = st.hp > 0 ? st.hp : (card.type.noHealth ? 0 : 30);
-      const maxHp = (cnt > 1 && !card.type.formation) ? cardHp / cnt : cardHp;
+      const cardHp = (st.hp > 0 ? st.hp : (card.type.noHealth ? 0 : 30))
+        * (this.talentPetalHpMul || 1);
+      const maxHp = (baseCnt > 1 && !card.type.formation) ? cardHp / baseCnt : cardHp;
       const gen = this._petalGen[slotIndex] | 0;
       // 【匹配同一张卡不能只认对象身份】：换排 / 主副槽互换交换的是卡对象本身，
       // 服务端 syncLoadout 按 (key, rarity) 复用旧对象、客户端 _tickReload 也按它判，
@@ -1655,7 +1735,7 @@ class Player {
             EntityFX.despawn(body);
             this.petalExit.adopt(body);
             this._petalGen[slotIndex] = gen + 1;
-            this.reload[slotIndex] = { card, age: 0, dur: petalReloadOf(card) };
+            this.reload[slotIndex] = { card, age: 0, dur: this.reloadTimeOf(card) };
             continue;
           }
           body.stationary = true;                   // 脱离轨道：不再跟随
@@ -1667,7 +1747,7 @@ class Player {
           bodies.push(body);                        // 仍然是实体，只是换了运动规则
           this._petalGen[slotIndex] = gen + 1;      // 本槽换代：下一批实体用新世代号
           // 卡面进入冷却：Pollen / Peas 立刻重新装填；Honey 等实体死亡（r.hold，见 _tickReload）
-          const r = { card, age: 0, dur: petalReloadOf(card) };
+          const r = { card, age: 0, dur: this.reloadTimeOf(card) };
           const hold = plan ? plan.holdReload : PetalFX.trait(card.type, 'holdReloadUntilDeath');
           if (hold) r.hold = true;
           this.reload[slotIndex] = r;

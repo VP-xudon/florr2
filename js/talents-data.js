@@ -259,7 +259,8 @@ const TALENTS = [
   "x": -726,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
+  "disabled": true,
   "tiers": [
    {
     "rarity": "legendary",
@@ -268,7 +269,8 @@ const TALENTS = [
     "req": {
      "key": "loadout",
      "level": 4
-    }
+    },
+    "effect": 1
    },
    {
     "rarity": "ultra",
@@ -277,7 +279,8 @@ const TALENTS = [
     "req": {
      "key": "duplicator",
      "level": 1
-    }
+    },
+    "effect": 2
    },
    {
     "rarity": "super",
@@ -286,7 +289,8 @@ const TALENTS = [
     "req": {
      "key": "duplicator",
      "level": 2
-    }
+    },
+    "effect": 3
    },
    {
     "rarity": "eternal",
@@ -295,7 +299,8 @@ const TALENTS = [
     "req": {
      "key": "duplicator",
      "level": 3
-    }
+    },
+    "effect": 4
    }
   ]
  },
@@ -703,13 +708,14 @@ const TALENTS = [
   "x": 1122,
   "y": 0,
   "startOffset": 0,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "common",
     "cost": 2,
     "desc": "Increases Health of summoned mobs from 100% to 115%.",
-    "req": null
+    "req": null,
+    "effect": 1.15
    },
    {
     "rarity": "unusual",
@@ -718,7 +724,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 1
-    }
+    },
+    "effect": 1.3225
    },
    {
     "rarity": "rare",
@@ -727,7 +734,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 2
-    }
+    },
+    "effect": 1.5209
    },
    {
     "rarity": "epic",
@@ -736,7 +744,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 3
-    }
+    },
+    "effect": 1.749
    },
    {
     "rarity": "legendary",
@@ -745,7 +754,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 4
-    }
+    },
+    "effect": 2.0114
    },
    {
     "rarity": "mythic",
@@ -754,7 +764,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 5
-    }
+    },
+    "effect": 2.3131
    },
    {
     "rarity": "ultra",
@@ -763,7 +774,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 6
-    }
+    },
+    "effect": 2.66
    },
    {
     "rarity": "super",
@@ -772,7 +784,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 7
-    }
+    },
+    "effect": 3.059
    },
    {
     "rarity": "eternal",
@@ -781,7 +794,8 @@ const TALENTS = [
     "req": {
      "key": "summoner",
      "level": 8
-    }
+    },
+    "effect": 4.0456
    }
   ]
  },
@@ -878,7 +892,7 @@ const TALENTS = [
   "x": 330,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "ultra",
@@ -887,104 +901,8 @@ const TALENTS = [
     "req": {
      "key": "sharpEdges",
      "level": 6
-    }
-   }
-  ]
- },
- {
-  "key": "luck",
-  "name": "Luck",
-  "x": 990,
-  "y": 0,
-  "startOffset": 0,
-  "wired": true,
-  "tiers": [
-   {
-    "rarity": "common",
-    "cost": 2,
-    "desc": "Increases Luck by 0.1.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": null,
-    "effect": 0.1
-   },
-   {
-    "rarity": "unusual",
-    "cost": 3,
-    "desc": "Increases Luck by 0.15.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 1
     },
-    "effect": 0.15
-   },
-   {
-    "rarity": "rare",
-    "cost": 4,
-    "desc": "Increases Luck by 0.2.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 2
-    },
-    "effect": 0.2
-   },
-   {
-    "rarity": "epic",
-    "cost": 5,
-    "desc": "Increases Luck by 0.25.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 3
-    },
-    "effect": 0.25
-   },
-   {
-    "rarity": "legendary",
-    "cost": 6,
-    "desc": "Increases Luck by 0.3.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 4
-    },
-    "effect": 0.3
-   },
-   {
-    "rarity": "mythic",
-    "cost": 7,
-    "desc": "Increases Luck by 0.35.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 5
-    },
-    "effect": 0.35
-   },
-   {
-    "rarity": "ultra",
-    "cost": 8,
-    "desc": "Increases Luck by 0.4.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 6
-    },
-    "effect": 0.4
-   },
-   {
-    "rarity": "super",
-    "cost": 9,
-    "desc": "Increases Luck by 0.45.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 7
-    },
-    "effect": 0.45
-   },
-   {
-    "rarity": "eternal",
-    "cost": 10,
-    "desc": "Increases Luck by 0.5.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 8
-    },
-    "effect": 0.5
+    "effect": 0.6
    }
   ]
  },
@@ -994,13 +912,14 @@ const TALENTS = [
   "x": 462,
   "y": 0,
   "startOffset": 0,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "common",
     "cost": 1,
     "desc": "Increases all Poison damage by 6.25%.",
-    "req": null
+    "req": null,
+    "effect": 1.0625
    },
    {
     "rarity": "unusual",
@@ -1009,7 +928,8 @@ const TALENTS = [
     "req": {
      "key": "poison",
      "level": 1
-    }
+    },
+    "effect": 1.12890625
    },
    {
     "rarity": "rare",
@@ -1018,7 +938,68 @@ const TALENTS = [
     "req": {
      "key": "poison",
      "level": 2
-    }
+    },
+    "effect": 1.199462890625
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.2744293212890625
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.3540811548233032
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.4387112270842473
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.5286306787768875
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.624170096175318
+   },
+   {
+    "rarity": "rare",
+    "cost": 3,
+    "desc": "Increases all Poison damage by 6.25%.",
+    "req": {
+     "key": "poison",
+     "level": 3
+    },
+    "effect": 1.7256807271862753
    }
   ]
  },
@@ -1028,7 +1009,7 @@ const TALENTS = [
   "x": 594,
   "y": 0,
   "startOffset": 96,
-  "wired": false,
+  "wired": true,
   "tiers": [
    {
     "rarity": "super",
@@ -1037,7 +1018,8 @@ const TALENTS = [
     "req": {
      "key": "poison",
      "level": 3
-    }
+    },
+    "effect": 1.2
    }
   ]
  },

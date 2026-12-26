@@ -133,8 +133,14 @@ animateRowSwap(cols) {
 // 【关键】起始状态必须【同步】写好：Anim.play 只在下一帧才第一次 apply，若不先摆好起始
 // 变换，卡片会在自己的槽位（= 终点）上先显示一帧，看起来就是"飞入之前卡牌就已经在那儿了"。
 _flipVertical(cardEl, fromRect, toRect, zoom, onSettled) {
-  const dx = ((fromRect.left + fromRect.width / 2) - (toRect.left + toRect.width / 2)) / zoom;
-  const dy = ((fromRect.top + fromRect.height / 2) - (toRect.top + toRect.height / 2)) / zoom;
+  // 坐标换算必须用【整条缩放链】：卡片在 #ui（--ui-k）里，又位于带自身 zoom 的卡槽行中。
+  // getBoundingClientRect() 返回的是两者相乘后的渲染空间，而 style.transform 的 px 只按
+  // 卡片所在目标行的「--ui-k × 行 zoom」换算 —— 只除以行 zoom 会少除一次 --ui-k，
+  // 窗口缩放后起始位置就偏出去（卡片物理对齐/翻转动画不对的根因）。
+  const uiK = (typeof uiZoom === 'function') ? uiZoom() : 1;
+  const k = (uiK > 0 ? uiK : 1) * (zoom > 0 ? zoom : 1);
+  const dx = ((fromRect.left + fromRect.width / 2) - (toRect.left + toRect.width / 2)) / k;
+  const dy = ((fromRect.top + fromRect.height / 2) - (toRect.top + toRect.height / 2)) / k;
   const s = (toRect.width > 0) ? fromRect.width / toRect.width : 1;
   if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(s - 1) < 0.01) {
     if (onSettled) onSettled();
@@ -165,6 +171,30 @@ renderInventory() {
   this._invDirty = false;
   if (!this._invBuilt) this._buildInventory();
   this._syncInventoryCounts();
+},
+
+// 每次打开背包时重播一次错峰弹出；库存更新与普通重绘不会触发此动画。
+_playInventoryEnter() {
+  if (!this._invCells) return;
+  const cells = [];
+  for (const [, rec] of this._invCells) {
+    if (!rec.shown || !rec.cell || rec.cell.style.display === 'none') continue;
+    rec.cell.classList.remove('bag-enter');
+    cells.push(rec.cell);
+  }
+  if (!cells.length) return;
+  clearTimeout(this._bagEnterT);
+  void cells[0].offsetWidth;  // 先提交移除状态，确保连续开关时 CSS 动画重新起播
+  cells.forEach((cell, i) => {
+    cell.style.setProperty('--bag-enter-delay', Math.min(i, 12) * 10 + 'ms');
+    cell.classList.add('bag-enter');
+  });
+  this._bagEnterT = setTimeout(() => {
+    for (const cell of cells) {
+      cell.classList.remove('bag-enter');
+      cell.style.removeProperty('--bag-enter-delay');
+    }
+  }, 600);
 },
 
 // 只刷新"数量角标 + 是否显示"，不动 DOM 结构、不重画卡面

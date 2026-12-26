@@ -427,6 +427,17 @@ const SpriteStore = {
     const px = Math.max(1, Math.round(size * k));
     return this.canvasFlip(key, px, flags);
   },
+  // Canvas 上下文丢失恢复（见 util.js 的 CanvasGuard）：
+  // 所有"像素缓存"画布内容都被清空了，直接丢掉让下次取用时从 images 重新烘焙。
+  // images（HTMLImageElement）与 alphaGrid/contour/artBox 是数据，不受影响。
+  resetCaches() {
+    this.cache = {};
+    this.white = {};
+    this.red = {};
+    this.artCache = {};
+    this.artRedCache = {};
+  },
+
   canvasFlip(key, size, flags) {
     if (!flags) return this.canvas(key, size);
     const fk = key + '#' + flags;
@@ -439,6 +450,10 @@ const SpriteStore = {
     return out;
   }
 };
+
+if (typeof CanvasGuard !== 'undefined') {
+  CanvasGuard.onRecover(() => SpriteStore.resetCaches());
+}
 
 // 轮廓提取网格分辨率：越大越贴近外形，但每种贴图只算一次，96 已足够（成本 O(N²) 一次）。
 const CONTOUR_N = 96;

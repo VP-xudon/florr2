@@ -5,8 +5,42 @@
 // 挂到 LocalServer.prototype 上，方法体里的 this 仍然是服务器实例。
 // 新增/修改战斗或掉落规则只改这个文件（别再往 server.js 里加 _hitMob / _distributeDrops 之类）。
 
+const DROP_CLAIMS_MAX = 50000;
+const DROP_CLAIM_SWEEP_BATCH = 2048;
+
 const CombatSystem = {
 // 5) 战斗结算：固定 25 tick/s（SNAP_DT）
+// ---------------- 玩家对生物施毒（Poison / Concentrated Poison / Body Toxicity 天赋） ----------------
+// 毒的施加与结算都走 StatusFX 的 'poison' 层（与生物对玩家施毒同一个注册项）：
+//   · value = 每秒伤害（dps），durTicks = 持续 tick；
+//   · src = 施加者（玩家对象）—— 同一玩家刷新自己的层，不同玩家各占一层相加；
+//   · 扣血由 _tickMobPoison 每 tick 经 _hitMob 结算（无视护甲：_hitMob 不再过 _dmg）。
+// 返回写入的层（没写返回 null）。
+_applyMobPoison(m, total, durSec, p) {
+  if (!m || m.dead || !(total > 0) || !(durSec > 0)) return null;
+  if (typeof StatusFX === 'undefined') return null;
+  const mul = (p && p.talentPoisonMul) || 1;          // Poison 天赋：所有毒伤 ×1.0625^级
+  let dps = (total / durSec) * mul;
+  let dur = durSec;
+  // Concentrated Poison：毒每秒 +20%，持续 -16.7%（总伤害大致不变，跳得更快更短）
+  if (p && p.talentConcPoison) { dps *= 1.2; dur *= (1 - 0.167); }
+  const durTicks = Math.max(1, Math.round(dur * TICK_HZ));
+  if (m.poisonBy !== p) m.poisonBy = p;               // 结算时用来把伤害记在施加者头上
+  return StatusFX.add(m, 'poison', { durTicks, value: dps, src: p || null });
+},
+
+// 每 tick 对醒着的生物结算毒伤。由 sysMobs 在 m.update 之后调用（服务端权威）。
+_tickMobPoison(m, dt) {
+  if (!m || m.dead || !(dt > 0) || typeof StatusFX === 'undefined') return;
+  const rec = StatusFX.get(m, 'poison');
+  if (!rec || !(rec.value > 0)) return;
+  const dmg = rec.value * dt;
+  if (!(dmg > 0)) return;
+  // 来源玩家：m.poisonBy（多次施加可能是不同玩家，取最后一次；同源层合并后数值已累计）
+  const from = (m.poisonBy && !m.poisonBy.dead) ? m.poisonBy : (m.poisonBy || null);
+  this._hitMob(m, dmg, from);
+},
+
 sysCombat(dt) {
   this._combatAcc += dt;
   while (this._combatAcc >= SNAP_DT) {
@@ -159,8 +193,49 @@ _distributeDrops(m) {
   }
 },
 
+// claim 表清理是独立的服务端资源维护，不改战斗结算口径。按批游标扫描，
+// 每个模拟 tick 最多检查固定数量，避免大 Map 在单帧全量扫描造成卡顿。
+_dropTickNow() {
+  return Math.max(0, Math.round((Number(this.t) || 0) / TICK_DT));
+},
+_sweepDropClaims(limit) {
+  const claims = this._dropClaims;
+  if (!claims || !claims.size) { this._dropClaimSweepIt = null; return 0; }
+  const nowTick = this._dropTickNow();
+  let removed = 0;
+  if (limit === Infinity) {
+    for (const [id, rec] of claims) {
+      if (rec && rec.expTick != null && nowTick >= rec.expTick) {
+        claims.delete(id);
+        removed++;
+      }
+    }
+    this._dropClaimSweepIt = null;
+    return removed;
+  }
+  let it = this._dropClaimSweepIt || claims.keys();
+  let checked = 0, next;
+  while (checked < (limit || DROP_CLAIM_SWEEP_BATCH)) {
+    next = it.next();
+    if (next.done) { it = null; break; }
+    checked++;
+    const id = next.value;
+    const rec = claims.get(id);
+    if (rec && rec.expTick != null && nowTick >= rec.expTick) {
+      claims.delete(id);
+      removed++;
+    }
+  }
+  this._dropClaimSweepIt = it;
+  return removed;
+},
+// 每个世界 tick 都会调用；sys.step 在没有玩家时也会执行这项纯资源清理。
+sysDropClaims() {
+  this._sweepDropClaims(DROP_CLAIM_SWEEP_BATCH);
+},
+
 // 单次掷骰：服务端掷好并登记"认领表"。每个 id 只能被【登记它的那位玩家】认领。
-// 认领表有存活时间：掉落到期消失后记录自动失效，不会无限增长。
+// 服务端按统一稀有度 tick 寿命过期清理；永久项保留至认领或达到全局容量保护线。
 _rollDrops(m, from, ownerId) {
   if (!m || !m.type) return null;
   if (factionOf(m) === FACTION.PLAYER) return null;         // 召唤物不掉落
@@ -191,18 +266,43 @@ _rollDrops(m, from, ownerId) {
   if (!got.length) return null;
   if (!this._dropClaims) this._dropClaims = new Map();
   const out = [];
+  const nowTick = this._dropTickNow();
+  let capacityChecked = false;
   for (const it of got) {
     const type = (typeof PETAL_TYPES !== 'undefined')
       ? PETAL_TYPES.find((t) => t && t.slug === it.slug) : null;
     if (!type) continue;
+    if (this._dropClaims.size >= DROP_CLAIMS_MAX) {
+      if (!capacityChecked) {
+        const lastSweepTick = this._dropLastCapSweepTick;
+        if (lastSweepTick == null || nowTick - lastSweepTick >= TICK_HZ) {
+          this._dropLastCapSweepTick = nowTick;
+          this._sweepDropClaims(Infinity);     // 容量触线时每秒至多全扫一次
+        }
+        capacityChecked = true;
+      }
+      if (this._dropClaims.size >= DROP_CLAIMS_MAX) {
+        if (!this._dropClaimCapWarned) {
+          this._dropClaimCapWarned = true;
+          console.warn('[drops] claim capacity reached; new drops are withheld until old claims expire or receipt tombstones are reaped');
+        }
+        continue;                              // 不发客户端无法认领的假掉落
+      }
+    }
+    const lifeTicks = (DROP_LIFETIME_TICKS[it.rarity] != null)
+      ? DROP_LIFETIME_TICKS[it.rarity] : DROP_LIFETIME_TICKS.common;
+    const expTick = Number.isFinite(lifeTicks) ? nowTick + lifeTicks : null;
     const id = (this._dropSeq = (this._dropSeq || 0) + 1);
     this._dropClaims.set(id, {
       key: type.key + '|' + it.rarity,
       x: m.x, y: m.y,
       owner: (ownerId == null) ? null : ownerId,           // 只有掷出这份掉落的玩家能捡
-      exp: this.t + DROP_CLAIM_TICKS * TICK_DT
+      expTick
     });
-    out.push({ id, slug: it.slug, svg: it.svg, rarity: it.rarity, chance: it.chance });
+    out.push({
+      id, slug: it.slug, svg: it.svg, rarity: it.rarity, chance: it.chance,
+      lifeTicks: Number.isFinite(lifeTicks) ? lifeTicks : null
+    });
   }
   return out.length ? out : null;
 },
@@ -214,22 +314,45 @@ pickup(ids, sessId) {
   const p = sess && sess.player;
   if (!p || !Array.isArray(ids) || !this._dropClaims) return null;
   let n = 0;
+  const pickedIds = [];
+  const alreadyPickedIds = [];
+  const retryableIds = [];
+  const nowTick = this._dropTickNow();
+  // 拾取半径 = 基础 DROP_PICK_RANGE + 天赋 Magnetism 的拾取加成（pickupBonus，px；活着才生效）
+  const pickRange = DROP_PICK_RANGE + ((!p.dead && p.pickupBonus > 0) ? p.pickupBonus : 0);
   for (const id of ids) {
     const rec = this._dropClaims.get(id);
-    if (!rec) continue;                                   // 已被拿走 / 已过期
+    if (!rec) continue;                                   // 已过期 / 回执保留期结束
     // 归属校验用【解析后的会话 id】：单机 handleRequest 不带 sessId（解析为主会话），
     // 直接比原始参数会把单机玩家自己的掉落也挡掉。
     if (rec.owner != null && rec.owner !== sess.id) continue;   // 别人那份掉落，捡不了
-    if (rec.exp < this.t) { this._dropClaims.delete(id); continue; }
+    if (rec.claimed) {
+      if (rec.expTick != null && nowTick < rec.expTick) alreadyPickedIds.push(id);
+      else this._dropClaims.delete(id);
+      continue;
+    }
+    if (rec.expTick != null && nowTick >= rec.expTick) {
+      this._dropClaims.delete(id);
+      continue;
+    }
     const dx = rec.x - p.x, dy = rec.y - p.y;
-    if (dx * dx + dy * dy > DROP_PICK_RANGE * DROP_PICK_RANGE) continue;
-    this._dropClaims.delete(id);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)
+      || dx * dx + dy * dy > pickRange * pickRange) {
+      retryableIds.push(id);                         // 记录仍有效，客户端可恢复显示后再试
+      continue;
+    }
     this._invSet(sess, rec.key, this._invCount(sess, rec.key) + 1);
+    // 短期保留不可再认领的 tombstone：超时后客户端重试时可确认首次请求已成功，
+    // 不会重复加卡，也不会把已入包的卡误报成过期。30 秒后由同一清扫器回收。
+    rec.claimed = true;
+    rec.expTick = nowTick + 750;
+    rec.x = 0; rec.y = 0;
+    pickedIds.push(id);
     n++;
   }
   // 拾取已改变权威库存且消费了掉落认领；标脏后由既有写穿路径持久化，避免异常退出回滚进度。
   if (n > 0 && typeof this.markDirty === 'function') this.markDirty(sess.id);
-  return { picked: n, inventory: this._invSnapshot(sess) };
+  return { picked: n, pickedIds, alreadyPickedIds, retryableIds, inventory: this._invSnapshot(sess) };
 },
 
 // 击杀给经验 + 升级结算（服务端权威）。
@@ -658,6 +781,10 @@ _combatTickFor(p) {
       //（Player.hurt → hurtInvuln 受伤无敌帧），全项目唯一带无敌帧的实体。
       const toFlower = this._dmg(m.dmg, p.armor);
       if (toMob > 0) this._hitMob(m, toMob, p);
+      // Body Toxicity 天赋：碰撞时额外造成 0.6×体伤的毒，持续 1 秒（wiki 口径）
+      if (!m.dead && p.talentBodyToxicity > 0) {
+        this._applyMobPoison(m, p.bodyDmg * p.talentBodyToxicity, 1, p);
+      }
       if (toFlower > 0) {
         const hurt = p.hurt(toFlower, m);
         // 中毒（蜘蛛等）：命中花朵就把该稀有度的中毒总量施加给玩家。

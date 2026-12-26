@@ -26,14 +26,11 @@ _craftTargetOf(r) {
 },
 
 renderCraft() {
-  if (!this.isCraftVisible()) { this._craftWasOpen = false; return; }
-  const first = !this._craftWasOpen;    // 刚被打开（onOpen -> 这里）而不是库存变化引起的重绘
-  this._craftWasOpen = true;
+  if (!this.isCraftVisible()) return;
   this._craftBuildTop();
   this._craftFxResize();
   this._craftSyncTop();
   this._craftSyncList();
-  if (first) this._craftEnter();
 },
 
 // 打开窗口时 5 个空槽依次弹出来（stagger），比"啪一下全在"更有生气
@@ -115,10 +112,14 @@ _craftBuildTop() {
 _craftFxResize() {
   const cv = this._craft.fxCv;
   if (!cv) return;
-  const r = cv.getBoundingClientRect();
+  // canvas 的后备缓冲按【布局尺寸 × canvasPix】算：canvasPix 已经包含 devicePixelRatio × uiZoom。
+  // 不能再用 getBoundingClientRect().width（渲染空间，已乘过一次 zoom），否则 uiZoom ≠ 1 时
+  // 会叠乘两次，画布被放大成 uiZoom² 倍（粒子坐标与显示尺寸一起偏）。
   const dpr = canvasPix(4);
-  cv.width = Math.max(1, Math.round((r.width || 292) * dpr));
-  cv.height = Math.max(1, Math.round((r.height || 178) * dpr));
+  const w = cv.clientWidth || 292;
+  const h = cv.clientHeight || 178;
+  cv.width = Math.max(1, Math.round(w * dpr));
+  cv.height = Math.max(1, Math.round(h * dpr));
   if (this._craft.fxCtx) this._craft.fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 },
 

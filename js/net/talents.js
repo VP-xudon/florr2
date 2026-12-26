@@ -75,24 +75,37 @@ const TalentSystem = {
     if (!sess) return { ok: false, error: 'no_sess' };
     const t = Talents.byKey(key);
     if (!t) return { ok: false, error: 'bad_key' };
+    if (t.disabled) return { ok: false, error: 'disabled' };   // 暂未实装的天赋（如 Duplicator）强制锁定
     const cur = this.talentLevels(sessId);
     const from = cur[key] | 0;
     const to = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(targetLevel) || 0)));
     if (to <= from) return { ok: false, error: 'no_change' };
-    // 逐级校验前置（不能一口气跳过中间层）。
-    // 【必须用渐进副本 work】：像 Health 这种"每级都依赖自己上一级"的天赋，
-    // 从 L1 一次买到 L3 时，L3 的前置是 "Health >= 2" —— 那是本次购买【过程中】才满足的。
-    // 拿原始快照 cur 去校验会永远看到 health=1，于是 L3 判 need_prereq，
-    // 表现就是"一次买多级只买到第一级"（这条是实测出来的，不是推演）。
+    // 【自动连带前置】（wiki：长按一个天赋会把它以及所有前置一起解锁，只要 TP 够）。
+    // 递归把目标级升上去：每级的前置（含同天赋上一级、跨天赋前置）不满足就一并升到所需等级。
+    // work 是渐进副本 —— 同天赋上一级是本次购买过程中才满足的。
     const work = Object.assign({}, cur);
-    for (let l = from + 1; l <= to; l++) {
-      if (!Talents.reqMet(key, l, work)) return { ok: false, error: 'need_prereq' };
-      work[key] = l;
+    const raise = (k, lv) => {
+      const tt = Talents.byKey(k);
+      if (!tt) return false;
+      const curLv = work[k] | 0;
+      if (lv <= curLv) return true;
+      for (let l = curLv + 1; l <= lv; l++) {
+        const tier = Talents.tier(k, l);
+        if (!tier) return false;
+        if (tier.req && !raise(tier.req.key, tier.req.level)) return false;
+        work[k] = l;
+      }
+      return true;
+    };
+    if (!raise(key, to)) return { ok: false, error: 'need_prereq' };
+    // 总花费 = 所有被提升的天赋的逐级花费之和
+    let cost = 0;
+    for (const k of Object.keys(work)) {
+      const a = cur[k] | 0, b = work[k] | 0;
+      if (b > a) cost += Talents.costBetween(k, a, b);
     }
-    const cost = Talents.costBetween(key, from, to);
     if (cost > this.talentAvailable(sessId)) return { ok: false, error: 'no_tp' };
-    cur[key] = to;
-    this._applyTalents(sessId, cur);
+    this._applyTalents(sessId, work);
     return { ok: true, bought: to - from, cost, level: to };
   },
 
@@ -130,11 +143,54 @@ const TalentSystem = {
     return { ok: true };
   },
 
+  // 切换天赋 loadout（官方界面右侧 1-5 按钮，wiki：clicking will load that specific
+  // talent loadout, based on what the player has purchased）。
+  // 自动保存：切换前把当前等级写回旧槽；目标槽（可能为空 = 全部退回）灌进 sess.talents。
+  // 目标槽必须仍然合法（前置满足 + 花费 <= 累计获得 TP），否则拒绝 —— 防止改表/降级后出现负 TP。
+  talentsLoadout(sessId, index) {
+    const sess = this.session(sessId);
+    if (!sess) return { ok: false, error: 'no_sess' };
+    const idx = Math.floor(Number(index));
+    if (!(idx >= 0 && idx < 5)) return { ok: false, error: 'bad_index' };
+    const cur = sess.talentLoadout | 0;
+    if (idx === cur) return { ok: true, active: idx };
+    if (!Array.isArray(sess.talentLoadouts)) sess.talentLoadouts = [null, null, null, null, null];
+    // 1) 自动保存当前槽
+    sess.talentLoadouts[cur] = Object.assign({}, sess.talents || {});
+    // 2) 校验目标槽
+    const target = sess.talentLoadouts[idx] || {};
+    const lv = {};
+    if (typeof Talents !== 'undefined') {
+      for (const k of Object.keys(target)) {
+        const t = Talents.byKey(k);
+        if (!t) continue;
+        const v = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(target[k])) || 0));
+        if (v > 0) lv[k] = v;
+      }
+      for (const k of Object.keys(lv)) {
+        for (let l = 1; l <= lv[k]; l++) {
+          if (!Talents.reqMet(k, l, lv)) return { ok: false, error: 'bad_loadout' };
+        }
+      }
+      let cost = 0;
+      for (const k of Object.keys(lv)) cost += Talents.costBetween(k, 0, lv[k]);
+      if (cost > this.talentPoints(sessId)) return { ok: false, error: 'bad_loadout' };
+    }
+    sess.talentLoadout = idx;
+    this._applyTalents(sessId, lv);
+    return { ok: true, active: idx };
+  },
+
   // 写回存档 + 通知客户端。所有改动都走这一个出口（别处不要直接改 sess.talents）。
   _applyTalents(sessId, levels) {
     const sess = this.session(sessId);
     if (!sess) return;
     sess.talents = levels || {};
+    // 当前槽始终与 sess.talents 同步（自动保存：切槽/买/退/重置都会写回当前槽）
+    if (!Array.isArray(sess.talentLoadouts)) sess.talentLoadouts = [null, null, null, null, null];
+    const act = Math.max(0, Math.min(4, sess.talentLoadout | 0));
+    sess.talentLoadout = act;
+    sess.talentLoadouts[act] = Object.assign({}, sess.talents);
     const p = sess.player;
     if (p) {
       p.talents = sess.talents;
@@ -161,12 +217,16 @@ const TalentSystem = {
 
   // 给客户端的摘要（UI 全用它，不再自己算 TP）
   talentsInfo(sessId) {
+    const s = this.session(sessId);
+    const lds = (s && Array.isArray(s.talentLoadouts)) ? s.talentLoadouts : [];
     return {
       levels: this.talentLevels(sessId),
       tp: this.talentPoints(sessId),
       spent: this.talentSpent(sessId),
       available: this.talentAvailable(sessId),
-      level: (() => { const s = this.session(sessId); return (s && s.player && s.player.level) || 1; })(),
+      level: (s && s.player && s.player.level) || 1,
+      active: (s && (s.talentLoadout | 0)) || 0,
+      loadouts: [0, 1, 2, 3, 4].map((i) => !!(lds[i] && Object.keys(lds[i]).length)),
     };
   },
 };

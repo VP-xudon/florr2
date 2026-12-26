@@ -212,9 +212,13 @@ const SNAP_DT = 1 / SNAP_HZ;
 // 超过这个时间没回来才算真的离开（服务端 removeSession）。
 const DETACH_GRACE_TICKS = 750;        // 30s × 25
 
-// 掉落物认领：服务端登记 id 的有效期（到期后掉落已消失，记录自动失效），
-// 以及拾取时允许的最大距离（比客户端判定半径略宽松，容忍位置插值误差）。
-const DROP_CLAIM_TICKS = 375;          // 15s × 25
+// 掉落展示与服务端认领共用一份稀有度寿命表。有限值均为模拟 tick；
+// super / eternal 按原有口径永久有效，由服务端认领容量上限约束资源占用。
+const DROP_LIFETIME_TICKS = {
+  common: 750, unusual: 1500, rare: 2250, epic: 3000, legendary: 3750,
+  mythic: 4500, ultra: 5250, super: Infinity, eternal: Infinity
+};
+// 拾取时允许的最大距离（比客户端判定半径略宽松，容忍位置插值误差）。
 const DROP_PICK_RANGE = 140;
 // 掉落分发门槛（防"躺赢"与"资源不够分"）：每个玩家【各自】掷一份，
 // 但只有【造成伤害 ≥ 生物最大血量的 3%】且【在伤害榜前 20 名】的玩家才分得到。

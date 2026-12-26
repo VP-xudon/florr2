@@ -11,7 +11,7 @@
 | ----- | --------------------------------------------------------------------------- |
 | 客户端   | `HTML + CSS + 原生 JS + Canvas 2D + DOM 覆盖层`，入口 `index.html`，通过 `?v=N` 控制脚本缓存 |
 | 服务端   | 根目录 `server.js`：静态托管 + 手写 RFC6455 WebSocket + 用 `vm` 复用前端模拟模块跑权威世界          |
-| 账户与存档 | `node:sqlite`（Node 内置）单文件数据库，密码 scrypt 加盐哈希，设备身份只存 `sha256(key)`            |
+| 账户与存档 | `node:sqlite`（Node 内置）单文件数据库，设备身份只存 `sha256(key)`，第三方登录关系与游戏存档独立保存 |
 | 素材    | 地图 `.tmj`、语言包 `.txt`、卡面 `.svg` 都在运行时直接读取，不生成中间产物                            |
 
 几个刻意保持的设计：
@@ -71,28 +71,27 @@ git clone https://github.com/VP-xudon/florr2.git /srv/florr2
 cd /srv/florr2
 ```
 
-### 3.3 首次启动，拿管理员密码
+### 3.3 首次启动与管理员授权
 
 ```bash
 export FLORR_DATA_DIR=/var/lib/florr     # 库 = /var/lib/florr/online.db
 node server.js 8080
 ```
 
-首次启动会自动建库、建表（内置 `id=1` 的 `Admin` 恒为管理员，不可删除）。
-**账号体系没有密码**（官方口径：游客 + 绑定微软账号），管理员在 `config.json` 里按【账户号】指定：
+首次启动会自动建库、建表，**不会创建内置管理员或默认授权任何账户**。账号体系没有密码（游客 + 绑定第三方账号）；管理员必须由部署者在 `config.json` 的 `adminIds` 中明确指定：
 
 ```json
 {
   "ms": { "clientId": "...", "clientSecret": "...", "publicUrl": "https://你的域名" },
-  "adminIds": [1234]
+  "adminIds": ["id:1234"]
 }
 ```
 
-- 账户号 = 游戏里账户面板显示的那个 `#1234`（也就是这台浏览器 `localStorage` 里那枚 key 绑定的账户行）。
-- 判定是**现判 + 热读**：改完 `config.json` 下一次请求就生效，不用重启；从名单里删掉也立刻掉权限。
-- 不看微软邮箱、不看 oid、不看玩家名 —— 只认账户号。
+- `id:1234` 是数据库内部账户 ID；数字展示 UID 用 `uid:1234`，游客展示 UID 可写 `g42`。裸数字为兼容旧配置按内部 ID 解释，遇到 ID/UID 歧义会拒绝授权。
+- 判定是**现判 + 热读**：改完 `config.json` 后下一次请求就生效，不用重启；从名单里移除也立刻撤权。
+- 不看第三方邮箱、subject 或玩家名，只按配置指定的账户身份授权。
 
-加进 `adminIds` 之后，左上角红色齿轮 → 账户窗口 →「数据库」即可管理玩家。  
+把自己的账户身份加入 `adminIds` 后，左上角红色齿轮 → 账户窗口 →「数据库」即可管理玩家。
 详见 [`docs/ADMIN_GUIDE.md`](docs/ADMIN_GUIDE.md)。
 
 ### 3.4 常驻运行（systemd）
@@ -157,7 +156,7 @@ server {
 - [ ] `curl -I http://127.0.0.1:8080/` 返回 200，且带 `Content-Security-Policy`
 - [ ] `curl -I http://127.0.0.1:8080/data/online.db` 返回 403（库不可被下载）
 - [ ] 浏览器能进准备页，点 Ready 后能移动、能打怪
-- [ ] 左上角红齿轮能登录 `Admin`，「数据库」标签能看到账户列表
+- [ ] 已在 `config.json` 的 `adminIds` 授权自己的账户，账户窗口出现「数据库」标签
 - [ ] `data/`（或 `FLORR_DATA_DIR`）目录属主是运行用户，重启后数据还在
 
 ---
@@ -249,11 +248,11 @@ sudo systemctl start florr2
 # 账户总览（游客 / 正式 / key 数）
 sqlite3 /var/lib/florr/online.db "select kind,count(*) from accounts group by kind;"
 
-# 找一个人
-sqlite3 /var/lib/florr/online.db "select id,name,kind,level,is_admin,last_seen from accounts where name_key like '%admin%';"
+# 查看最近创建的账户（正式操作请先备份；不要按显示名推断身份）
+sqlite3 /var/lib/florr/online.db "select id,name,uid,kind,level,is_admin,last_seen from accounts order by id desc limit 20;"
 
-# 这个账户绑了几台设备
-sqlite3 /var/lib/florr/online.db "select count(*) from auth_keys where account_id=1;"
+# 查询某个内部账户 ID 绑定的设备 key 数量（把 1234 替换为目标 id）
+sqlite3 /var/lib/florr/online.db "select count(*) from auth_keys where account_id=1234;"
 ```
 
 `last_seen` / `created_at` 是 **Unix 秒**。`data` 列是 JSON 存档（装备、背包、图鉴）。
@@ -263,7 +262,7 @@ sqlite3 /var/lib/florr/online.db "select count(*) from auth_keys where account_i
 | 想做什么          | 怎么做                                              |
 | ------------- | ------------------------------------------------ |
 | 改等级 / 背包 / 权限 | 用管理面板（会自动处理在线会话与 `rev`），别手写 SQL                  |
-| 重置某人的密码       | 管理面板「新密码 → 重置」，或让他自己注册新号                         |
+| 授权或撤销管理员 | 部署者修改 `config.json` 的 `adminIds`；管理面板不提供提权入口 |
 | 删掉刷出来的游客      | 管理面板删除；或按 `last_seen` 批量清（先备份）                   |
 | 清空某人背包        | 管理面板「清空」（不可撤销）                                   |
 | 迁移到新机器        | 停服 → 拷 `online.db` → 新机器启动（`-wal`/`-shm` 存在就一起拷） |

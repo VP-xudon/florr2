@@ -221,6 +221,7 @@ const UI = {
   root: null,
   refs: {},
   onBagToggle: null,
+  onTalentsToggle: null,
   onDexToggle: null,
   onSlotClick: null,
   onInvBarClick: null,
@@ -453,11 +454,10 @@ const UI = {
     this._initChatKeys();
 
     this.refs.bagBtn.addEventListener('click', () => { if (this.onBagToggle) this.onBagToggle(); });
-    // 天赋：窗口自己管开关（TalentsUI 内部有 open_ 状态），不走 UI 的窗口互斥表 ——
-    // 它是整屏大图，和背包/合成不是同一类窗口，同时开着也不打架。
+    // 天赋按钮与 X 热键共用 Game.toggleTalents，再由窗口表处理互斥与打开/关闭生命周期。
     if (this.refs.talentsBtn) {
       this.refs.talentsBtn.addEventListener('click', () => {
-        if (typeof TalentsUI !== 'undefined' && TalentsUI.toggle) TalentsUI.toggle();
+        if (this.onTalentsToggle) this.onTalentsToggle();
       });
     }
     this.refs.craftBtn.addEventListener('click', () => { if (this.onCraftToggle) this.onCraftToggle(); });
@@ -587,10 +587,16 @@ const UI = {
     this._windows = {
       bag: {
         el: () => this.refs.inv,
-        // 关着的时候所有改动只标脏，真正打开时才刷新（见 renderInventory）
-        onOpen: () => { if (this._invDirty || !this._invBuilt) this.renderInventory(); }
+        // 打开时同步一次权威库存镜像，再只对当前可见卡牌播放入场动画。
+        onOpen: () => {
+          this.renderInventory();
+          if (this._playInventoryEnter) this._playInventoryEnter();
+        }
       },
-      craft: { el: () => this.refs.craft, onOpen: () => this.renderCraft() },
+      craft: {
+        el: () => this.refs.craft,
+        onOpen: () => { this.renderCraft(); this._craftEnter(); }
+      },
       // 图鉴内容是按需渲染的：只有走 toggleDex 才会调 renderDex，
       // 别的路径（调试/脚本/以后的新调用方）setWindow('dex', true) 会得到一个空窗口。
       // 登记 onOpen 之后，任何打开方式都能正确出内容。
@@ -651,7 +657,11 @@ const UI = {
         if (k === name) continue;
         const o = t[k];
         const oe = o && o.el();
-        if (oe && !oe.classList.contains('hidden')) { oe.classList.add('hidden'); hid = true; }
+        if (oe && !oe.classList.contains('hidden')) {
+          oe.classList.add('hidden');
+          if (o.onClose) o.onClose();
+          hid = true;
+        }
       }
       if (hid) this._hideTip();       // 被关掉的窗口里的悬浮框不能留在屏幕上
     }
@@ -693,6 +703,49 @@ const UI = {
     const t = this._windowTable();
     for (const k in t) if (this.isWindowOpen(k)) return true;
     return false;
+  },
+
+  // 关闭所有已登记窗口：遍历 _windowTable()，以后新增的窗口自动覆盖，不再维护一份手写名单。
+  // 每个窗口都走 setWindow(k, false)，确保 onClose（停定时器/收悬浮框/内部状态）一并执行。
+  closeAllWindows() {
+    // 场景切换/主动关闭：撤销"拖拽临时关闭后恢复"的记忆，避免新场景里又把旧窗口弹回来。
+    if (!this._autoClosing) this._autoClosed = null;
+    const t = this._windowTable();
+    for (const k in t) {
+      if (this.isWindowOpen(k)) this.setWindow(k, false);
+    }
+  },
+
+  // 窗口视口尺寸或 UI 缩放变化后的统一收尾（由 Game._resize 在写完 --ui-k 后调用）：
+  // 缩放变了但布局尺寸（clientWidth）不变，ResizeObserver 不会触发，必须主动更新各画布后备缓冲。
+  onViewportResize() {
+    this._rowsVer++;                          // 卡槽矩形缓存失效
+    if (typeof this._hideTip === 'function') this._hideTip();
+    if (typeof this._resizeOverlay === 'function') this._resizeOverlay();
+    if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll();
+    if (typeof this._craftFxResize === 'function') this._craftFxResize();
+    if (typeof this.sizePlayerHudForDpr === 'function') this.sizePlayerHudForDpr();
+    if (typeof this._connectBgResize === 'function') this._connectBgResize();
+    this._mmFullPxV = 0;                      // 小地图位图倍率随 uiZoom 变，清掉全图位图缓存
+  },
+
+  // 【Canvas 上下文丢失恢复】（见 util.js 的 CanvasGuard）：
+  // GPU 重置后所有 2D 画布被清空 —— 可见 UI 画布重建后备缓冲并重画，
+  // 各类离屏缓存（SpriteStore / CardRenderer / 地图 / 掉落卡面）由各自注册的回调清空。
+  onCanvasRecover() {
+    try { if (typeof this._resizeOverlay === 'function') this._resizeOverlay(); } catch (e) { /* ignore */ }
+    try { if (typeof this.sizePlayerHudForDpr === 'function') this.sizePlayerHudForDpr(); } catch (e) { /* ignore */ }
+    try { if (typeof this._craftFxResize === 'function') this._craftFxResize(); } catch (e) { /* ignore */ }
+    try { if (typeof this._connectBgResize === 'function') this._connectBgResize(); } catch (e) { /* ignore */ }
+    this._dc = {};                             // 悬浮框里的掉落卡面缓存
+    this._mmFullPxV = 0;
+    try { if (typeof CardRenderer !== 'undefined' && CardRenderer.repaintAll) CardRenderer.repaintAll(); } catch (e) { /* ignore */ }
+    try {
+      if (typeof DexUI !== 'undefined' && this.isWindowOpen && this.isWindowOpen('dex') && this.refs && this.refs.dexBody) {
+        this.renderDex(window.__game);
+      }
+    } catch (e) { /* ignore */ }
+    try { if (typeof TalentsUI !== 'undefined' && TalentsUI.onCanvasRecover) TalentsUI.onCanvasRecover(); } catch (e) { /* ignore */ }
   },
 
   // 分栏切换 + 设置项（写 Cookie；除语言外都当场生效）
@@ -788,12 +841,63 @@ const UI = {
   // 半透明灰色蒙版渐显 + 面板从屏幕下方滑入渐显（退出反向），符合全 UI 平滑过渡要求。
   // 结构：死亡标题（i18N UI/Death/Title）换行 死因（文案键，本地化由本层做）
   //       + 绿色 Continue 按钮（UI/Death/Continue）→ onRespawn 回调重生。
+  // ---------------- 全屏径向晕影（死亡 / 濒死共用） ----------------
+  // 按【到屏幕中心的归一化椭圆距离】逐像素写 alpha：中心淡、四周深、各向同性（不是方框）。
+  // 纯色像素 rgb(8,8,8) + 变化的 alpha；不用任何 gradient API，也不依赖 box-shadow。
+  // 画布按视口一半分辨率绘制（暗角很柔，半分辨率放大后完全看不出），窗口 resize 时重画。
+  _paintVignette(cv, baseA, edgeA) {
+    const w = Math.max(2, Math.round((window.innerWidth || 800) / 2));
+    const h = Math.max(2, Math.round((window.innerHeight || 600) / 2));
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    const rx = w / 2, ry = h / 2, iw = 1 / rx, ih = 1 / ry;
+    let p = 0;
+    for (let y = 0; y < h; y++) {
+      const dy = (y + 0.5 - ry) * ih, dy2 = dy * dy;
+      for (let x = 0; x < w; x++) {
+        const dx = (x + 0.5 - rx) * iw;
+        const dist = Math.sqrt(dx * dx + dy2);       // 0=中心 1=边中 √2=角
+        let t = (dist - 0.30) / 0.90;                // 中心 30% 保持均匀淡底，之后平滑加深
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        t = t * t * (3 - 2 * t);
+        d[p] = 8; d[p + 1] = 8; d[p + 2] = 8;
+        d[p + 3] = Math.round((baseA + (edgeA - baseA) * t) * 255);
+        p += 4;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  },
+  _newVignette(className, baseA, edgeA) {
+    if (!this._vigResizeBound) {
+      this._vigResizeBound = true;
+      window.addEventListener('resize', () => {
+        const list = this._vignettes;
+        if (!list) return;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const it = list[i];
+          if (!it.cv.isConnected) { list.splice(i, 1); continue; }
+          this._paintVignette(it.cv, it.baseA, it.edgeA);
+        }
+      });
+    }
+    const list = this._vignettes || (this._vignettes = []);
+    for (let i = list.length - 1; i >= 0; i--) if (!list[i].cv.isConnected) list.splice(i, 1);
+    const cv = document.createElement('canvas');
+    cv.className = className;
+    this._paintVignette(cv, baseA, edgeA);
+    list.push({ cv, baseA, edgeA });
+    return cv;
+  },
+
   showDeathScreen(cause) {
     if (this._deathEl) return;
     const t = (typeof I18N !== 'undefined') ? I18N.t : (k, fb) => fb;
-    // ① 晕影层：全屏径向灰黑渐变，置于所有 UI 之下、不挡交互（.death-vignette）
-    const vig = document.createElement('div');
-    vig.className = 'death-vignette';
+    // ① 晕影层：全屏径向暗角 canvas（UI._newVignette），置于所有 UI 之下、不挡交互（.death-vignette）
+    const vig = this._newVignette('death-vignette', 0.18, 0.94);
     document.body.appendChild(vig);
     // ② 死亡面板：标题 + 死因 + Continue；容器不挡交互，仅按钮可点
     const wrap = document.createElement('div');
@@ -983,6 +1087,9 @@ const UI = {
     this._phFace = el.querySelector('#phFace');
     this._phBars = el.querySelector('#phBars');
     this._phFx = el.querySelector('#phFx');
+    if (typeof CanvasGuard !== 'undefined') {
+      CanvasGuard.watch(this._phFace); CanvasGuard.watch(this._phBars); CanvasGuard.watch(this._phFx);
+    }
     this.sizePlayerHudForDpr();
     this._phParticles = [];
     this._phHoverLevel = false;
@@ -1062,7 +1169,9 @@ const UI = {
     const name = p.name || 'Guest';
     const hover = !!this._phHoverLevel;
     // 签名：只在视觉真的变化时重画
-    const sig = [hpR.toFixed(3), ghR.toFixed(3), xpR.toFixed(3), lv, name, hover].join('|');
+    // 无敌视觉（Second Chance 等）：血条插值到金色；invulnA 是平滑量，纳入签名才会逐帧重画
+    const invA = Math.max(0, Math.min(1, p.invulnA || 0));
+    const sig = [hpR.toFixed(3), ghR.toFixed(3), xpR.toFixed(3), invA.toFixed(2), lv, name, hover].join('|');
     if (this._phBarsSig === sig) return;
     this._phBarsSig = sig;
 
@@ -1080,7 +1189,7 @@ const UI = {
     // 底色取官方实测的近黑（rgba(0,0,0,.9)），不是生物血条那套 #2b2b33 —— 官方面板是纯黑胶囊。
     drawHpBar(ctx, {
       x: P.hpX, y: hpY, w: hpW, h: P.hpH,
-      ratio: hpR, ghost: ghR, pad: 2.8, fillX: P.hpFillX,
+      ratio: hpR, ghost: ghR, invulnA: invA, pad: 2.8, fillX: P.hpFillX,
       back: 'rgba(0,0,0,0.9)', stroke: 0, radius: P.hpH / 2
     });
     // 名字（压在血条上）：Ubuntu 800 + 纯黑描边（与生物名牌/卡面同款漫画字）
@@ -1189,14 +1298,14 @@ const UI = {
   // ---------------- 濒死晕影 ----------------
   // 血量 ≤ LOW_HP_RATIO(30%) 时，屏幕四周的暗角【逐渐出现】并随血量平滑加深；
   // 高于 30% 完全消失；死亡时到达 LOW_HP_VIG_MAX_OPACITY（与死亡晕影接力）。
-  // 实现：只用 inset box-shadow 的模糊做边缘过渡（不是渐变），符合"美术只用纯色"。
+  // 实现：UI._newVignette 的径向暗角画布（按椭圆距离算 alpha，均匀对称，不再是方框）。
   // 强度与 k 成正比、没有最低底座 —— 暗角永远从全透明开始长出来，不会突然出现。
   _lowHpEl: null,
   _lowHpK: 0,
   mountLowHpVignette() {
     if (this._lowHpEl) return this._lowHpEl;
-    const el = document.createElement('div');
-    el.className = 'lowhp-vignette';
+    // 与死亡晕影同一套径向暗角画布（中心 0.08 -> 边缘 0.82；整体强度再由 opacity 缩放）
+    const el = this._newVignette('lowhp-vignette', 0.08, 0.82);
     document.body.appendChild(el);
     this._lowHpEl = el;
     return el;
@@ -1213,8 +1322,7 @@ const UI = {
     const rate = (target > (this._lowHpK || 0)) ? 5.5 : 3.2;
     const k = damp(this._lowHpK || 0, target, rate, Math.min(0.05, dt || 0.016));
     this._lowHpK = k;
-    // 只改 opacity：阴影的模糊/扩散写死在 CSS 里。
-    // （实测：把 box-shadow 写成 inline 字符串时 Chromium 不重绘，整层不显示。）
+    // 只改 opacity：暗角像素的 alpha 分布是画布内容，不动。
     // 强度必须【严格正比于 k】，不能加最低底座：一旦有底座，刚跌破 LOW_HP_RATIO 的
     // 那一帧就会从 0 跳到"底座"，看上去就是暗角突然出现而不是渐渐浮现。
     const op = (k < 0.004) ? 0 : Math.min(1, LOW_HP_VIG_MAX_OPACITY * k);
@@ -1394,16 +1502,17 @@ const UI = {
     let dpr = canvasPix(2);
     let vw = 0, vh = 0;
     const resize = () => {
-      // 准备页整体挂了 CSS zoom（--ui-kb，见 style.css）：元素的【布局盒子】= 视口 / zoom，
-      // 所以画布的绘制空间要按布局算，后备缓冲再乘回 zoom ——
-      // 否则花瓣只铺满左上角 1/zoom 的一块、还被拉伸。
-      const z = parseFloat(getComputedStyle(el).zoom) || 1;
+      // 准备页内容层 #connectInner 挂了 CSS zoom（--ui-kb）：它的【布局盒子】= 视口 / zoom，
+      // 所以画布绘制空间按布局算，后备缓冲再乘回 zoom；否则花瓣只铺满左上角一块。
+      // 背景画布 #connectPetals 本身不在 zoom 层里，尺寸始终铺满整屏。
+      const z = parseFloat(getComputedStyle(el.querySelector('#connectInner')).zoom) || 1;
       dpr = Math.min(3, (window.devicePixelRatio || 1) * z);
       vw = window.innerWidth / z; vh = window.innerHeight / z;
       cv.width = Math.max(1, Math.round(vw * dpr));
       cv.height = Math.max(1, Math.round(vh * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
+    this._connectBgResize = resize;
     resize();
     window.addEventListener('resize', resize);
 
@@ -1422,7 +1531,11 @@ const UI = {
     let t = 0, last = 0, spawnAcc = 0, typeAcc = 0;
 
     const tick = (now) => {
-      if (!el.parentNode) { window.removeEventListener('resize', resize); return; }
+      if (!el.parentNode) {
+        window.removeEventListener('resize', resize);
+        if (this._connectBgResize === resize) this._connectBgResize = null;
+        return;
+      }
       if (!last) last = now;
       const dt = Math.min(0.05, (now - last) / 1000) || 0.016;
       last = now;
@@ -2002,3 +2115,8 @@ const UI = {
     },
 
 };
+
+// Canvas 上下文丢失恢复（见 util.js 的 CanvasGuard）：UI 画布重建 + 重画
+if (typeof CanvasGuard !== 'undefined') {
+  CanvasGuard.onRecover(() => { if (typeof UI !== 'undefined' && UI.onCanvasRecover) UI.onCanvasRecover(); });
+}

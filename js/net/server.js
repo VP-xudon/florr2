@@ -288,6 +288,10 @@ class LocalServer {
           const r = this.talentsReset(sessId);
           return Object.assign({}, r, this.talentsInfo(sessId));
         }
+        if (op === 'loadout') {
+          const r = this.talentsLoadout(sessId, a.index);
+          return Object.assign({}, r, this.talentsInfo(sessId));
+        }
         return { error: 'bad op' };
       }
       // 完整账户状态：客户端入服后拉一次，用来重建装备/物品栏/背包/合成槽。

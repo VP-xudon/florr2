@@ -6,12 +6,7 @@ const DROP_FACE_PX = 144;        // 离屏卡面分辨率（4 倍超采样，缩
 const DROP_PICK_R = 2;           // 拾取半径 = 2 × 玩家【直径】
 const DROP_FLY_T = 0.26;         // 飞回玩家中心并缩小的时长（秒）
 const DROP_POP_T = 0.34;         // 从死亡点弹到目标位置的时长（秒）
-// 掉落物存活时长（秒，按掉落物自身稀有度）：common 30 / unusual 60 / rare 90 / epic 120 /
-// legendary 150 / mythic 180 / ultra 210；super 及以上不过期（Infinity）。
-const DROP_LIFETIME = {
-  common: 30, unusual: 60, rare: 90, epic: 120, legendary: 150,
-  mythic: 180, ultra: 210, super: Infinity, eternal: Infinity
-};
+// 掉落物存活时长统一读 constants.js 的 tick 表；只有渲染计时处换算为秒。
 // 到期后的渐隐时长不在这里：退场时长由 EntityFX 的 drop 种类统一定义（sim/exit.js）。
 // 呼吸起伏：每 2 秒 3 个来回 -> 周期 2/3 s -> 角频率 2π×(3/2)
 const DROP_BREATH_W = (TAU * 3) / 2;
@@ -67,7 +62,7 @@ function dropLayoutOffset(i, n, gap) {
 }
 
 class DropCard {
-  constructor(slug, svg, rarity, name, x, y, off, chance) {
+  constructor(slug, svg, rarity, name, x, y, off, chance, lifeTicks) {
     this.slug = slug;
     this.svg = svg;
     this.rarity = rarity;
@@ -80,10 +75,19 @@ class DropCard {
     this.popT = 0;           // 弹出进度 0->1（easeOutBack：先冲出去、再轻轻回落）
     this.count = 1;          // 完全相同的卡牌堆叠在同一张卡上
     this.size = DROP_SIZE;
-    this.life = (DROP_LIFETIME[this.rarity] != null) ? DROP_LIFETIME[this.rarity] : DROP_LIFETIME.common;
+    const defaultLifeTicks = (DROP_LIFETIME_TICKS[this.rarity] != null)
+      ? DROP_LIFETIME_TICKS[this.rarity] : DROP_LIFETIME_TICKS.common;
+    this.lifeTicks = (lifeTicks === null && defaultLifeTicks === Infinity)
+      ? null
+      : (Number.isInteger(lifeTicks) && lifeTicks >= 0 ? lifeTicks : defaultLifeTicks);
+    this.life = (this.lifeTicks === null || this.lifeTicks === Infinity)
+      ? Infinity : this.lifeTicks * TICK_DT;
     this.fly = 0;            // 0 = 停留；0~1 = 正在飞向玩家（同时缩小）
     this.sx = 0; this.sy = 0;
     this.picked = false;     // 是否已被玩家捡走（到期自然消失 = false）
+    this.claimPending = false;
+    this.pickCooldown = 0;
+    this.needsRearm = false;
     // 掉落概率（0~1）：由 rollMobDrops 带上，用来决定持续粒子喷多久。
     this.chance = (chance == null) ? null : chance;
     this.sparkT = 0;         // 持续粒子的发射计时
@@ -105,9 +109,10 @@ class DropCard {
   update(dt, player) {
     // 出场/呼吸/退场计时统一由实体引擎推进；退场期间也要继续走，否则永远播不完、永远回收不掉。
     EntityFX.tickEntity(this, dt);
+    this.pickCooldown = Math.max(0, (this.pickCooldown || 0) - dt);
     // 飞行拾取时整体变淡（旧观感）：业务附加倍率由引擎与入场/退场 alpha 相乘
     this.fxAlpha = this.fly ? Math.max(0, 1 - this.fly * 0.85) : null;
-    if (this.exiting) return;
+    if (this.exiting || this.claimPending) return;
     // ① 存活时长到期：没有被捡走就开始通用退场（渐隐 + 微缩），播完由引擎回收
     if (!this.fly && Number.isFinite(this.life) && (this.age || 0) >= this.life) {
       EntityFX.despawn(this);
@@ -129,8 +134,7 @@ class DropCard {
     const e = 1 - Math.pow(1 - t, 2);            // easeOut：起步快、末端吸附
     this.x = this.sx + (player.x - this.sx) * e;
     this.y = this.sy + (player.y - this.sy) * e;
-    // 飞完 = 已进入背包：真正移除仍走通用离场（时长≈0，不留渐隐尾巴）
-    if (t >= 1) EntityFX.despawn(this, { dur: 0.001 });
+    // 飞完只表示发起了认领，不代表已进入背包；由服务端回执确认后才能退场。
   }
   // 飞行中缩小到 0.18（看起来就是"被吸进背包"）
   get scale() { return this.fly ? (1 - 0.82 * this.fly) : 1; }
@@ -176,3 +180,8 @@ class DropCard {
 //   mode 'rise'  = Ultra 及以上持续冒出（轻微上飘）
 // 出生点固定落在【卡片四周边缘】上（随机一条边、随机位置），并沿外法线方向飞出，
 // 所以看起来是从卡面四周冒出来，而不是从卡中心点冒出来。
+
+// Canvas 上下文丢失恢复：掉落卡面离屏缓存作废（下次绘制时重建）
+if (typeof CanvasGuard !== 'undefined') {
+  CanvasGuard.onRecover(() => { for (const k of Object.keys(_dropFaceCache)) delete _dropFaceCache[k]; });
+}

@@ -120,7 +120,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     } catch(e) {}
     TalentsUI._apply({ levels: lv, tp: 400, spent: spent, available: 400 - spent, level: 60 });
     UI.setWindow('talents', true);
-    TalentsUI._center();
+    
     return 'ok';
   })()`);
   console.log('setup:', setup);
@@ -164,7 +164,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   // 转 40° + 往上拉 260（验证"上下拖 = 看更外圈"）
-  await ev('TalentsUI._rot = 0; TalentsUI._camDist = TalentsUI._homeCamDist(); TalentsUI._place();');
+  await ev('TalentsUI._rot = 0; TalentsUI._place();');
   await sleep(300);
   const rot = await ev(`(function(){
     var r = document.getElementById('talRoot').getBoundingClientRect();

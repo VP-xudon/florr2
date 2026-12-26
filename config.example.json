@@ -12,7 +12,7 @@
     "cp.clientSecret 允许留空（public client + PKCE），但 clientId 必填；缺 clientId 就当作未启用。",
     "cp.scope 留空 = 默认 'openid profile'（与官方给本 client 的示例一致）；要邮箱就写 'openid profile email'，要竞赛数据再加 cp:summary / cp:details / link:luogu。",
     "ms / github / cp 三者相互独立：只配一个也能跑，其余的按钮会自动藏掉；同一个账户可以同时绑多个平台。",
-    "adminIds = 管理员账户号（玩家账户面板里的 #1234，就是那台浏览器里的 key 绑定的账户行）。不看第三方邮箱、不看名字；改完不用重启。"
+    "adminIds 用账户身份授权：推荐写 id:内部ID；数字展示 UID 写 uid:数字；游客展示 UID 写 gN。裸数字按内部 ID 解析，但遇到 ID/UID 歧义会 fail closed 并提示；改完不用重启。"
   ],
   "ms": {
     "clientId": "",
