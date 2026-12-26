@@ -2098,6 +2098,9 @@ function rollMobDrops(mobId, rarity, magician) {
       r -= ch;
     }
     if (!hit) continue;                            // 落在剩余区间：本次这件不掉
+    // 【没实装的花瓣不掉落】：命中这一件时该有的位置就是空的 —— 不重掷、不把概率让给别的掉落，
+    // 每件掉落仍是各自独立掷骰，其余掉落的概率完全不变。
+    if (typeof petalTypeOf === 'function' && !petalTypeOf(slug)) continue;
     const art = petalArtOf(slug);
     out.push({
       slug, svg: art ? art.svg : null, name: art ? art.name : slug,
@@ -2306,14 +2309,19 @@ function parseSpawnMobs(str) {
   const push = (slug, w) => {
     if (!(w > 0)) return;                 // 显式写 0 = 关掉这个物种（组内也一样）
     if (!SPAWNABLE_MOB_SLUGS.has(slug)) {
+      // 【没实装的生物不生成，但权重原样保留】：不把它从轮盘里删掉，而是留一个
+      // type=null 的"空槽"（weight 仍是原权重）。轮盘按原权重抽取，命中空槽就什么都不生成。
+      // 这样已实装物种之间的相对权重、以及它们在该区的出现概率都不会被改变
+      // （该有的时候没有，而不是让别的物种顶替它）。
       if (!_spawnSkipWarned.has(slug)) {
         _spawnSkipWarned.add(slug);
-        console.info('[spawn] 生成表里的 "' + slug + '" 尚未实装（或不是生物），已跳过');
+        console.info('[spawn] 生成表里的 "' + slug + '" 尚未实装（或不是生物），保留权重但不会生成');
       }
+      out.push({ type: null, weight: w, missing: slug });
       return;
     }
     const t = MOB_TYPES.find((m) => m.slug === slug);
-    if (!t) return;                      // 未收录的物种直接跳过，不臆造
+    if (!t) { out.push({ type: null, weight: w, missing: slug }); return; }
     out.push({ type: t, weight: w });
   };
   for (const rawLine of String(str || '').split(/[;\n]+/)) {

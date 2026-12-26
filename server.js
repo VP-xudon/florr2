@@ -964,7 +964,15 @@ const store = new AccountStore(dbFile).open({});
   // 【必须在 addWorld 之前设】：世界创建时会把这两个回调复制到自己身上。
   srv.loadAccountState = (id) => store.loadState(id);
   srv.flushDirty = flushDirty;
-  const MAP_NAMES = ['garden', 'ant_hill'];
+  // 实装所有地图：扫描 assets/static/maps/*.tmj（排除 .tmj.bak 备份）。
+  // 每张图一个 LocalServer 世界；传送门只要目标地图在这里加载过就能通
+  // （目标文件不存在的门，如 desert 的 to_pyramid 没有 pyramid.tmj，会由 portalOff 自动关闭）。
+  const MAP_DIR = path.join(ROOT, 'assets', 'static', 'maps');
+  const MAP_NAMES = fs.readdirSync(MAP_DIR)
+    .filter((f) => /\.tmj$/i.test(f))
+    .map((f) => f.slice(0, -4))
+    .sort();
+  if (!MAP_NAMES.includes(srv.defaultWorld)) MAP_NAMES.unshift(srv.defaultWorld);
   for (const name of MAP_NAMES) {
     const t0 = Date.now();
     sandbox.__mapData = await vm.runInContext(

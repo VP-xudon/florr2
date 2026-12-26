@@ -99,6 +99,10 @@ const TILED_FLIP_H = 0x80000000;
 const TILED_FLIP_V = 0x40000000;
 const TILED_FLIP_D = 0x20000000;
 
+// 运行时 memo：所有地图共用同一份 tileset（tileset.tsj 很大，解析一次要几十~几百 ms）。
+// 只是把已经 fetch+JSON.parse 的结果留在内存里复用，不是预处理产物，也不写盘。
+const _tsjCache = new Map();
+
 async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
   const mapUrl = new URL(url, document.baseURI);
   // 【重试】：开服瞬间服务端还在同步生成世界（1650 只生物），静态请求会排队。
@@ -121,7 +125,13 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
   const tmj = await fetchJson(mapUrl, 'garden.tmj');
   const tilesets = await Promise.all((tmj.tilesets || []).map(async (ref) => {
     const tsjUrl = new URL(ref.source, mapUrl);
-    return { firstgid: ref.firstgid, url: tsjUrl, data: await fetchJson(tsjUrl, 'tileset') };
+    const ck = tsjUrl.href;
+    let data = _tsjCache.get(ck);
+    if (!data) {
+      data = await fetchJson(tsjUrl, 'tileset');
+      _tsjCache.set(ck, data);
+    }
+    return { firstgid: ref.firstgid, url: tsjUrl, data };
   }));
   tilesets.sort((a, b) => a.firstgid - b.firstgid);
 
@@ -240,11 +250,26 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
   //   · name         这个门在【本图】里的名字（如 to_ant_hill）
   //   · map          目标地图名（如 ant_hill）
   //   · warp_point   目标地图里【对应的那个门】的名字（如 to_garden）—— 我们从那里出来
+  //   · enabled      Tiled 布尔属性：false = 这道门不参与触发/绘制，但【仍是落点】
+  //                  （例如 crystal_room 的 from_garden：只给从花园过来的人当出口）
+  // 另有 type=warp_destination：只是"到达点标记"（没有 map 属性，不能被进入），
+  //   例如 garden 的 from_training_grounds —— 训练场传回花园时落在这里。
   // 多地图之间只靠这张表连接，代码里不写死任何一对地图。
   const warps = [];
   for (const layer of tmj.layers || []) {
     if (layer.type !== 'objectgroup' || !layer.visible) continue;
     for (const obj of layer.objects || []) {
+      if (obj.type === 'warp_destination') {
+        warps.push({
+          name: obj.name || '',
+          to: '',
+          toPoint: null,
+          enabled: false,
+          destOnly: true,
+          raw: [obj.x, obj.y]
+        });
+        continue;
+      }
       if (obj.type !== 'warp') continue;
       const props = Object.fromEntries((obj.properties || []).map((p) => [p.name, p.value]));
       const to = String(props.map || '').trim().toLowerCase();
@@ -253,6 +278,7 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
         name: obj.name || '',
         to,
         toPoint: props.warp_point ? String(props.warp_point) : null,
+        enabled: props.enabled !== false,
         raw: [obj.x, obj.y]
       });
     }
@@ -855,13 +881,16 @@ function createGardenMap(data) {
     name: w.name,
     to: w.to,
     toPoint: w.toPoint,
+    // enabled=false（或纯到达点 destOnly）：不触发、不绘制、不吸人，但仍可被 portalNamed 当落点
+    enabled: w.enabled !== false && !w.destOnly,
+    destOnly: !!w.destOnly,
     x: w.raw[0] * OBJ_SCALE - half,
     y: w.raw[1] * OBJ_SCALE - half,
     coreR: PORTAL_CORE_R,
     pullR: PORTAL_PULL_R,
     phase: (i * 2.1) % TAU          // 外环呼吸的相位：每道门错开，不会整齐划一
   }));
-  // 按名字找门（"从哪道门出来"只看目标地图里那道门的名字）
+  // 按名字找门（"从哪道门出来"只看目标地图里那道门的名字；含不参与触发的到达点）
   function portalNamed(name) {
     if (!name) return null;
     for (const pt of portals) if (pt.name === name) return pt;

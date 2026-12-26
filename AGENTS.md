@@ -132,14 +132,20 @@ python -m http.server 8000
 python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件契约
 ```
 
-### 地图编辑器（`map-editor/`，独立于游戏本体）
+### 地图编辑器（已移出本仓库：独立项目 `florr-map-editor`）
 
-```text
-node map-editor/server.js            # http://127.0.0.1:8091/map-editor/
-node map-editor/server.js --port 8091 --db assets/static/tiles --maps assets/static/maps
-```
+编辑器已移出本目录，单开一个独立仓库（通用、不绑定本项目）：
 
-- 不改游戏任何文件，只读取瓦片数据库文件夹（`tileset.tsj` + SVG）与 `assets/static/maps/*.tmj`；保存前把旧文件备份为 `.tmj.bak`。
+- 源码：`https://github.com/VP-xudon/florr-map-editor`（本地 `D:\VP-xudon\florr-map-editor`）
+- 在线使用：`https://vp-xudon.github.io/florr-map-editor/`（GitHub Pages 静态托管：浏览器内选 assets 文件夹、保存改为下载 tmj）
+- 本地运行（可浏览文件夹 + 直接保存回磁盘）：
+  ```text
+  node server.js --port 8091 --assets <assets 文件夹>   # 仓库根目录执行；--assets 只是预填
+  ```
+- 本仓库只作为它的素材来源（assets 文件夹 = 本仓库 `assets/`）；以下模型/实现说明仍适用于该独立仓库，只是路径从 `map-editor/js/...` 变为 `js/...`，回归脚本在它的 `test/`（本仓库 `dev/_maptool/` 为旧副本，已不再维护）。
+
+- 通用编辑器：不默认任何项目路径。启动后必须选择一个 **assets 文件夹**（含 `*.tsj` 瓦片库与瓦片图片，如 `assets/static/tiles/tileset.tsj`；通常还有 `static/maps/*.tmj`；根目录有 `registry.js` 时顺带提取生物名单）。服务端 API：`/api/editor/info|fs|assets|asset|file|save`（均按 `dir` 参数定位 assets 文件夹；地图路径相对 assets，也接受绝对路径）。本仓库示例 assets 文件夹 = `assets`。
+- 载入 assets 后 `app.extractMeta()` 自动分析其中已有地图（最多 80 张）：对象类型与参数名 / 取值、`mobs` 里的物种候选、生成区预设（参数组合按频次排序）、`warp` 的 map / warp_point、`checkpoint.level`、地图 / 图层属性等；检查器里用于生成区「套用预设」、物种 chip（追加 `物种:1;`）、datalist 取值联想。新图 tileset 引用按 mapsDirDefault 到 tsjRel 的相对路径计算。
 - 模型（双表）：每个材质图层 = 主材质 + 整格表 `grid(W×H)` + ¼ 格表 `pat(W×H)`（每格 4 bit：TL=8 TR=4 BR=2 BL=1）+ 每格变体 + 原始 gid（未改格原样写回）+ 例外表 `extraTiles`。
   两种编辑模式（`doc.editMode`，`switchMode` 互转）：
   · `tile` 整格模式（默认）：所有操作只改整格表，¼ 格表由整格表动态派生（`recomputePatCell`：走侵蚀的材质 `autoPattern`，地面/无描边叠层恒 15）。改一格把该格与 8 邻格标 MOD 重算（地面/无侵蚀只标自己），**被上层挡住的隐藏瓦片跳过重算**（`isHidden`），上层被清掉时再把下层墙体标 MOD 重新侵蚀。
@@ -155,10 +161,12 @@ node map-editor/server.js --port 8091 --db assets/static/tiles --maps assets/sta
   导出：未改格写回 origGid；改过格用 pat → `db.resolve` 取瓦片+翻转位（`gid | 0x80000000/0x40000000/0x20000000`），gzip+base64。
 - 渲染防黑缝（`render.js`）：低倍率合成画布每格像素取整数（cellPx≤20，画布 W*cellPx × H*cellPx）且相邻格多盖 1px；直接绘制按屏幕像素取整（Math.round）并多盖 1px；编辑时合成画布只清自身矩形再重画。偏移格模式网格线画在瓦片中心（半格偏移）。
 - 碰撞视图：与 `js/map.js` 的 `buildCollision()` 同口径（tileset objectgroup 多边形 → 48×48 细网格；`collisions !== false` 的可见瓦片层）；
-  白=可通行、黑=碰撞、灰=密道（`collisions=false` / 名为 `shortcut` 的层）。改动 `js/map.js` 碰撞口径时记得同步 `map-editor/js/collision.js`。
+  白=可通行、黑=碰撞、灰=密道（`collisions=false` / 名为 `shortcut` 的层）。改动 `js/map.js` 碰撞口径时记得同步独立编辑器仓库的 `js/collision.js`。
 - 对象：`spawn_mobs` / `checkpoint` / `warp` / `shortcut` 有专用表单与渲染，其余类型与 `img` gid 图块通用保留、可视化、可编辑。
+  · 生成区创建 = 逐点点击画多边形（工具 `create-poly`，点回第一个节点 / 双击 / Enter 闭合，Backspace 撤销上一点，Esc 取消；节点为自由坐标 1px）；选择工具下**点击多边形边新建节点**并可直接拖动（`onSelectDown` edge 分支）、拖节点、Alt+点节点删除。默认参数取 `defaultSpawnValues()`（提取的简单预设）。
+  · 智能生成区：`confirmSmartZone` → 拖框 → `createSmartZones`：按 `COL.quadStandable`（48×48 掩码每象限碰撞占比 ≤25%）+ `DOC.quadHasMaterial/quadVisibleMat` 找框内可站立 ¼ 格 → 4 邻接连通块 → `outlinesForCells`（无洞用外轮廓 `traceOutline`；有洞贪心拆矩形避免把水塘/墙体包进生成区）→ 每块建一个 `spawn_mobs` 多边形（一步撤销）。
 - 绘制工具：画笔（整格模式单位=瓦片；偏移格模式对 erode 材质单位=偏移格；`brushSize` 1/2/3/5；地面绿光标、墙体蓝光标、叠层金光标）、橡皮、矩形、油漆桶（`G`：`tileProvider` / `bucketFill`，整格模式专用）、吸管、平移、`M` 切整格/偏移格；`js/doc.js` 的 `paintTile` / `paintMaterial` / `paintOffsetCell` / `bucketFill` / `switchMode` 是唯一实现。
-- 回归脚本在 `dev/_maptool/`（`test1`~`test10`：往返一致性、整格绘制/对象/撤销/保存、游戏侧 `loadGardenData`+`createGardenMap` 校验、油漆桶与三类角色、双表/低倍率无黑缝/密道叠层/偏移格与互转/无残缺瓦片）。
+- 回归脚本已随编辑器迁到独立仓库的 `test/`（`test1`~`test11`、`static-test.js`；素材文件夹用 `ME_ASSETS` 指定，默认 `../florr2/assets`）。
 
 ## 3. 目录与职责
 
@@ -220,10 +228,10 @@ node map-editor/server.js --port 8091 --db assets/static/tiles --maps assets/sta
 | `js/i18n-extra.js` | 项目新增文案的唯一落点（F3、触控按钮等） |
 | `assets/mob-shapes.js` | 离线预计算的生物轮廓与旋转轴心 |
 | `assets/petal-metrics.js` | 卡面布局参数（`vb/t/sw`） |
-| `assets/static/maps/*.tmj` | 官方地图，运行时只用 `garden.tmj` |
+| `assets/static/maps/*.tmj` | 官方地图；服务端启动时自动加载目录下全部 `.tmj`（每图一个世界），客户端按传送门懒加载目标图 |
 | `scripts/` | 资源抓取、注册表生成、地图烘焙、i18n 抓取、校验、`deploy.sh`（拉代码不碰库） |
 | `tools/` | 离线图像处理：SVG 裁剪、碰撞轮廓、位图转矢量 |
-| `map-editor/` | 独立地图编辑器（整格编辑 · 从墙体抠出地面 · 边缘自动向内侵蚀 · 实际效果/黑白碰撞双视图 · 完整 tmj 读写）：`index.html` + `css/` + `js/` + `server.js`；运行 `node map-editor/server.js`（默认 8091），必须先载入瓦片数据库文件夹（默认 `assets/static/tiles`）。详见 `map-editor/README.md` |
+| `map-editor/` | **已移出**：独立仓库 `https://github.com/VP-xudon/florr-map-editor`（在线 `https://vp-xudon.github.io/florr-map-editor/`），不再属于本仓库 |
 | `docs/DEPLOY.md` | 部署/更新：库路径优先级、systemd、备份恢复、安全清单 |
 | `docs/ADMIN_GUIDE.md` | 管理员手册：管理面板、账户/背包编辑、指令全表、调试工具、不可撤销操作 |
 | `README.md` | 项目介绍 + 开服 / 更新 / 维护指南（面向拿到项目的人） |
@@ -1228,8 +1236,16 @@ EntityFX.hurt(ent, dur);
 - Shovel：装填按稀有度递减（`PETAL_RARITY_OVERRIDES.shovel.reload`：15.0 / 13.1 / 11.8 / 10.1 /
   8.5 / 6.9 / 5.2 / 3.6 / 2.0 / 2.0 s，唯一入口 `petalReloadOf(card)`）；detect 模式装填完成即遁地 2s。
 - 可自然生成生物（`SPAWNABLE_MOB_SLUGS`）：`ladybug, bee, bumble_bee, centipede, spider, hornet,
-  soldier_ant, worker_ant, baby_ant, ant_egg, queen_ant, ant_hole, rock`。地图 TMJ 里的旧名走
+  soldier_ant, worker_ant, baby_ant, ant_egg, queen_ant, ant_hole, rock, dandelion`。地图 TMJ 里的旧名走
   `MOB_SPAWN_ALIASES`（`ant_soldier / ant_worker / ant_baby / ant_queen` → 对应物种）。
+- **多地图与未实装内容口径（自动跳过、不改权重/概率）**：
+  · 服务端扫描 `assets/static/maps/*.tmj` 加载所有地图；传送门按 `warp` 对象的 `map`/`warp_point` 连通，
+    目标地图不存在的门（如 desert→pyramid 无 `pyramid.tmj`）由 `portalOff` 自动关闭；
+    `enabled:false` 的 warp 与 `warp_destination` 对象只作落点（不触发/不绘制/不吸人），仍可被 `portalNamed` 找到。
+  · 生成表里未实装的物种/组**不删除**：`parseSpawnMobs` 保留为 `{type:null, weight}` 空槽，轮盘按原权重抽，
+    命中空槽 = 本次什么都不生成；区目标数量按「已实装权重占比」缩放（`zoneTargets`），保持期望密度与相对概率。
+    整个区全是未实装物种时该区不参与人口分配（不会退回默认物种）。
+  · 掉落同理：`rollMobDrops` 命中未实装花瓣（`petalTypeOf` 为空）直接不掉，不重掷、不把概率让给别的掉落。
 - 中毒数值在 `MOB_RARITY_OVERRIDES[id].{poison,poisonRate}`，由 `_combatTick` 施加到 `StatusFX`
   （带 `src = 蜘蛛 netId`：同源只刷新时长，不同蜘蛛各占一层、dps 相加），扣血在
   `Player._tickPoison` 读聚合值；状态效果不进快照，客户端由 `hurt` 事件的 `poison`（含 `src`）自挂。
