@@ -73,21 +73,17 @@ const LOADING_SPIDER_WORKER = [
 
 // 卡牌数据悬浮框整体缩放（相对 info.png 基准尺寸）
 const TIP_SCALE = 0.6;
-// 卡槽里那张卡的边长（CSS px，未乘 --ui-k）。用户口径：卡槽等比放大 20%，
-// 于是 54 → 64.8；与 css 的 #slotRow(zoom 1.08)、--bag-cell(54px×1.08)、
-// .craft-slot/.craft-cell(52.44px=43.7×1.2) 是同一个倍数，拖拽幽灵跟着一起放大才不会"手比卡小"。
-const SLOT_CARD = 54 * 1.2;                 // 64.8
-// 拖拽幽灵尺寸（卡槽卡 64.8px × 1.3 × 0.6 × 1.2）与"飞入卡槽"时的目标缩放
-const GHOST_SIZE = SLOT_CARD * 1.3 * 0.6 * 1.2;   // 60.65
-const GHOST_TO_SLOT = SLOT_CARD / GHOST_SIZE;     // 飞进卡槽时放大回 64.8px
+// 拖拽幽灵尺寸（卡槽卡 54px × 1.3 × 0.6 × 1.2）与"飞入卡槽"时的目标缩放
+const GHOST_SIZE = 54 * 1.3 * 0.6 * 1.2;   // 50.54
+const GHOST_TO_SLOT = 54 / GHOST_SIZE;      // 飞进卡槽时放大回 54px
 // 幽灵是 body 直属的 position:fixed（不在 #ui 的 zoom 里），而卡槽在 zoom 里 ——
 // 所以幽灵边长要自己乘上 --ui-k，否则它比卡槽大一圈、"覆盖 ≥30%" 的吸附判定也跟着偏。
 function ghostSize() {
   return GHOST_SIZE * (typeof uiZoom === 'function' ? uiZoom() : 1);
 }
-// 卡槽的实际边长（视口空间）= 54 × 1.08 × --ui-k（54 × #slotRow 的 zoom 1.08 = 58.32，与 --bag-cell 同一档）
+// 卡槽的实际边长（视口空间）= 54 × --ui-k
 function slotSize() {
-  return 54 * 1.08 * (typeof uiZoom === 'function' ? uiZoom() : 1);
+  return 54 * (typeof uiZoom === 'function' ? uiZoom() : 1);
 }
 // 跟随速率(1/s)：指数逼近系数 = 1-exp(-DRAG_FOLLOW*dt)，越大越紧跟指针（55 ≈ 每帧补上 60% 差距）
 const DRAG_FOLLOW = 55;
@@ -160,7 +156,7 @@ const Anim = {
   },
   // 精确落位：把元素中心摆到 (s.x, s.y)、视觉尺寸放到 (s.w, s.h)
   place(el, s, base) {
-    const b = base || el._animBase || el.offsetWidth || 60.65;
+    const b = base || el._animBase || el.offsetWidth || 50.54;
     el.style.transformOrigin = '0 0';
     el.style.left = (s.x - s.w / 2) + 'px';
     el.style.top = (s.y - s.h / 2) + 'px';
@@ -1029,22 +1025,15 @@ const UI = {
   // · 血条的横向轴线 = 头像的轴线（同一条水平中心线），左端被头像压住一点。
   // · 等级条在黑框里，位于血条正下方、更短（从头像右缘开始，不被覆盖）。
   // · 头像用主人物同一份 drawFace（状态实时跟随）。
-  // 【尺寸全部对齐官方（2026 实测截图）】官方左上角状态框（同一张截图里量，单位 = 截图 px）：
-  //   图标按钮彩色面 55、头像外径 87、名字条 267×48（可见宽，左端被头像压住）、
-  //   等级条 217×24、名字条↔等级条间距 3、等级条填充内缩 4、名字字号 ≈27、等级字号 ≈19。
-  //   以【我们自己的图标按钮彩色面 38px】为锚点换算（同一份 SVG 素材，官方 55），
-  //   比例 k = 38/55 = 0.6909，得到下面这些 CSS px（--ui-k = 1 时）：
-  //   头像 60 / 名字条 33 高、可见宽 184 / 等级条 150×16.5 / 间距 2.8 / 内缩 2.8。
-  // 位置对齐官方：头像左缘在齿轮按钮【中心】偏右 25px（官方 36.5×k），
-  //   头像中心在按钮中心下方 70px（官方 101.5×k）→ 见 css/style.css 的 #playerHud。
-  // 血条黑框从 hpX 起（被头像压住一段），但【填充】只从 hpFillX（头像右缘 + pad）开始。
-  // 等级条整体在名字条【下方居中】（左缩进 ≈19.7、右缩进 ≈15.2，中心比名字条中心偏右 3px）。
+  // 尺寸（CSS px，整体 0.6×）：面板 184×55 / 头像 46 / 血条 156×23 / 等级条 116×9.5。
+  // 血条黑框从 hpX 起（被头像压住一段），但【填充】只从 hpFillX（头像右缘）开始 —— 滑动部分不被遮挡。
+  // 等级条左缘比血条填充起点再收回 4px（lvX 56），右缘与血条右缘对齐（W）。
   // fx 画布比面板高（上下各留出空间），粒子才不会一出条就飞出裁剪区。
   // cvPad：条画布四周多留的像素 —— 条的右缘正好落在 W 上，外描边有一半在画布外会被裁掉，
   //        表现就是"右端圆角被切平"。多留 2px 就够（描边最粗 1.5）。
-  _PH: { W: 244, H: 66, face: 60, hpX: 52, hpH: 33, hpFillX: 62.8,
-         lvX: 80, lvW: 150, lvH: 16.5, gap: 2.8, cvPad: 2,
-         fxTop: -30, fxH: 140 },
+  _PH: { W: 184, H: 55, face: 46, hpX: 28, hpH: 23, hpFillX: 52,
+         lvX: 56, lvW: 116, lvH: 9.5, gap: 3, cvPad: 2,
+         fxTop: -30, fxH: 120 },
 
   // HUD 后备缓冲按【当前】dpr 重建。
   // 显示尺寸是常量（CSS 定死），所以这里只重设 width/height 与 2d 变换，并作废绘制签名
@@ -1082,7 +1071,9 @@ const UI = {
       '<canvas id="phFx"></canvas>' +
       '<canvas id="phBars"></canvas>' +
       '<canvas id="phFace"></canvas>';
-    document.body.appendChild(el);
+    // 挂在 #ui 内（与 topBtns / squad / chat 同一棵 zoom 树）：位置随 --ui-k 一起缩放，
+    // 不会再出现"按钮缩放了、左上状态框没跟着走"的相对错位。
+    (this.root || document.body).appendChild(el);
     this._phEl = el;
     this._phFace = el.querySelector('#phFace');
     this._phBars = el.querySelector('#phBars');
@@ -1140,10 +1131,7 @@ const UI = {
       ctx.rotate((p.deathRot || 0) * (1 - Math.pow(1 - rk, 3)));
       ctx.translate(-cx, -cy);
     }
-    // R 让【外径】（圆 + 描边 R*0.085/2 外扩）正好等于头像画布 = 官方头像外径：
-    // 0.4793 = 1/(2×1.0425)。以前是 0.46，画出来比画布小 2.4px → 头像和名字条之间露出一条缝，
-    // 而官方头像的外缘是【贴着】名字条的（实测截图 126|127 相邻像素）。
-    const R = P.face * 0.4793;
+    const R = P.face * 0.46;
     p.drawFace(ctx, cx, cy, R);
     // 饰品与世界用【同一份】绘制：传入头像自己的圆心，于是"戴了什么头像上就有什么"。
     // hud:true 让"头顶大装饰"（触角）自动跳过 —— 46px 的框装不下它。
@@ -1185,16 +1173,14 @@ const UI = {
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.restore();
 
-    // 血条：黑框被头像压住左端，填充从头像右缘开始（滑动部分不被遮挡），再内缩一点。
-    // 底色取官方实测的近黑（rgba(0,0,0,.9)），不是生物血条那套 #2b2b33 —— 官方面板是纯黑胶囊。
+    // 血条：黑框被头像压住左端，填充从头像右缘开始（滑动部分不被遮挡），再内缩一点
     drawHpBar(ctx, {
       x: P.hpX, y: hpY, w: hpW, h: P.hpH,
-      ratio: hpR, ghost: ghR, invulnA: invA, pad: 2.8, fillX: P.hpFillX,
-      back: 'rgba(0,0,0,0.9)', stroke: 0, radius: P.hpH / 2
+      ratio: hpR, ghost: ghR, invulnA: invA, pad: 2.5, fillX: P.hpFillX, stroke: 1.5, radius: P.hpH / 2
     });
     // 名字（压在血条上）：Ubuntu 800 + 纯黑描边（与生物名牌/卡面同款漫画字）
     ctx.save();
-    ctx.font = '800 18.5px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '800 14.4px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round'; ctx.miterLimit = 2;
     ctx.lineWidth = 2.8;
@@ -1205,19 +1191,18 @@ const UI = {
     ctx.fillText(name, nameCx, hpY + P.hpH / 2 + 0.5, P.W - P.hpFillX - 10);
     ctx.restore();
 
-    // 等级条：同一套画法（固定黄色填充，同样内缩），在名字条下方居中
+    // 等级条：同一套画法（固定黄色填充，同样内缩），更矮更短，左缘对齐血条可见段
     drawHpBar(ctx, {
       x: P.lvX, y: lvY, w: lvW, h: P.lvH,
       ratio: xpR, ghost: xpR, fill: '#cbd42c',
-      pad: 2.8, back: 'rgba(0,0,0,0.9)', stroke: 0, radius: P.lvH / 2
+      pad: 1.2, stroke: 1, radius: P.lvH / 2
     });
     ctx.save();
-    ctx.font = '800 13px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '800 7px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round'; ctx.miterLimit = 2;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 1.6;
     ctx.strokeStyle = '#000';
-    // 官方文案：UI/LevelBar/Level = "Lvl {0}" / "{0}级"（悬停时换 UI/LevelBar/XP）
     const txt = hover
       ? I18N.tf('UI/LevelBar/XP', { 0: this._phXpText(p), 1: this._phNum(need) })
       : I18N.tf('UI/LevelBar/Level', { 0: lv });
@@ -1824,8 +1809,7 @@ const UI = {
   // 现在按横向 26%~74%、纵向 14%~78% 铺开，相邻槽之间留 30px 以上。
   _CRAFT_SLOTS: [[50, 14], [74, 40], [64, 78], [36, 78], [26, 40]],
   _CRAFT_PILE: [50, 50],
-  // 聚拢时每张卡的错位抖动（px）：卡槽等比放大 20% 后这组数也 ×1.2，堆叠错位量才不会相对变小
-  _CRAFT_OFF: [[-7.2, -4.8], [7.2, -3.6], [-6, 6], [6, 7.2], [0, -7.2]],
+  _CRAFT_OFF: [[-6, -4], [6, -3], [-5, 5], [5, 6], [0, -6]],
   // 聚拢周期固定 1.25s/次 = 原 0.5s ÷ 0.4（聚拢速度降为 0.4×，不随目标稀有度变化）；
   // 【次数】随稀有度变化：次数 = round(均值/3 / 1.25)，所以总时长仍 = 旧口径 1/3；
   // 末次聚拢后停留 ×1.6，结果在停留结束时展示。

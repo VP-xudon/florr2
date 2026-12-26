@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=220" />
+  <link rel="stylesheet" href="css/style.css?v=222" />
   <!-- 语言不再由 URL 决定：所有语言包都在下方【同步】加载，具体用哪个由
        用户设置（Cookie，见 util.js -> window.Settings）在 lang.js 里选定。
        语言包必须在 data.js 之前注册（RARITIES/花瓣名在加载时就要取到译文）。 -->
@@ -36,34 +36,34 @@
   <script src="js/account.js?v=21"></script>
   <script src="assets/mob-shapes.js?v=13"></script>
   <script src="assets/registry.js?v=17"></script>
-  <script src="js/sim/constants.js?v=80"></script>
+  <script src="js/sim/constants.js?v=81"></script>
   <!-- 传送门的纯数学：player.js 的场力、map.js 的门表都读它 -->
-  <script src="js/sim/portals.js?v=2"></script>
+  <script src="js/sim/portals.js?v=3"></script>
   <script src="js/sim/scheduler.js?v=3"></script>
-  <script src="js/data.js?v=145"></script>
+  <script src="js/data.js?v=146"></script>
   <script src="js/talents-data.js?v=15"></script>
   <!-- 等级<->经验换算：依赖 data.js 的 LEVEL_XP / xpForLevel，必须在其后加载 -->
   <script src="js/sim/level.js?v=1"></script>
   <script src="assets/petal-metrics.js?v=5"></script>
   <script src="js/cards.js?v=118"></script>
-  <script src="js/ui.js?v=227"></script>
+  <script src="js/ui.js?v=229"></script>
   <script src="js/ui/craft-ui.js?v=11"></script>
   <script src="js/ui/dex-ui.js?v=13"></script>
   <script src="js/ui/status-ui.js?v=1"></script>
   <script src="js/ui/inventory-ui.js?v=33"></script>
   <script src="js/ui/confirm.js?v=1"></script>
   <script src="js/ui/tooltip.js?v=34"></script>
-  <script src="js/ui/drag.js?v=14"></script>
+  <script src="js/ui/drag.js?v=15"></script>
   <script src="js/ui/minimap.js?v=40"></script>
-  <script src="js/map.js?v=39"></script>
+  <script src="js/map.js?v=40"></script>
   <script src="js/ai.js?v=48"></script>
-  <script src="js/petal-effects.js?v=91"></script>
+  <script src="js/petal-effects.js?v=92"></script>
   <!-- 实体层已按"纯模拟 / 渲染"分层：sim/* 无 DOM 依赖，可在 Node 中 require -->
   <!-- 实体生命周期引擎（EntityFX + 受控实体表）：必须早于任何创建/绘制实体的模块 -->
   <script src="js/sim/exit.js?v=14"></script>
   <!-- 生物通用特性引擎（MobFX）：物种只在这里声明一次（目前是蜘蛛大招），
        ai.js / sim/mob.js / net/server.js / game.js 全部向它取规则 -->
-  <script src="js/mob-fx.js?v=64"></script>
+  <script src="js/mob-fx.js?v=65"></script>
   <script src="js/render/render-util.js?v=14"></script>
   <script src="js/render/hp-bar.js?v=7"></script>
   <script src="js/render/spider-gait.js?v=6"></script>
@@ -72,7 +72,7 @@
   <script src="js/sim/physics.js?v=22"></script>
   <script src="js/sim/crb.js?v=6"></script>
   <script src="js/sim/mob-shape.js?v=15"></script>
-  <script src="js/sim/player.js?v=129"></script>
+  <script src="js/sim/player.js?v=130"></script>
   <script src="js/sim/mob.js?v=98"></script>
   <script src="js/sim/drops.js?v=10"></script>
   <script src="js/render/fx.js?v=4"></script>
@@ -81,7 +81,7 @@
   <script src="js/net/interp.js?v=1"></script>
   <script src="js/net/server.js?v=116"></script>
   <script src="js/net/inventory.js?v=6"></script>
-  <script src="js/net/spawn.js?v=4"></script>
+  <script src="js/net/spawn.js?v=5"></script>
   <script src="js/net/combat.js?v=21"></script>
   <script src="js/net/ant.js?v=2"></script>
   <script src="js/net/session.js?v=14"></script>
@@ -117,10 +117,10 @@
   <script src="js/ui/transition.js?v=16"></script>
   <!-- 封禁整屏提示（盖在一切之上，含 Loading 蒙版） -->
   <script src="js/ui/ban-screen.js?v=3"></script>
-  <script src="js/game.js?v=242"></script>
+  <script src="js/game.js?v=243"></script>
   <script src="js/game-net.js?v=5"></script>
   <script src="js/game-snap.js?v=12"></script>
-  <script src="js/game-map.js?v=4"></script>
+  <script src="js/game-map.js?v=5"></script>
   <script src="js/main.js?v=65"></script>
 </body>
 </html>

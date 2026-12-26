@@ -408,43 +408,28 @@ const PetalFX = {
   _contactHit(ctx, c) {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
-    // ① 一次接触只结算一次命中脉冲（kbT 冷却）。
+    const nx = c.hit.nx, ny = c.hit.ny;
+    // 【回退 0b308d6：恢复花瓣击退（含切向揉搓）】
+    // ① 一次接触只传一次动能。接触强度取"花瓣撞过来"与"生物撞过来"两者中更大的那个，
+    //    否则"站着不动让怪撞"永远传不出力。
     if (!(b.kbT > 0)) {
-      // 【官方口径：命中 = 减速，不是击退】打中一下，生物变慢一小段时间，位置不动。
-      // 所有花瓣完全相同，与稀有度 / 等级 / 花瓣血量 / 速度一律无关
-      // （旧实现在这里传一次冲量，已废弃，见 sim/constants.js 的 MOB_SLOW_ON_HIT_*）。
-      StatusFX.add(m, 'slowed', { durTicks: MOB_SLOW_ON_HIT_TICKS });
-      // 【唯一例外：Heavy】官方卡面写着"东西太重了，什么都挡不住它" —— 它会把生物推开。
-      // 【方向 = 打击方向】（花瓣这一刻的飞行方向），不是接触法线：
-      //   法线只有"从生物指向花瓣"这一种口径，绕着转时会被带偏，
-      //   表现就是"被打中的生物沿切线滑开"而不是被拍飞。
-      // 强度仍走老的击退公式（稀有度份额 × 质量悬殊 × 等级衰减）再乘 Heavy 的倍率。
-      if (this.trait(ctx.type, 'knockback') && typeof applyKnockback === 'function') {
-        let ux = b.vx || 0, uy = b.vy || 0;
-        let len = Math.hypot(ux, uy);
-        if (len < 1e-3) {
-          // 花瓣几乎是静止的（贴在表面）：退回"花瓣 -> 生物"的方向
-          ux = m.x - b.x; uy = m.y - b.y;
-          len = Math.hypot(ux, uy) || 1;
-        }
-        ux /= len; uy /= len;
-        const share = (typeof KNOCKBACK_SHARE !== 'undefined')
-          ? (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[1] : 1;
-        const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * 0.35);
-        const boost = c.kbBoost || 1;
-        applyKnockback(m, ux, uy, PETAL_KB_BASE * share * boost * lvlK * HEAVY_KB_K);
-      }
+      // 【统一击退口径】所有花瓣完全相同：按"legendary 花瓣以标准移速撞上来"给冲量。
+      //   · 花瓣一侧：质量 c.jmass 已是 Legendary 常量（见 server 组装 contact），速度不参与；
+      //   · 生物一侧：稀有度份额 c.jshare × 质量悬殊 c.kbBoost × 等级衰减 lvlK ——
+      //     所以"不管什么花瓣，生物等级越高被撞得越轻"。
+      const impact = PETAL_KB_IMPACT;
+      const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * KB_LEVEL_FALLOFF);
+      applyKnockback(m, -nx, -ny, PETAL_KB_BASE * c.jshare * c.jmass * impact * c.kbBoost * lvlK);
       b.kbT = PETAL_KB_CD;
     }
-    // ② 【生物吸引花瓣】不在这里做 —— 唯一实现在 Player._syncPetals 的万有引力段
-    //    （a = PETAL_GRAV_G·M/r²，每 tick 都在算，与是否接触无关）。
-    // 【为什么不能在这里做】：① 这里改坐标 / 加速度会被 `_syncPetals` 的轨道弹簧 K=300
-    //    下一帧抹平（实测 4 tick 中心距只动 3px = 屏幕上看不见）；
-    //    ② 这里只在【接触】那几 tick 调得到，而普通花瓣打一下就碎（common basic hp 10
-    //    vs mob dmg 10），接触帧数 = 1 -> 引力永远来不及表现。
-    // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
-    //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
-
+    // ② 切向摩擦（揉搓）：把生物往"花瓣相对生物"的切向速度上带
+    const tx = -ny, ty = nx;
+    const relV = ((b.vx || 0) - (m.vx || 0)) * tx + ((b.vy || 0) - (m.vy || 0)) * ty;
+    if (relV > 1 || relV < -1) {
+      const j = clamp(relV * 0.28, -PETAL_RUB_MAX, PETAL_RUB_MAX);
+      m.vx = (m.vx || 0) + tx * j;
+      m.vy = (m.vy || 0) + ty * j;
+    }
     return true;
   },
 

@@ -282,7 +282,14 @@ class Game {
 
   init() {
     this._resize();
-    window.addEventListener('resize', () => this._resize());
+    // 【实时监测视口】窗口缩放 / 浏览器缩放(Ctrl+/-) / 手机横竖屏 / 全屏切换 /
+    // 移动端地址栏显隐(visualViewport) 都要重算 UI 缩放与画布尺寸。
+    window.addEventListener('resize', () => this._syncViewport());
+    window.addEventListener('orientationchange', () => this._syncViewport());
+    document.addEventListener('fullscreenchange', () => this._syncViewport());
+    if (window.visualViewport && window.visualViewport.addEventListener) {
+      window.visualViewport.addEventListener('resize', () => this._syncViewport());
+    }
 
     // 输入：把当前按住的物理键位记进 _down 集合，方向直接由集合推导（见 _readDir）。
     // 用集合而不是逻辑动作布尔值：多个方向键可同时按住且互不覆盖，
@@ -1114,15 +1121,23 @@ class Game {
     }
   }
 
+  // 视口变化统一入口：只有 innerWidth/innerHeight 或 devicePixelRatio 真的变了才重跑 _resize。
+  // （resize / visualViewport / orientationchange / fullscreenchange / 每帧兜底都走这里。）
+  _syncViewport() {
+    if (typeof window === 'undefined') return;
+    const w = window.innerWidth, h = window.innerHeight;
+    const d = Math.min(window.devicePixelRatio || 1, 3);
+    if (this.W === w && this.H === h && this.dpr === d) return;
+    this._resize();
+  }
+
   // 单次推进：rAF 与后台兜底共用同一条路径（固定步长累加器，实现见 sim/scheduler.js）。
   // bg=true 时放宽单次补步上限（后台一次只被叫醒一次，必须把欠的时间补回来）。
   _pump(nowMs, bg) {
     // 【尺寸自愈】：窗口尺寸变了但 resize 事件丢了（浏览器缩放、全屏切换、某些窗口管理器的
     // 最大化）时，画布会停在旧尺寸 —— 表现就是"画面只占屏幕左上角一块、其余是底色"。
-    // 这里每帧比一次 innerWidth/Height，变了就重跑 _resize（它内部只做必要的事）。
-    if (typeof window !== 'undefined' && (this.W !== window.innerWidth || this.H !== window.innerHeight)) {
-      this._resize();
-    }
+    // 这里每帧比一次 innerWidth/Height/dpr，变了就重跑 _resize（它内部只做必要的事）。
+    this._syncViewport();
     return this.sched.advance(nowMs / 1000, bg ? { maxSteps: 90, maxDt: 1.5 } : null);
   }
 

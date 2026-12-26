@@ -351,7 +351,7 @@ Object.assign(UI, {
       // 全部卡槽已满：恢复数量，原路飞回背包按钮（缩小 + 渐隐），不装备
       if (from.type === 'gallery') { this._incGallery(card); this.renderInventory(); }
       const [bx, by] = bagPos();
-      this._flyElFrom(sr, card, bx, by, 64.8 * 0.05, { dur: 0.5, fade: true });
+      this._flyElFrom(sr, card, bx, by, 54 * 0.05, { dur: 0.5, fade: true });
       return;
     }
     const rowEl = (t.row === 'slot') ? this.refs.slotRow : this.refs.subRow;
@@ -538,7 +538,7 @@ Object.assign(UI, {
     this._snapPos = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     this._snapScale = r.width / ghostSize();
   },
-  // 离开卡槽：还原为跟随指针的标准幽灵（ghostSize() = 60.65px × --ui-k + translate(-50%,-50%)）
+  // 离开卡槽：还原为跟随指针的标准幽灵（ghostSize() = 50.54px × --ui-k + translate(-50%,-50%)）
   _unlockGhostBox(g) {
     if (!g || !g._boxLocked) return;
     g._boxLocked = false;

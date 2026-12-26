@@ -49,24 +49,18 @@ body {
 
 /* 左上角玩家状态框：头像 + 名字条(血条) + 等级条。
    三条图层自下而上：粒子(1) < 血条/等级条(2) < 头像(3)。
-   位置与比例对齐官方（2026 实测截图，见 js/ui.js 的 _PH 注释）：
-     · 头像左缘 = 齿轮按钮中心偏右 25px（官方 36.5×k），#topBtns 左缘 8 + 45.36/2 = 30.7 → 26；
-     · 头像中心在按钮中心下方 70px（官方 101.5×k）→ top 71；
-     · 面板 244×66 = 头像 60 + 名字条可见宽 184 / 高 33，等级条 150×16.5 居中在下面。
-   两条都比游戏内血条更黑（官方实测 rgba(0,0,0,.9)），填充仍是 hpBarColor 的纯色。 */
+   血条与游戏内通用血条同一套画法：黑框 #2b2b33 + 灰色残影 + 纯色主条（hpBarColor）。 */
 #playerHud {
-  position: absolute; left: 26px; top: 71px;
-  width: 244px; height: 66px;
+  position: absolute; left: 8px; top: 66px;
+  width: 184px; height: 55px;
   pointer-events: none; z-index: 46;
   user-select: none;
-  /* 左上角玩家框不在 #ui 里（它是 body 直属的 HUD 层），所以必须自己吃一次 --ui-k，
-     否则窗口/卡槽在缩，它却一直是设计尺寸 —— 看起来就是"比例不对、头像和名字条挤在一起"。 */
-  zoom: var(--ui-k, 1);
+  /* 挂在 #ui 内（不再自己挂 zoom）：随 #ui 的 --ui-k 一起缩放，位置与 topBtns 等同一坐标系。 */
 }
 #playerHud canvas { position: absolute; display: block; }
-#phFx   { left: 0; top: -30px; width: 244px; height: 140px; z-index: 1; pointer-events: none; }
-#phBars { left: -2px; top: -2px; width: 248px; height: 70px; z-index: 2; pointer-events: none; }
-#phFace { left: 0; top: 0; width: 60px; height: 60px; z-index: 3; pointer-events: none; }
+#phFx   { left: 0; top: -30px; width: 184px; height: 120px; z-index: 1; pointer-events: none; }
+#phBars { left: -2px; top: -2px; width: 188px; height: 59px; z-index: 2; pointer-events: none; }
+#phFace { left: 0; top: 0; width: 46px; height: 46px; z-index: 3; pointer-events: none; }
 
 /* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
@@ -158,12 +152,10 @@ body {
 .status-txt {
   font-style: normal; font-weight: 800; white-space: nowrap;
 }
-/* 主槽行：整体 0.9 × 1.2 = 1.08（zoom 同步缩放描边/圆角/间距等所有子元素）。
-   用户口径：卡槽（装备栏 / 背包 / 合成）等比放大 20% —— 三处必须同一个倍数，
-   于是背包格子（--bag-cell = 54px × 1.08）与这里渲染出来的卡边长仍然是 58.32px。 */
-#slotRow { zoom: 1.08; }
-/* 副槽行：整体 0.75 × 1.2 = 0.9（临时存储），位于主槽正下方 */
-#subRow { zoom: 0.9; margin-top: 10px; }
+/* 主槽行：整体 0.9 倍（zoom 同步缩放描边/圆角/间距等所有子元素） */
+#slotRow { zoom: 0.9; }
+/* 副槽行：整体 0.75 倍（临时存储），位于主槽正下方 */
+#subRow { zoom: 0.75; margin-top: 10px; }
 /* [R] 提示：绝对定位，故不参与副槽行的居中计算；
    位于第二行第一个卡槽的【正左边】，并相对该卡槽上下居中 */
 .subwrap { position: relative; }
@@ -353,22 +345,19 @@ body {
    主色 = 合成按钮（btn-party.svg）的内板 #db9d5a，描边 = darken 0.18 = #b17f49。
    位置/动效与背包窗口一致，宽度 = 背包 1.5×（288 → 432）；
    上半是 5 个材料槽 + 合成按钮，下半是背包卡按种类分行（同种不同稀有度同一行）。 */
-/* 【窗口整体随卡槽放大 20%】：宽 407 → 483，max-height 486 → 583，舞台 285×173 → 342×208，
-   侧栏 94 → 112.8，卡片 43.7 → 52.44。整窗等比放大后，里外比例与放大前完全一致
-   （下半那 8 列卡槽 8×52.44+7×3.24 = 442.2 刚好落进 464 的内容宽度，还留得出 8px 滚动条槽）。 */
-#craft { width: 483px; max-height: 583px; background: #db9d5a; border-color: #b17f49; }
+#craft { width: 407px; max-height: 486px; background: #db9d5a; border-color: #b17f49; }
 #craft .win-body {
   display: flex; flex-direction: column; overflow: hidden;
   padding: 0 8px 8px; gap: 2px;
 }
 .craft-top { display: flex; align-items: stretch; gap: 4px; }
 /* 舞台吃满主行剩余宽度（按钮侧栏固定宽），5 槽不再被挤；高度固定，增量全给下方列表 */
-.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 208px; }
+.craft-stage { position: relative; flex: 1 1 auto; min-width: 0; height: 173px; }
 /* 空材料槽：正五边形五个，尺寸与下方卡片一致。
    官方口径是【比面板深一档的棕色凹槽】，以前用灰色半透明，混在棕底上发灰发脏。 */
 .craft-slot {
-  position: absolute; width: 52.44px; height: 52.44px; margin: -26.22px 0 0 -26.22px;
-  border-radius: 4.32px; background: #c5843f; cursor: pointer; z-index: 1;
+  position: absolute; width: 43.7px; height: 43.7px; margin: -21.85px 0 0 -21.85px;
+  border-radius: 3.6px; background: #c5843f; cursor: pointer; z-index: 1;
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, .16), inset 0 -2px 0 rgba(255, 255, 255, .07);
   transition: background-color .12s ease;
 }
@@ -393,7 +382,7 @@ body {
 .craft-stage.crafting .craft-slot { opacity: .32; }
 /* 待合成卡：每帧直接写 left/top/transform，绝不能加 CSS 过渡（会拖慢聚拢张开） */
 .craft-card {
-  position: absolute; width: 52.44px; height: 52.44px; margin: -26.22px 0 0 -26.22px;
+  position: absolute; width: 43.7px; height: 43.7px; margin: -21.85px 0 0 -21.85px;
   z-index: 2; cursor: pointer;
 }
 /* 切卡 / 加卡 / 卸下的渐大渐小：只缩放【卡面内容】，绝不动卡片本体的
@@ -431,8 +420,8 @@ body {
 .craft-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 /* 最终结果：中心渐大一张更大的卡面，点击即"拿下来"（收起 + 5 槽从中心张开） */
 .craft-big {
-  position: absolute; left: 50%; top: 50%; width: 79.92px; height: 79.92px;
-  margin: -39.96px 0 0 -39.96px; z-index: 5; cursor: pointer;
+  position: absolute; left: 50%; top: 50%; width: 66.6px; height: 66.6px;
+  margin: -33.3px 0 0 -33.3px; z-index: 5; cursor: pointer;
 }
 .craft-big.grow { animation: craft-grow .44s cubic-bezier(.2, 1.35, .35, 1) both; }
 .craft-big .card { width: 100%; height: 100%; pointer-events: none; }
@@ -445,15 +434,15 @@ body {
 }
 /* 结果卡外面扩散的白方框：纯色边框逐帧变细变淡（不是渐变），给"炸出来"一个冲击波 */
 .craft-ring {
-  position: absolute; left: 50%; top: 50%; width: 79.92px; height: 79.92px;
-  margin: -39.96px 0 0 -39.96px; border-radius: 6.48px; box-sizing: border-box;
-  border: 8.4px solid #fff; pointer-events: none; z-index: 4; opacity: 0;
+  position: absolute; left: 50%; top: 50%; width: 66.6px; height: 66.6px;
+  margin: -33.3px 0 0 -33.3px; border-radius: 5.4px; box-sizing: border-box;
+  border: 7px solid #fff; pointer-events: none; z-index: 4; opacity: 0;
 }
 .craft-ring.go { animation: craft-ring .46s ease-out both; }
 .craft-ring.go.late { animation-delay: .1s; }
 @keyframes craft-ring {
-  0%   { transform: scale(.62) rotate(-14deg); opacity: .95; border-width: 8.4px; }
-  100% { transform: scale(2.15) rotate(8deg); opacity: 0; border-width: 1.2px; }
+  0%   { transform: scale(.62) rotate(-14deg); opacity: .95; border-width: 7px; }
+  100% { transform: scale(2.15) rotate(8deg); opacity: 0; border-width: 1px; }
 }
 /* 失败：上半区左右抖两下（官方式的"没成"反馈），时长与炸卡渐小对齐 */
 .craft-top.shake { animation: craft-shake .34s cubic-bezier(.36, .07, .19, .97); }
@@ -466,7 +455,7 @@ body {
 }
 .craft-card .card { width: 100%; height: 100%; }
 .craft-side {
-  flex: 0 0 112.8px; display: flex; flex-direction: column;
+  flex: 0 0 94px; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 4px;
 }
 .craft-btn {
@@ -521,10 +510,10 @@ body {
 .craft-list::-webkit-scrollbar { width: 8px; }
 .craft-list::-webkit-scrollbar-track { background: transparent; }
 .craft-list::-webkit-scrollbar-thumb { background: rgba(226,232,236,.5); border-radius: 8px; }
-.craft-row { display: grid; grid-template-columns: repeat(8, 52.44px); gap: 3.24px; justify-content: center; }
+.craft-row { display: grid; grid-template-columns: repeat(8, 43.7px); gap: 2.7px; justify-content: center; }
 /* 空格：与材料槽同一档棕底（比面板深一点），不再用灰色叠色 */
 .craft-cell {
-  position: relative; width: 52.44px; height: 52.44px; border-radius: 4.08px;
+  position: relative; width: 43.7px; height: 43.7px; border-radius: 3.4px;
   background: rgba(0, 0, 0, .1);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
   transition: transform .12s ease, background-color .12s ease;
@@ -748,7 +737,7 @@ body {
 }
 /* 背包窗口【随页面大小自适应】：宽随视口缩放；高度最多 70vh，超出滚轮。 */
 #inventory.window {
-  --bag-cell: min(calc(54px * 1.08), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 1.08 = 58.32px（与官方比例一致；卡槽等比放大 20%） */
+  --bag-cell: min(calc(54px * 0.9), calc((100vw - 96px) / 5));   /* 卡牌 = 装备栏主槽 54px × #slotRow 的 zoom 0.9（与官方比例一致） */
   --bag-card: calc(var(--bag-cell) * 0.9);                        /* 卡面直径 = 格子 × 0.9（格子位置不动，缝隙变大） */
   --bag-pad: 18px;                                                /* 左右内边距（用户口径：两边空隙太小 → 8 → 18） */
   /* 【宽度必须把"内边距 + 边框"一起算进去】。以前只算 5 格 + 一点留白，
@@ -792,13 +781,12 @@ body {
 
 /* 拖拽幽灵 / 飞入动画 */
 .flyghost {
-  /* 与卡槽卡同一档：54px × 1.2 = 64.8px（卡槽等比放大 20%） */
-  position: fixed; z-index: 200; pointer-events: none; width: 64.8px; height: 64.8px;
+  position: fixed; z-index: 200; pointer-events: none; width: 54px; height: 54px;
   transform: translate(-50%, -50%);
 }
-/* 拖拽中的卡 = 卡槽中卡牌(54 × 1.2 = 64.8px) × 1.3 × 0.6 × 1.2 = 60.65px，摇晃动画保持不变 */
+/* 拖拽中的卡 = 卡槽中卡牌(54px) × 1.3 × 0.6 × 1.2 = 50.54px，摇晃动画保持不变 */
 #dragGhost {
-  position: fixed; z-index: 200; pointer-events: none; width: 60.65px; height: 60.65px;
+  position: fixed; z-index: 200; pointer-events: none; width: 50.54px; height: 50.54px;
   transform: translate(-50%, -50%);
 }
 /* 小地图名：样式与副槽 [1][2] 相同（Ubuntu 800 + 黑描边），始终居中在小地图正下方 */
@@ -1938,12 +1926,11 @@ body.touch-ui .chat-float { max-width: 46vw; }
      [白色左向三角] [头像] [黑名字胶囊（含绿色血条填充）]，胶囊正下方是青色公会标签。
    截图 px（图标按钮彩色面 55 ↔ 我们 38，k = 38/55 = 0.6909）换算成 CSS px：
      头像外径 67→46；胶囊 208×38→144×26，填充内缩 6→4；行距 105→72.5；
-     名字字号 ≈24→16；公会标签 ≈21→14.5；首行头像顶在玩家状态框下方 34px
-     （状态框底 137 → top 171）。
+     名字字号 ≈24→16；公会标签 ≈21→14.5；首行头像在玩家状态框下方（状态框底 121 → top 138）。
    【只列队友】—— 自己那一条就是左上角的玩家状态框，官方截图里没有重复列自己。
    没有标题栏 / 公开徽标 / 队长标记 / 退队按钮：官方截图里一个都没有（离队用 /squad-leave）。 */
 .squad-panel {
-  position: absolute; left: 0; top: 171px;
+  position: absolute; left: 0; top: 138px;
   width: 250px;
   pointer-events: none; z-index: 46;
   opacity: 0; transition: opacity .28s ease;      /* 淡入 */
