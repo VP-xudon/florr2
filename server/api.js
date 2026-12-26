@@ -1313,7 +1313,10 @@ class AccountApi {
     }
     const r = this.store.remove(id);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
-    if (this.isOnline(id)) this.kick(id);
+    // 删号也【立刻】生效：reason='deleted' 让客户端知道这是"号没了"，
+    // 而不是网络掉线（文案不同，见 js/game.js 的 _onKicked）。
+    // 踢完客户端会重新 /api/auth —— 那个 key 已经没有账户，服务端会给它开一个新的游客号。
+    this.kick(id, 'deleted');
     this.log('[db] 管理员 ' + acc.name + ' 删除了账户 #' + id);
     return { body: { ok: true } };
   }
@@ -1406,7 +1409,9 @@ class AccountApi {
     const r = this.store.setBan(id, { until, perm, by: acc.name });
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
     // 在线就踢下线：封禁必须【立刻】生效，不能等他自己掉线。
-    if (this.isOnline(id)) this.kick(id);
+    // 封禁信息随 kick 一起下发（reason='banned' + banPerm/banUntil）：客户端收到就
+    // 立刻铺封禁整屏，不必再等一趟 /api/auth —— 管理员点完"封禁"，对方屏幕当场变红。
+    this.kick(id, 'banned', { banPerm: perm, banUntil: until });
     this.log('[db] 管理员 ' + acc.name + ' 封禁 #' + id + (perm ? '（永久）' : ' 至 ' + new Date(until * 1000).toISOString()));
     return { body: { ok: true, account: summary(r.account) } };
   }
@@ -1427,6 +1432,8 @@ class AccountApi {
     }
     const r = this.store.clearBan(id);
     if (!r.ok) return { code: 400, body: { ok: false, error: r.error } };
+    // 解禁的"立刻生效"由封禁页自己的轮询负责（js/ui/ban-screen.js 每 5s 问一次 /api/auth）：
+    // 封禁时人已经被踢下线、连接早关了，服务端这边没有可推的对象。
     this.log('[db] 管理员 ' + acc.name + ' 解禁 #' + id);
     return { body: { ok: true, account: summary(r.account) } };
   }

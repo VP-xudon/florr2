@@ -396,6 +396,19 @@ class Game {
       }
     };
     UI.onSlotClick = (i) => this.swapSlotColumn(i);         // 点击主槽卡 -> 与副槽同列互换（不再飞回背包）
+    // 【Shift + 左键点装备槽上的卡 = 直接卸装】（官方口径，用户 2026-12）：主槽 / 副槽都算。
+    // 卸装走的是既有那两条路（主槽 moveSlotToInv / 副槽 moveSubToBag，与"拖回背包"完全同一条），
+    // 只是自己补一段"飞回背包"的幽灵动画（flySlotCardToBag，与替换卡时同一个函数）——
+    // 否则点完毫无反馈。必须在卸下【之前】调：卡一旦被卸下，槽位 DOM 就重建了、量不到起飞矩形。
+    UI.onSlotUnequip = (i, isSub) => {
+      const p = this.player;
+      const card = isSub ? (p.subSlots[i] || null) : (p.slots[i] || null);
+      if (!card) return false;
+      if (typeof UI !== 'undefined' && UI.flySlotCardToBag) {
+        UI.flySlotCardToBag(i, card, isSub ? 'sub' : 'slot');
+      }
+      return isSub ? this.moveSubToBag(i) : this.moveSlotToInv(i);
+    };
     // 合成粒子：与掉落/起土同一套方形粒子，直接在花朵当前位置炸开（世界坐标）
     UI.onCraftBurst = (color, n) => {
       const p = this.player;
@@ -474,7 +487,7 @@ class Game {
       if (msg.t === 'snap') this._applySnap(msg.snap);
       else if (msg.t === 'evt') this._applyEvt(msg.ev);
       // 服务端要求这个连接换身份（被退登 / 账户被删 / 号段被覆盖）：只能重新加载
-      else if (msg.t === 'kick') this._onKicked(msg.reason);
+      else if (msg.t === 'kick') this._onKicked(msg.reason, msg);
     };
 
     // 聊天走同一条网络通道（服务器全局设定）：上行发送、下行收事件
@@ -576,6 +589,8 @@ class Game {
       this.joined = true;
       // 自动组队（Auto-join squads）的意愿：入服即上报一次，判定在服务端
       this.sendSquadAuto();
+      // 「接收小队邀请」同理：入服即上报，服务端据此决定别人的邀请能不能发出去
+      this.sendSquadInv();
       // 退出按钮（左上角红叉）只在【真正进入游戏之后】出现：准备页上没有退出可言。
       if (UI && typeof UI.setQuitVisible === 'function') UI.setQuitVisible(true);
       // 背包是服务端权威：入服后拉一次镜像
@@ -599,6 +614,18 @@ class Game {
     if (this._sqAutoSent === v) return;
     this._sqAutoSent = v;
     this.net.send({ t: 'squadauto', on: v ? 1 : 0 });
+  }
+
+  // 「接收小队邀请」的意愿上行（官方 UI/Settings/ReceiveSquadInvites）。
+  // 默认开；关掉之后服务端在 /squad-invite 里直接回 CannotJoin，不会弹邀请框。
+  sendSquadInv(on) {
+    if (!this.joined || !this.net) return;
+    const v = (on === undefined)
+      ? (typeof Settings !== 'undefined' && Settings.get('receiveSquadInvites') !== false)
+      : !!on;
+    if (this._sqInvSent === v) return;
+    this._sqInvSent = v;
+    this.net.send({ t: 'squadinv', on: v ? 1 : 0 });
   }
 
   _loadoutSig(p) {
@@ -753,13 +780,24 @@ class Game {
     this.returnToStartScreen();
   }
 
-  _onKicked(reason) {
+  _onKicked(reason, msg) {
     if (this._kicked) return;
     this._kicked = true;
+    // 【封禁】服务端把封禁信息随 kick 一起带过来了 -> 当场铺整屏，不等 /api/auth。
+    // 封禁页起来之后【不能再往 go() 走】：那边的 BanScreen.check(Account.me) 用的可能是
+    // 刷新前的旧摘要（not banned），会把刚铺上的封禁页 hide 掉。这里只再补一次后台刷新
+    // （把 Account.me 同步过来，也广播给同浏览器的其它窗口）。
+    if (reason === 'banned' && typeof BanScreen !== 'undefined') {
+      BanScreen.show({ banPerm: !!(msg && msg.banPerm), banUntil: Number(msg && msg.banUntil) || 0 });
+      if (typeof Account !== 'undefined' && Account.refresh) Account.refresh().catch(() => null);
+      return;
+    }
     if (typeof Chat !== 'undefined' && Chat.push) {
       // 'elsewhere' = 同一个浏览器里的另一个窗口用同一枚 key 进了游戏。
       // 这不是异常，也不该报"会话失效"—— 明确告诉玩家是自己在别处接管了。
-      const key = reason === 'elsewhere' ? 'UI/Account/Elsewhere' : 'UI/Account/Reconnect';
+      // 'deleted' = 管理员删号（账户行连同 key 一起没了）：说清楚，别让人以为是网络掉线。
+      const key = reason === 'elsewhere' ? 'UI/Account/Elsewhere'
+        : reason === 'deleted' ? 'UI/Account/Deleted' : 'UI/Account/Reconnect';
       Chat.push({ kind: 'sys', text: I18N.t(key) });
     }
     const go = () => {

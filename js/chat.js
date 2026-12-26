@@ -208,6 +208,20 @@ const Chat = {
     this._syncChrome();
     this.refs.input.focus();
   },
+  // 【TAB = 打小队频道】（官方变更日志：前缀 /squad 或按 TAB 都能发给同队的人）
+  // 不在小队里就只按普通 Enter 打开聊天，并给一句官方提示「你还不在一个小队里。」
+  enterSquad() {
+    this.enter();
+    if (this.channel === 'squad') { this._syncChanTag(); return; }
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    if (g && g.sq && g.sq.members && g.sq.members.length) {
+      // 走 _setScope：频道的唯一写入口（会同步输入框前缀 [Squad]），
+      // 直接写 this.channel 会出现"实际发小队、前缀还写着 [Local]"。
+      this._setScope('squad');
+    } else {
+      this._sys('Chat/SquadChannelNotInSquad');
+    }
+  },
   exit() {
     if (!this.inputMode) return;
     this.inputMode = false;
@@ -329,9 +343,14 @@ const Chat = {
       case 'squad': this._setScope('squad'); if (args.length) this._sendCurrent(args.join(' ')); break;
       case 'whisper':
       case 'w':
-        if (!args[0]) { this._sys('Chat/Command/WhisperUsage'); break; }
-        if (args.length > 1) this._tryWhisper(args[0], args.slice(1).join(' '));   // 带消息：校验在线后发
-        else this._setScope('whisper', args[0]);                                  // 仅目标：进入密语模式
+        // 目标玩家名可能带空格（"Guest #0123"）：按"最长玩家名优先"重新拆一次
+        {
+          const wa = this._splitArgs(text.replace(/^\S+\s*/, ''));
+          const who = wa[0], msg = wa.slice(1).join(' ');
+          if (!who) { this._sys('Chat/Command/WhisperUsage'); break; }
+          if (msg) this._tryWhisper(who, msg);        // 带消息：校验在线后发
+          else this._setScope('whisper', who);        // 仅目标：进入密语模式
+        }
         break;
       case 'reply':
       case 'r':
@@ -348,7 +367,9 @@ const Chat = {
       case 'print-players': this._printPlayers(); break;
       case 'unblock': this._unblock(args[0]); break;
       case 'unblock-all': this._unblockAll(); break;
-      case 'give': this._give(args); break;          // /give <player> <petal_id> <rarity> [count]
+      // /give <player> <petal_id> <rarity> [count]：玩家名可能带空格（"Guest #0123"），
+      // 所以参数从【去掉指令名后的原文】重新按"最长玩家名优先"拆，不能用上面的空白拆分。
+      case 'give': this._give(this._splitArgs(text.replace(/^\S+\s*/, ''))); break;
       // /tp：<x> <y> 仍在本地标点、等 /sure 确认；玩家名 / me 这类语义交给服务端权威处理
       case 'tp':
         if (args.length >= 2 && isFinite(Number(args[0])) && isFinite(Number(args[1]))) this._tp(args);
@@ -444,6 +465,30 @@ const Chat = {
       if (q[0] === '#' && pn.toLowerCase() === 'guest ' + ql) return pl;
     }
     return null;
+  },
+  // ---- 参数里有【带空格的玩家名】怎么办 ----
+  // 游客名是 "Guest #0123"（中间有空格）：按空白拆词会把它拆成两个参数，
+  // 于是 /give Guest #0123 basic rare 这种写法永远对不上人（以前只能写 "#0123"）。
+  // 统一规则：从左往右扫，能整体吃掉一个【已知玩家名】就先吃（取最长匹配），剩下的才按空白拆。
+  // 服务端 js/net/chat-server.js 的 _splitArgs 是同一套规则（两边的名单来源不同而已）。
+  _splitArgs(text) {
+    let rest = String(text || '').trim();
+    const out = [];
+    const names = this._playerList().map((x) => String(x.name || '')).filter(Boolean);
+    while (rest) {
+      const low = rest.toLowerCase();
+      let hit = '';
+      for (const n of names) {
+        if (n.length <= hit.length) continue;
+        const nl = n.toLowerCase();
+        if (low === nl || (low.startsWith(nl) && /\s/.test(low.charAt(nl.length)))) hit = n;
+      }
+      if (hit) { out.push(rest.slice(0, hit.length)); rest = rest.slice(hit.length).trim(); continue; }
+      const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(rest);
+      out.push(m[1]);
+      rest = (m[2] || '').trim();
+    }
+    return out;
   },
   // 发密语前的本地预检：只拦"密语自己"（本地能确定），目标是否存在交给服务端判定
   // —— 本地名单只有视野内的玩家，远处在线的人匹配不到并不等于不存在。
@@ -589,6 +634,53 @@ const Chat = {
     this.blocked.clear();
     this._sys('Chat/Command/UnblockedAll');
   },
+  _block(name) {
+    if (!name) return;
+    if (name === this._selfName()) return;
+    this.blocked = this.blocked || new Set();
+    this.blocked.add(name);
+    this._sys(I18N.tf('Chat/Command/Blocked', { 0: name }));
+  },
+
+  // ---- 点聊天里的玩家名：小菜单（官方 UI/Chat/Player/*）----
+  //   InviteToSquad 邀请至小队 / Whisper 发送密语 / Block 屏蔽
+  // 邀请走 /squad-invite（服务端权威判权限、同图、等级、满员…），这里只负责发出去。
+  _playerMenu(name, ev) {
+    if (!name) return;
+    this._closePlayerMenu();
+    const box = document.createElement('div');
+    box.id = 'chatPlayerMenu';
+    box.className = 'chat-pmenu';
+    const add = (key, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chat-pmenu-btn';
+      b.textContent = I18N.t(key);
+      b.addEventListener('click', (e2) => { e2.stopPropagation(); this._closePlayerMenu(); fn(); });
+      box.appendChild(b);
+    };
+    add('UI/Chat/Player/InviteToSquad', () => this.send('/squad-invite ' + name));
+    add('UI/Chat/Player/Whisper', () => { this.enter(); this._setScope('whisper', name); });
+    add('UI/Chat/Player/Block', () => this._block(name));
+    document.body.appendChild(box);
+    const x = Math.min(Math.max(4, (ev && ev.clientX) || 4), Math.max(4, innerWidth - 190));
+    const y = Math.min(Math.max(4, ((ev && ev.clientY) || 4) + 8), Math.max(4, innerHeight - 120));
+    box.style.left = x + 'px';
+    box.style.top = y + 'px';
+    // 点别处关掉（capture 阶段 + 下一拍才挂，避免被本次点击立刻关掉）
+    setTimeout(() => {
+      this._pmenuClose = (e3) => { if (!box.contains(e3.target)) this._closePlayerMenu(); };
+      document.addEventListener('mousedown', this._pmenuClose, true);
+    }, 0);
+  },
+  _closePlayerMenu() {
+    const b = document.getElementById('chatPlayerMenu');
+    if (b && b.parentNode) b.parentNode.removeChild(b);
+    if (this._pmenuClose) {
+      document.removeEventListener('mousedown', this._pmenuClose, true);
+      this._pmenuClose = null;
+    }
+  },
 
   // ---- 上行：用户发送 ----
   // target 非空 = 密语（服务端只投递给该玩家并回显给自己）；否则按当前发送范围上行。
@@ -621,8 +713,12 @@ const Chat = {
       target: ev.target || null,
       from: ev.from || null,
       text: ev.text,
-      // 系统消息的 text 是 i18n key（如 'Chat/Alone'），普通消息的 text 就是原文
-      label: ev.kind === 'sys' ? I18N.t(ev.text, ev.text) : ev.text,
+      // 系统消息的 text 是 i18n key（如 'Chat/Alone'），普通消息的 text 就是原文。
+      // args：官方文案大量带 {0}（Chat/Squad/MemberJoined "{0}加入了小队。"），
+      // 服务端只下发参数、由客户端按当前语言格式化 —— 服务端预翻译会把语言写死。
+      label: ev.kind === 'sys'
+        ? (ev.args ? I18N.tf(ev.text, ev.args) : I18N.t(ev.text, ev.text))
+        : ev.text,
       // 可选文字颜色：Boss 击杀公告等"用稀有度配色"的系统消息会带 color；
       // 不带的系统消息继续用 CSS 默认红字。
       color: ev.color || null,
@@ -688,6 +784,11 @@ const Chat = {
     nm.textContent = (m.from || 'Guest') + ':';
     // 只有自己的名字用黄色（CHAT_NAME_COLOR），别人的一律白字（.chat-name 的默认色）
     if (m.from && m.from === this._selfName()) nm.style.color = CHAT_NAME_COLOR;
+    // 别人的名字可点 -> 打开玩家菜单（邀请至小队 / 密语 / 屏蔽）
+    if (m.from && m.from !== this._selfName()) {
+      nm.classList.add('chat-name-click');
+      nm.addEventListener('click', (e2) => { e2.stopPropagation(); this._playerMenu(m.from, e2); });
+    }
     const tx = document.createElement('span');
     tx.className = 'chat-text';
     tx.textContent = m.text;

@@ -931,11 +931,17 @@ const api = new AccountApi({
     // 踢下线：先发一条明确的 kick（客户端据此重新加载），再关连接，
     // 最后把这个账户的会话【移出世界】—— 只关连接会走"掉线保留"，
     // 玩家还会在世界里站 30s（管理端删号/改名之后也会看到这个鬼影）。
-    kick: (id) => {
-      const conn = connOfAccount(id);
-      if (conn) {
-        try { conn.send({ t: 'kick', reason: 'account' }); } catch (e) { /* ignore */ }
-        setTimeout(() => { try { conn.close(4001, 'account'); } catch (e) { /* ignore */ } }, 50);
+    // reason / extra：客户端靠它决定"看到什么"（封禁要把 banPerm/banUntil 一起带过去，
+    // 这样封禁页是【立刻】铺上的，不用等客户端再跑一趟 /api/auth）。
+    // 与 kickIp / kickKey 同一套口径：发 kick → 关连接 → 会话移出世界。
+    kick: (id, reason, extra) => {
+      const why = reason || 'account';
+      const msg = Object.assign({ t: 'kick', reason: why }, extra || {});
+      for (const [c, st] of clients) {
+        if (!st || st.accountId !== id) continue;
+        try { c.send(msg); } catch (e) { /* ignore */ }
+        setTimeout(() => { try { c.close(4001, why); } catch (e) { /* ignore */ } }, 50);
+        if (st.id != null) { try { srv.removeSession(st.id); } catch (e) { /* ignore */ } }
       }
       for (const [sid, s] of srv.sessions) {
         if (s && s.accountId === id) { try { srv.removeSession(sid); } catch (e) { /* ignore */ } }
@@ -1425,6 +1431,12 @@ const api = new AccountApi({
         case 'squadauto':
           state.autoSquad = !!msg.on;
           break;
+        // 「接收小队邀请」开关（官方 UI/Settings/ReceiveSquadInvites）：关掉之后别人邀请不到你
+        case 'squadinv': {
+          const s = sessOfAccount(state.accountId);
+          if (s) s.noSquadInv = !msg.on;
+          break;
+        }
         case 'respawn':
           srv.requestRespawn(sid);
           break;
@@ -1508,14 +1520,21 @@ const api = new AccountApi({
   // 现代版本的小队是【邀请制】（2025-10 之后公开/私密被邀请取代），上限 4 人。
   const SQUAD_MAX = 4;
   const SQUAD_INVITE_MS = 2 * 60 * 1000;
-  // 组队的等级差上限（官方口径）：双方等级差必须 ≤ 20 级。
-  // 邀请、接受、自动组队三条入口共用这一个数，别再各写一份。
+  // 同一个人两次邀请之间的最小间隔（官方 Chat/Squad/Error/Spam「你做得太频繁了。」）
+  const SQUAD_INVITE_COOLDOWN_MS = 5 * 1000;
+  // 组队的等级差上限（官方口径：与"小队等级"的差 ≤ 20 级）。
+  // 邀请、接受、公开小队、自动组队四条入口共用这一个数，别再各写一份。
   const SQUAD_LEVEL_GAP = 20;
-  // accountId -> squad（一人在一个小队里）；squad = {id, map, leader, members:Set<accountId>}
+  // accountId -> squad（一人在一个小队里）；
+  // squad = {id, map, leader, members:Set<accountId>, pub, auto}
+  //   pub  = 公开（/squad-public 打开 -> 别人的 /squad-find-public 能加进来）
+  //   auto = 自动组队凑出来的（离所有队友太远会自动退出）
   const squads = new Map();
   let squadSeq = 1;
   // 待接受的小队邀请：accountId -> { squadId, from, at }
   const squadInv = new Map();
+  // 每个人上一次发邀请的时刻（限流用）
+  const squadInvAt = new Map();
 
   function sessOfAccount(accountId) {
     for (const s of srv.sessions.values()) if (s && s.accountId === accountId) return s;
@@ -1554,8 +1573,11 @@ const api = new AccountApi({
     const w = srv.worldOf ? srv.worldOf(sessId) : null;
     if (w && typeof w._event === 'function') { try { w._event(sess, ev); } catch (e) { /* ignore */ } }
   }
-  function sysTo(sessId, text) {
-    pushEvent(sessId, { kind: 'sys', text });
+  function sysTo(sessId, text, args) {
+    // args：参数化系统提示（官方文案大量带 {0}，例如 Chat/Squad/MemberJoined = "{0}加入了小队。"）。
+    // 参数原样下发，由客户端用自己当前的语言去格式化（服务端不预先翻译 —— 否则英文/中文会串）。
+    if (args) pushEvent(sessId, { kind: 'sys', text, args });
+    else pushEvent(sessId, { kind: 'sys', text });
   }
   function chatEvent(sessId, channel, from, text) {
     pushEvent(sessId, { kind: 'chat', channel, from, text, sid: null });
@@ -1576,7 +1598,7 @@ const api = new AccountApi({
       return;
     }
     const sq = squads.get(accId);
-    if (!sq) { sysTo(sid, 'Chat/Squad/None'); return; }
+    if (!sq) { sysTo(sid, 'Chat/SquadChannelNotInSquad'); return; }
     for (const id of sq.members) {
       const s = sessOfAccount(id);
       if (s) chatEvent(s.id, 'squad', name, text);
@@ -1588,7 +1610,7 @@ const api = new AccountApi({
   // 等级差上限 20（与邀请/接受同一条口径）。
   const SQUAD_AUTO_R = 260;        // 触发距离（px）：比小队面板的"过远"阈值小得多，走近才组
   const SQUAD_AUTO_LEAVE_R = 1400; // 自动加入的队伍，离所有队友这么远就自动退出
-  const SQUAD_AUTO_LEVEL_GAP = 20;   // = SQUAD_LEVEL_GAP：自动组队与邀请/接受同一条口径
+  // 等级差直接用 SQUAD_LEVEL_GAP（邀请 / 接受 / 公开小队 / 自动组队共用一个数）
   let squadAutoTick = 0;
 
   function squadAutoPass() {
@@ -1610,15 +1632,15 @@ const api = new AccountApi({
         for (let j = i + 1; j < list.length; j++) {
           const b = list[j];
           if (squadOf(b.accId)) continue;
-          if (Math.abs((a.p.level || 1) - (b.p.level || 1)) > SQUAD_AUTO_LEVEL_GAP) continue;
+          if (Math.abs((a.p.level || 1) - (b.p.level || 1)) > SQUAD_LEVEL_GAP) continue;
           const dx = a.p.x - b.p.x, dy = a.p.y - b.p.y;
           if (dx * dx + dy * dy > SQUAD_AUTO_R * SQUAD_AUTO_R) continue;
           // 成队：a 当队长；两个人都走同一个 squads 表，和 /squad-invite 完全同构
-          const sq = { id: squadSeq++, map: String(a.sess.world || ''), leader: a.accId, members: new Set([a.accId, b.accId]), auto: true };
+          const sq = { id: squadSeq++, map: String(a.sess.world || ''), leader: a.accId, members: new Set([a.accId, b.accId]), auto: true, pub: false };
           squads.set(a.accId, sq);
           squads.set(b.accId, sq);
-          sysTo(a.sid, 'Chat/Squad/Welcome');
-          sysTo(b.sid, 'Chat/Squad/Welcome');
+          sysTo(a.sid, 'Chat/Squad/Created');
+          sysTo(b.sid, 'Chat/Squad/MemberJoined', { 0: accName(a.accId) || 'Guest' });
           break;
         }
       }
@@ -1654,9 +1676,34 @@ const api = new AccountApi({
     const a = store.get(accountId);
     return (a && (a.level | 0)) || 1;
   }
+  // 【官方口径：等级差是拿"小队等级"比的】—— 官方报错文案就是
+  // Chat/Squad/Error/LevelDifference「你与此小队的等级不够接近」。
+  // 小队等级 = 成员等级的平均值；任何人要进来，都要与这个值相差 ≤ SQUAD_LEVEL_GAP。
+  // 邀请、接受、公开小队加入三条入口共用这一份判定（别再各写一份两两比较）。
+  function squadLevelOf(sq) {
+    let n = 0, sum = 0;
+    for (const id of sq.members) { sum += squadLevel(id); n++; }
+    return n ? (sum / n) : 1;
+  }
+  function squadLevelOk(sq, accountId) {
+    return Math.abs(squadLevel(accountId) - squadLevelOf(sq)) <= SQUAD_LEVEL_GAP;
+  }
+  // 系统提示广播给全队（带名字的官方文案：Chat/Squad/MemberJoined / MemberLeft 都带 {0}）
+  function squadSys(sq, key, args, exceptId) {
+    for (const id of sq.members) {
+      if (exceptId && id === exceptId) continue;
+      const s = sessOfAccount(id);
+      if (s) sysTo(s.id, key, args);
+    }
+  }
   function squadLeave(accountId, silent) {
     const sq = squads.get(accountId);
     if (!sq) return false;
+    // 【索引必须一起删】：squads 是 accountId -> squad。以前只在"队伍空了"时才清索引，
+    // 于是离队的那个人 squads.get(me) 还指着老队伍 —— squadOf(me) 仍为真：
+    //   /squad-create、/squad-find-public 报"你已经在小队里了"，
+    //   别人邀请他也报"该玩家已在小队里了"，客户端还一直在画那支不属于他的队伍面板。
+    squads.delete(accountId);
     sq.members.delete(accountId);
     if (!sq.leader || !sq.members.has(sq.leader)) {
       const next = sq.members.values().next();
@@ -1666,10 +1713,8 @@ const api = new AccountApi({
       for (const id of Array.from(squads.keys())) if (squads.get(id) === sq) squads.delete(id);
     }
     if (!silent) {
-      for (const id of sq.members) {
-        const s = sessOfAccount(id);
-        if (s) sysTo(s.id, 'Chat/Squad/PlayerLeft');
-      }
+      // "{0} 离开了小队。" —— 名字必须带上，否则聊天里会显示一个字面的 {0}
+      squadSys(sq, 'Chat/Squad/MemberLeft', { 0: accName(accountId) || 'Guest' });
     }
     return true;
   }
@@ -1686,54 +1731,59 @@ const api = new AccountApi({
     const myName = accName(accId) || (sess && sess.name) || 'Guest';
 
     // ---- 小队 ----
+    // 文案一律走官方 assets/i18n 里现成的键（Chat/Squad/* 与 Chat/Squad/Error/*），
+    // 只有官方确实没有的（公开/私密切换的结果）才用 i18n-extra 里的自建键。
     if (cmd === 'squad-invite') {
       const sq = squadOf(accId);
-      if (!sq) { sysTo(sid, 'Chat/Squad/None'); return true; }
+      if (!sq) { sysTo(sid, 'Chat/SquadChannelNotInSquad'); return true; }
       if (sq.leader !== accId) { sysTo(sid, 'Chat/CommandError/MustBeSquadLeader'); return true; }
-      const t = store.accountByName(arg.trim());
+      // 官方 Chat/Squad/Error/Spam「你做得太频繁了。」—— 连点邀请会刷屏，压一下
+      if (Date.now() - (squadInvAt.get(accId) || 0) < SQUAD_INVITE_COOLDOWN_MS) {
+        sysTo(sid, 'Chat/Squad/Error/Spam'); return true;
+      }
+      // 【必须带 guests:true】：在线玩家绝大多数是游客号（名字就是 "Guest #1234"），
+      // 默认口径把游客排除了 -> 以前 /squad-invite 对任何人都报"找不到该玩家"。
+      const t = store.accountByName(arg.trim(), { guests: true });
       if (!t) { sysTo(sid, 'Chat/CommandError/PlayerNotFound'); return true; }
       if (t.id === accId) { sysTo(sid, 'Chat/CommandError/SquadCannotInviteSelf'); return true; }
-      if (squadOf(t.id)) { sysTo(sid, 'Chat/CommandError/PlayerAlreadyInSquad'); return true; }
-      if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/CommandError/SquadFull'); return true; }
-      // 等级差 ≤ 20 才能邀请（官方口径）。放在"满员"之后、"发邀请"之前：
-      // 被拒时不该留下一条待接受的邀请。
-      if (Math.abs(squadLevel(accId) - squadLevel(t.id)) > SQUAD_LEVEL_GAP) {
-        sysTo(sid, 'Chat/CommandError/SquadLevelGap'); return true;
-      }
+      if (squadOf(t.id)) { sysTo(sid, 'Chat/Squad/Error/AlreadyHasSquad'); return true; }
+      if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/Squad/Error/Full'); return true; }
       const old = squadInv.get(t.id);
       if (old && Date.now() - old.at < SQUAD_INVITE_MS) {
-        sysTo(sid, 'Chat/CommandError/PlayerHasPendingSquadInvite'); return true;
+        sysTo(sid, 'Chat/Squad/Error/PendingInvite'); return true;
       }
-      squadInv.set(t.id, { squadId: sq.id, from: myName, at: Date.now() });
       const ts = sessOfAccount(t.id);
-      if (ts) sysTo(ts.id, 'Chat/Squad/Invited');
-      sysTo(sid, 'Chat/Squad/InviteSent');
+      if (!ts) { sysTo(sid, 'Chat/Squad/Error/CannotJoin'); return true; }
+      // 官方 Chat/Squad/Error/WrongTeam「你无法邀请其他队伍的玩家。」：
+      // 小队要在同一张地图里（换图 = 换队伍），邀请时和接受时都要判。
+      if (sq.map && String(ts.world || '') !== String(sq.map)) {
+        sysTo(sid, 'Chat/Squad/Error/WrongTeam'); return true;
+      }
+      // 对方在设置里关了「接收小队邀请」：当成无法加入，别去骚扰人家
+      if (ts.noSquadInv) { sysTo(sid, 'Chat/Squad/Error/CannotJoin'); return true; }
+      // 官方 Chat/Squad/Error/LevelDifference：与小队的等级差要在 20 级以内
+      if (!squadLevelOk(sq, t.id)) { sysTo(sid, 'Chat/Squad/Error/LevelDifference'); return true; }
+      squadInvAt.set(accId, Date.now());
+      squadInv.set(t.id, { squadId: sq.id, from: myName, at: Date.now() });
+      // 邀请提示要带邀请人名字（官方面板就是「邀请者：{0}」）
+      sysTo(ts.id, 'Chat/Squad/Invited', { 0: myName });
+      sysTo(sid, 'Chat/Squad/InviteSent', { 0: t.name });
       return true;
     }
     if (cmd === 'squad-accept') {
       const inv = squadInv.get(accId);
-      if (!inv) { sysTo(sid, 'Chat/CommandError/NoSquadInvite'); return true; }
+      if (!inv) { sysTo(sid, 'Chat/Squad/Error/InviteExpired'); return true; }
       squadInv.delete(accId);
       const sq = Array.from(squads.values()).find((x) => x.id === inv.squadId);
-      if (!sq || Date.now() - inv.at > SQUAD_INVITE_MS) { sysTo(sid, 'Chat/CommandError/SquadInviteExpired'); return true; }
-      if (squadOf(accId)) { sysTo(sid, 'Chat/CommandError/AlreadyInSquad'); return true; }
-      if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/CommandError/SquadFull'); return true; }
-      // 官方口径：小队必须在同一张地图里
-      if (sq.map && map && sq.map !== map) { sysTo(sid, 'Chat/CommandError/SquadDifferentMap'); return true; }
-      // 等级差：与队里【每个人】都要在 20 级以内（不只是队长，避免"队长合法、队友差 30 级"）
-      for (const id of sq.members) {
-        if (Math.abs(squadLevel(accId) - squadLevel(id)) > SQUAD_LEVEL_GAP) {
-          sysTo(sid, 'Chat/CommandError/SquadLevelGap'); return true;
-        }
-      }
+      if (!sq || Date.now() - inv.at > SQUAD_INVITE_MS) { sysTo(sid, 'Chat/Squad/Error/InviteExpired'); return true; }
+      if (squadOf(accId)) { sysTo(sid, 'Chat/Squad/Error/AlreadyHasSquad'); return true; }
+      if (sq.members.size >= SQUAD_MAX) { sysTo(sid, 'Chat/Squad/Error/Full'); return true; }
+      if (sq.map && map && sq.map !== map) { sysTo(sid, 'Chat/Squad/Error/WrongTeam'); return true; }
+      if (!squadLevelOk(sq, accId)) { sysTo(sid, 'Chat/Squad/Error/LevelDifference'); return true; }
       sq.members.add(accId);
       squads.set(accId, sq);
-      sysTo(sid, 'Chat/Squad/Welcome');
-      for (const id of sq.members) {
-        if (id === accId) continue;
-        const s = sessOfAccount(id);
-        if (s) sysTo(s.id, 'Chat/Squad/PlayerJoined');
-      }
+      sysTo(sid, 'Chat/Squad/Joined');
+      squadSys(sq, 'Chat/Squad/MemberJoined', { 0: myName }, accId);
       return true;
     }
     if (cmd === 'squad-decline') {
@@ -1742,16 +1792,48 @@ const api = new AccountApi({
       return true;
     }
     if (cmd === 'squad-leave') {
-      if (!squadLeave(accId)) sysTo(sid, 'Chat/Squad/None');
+      if (!squadLeave(accId)) sysTo(sid, 'Chat/SquadChannelNotInSquad');
       else sysTo(sid, 'Chat/Squad/Left');
       return true;
     }
     if (cmd === 'squad-create') {
-      // 官方现在没有创建指令（邀请制），这里保留一条"自建并邀请"的口子：创建一个只有自己的小队
-      if (squadOf(accId)) { sysTo(sid, 'Chat/CommandError/AlreadyInSquad'); return true; }
-      const sq = { id: squadSeq++, map, leader: accId, members: new Set([accId]) };
+      // 官方 Chat/Squad/Created「已创建小队。」；默认【私密】，用 /squad-public 才会出现在别人的
+      // /squad-find-public 候选里（官方就是公开/私密切换，默认私密更安全）。
+      if (squadOf(accId)) { sysTo(sid, 'Chat/Squad/Error/AlreadyHasSquad'); return true; }
+      const sq = { id: squadSeq++, map, leader: accId, members: new Set([accId]), pub: false };
       squads.set(accId, sq);
-      sysTo(sid, 'Chat/Squad/Welcome');
+      sysTo(sid, 'Chat/Squad/Created');
+      return true;
+    }
+    if (cmd === 'squad-public' || cmd === 'squad-private') {
+      const sq = squadOf(accId);
+      if (!sq) { sysTo(sid, 'Chat/SquadChannelNotInSquad'); return true; }
+      if (sq.leader !== accId) { sysTo(sid, 'Chat/CommandError/MustBeSquadLeader'); return true; }
+      // 自动组队凑出来的队伍仍然是 pub=false，玩家自己 /squad-public 才算"可被路人加入"
+      sq.pub = (cmd === 'squad-public');
+      squadSys(sq, sq.pub ? 'Chat/Squad/NowPublic' : 'Chat/Squad/NowPrivate');
+      return true;
+    }
+    if (cmd === 'squad-find-public') {
+      // 官方：加入一个随机的公开小队。条件 = 公开 + 未满员 + 同图（同一支"队伍"）+ 等级够得着。
+      if (squadOf(accId)) { sysTo(sid, 'Chat/Squad/Error/AlreadyHasSquad'); return true; }
+      const cands = [];
+      const seen = new Set();
+      for (const sq of squads.values()) {
+        if (seen.has(sq.id)) continue;
+        seen.add(sq.id);
+        if (!sq.pub) continue;
+        if (sq.members.size >= SQUAD_MAX) continue;
+        if (sq.map && map && sq.map !== map) continue;
+        if (!squadLevelOk(sq, accId)) continue;
+        cands.push(sq);
+      }
+      if (!cands.length) { sysTo(sid, 'Chat/Squad/Error/DoesNotExist'); return true; }
+      const sq = cands[Math.floor(Math.random() * cands.length)];
+      sq.members.add(accId);
+      squads.set(accId, sq);
+      sysTo(sid, 'Chat/Squad/Joined');
+      squadSys(sq, 'Chat/Squad/MemberJoined', { 0: myName }, accId);
       return true;
     }
     if (cmd === 'squad') { return false; }   // /squad <消息> 由上层按频道处理
@@ -1902,13 +1984,19 @@ const api = new AccountApi({
       const s = sessOfAccount(id);
       if (!s || !s.player) continue;
       const p = s.player;
+      // 公会标签：官方小队面板在队友名字胶囊【正下方】显示 [TAG]（没有公会就是空串）。
+      // 来源与名字名牌的 gt 完全一致（guildOfAccount → tag），不另算一套。
+      const g = guildOfAccount(id);
       list.push({
         sid: s.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y),
         hp: Math.round(p.hp), maxHp: Math.round(p.maxHp), dead: !!p.dead,
         me: id === accountId,
+        gt: g ? g.tag : '',
+        // 队长 / 公开状态仍随快照下发（面板不再画它们，但回归脚本要用）
+        leader: !!sq.leader && id === sq.leader,
       });
     }
-    snap.sq = { id: sq.id, leader: accName(sq.leader), members: list };
+    snap.sq = { id: sq.id, leader: accName(sq.leader), pub: !!sq.pub, members: list };
   }
 
   // ---- 落库：脏标记每秒写一次；另外每 15s 无条件写一次兜底（经验/等级只在战斗里变，

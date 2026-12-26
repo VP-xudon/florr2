@@ -1334,14 +1334,107 @@ class Player {
     b.x += mx; b.y += my;
   }
 
-  // 花瓣 vs 生物【没有实体分离】：花瓣是攻击判定，不是实体障碍 —— 直接穿过生物。
-  // 不推生物、也不被顶出去（生物一侧早就不推了，见 combat.js 的 ①）。
-  // 以前这里还留着"把花瓣推出轮廓 + 反弹"，和轨道弹簧每 tick 对着干：
-  // 花瓣被顶到轮廓边缘、弹簧又往回拉，稳态就卡在生物一侧不动 —— 就是"卡在生物一端"。
-  // 接触期间唯一的位移是 PetalFX.onHit 里"往生物中心嵌一点"（PETAL_EMBED_*）。
-  // 落位型实体（Wax）是场地物件，不属于"生物"，它的碰撞由 physicsTick 统一处理。
-  _separatePetalFromMobs(b, mobs) {   // eslint-disable-line no-unused-vars
-    return;
+  // ---- 生物对花瓣的引力：加速度（唯一实现）----
+  // 轨道上的花瓣、脱轨飞行的花瓣（Missile / Peas / Web）、滞留滑行的花瓣（Pollen / Honey）
+  // 全都走这一份：**有物理碰撞不等于没有引力**（用户口径）。
+  // a = G·M·r/(r²+s²)^1.5，方向【从花瓣指向源点】；源点 = 生物碰撞轮廓上离花瓣最近的那一点
+  //（不是圆心：大怪圆心隔着上百像素）。触发 = 花瓣【表面】到轮廓的距离 ≤ pullRange。
+  // 结果写进复用的 this._gravOut（每片花瓣每帧不 new 对象）。
+  _petalGravAccel(b, mobs) {
+    const out = this._gravOut || (this._gravOut = { x: 0, y: 0 });
+    out.x = 0; out.y = 0;
+    if (!mobs || !mobs.length) return out;
+    // 落位实体（Wax）与阵型子体不参与：位置被布局锁死，拉了会散架
+    if (b.anchor || this._isFormBody(b)) return out;
+    if (typeof mobShapeNearest !== 'function') return out;
+    const pr = b.cr || PETAL_R;
+    const gRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
+    for (let mi = 0; mi < mobs.length; mi++) {
+      const m = mobs[mi];
+      if (!m || m.dead) continue;
+      const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
+      // 粗筛用【最大半径估计】（外接圆）：真实碰撞箱一定在它里面，所以先按它排掉
+      // 那些连外接圆都够不着的生物，省下轮廓最近点这一趟（O(顶点数)）。
+      const boundR = Math.max((m.shape && m.shape.r > 0 && m.collSize > 0) ? m.shape.r * m.collSize : 0, mR);
+      const cdx0 = m.x - b.x, cdy0 = m.y - b.y;
+      const cd0 = Math.hypot(cdx0, cdy0);
+      if (cd0 - boundR - pr > gRange) continue;
+      // 源点 = 碰撞箱（外形多边形）上离这片花瓣最近的那一点；dist = 花瓣中心到轮廓
+      //（在轮廓内为负）。轮廓是懒建的，mobShapeNearest 内部会补一次 _ensureShape。
+      const near = mobShapeNearest(m, b.x, b.y);
+      if (!near) continue;               // 没有矢量外形 = 没有碰撞箱，也就没有源点
+      if (near.dist - pr > gRange) continue;
+      const dx = near.x - b.x, dy = near.y - b.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 1) continue;              // 花瓣中心已经贴在轮廓上：方向不定，不给力
+      const soft = Math.max(mR, PETAL_GRAV_SOFT);
+      const mwRaw = (m.weight > 0) ? m.weight : 1;
+      const mass = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
+      const k0 = PETAL_GRAV_G * mass / Math.pow(d2 + soft * soft, 1.5);
+      const dd = Math.sqrt(d2);
+      // 加速度封顶（通用上限，不按物种分档）：大怪的质量是 common 的 100 多倍，
+      // 不封顶的话一进范围就把花瓣整根拽走（用户抱怨过"到一定位置再拉"）。
+      const k = (k0 * dd > PETAL_GRAV_MAX_ACC) ? (PETAL_GRAV_MAX_ACC / dd) : k0;
+      out.x += dx * k;
+      out.y += dy * k;
+    }
+    return out;
+  }
+
+  // 给"没有轨道弹簧"的花瓣（脱轨飞行 / 滞留滑行）加一帧引力 + 限速。
+  // 质量口径与轨道花瓣完全一致（PETAL_SPRING_MASS：弹簧、阻尼、引力一起除）。
+  _addPetalGravity(b, mobs, dtc) {
+    const g = this._petalGravAccel(b, mobs);
+    if (!g.x && !g.y) return false;
+    const invM = PETAL_SPRING_MASS > 0 ? (1 / PETAL_SPRING_MASS) : 1;
+    b.vx = (b.vx || 0) + g.x * invM * dtc;
+    b.vy = (b.vy || 0) + g.y * invM * dtc;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > PETAL_MAX_SPEED) { const k = PETAL_MAX_SPEED / sp; b.vx *= k; b.vy *= k; }
+    return true;
+  }
+
+  // 花瓣 vs 生物【实体分离】（碰撞的"花瓣一侧"）：重叠时把花瓣推出生物轮廓。
+  //   · 【口径】除了 Glass 与不可破坏的花瓣（`PetalFX.canBeHit(b)` 为假），所有花瓣
+  //     都和生物有直接物理碰撞 —— 与生物一侧（LocalServer._separateMobFromPetal）同一判据；
+  //   · 反质量份额：花瓣越重，生物让得越多；被刚性粘合的链节永不让位（份额 0）；
+  //   · 保留 PETAL_CONTACT_SKIN 的穿透量 —— 推成"刚好相切"会让下一 tick 判不到接触，
+  //     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
+  //   · 法线方向的速度按 PETAL_BOUNCE 反弹：撞上去弹开再绕回来，不会被弹簧一直顶在
+  //     生物表面白嫖伤害；切向速度保留，于是沿表面"蹭"过去（揉搓感）。
+  //   · 【只改位置与速度，不改角速度】公转/自转速率一点没动（用户口径：目前对花瓣
+  //     角速度影响不大 —— 这条耦合要等小扁豆 Lentil 的吸引力一起做）。
+  // 客户端与服务端跑同一段代码（服务端 mobs 权威、客户端是视图，位置差 1~2px），
+  // 位移只有几像素且随即被弹簧拉回，两端不会累积偏差。
+  // 生物一侧的分离在 LocalServer._separateMobFromPetal 里做（生物只有服务端能动）。
+  _separatePetalFromMobs(b, mobs) {
+    if (!mobs || !mobs.length) return;
+    // 没有碰撞箱的实体（Web 落地后的那张网）：只是"一块场地"，不参与任何分离
+    if (b.noCollide) return;
+    // Glass / 不可破坏的花瓣：没有碰撞箱，直接穿过生物
+    if (typeof PetalFX !== 'undefined' && !PetalFX.canBeHit(b)) return;
+    for (const m of mobs) {
+      if (!m || m.dead) continue;
+      // 先用【轮廓外接圆】做一次廉价排除：nearMobs 是按"吸附范围"筛的，比真实接触范围大一圈，
+      // 逐片花瓣 × 每只近邻都跑轮廓求交是纯浪费（轮廓有近百条边）。
+      // 半径取法与 circleVsMobPoly 内部完全一致（poly.r × collSize），不会漏判。
+      const dx = m.x - b.x, dy = m.y - b.y;
+      const bound = ((m.shape && m.shape.r) ? m.shape.r * m.collSize : (m.r || 0)) + (b.cr || PETAL_R);
+      if (dx * dx + dy * dy > bound * bound) continue;
+      const hit = entityHitMob(m, b);
+      if (!hit || hit.depth <= PETAL_CONTACT_SKIN) continue;
+      const invP = 1 / (b.weight || 1);
+      const invM = m._chainLocked ? 0 : 1 / (m.weight || 1);
+      const shareP = invP / ((invP + invM) || 1);
+      const push = (hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareP;
+      if (push > 0) { b.x += hit.nx * push; b.y += hit.ny * push; }
+      if (b.vx == null) { b.vx = 0; b.vy = 0; }
+      const vn = b.vx * hit.nx + b.vy * hit.ny;
+      if (vn < 0) {
+        b.vx -= hit.nx * vn * (1 + PETAL_BOUNCE);
+        b.vy -= hit.ny * vn * (1 + PETAL_BOUNCE);
+      }
+    }
   }
 
   // 花瓣 = 实体：每片都有"此刻应在的位置"(target) 与 "实际位置"，平滑吸附过去。
@@ -1660,10 +1753,16 @@ class Player {
     // 距离判定用平方距，避免每帧数千次 sqrt（全图 4500+ 只，客户端与服务端各跑一遍）。
     if (mobs && mobs.length && this.petals.length) {
       nearMobs = [];
+      // 【有月石时预筛中心跟着换成月石】：花瓣围着月石转，离玩家最远可到
+      // 月石半径 + 轨道半径（175+ ≈ 250+px）。还用"玩家位置 + pullR"筛，
+      // 就会把"贴在月石旁边的生物"整批筛掉 —— 花瓣明明贴着它却没有引力/吸附。
+      const oc = (orbitC !== this) ? orbitC : null;
+      const cx0 = oc ? oc.x : this.x, cy0 = oc ? oc.y : this.y;
+      const extra = oc ? ((oc.cr || 0) + baseReach * 2) : 0;
       for (const m of mobs) {
         if (!m || m.dead) continue;
-        const dx = m.x - this.x, dy = m.y - this.y;
-        const reach = pullR + (m.r || 0);
+        const dx = m.x - cx0, dy = m.y - cy0;
+        const reach = pullR + (m.r || 0) + extra;
         if (dx * dx + dy * dy > reach * reach) continue;
         nearMobs.push(m);
       }
@@ -1679,8 +1778,10 @@ class Player {
         b.selfRot = (b.selfRot || 0) + this._petalSelfRate(b) * dtc;
       }
 
-      // 滞留实体（Pollen / Honey）：脱离轨道后只用惯性滑行 -> 阻尼停住，
-      // 不再跟随轨道、也不参与生物吸附（它就"放在地上"）。
+      // 滞留实体（Pollen / Honey）：脱离轨道后只用惯性滑行 -> 阻尼停住。
+      // 【脱轨/滞留的花瓣照样走物理 + 引力】（用户口径：这个应该走物理；
+      // 而且"有物理碰撞"不等于"没有引力"）：位置积分之后调 _separatePetalFromMobs，
+      // 速度上每帧加一次 _addPetalGravity —— 与轨道花瓣同一个引力函数。
       if (b.stationary) {
         const flight = PetalFX.flightOf(b);
         if (flight) {
@@ -1693,7 +1794,7 @@ class Player {
             this._killPetalBody(b);
             continue;
           }
-          // 飞行花瓣（Missile / Peas / Web）：按服务端下发的 vx/vy 匀速直飞，
+          // 飞行花瓣（Missile / Peas / Web）：按服务端下发的 vx/vy 直飞，
           // 客户端与服务端速度口径一致，位置自然对齐，不再覆盖插值（避免 25Hz 快照
           // 导致的逐帧位置跳变 / 闪现）。无服务端数据时回退到本地惯性预测。
           if (flight.spinRate) b.flightSpin = (b.flightSpin || 0) + flight.spinRate * dtc;
@@ -1704,7 +1805,11 @@ class Player {
             b.vy = damp(b.vy || 0, 0, PETAL_DETACH_DRAG, dt);
             if (Math.abs(b.vx) < 1 && Math.abs(b.vy) < 1) { b.vx = 0; b.vy = 0; }
           }
+          // 引力（先加到速度上，位移一起算，和轨道花瓣同一个 _petalGravAccel）
+          this._addPetalGravity(b, nearMobs, dtc);
           if (b.vx || b.vy) this._resolvePetal(b, (b.vx || 0) * dtc, (b.vy || 0) * dtc);
+          // 物理碰撞（花瓣一侧）：飞行中的花瓣一样不许和生物重合（Glass/不可破坏照旧穿透）
+          this._separatePetalFromMobs(b, nearMobs);
           // 飞行朝向：声明了素材尖端角的花瓣（Missile）朝向【每帧由速度唯一决定】——
           // 不等快照、也不会因为被弹开/偏转而留下旧朝向（那就是"看起来在平移"）。
           if (b.flightRot != null && (b.vx || b.vy)) {
@@ -1727,6 +1832,7 @@ class Player {
         // 服务端权威位置插值（25Hz 快照 -> 每帧）：这是"推动时一卡一卡"的主因，
         // 直接采信快照坐标就会按 25Hz 台阶跳。改为帧间线性插值，位移连续平滑。
         // 有权威位置时不再叠加本地惯性 —— 两者同时跑会互相打架，观感发"粘"。
+        // 引力 / 分离在权威端（服务端跑同一段代码）已经算过，这里不再叠一次。
         if (b.nToX != null) {
           this._netLerp(b, dtc);
           continue;
@@ -1735,7 +1841,9 @@ class Player {
         b.vx = damp(b.vx, 0, PETAL_DETACH_DRAG, dt);
         b.vy = damp(b.vy, 0, PETAL_DETACH_DRAG, dt);
         if (Math.abs(b.vx) < 1 && Math.abs(b.vy) < 1) { b.vx = 0; b.vy = 0; }
+        this._addPetalGravity(b, nearMobs, dtc);
         if (b.vx || b.vy) this._resolvePetal(b, b.vx * dtc, b.vy * dtc);
+        this._separatePetalFromMobs(b, nearMobs);
         continue;
       }
       if (b.fxActive) continue;     // 特效驱动中（如玫瑰飞向主角）：位置由引擎接管
@@ -1828,47 +1936,28 @@ class Player {
       }
 
       // ---- 引力：牛顿万有引力，进入"花瓣吸引范围"就生效 ----
-      // 触发 = 花瓣表面到生物碰撞圆的距离 ≤ 玩家属性"花瓣吸引范围"（pullRange）。
-      // 源点 = 生物碰撞圆【朝玩家的近端那一点】：圆心沿"指向玩家"的方向退一个生物半径。
-      //   （不是圆心 —— 大怪的圆心隔着上百像素，拿圆心当源点花瓣得飞很远才算"靠近"。）
+      // 源点 = 【生物碰撞箱】上离这片花瓣最近的那一点（mobShapeNearest：真实外形多边形）。
+      //   · 不是圆心，也【不是"等面积圆/平均半径"上的近端】：生物碰撞箱是外形多边形，
+      //     rMean 只是个平均半径。实测 super 黄蜂：rMean 212，可外形朝一个方向只到 155、
+      //     反方向到 273 —— 用圆去算，要么把源点放到空气里（花瓣被提前吸），要么真实
+      //     边缘贴着花瓣却离圆边一大截（那个方向干脆一点引力都没有）。用户口径：
+      //     "引力源必须是碰撞箱对着该花瓣的近端那一点"。
+      //   · 多边形最近点还保证花瓣是【被吸到碰撞箱表面】而不是被拽进圆心：
+      //     边上任何一点都能当源点，靠哪边就朝哪边拉。
+      // 触发 = 花瓣表面到碰撞箱的距离 ≤ 玩家属性"花瓣吸引范围"（pullRange）——
+      //   与源点同一个口径（都问同一个 mobShapeNearest），不会出现"判得到却够不着"。
       // 大小 = Plummer 软化的牛顿引力 a = G·M·r/(r²+s²)^1.5，方向【从花瓣指向源点】，
       //   纵/横向分量都算（用户口径：进入范围后纵横都有引力）。
       //   · 花瓣质量在两端约掉（重力加速度与花瓣质量无关）；M = 生物的 m.weight（∝ 直径²）；
-      //   · s = max(生物半径, PETAL_GRAV_SOFT)：super 蚂蚁半径 115，花瓣贴着它就离圆心 150px 开外，
-      //     软化半径不跟着生物半径走的话引力直接归零（用户报"baby ant 引力完全消失"）。
+      //   · s = max(平均半径, PETAL_GRAV_SOFT)：源点在表面上，花瓣离它只有 pullRange 这么点距离，
+      //     软化半径不跟着生物尺寸走的话大怪近身反而没力（用户报"baby ant 引力完全消失"）。
       //   · 只加【加速度】（真实受力），不改位置；落位实体（Wax）/ 阵型子体不参与。
-      let gravX = 0, gravY = 0;
-      if (nearMobs && nearMobs.length && !b.anchor && !this._isFormBody(b)) {
-        const pr = b.cr || PETAL_R;
-        const gRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
-        for (let mi = 0; mi < nearMobs.length; mi++) {
-          const m = nearMobs[mi];
-          if (!m || m.dead) continue;
-          const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
-          // 范围：花瓣表面到生物碰撞圆（外接圆）的距离
-          const cdx0 = m.x - b.x, cdy0 = m.y - b.y;
-          const cd0 = Math.hypot(cdx0, cdy0);
-          if (cd0 - mR - pr > gRange) continue;
-          // 源点 = 生物碰撞圆【朝这片花瓣的近端那一点】：圆心沿"指向花瓣"的方向退一个生物半径
-          //（不是朝玩家 —— 口径是"该花瓣的近端"）。方向向量就是上面那个 -（花瓣→圆心）。
-          const pd = cd0 || 1;
-          const sx = m.x - (cdx0 / pd) * mR, sy = m.y - (cdy0 / pd) * mR;
-          const dx = sx - b.x, dy = sy - b.y;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < 1) continue;
-          const soft = Math.max(mR, PETAL_GRAV_SOFT);
-          const mwRaw = (m.weight > 0) ? m.weight : 1;
-          const mass = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
-          const k0 = PETAL_GRAV_G * mass / Math.pow(d2 + soft * soft, 1.5);
-          const dd = Math.sqrt(d2);
-          // 加速度封顶（通用上限，不按物种分档）：大怪的质量是 common 的 100 多倍，
-          // 不封顶的话一进范围就把花瓣整根拽走（用户抱怨过"到一定位置再拉"）。
-          const k = (k0 * dd > PETAL_GRAV_MAX_ACC) ? (PETAL_GRAV_MAX_ACC / dd) : k0;
-          gravX += dx * k;
-          gravY += dy * k;
-        }
-      }
+      // 【唯一实现】在 _petalGravAccel：脱轨/滞留的花瓣走的是同一个函数（见 b.stationary 分支）。
+      const grav = this._petalGravAccel(b, nearMobs);
+      const gravX = grav.x, gravY = grav.y;
       let gx = tx, gy = ty, K = PETAL_SPRING_K, D = PETAL_SPRING_D;
+      // 相对阻尼（只吃"相对目标的晃动"，不影响跟手/拖尾）：见 sim/constants.js 的说明。
+      const DREL = (typeof PETAL_SPRING_D_REL === 'number') ? PETAL_SPRING_D_REL : 0;
 
       // 欠阻尼弹簧：速度带惯性，离目标越远加速越大；
       // 模式切换 / 数量重排 / 急转向都表现为"甩一下再归位"的自然追赶
@@ -1893,8 +1982,22 @@ class Player {
       // 轨道弹簧（唯一把花瓣按在轨道上的力）+ 真实引力（唯一的"吸引力"）。
       // 引力只往速度上加加速度，径向/切向分量由几何自然给出 —— 所以
       // "掠过去被拉偏、走远了自己晃回轨道"整段都是物理算出来的，没有任何计时或特判。
-      b.vx += (K * (gx - b.x) - D * b.vx) * dtc + gravX * dtc;
-      b.vy += (K * (gy - b.y) - D * b.vy) * dtc + gravY * dtc;
+      // 【除以质量 = 惯性】（用户口径：弹性和惯性都乘 2，见 PETAL_SPRING_MASS）：
+      // 弹簧、阻尼、引力三项一起除，质量才是一个真正的"惯性"——只除弹簧不除引力就是作弊。
+      const invM = PETAL_SPRING_MASS > 0 ? (1 / PETAL_SPRING_MASS) : 1;
+      // ---- 目标点自身速度（世界系）：花瓣的"该有的速度"----
+      // 目标是【刚性随玩家平移 + 绕 orbitC 以 orbitRate·rockK 公转】的点，
+      // 所以 vt = 玩家速度 + ω × (g − C)（叉乘展开成 (-ω·dy, ω·dx)）。
+      // 用它做相对阻尼：稳态时 v == vt，相对项不出力 → 跟手感与原来（纯绝对阻尼 D=7.5）完全一致，
+      // 只有"相对目标的晃动"被掐掉（用户口径：原来阻尼很好，唯一问题是来回晃悠）。
+      // 玩家被 /tp 之类瞬移时 vt 会爆一下 → 钳在 ±600px/s（远大于任何正常速度）。
+      const wRate = orbitRate * rockK;
+      const vtx = clamp((this.vx || 0) - wRate * (gy - orbitC.y), -600, 600);
+      const vty = clamp((this.vy || 0) + wRate * (gx - orbitC.x), -600, 600);
+      const dvx = DREL ? (b.vx - vtx) : 0;
+      const dvy = DREL ? (b.vy - vty) : 0;
+      b.vx += ((K * (gx - b.x) - D * b.vx - DREL * dvx) + gravX) * invM * dtc;
+      b.vy += ((K * (gy - b.y) - D * b.vy - DREL * dvy) + gravY) * invM * dtc;
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > PETAL_MAX_SPEED) { const s = PETAL_MAX_SPEED / sp; b.vx *= s; b.vy *= s; }
       // 自由运动（花瓣是【实体】，与生物的分离见 _separatePetalFromMobs）
@@ -2146,8 +2249,9 @@ class Player {
     const nameY = bodyBottom + fs * 1.05;
     const barY = nameY + fs * 0.34;
     const lvY = barY + bh + fs * 1.0;
+    // 官方文案：UI/Flower/Level = "Lvl {0}" / "{0}级"（与左上角状态框的 UI/LevelBar/Level 同文）
     const lvTxt = (typeof I18N !== 'undefined')
-      ? I18N.tf('UI/Level/Short', { 0: this.level || 1 })
+      ? I18N.tf('UI/Flower/Level', { 0: this.level || 1 })
       : ('Lv' + (this.level || 1));
 
     ctx.save();

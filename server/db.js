@@ -1198,11 +1198,17 @@ class AccountStore {
     return { ok: true };
   }
 
-  // 按名字找公会（邀请时管理员/会长输入的是玩家名 -> 先找账户）。
-  accountByName(name) {
+  // 按显示名找账户（邀请时输入的是玩家名 -> 先找账户）。
+  // 【默认不含游客】：公会邀请要求对方是正式号（游客名是系统发的 "Guest #1234"，
+  // 不能建会也不能入会，防止拿系统名仿冒）。小队邀请必须带 guests:true ——
+  // 在线玩家绝大多数是游客，排除掉的话 /squad-invite 永远"找不到该玩家"。
+  accountByName(name, opt) {
     const nv = String(name || '').trim();
     if (!nv) return null;
-    const r = this._q('SELECT * FROM accounts WHERE name = ? AND kind <> ? ORDER BY id ASC LIMIT 1').get(nv, 'guest');
+    const any = !!(opt && opt.guests);
+    const r = any
+      ? this._q('SELECT * FROM accounts WHERE name = ? ORDER BY id ASC LIMIT 1').get(nv)
+      : this._q('SELECT * FROM accounts WHERE name = ? AND kind <> ? ORDER BY id ASC LIMIT 1').get(nv, 'guest');
     return r ? AccountStore.row(r) : null;
   }
 
@@ -1394,6 +1400,18 @@ class AccountStore {
     if (!acc) return { ok: false, error: 'not_found' };
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      // 【删号要把这个人的全部引用一起删掉】以前只删 accounts + auth_keys，
+      // 于是在这几个表里留下了指向"已经不存在的账户"的幽灵行：
+      //   · guild_members  -> 公会成员列表里永远挂着一个查不到名字的 #id；
+      //                       会长被删了公会还会没有会长（邀请/公告/转让全废）
+      //   · guild_requests -> 待审批的入会申请里留着这个号
+      //   · oauth_links    -> 第三方身份（GitHub / 微软 / CP / 洛谷）还指着死账户，
+      //                       那个人下次用同一个第三方号登录会拿到一个空壳账户
+      //   · auth_keys      -> key 指向不存在的账户
+      // 退会复用 removeGuildMember：会长走了自动顺位，只剩他一个人就把公会解散。
+      this.removeGuildMember(id);
+      this._q('DELETE FROM guild_requests WHERE account_id = ?').run(id);
+      this._q('DELETE FROM oauth_links WHERE account_id = ?').run(id);
       this._q('DELETE FROM auth_keys WHERE account_id = ?').run(id);
       this._q('DELETE FROM accounts WHERE id = ?').run(id);
       this.db.exec('COMMIT');

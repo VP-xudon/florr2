@@ -299,7 +299,8 @@ class WebSocketNet extends Net {
     // 否则会拿旧身份反复接回同一个会话。
     if (msg.t === 'kick') {
       this._closedByUs = true;
-      this._deliver({ t: 'kick', reason: msg.reason });
+      // banPerm / banUntil 原样带上去：封禁页要【立刻】铺满屏幕，不能再跑一趟 /api/auth
+      this._deliver({ t: 'kick', reason: msg.reason, banPerm: msg.banPerm, banUntil: msg.banUntil });
       try { this._ws.close(); } catch (e) { /* ignore */ }
       return;
     }
