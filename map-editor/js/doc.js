@@ -1,16 +1,23 @@
-// doc.js — 地图文档模型：tmj 导入/导出、整格绘制、边缘自动侵蚀、油漆桶、撤销快照
+// doc.js — 地图文档模型：tmj 导入/导出、双表（整格表 + ¼ 格表）、自动描边、偏移格模式、油漆桶、撤销快照
 //
-// 核心模型（整格编辑，不再有四分之一格编辑）：
-//   · 每个「材质图层」= 主材质 + 整格占位 grid(W × H) + 每格变体 varTile(W × H)
-//     + 原样保留的原始 gid（未改动的格子导出时原样写回，保证打开→导出逐字节一致）
-//     + 混合材质/未知瓦片的例外表 extraTiles（如 dirt 层里混着的 anthole 装饰瓦片）。
-//   · 材质分两类：
-//       - 地面材质（isGroundMat：整格材质 + 带完整图案 15 的部分材质，如草地/沙地/苔草）：
-//         整格铺，不侵蚀。画笔「添加地面」= 该格置 1 并清掉它上方的所有图层（从墙体中抠出地面）。
-//       - 墙体材质（城堡/泥土/水/树叶…）：整格绘制，渲染/导出时按相邻格自动向内侵蚀：
-//         每个象限只保留「自身 + 两个正交邻格 + 对角邻格都是墙」的角（corner 规则），
-//         1 格厚的细墙 / 孤立块回退成半格 / 三格 / 整格，不会凭空消失。
-//   · 改任意一格都会把该格和 8 邻格标成待重算，邻居的边缘描边自动跟着更新。
+// 核心模型（两张表）：
+//   · 每个「材质图层」维护两张表：
+//       - grid(W × H)     整格表：每个瓦片是否有东西（0/1）
+//       - pat(W × H)      ¼ 格表：每个瓦片的 4 个象限图案（4 bit：TL=8 TR=4 BR=2 BL=1）
+//     另有每格变体 varTile、原始 gid origGid（未改动的格子导出原样写回）、混合材质例外表 extraTiles。
+//   · 两种编辑模式（doc.editMode）：
+//       - 'tile' 整格模式：所有操作只改「整格表」；¼ 格表由整格表动态派生（墙体/树叶类走 autoPattern 自动向内侵蚀，
+//         地面/无描边叠层恒为整格 15）。改一格会把该格与 8 邻格标 MOD 重算，¼ 格表跟着刷新。
+//       - 'offset' 偏移格模式：格点相对整格偏移半个瓦片（偏移格以瓦片角点为中心、大小仍是 1 格），
+//         直接操作「¼ 格表」：每个偏移格 = 它四周 4 个瓦片各 1 个象限；没有侵蚀逻辑。
+//         此时整格表由 ¼ 格表派生（pat 非空即 1），不再维护侵蚀。若某次落笔会让某个瓦片变成对角图案
+//         （TL+BR 或 TR+BL，瓦片库没有对应瓦片）则跳过该偏移格，避免出现残缺瓦片。
+//     两种模式通过 switchMode() 相互转化：整格→偏移（官方未改格取原瓦片实际图案，改过的格取派生图案）；
+//     偏移→整格（整格 = ¼ 表非空，改过的格再按整格表重新侵蚀）。
+//   · 材质三类角色（db.js mat.role）：
+//       ground 地面：整格铺不侵蚀；涂抹 = 该格置 1 + 清掉上方所有图层（从墙体中抠出地面）
+//       wall   墙体：整格绘制 + 自动侵蚀；涂抹 = 该格置 1 + 清掉同格所有非地面图层（旧墙体不残留）
+//       overlay 叠层：叠加在最上面，不清除下方（桥/装饰无描边；树叶/藤蔓/海草/通风叶仍按 autoPattern 侵蚀描边）
 'use strict';
 (function () {
   const ME = (window.ME = window.ME || {});
@@ -60,42 +67,33 @@
     return bytesToB64(gz);
   }
 
-  // ---------- 材质分类 ----------
-  // 地面材质：整格铺、不参与边缘侵蚀（整格材质 + 带图案 15 的部分材质：沙地 / 苔草）
+  // ---------- 材质角色 ----------
   function isGroundMat(mat) {
     if (!mat) return false;
     if (typeof mat.isGround === 'boolean') return mat.isGround;
     return mat.kind === 'full' || (mat.kind === 'partial' && mat.patterns && mat.patterns.has(15));
   }
-  // 墙体：整格绘制 + 边缘自动向内侵蚀（quad 材质、树叶/藤蔓等部分图案材质）
+  function isOverlayMat(mat) { return !!(mat && mat.isOverlay); }
   function isWallMat(mat) {
     if (!mat) return false;
     if (typeof mat.isWall === 'boolean') return mat.isWall;
-    return !isGroundMat(mat);
+    return !isGroundMat(mat) && !isOverlayMat(mat);
   }
-  // 叠层：无描边，叠加在最上面，不清除下方（桥 / 装饰图块）
-  function isOverlayMat(mat) { return !!(mat && mat.isOverlay); }
   function matRole(mat) {
     if (!mat) return 'wall';
     if (mat.role) return mat.role;
     return isGroundMat(mat) ? 'ground' : (isOverlayMat(mat) ? 'overlay' : 'wall');
   }
-  // 某图层在 (tx,ty) 是否被上方可见瓦片层挡住（被挡住的墙体瓦片不跟着邻居重算，保持原样，避免从上层侵蚀边缘里露出来变成残边）
-  function isHidden(doc, layer, tx, ty) {
-    const cell = ty * doc.width + tx;
-    for (let i = doc.stack.length - 1; i >= 0; i--) {
-      const l = doc.stack[i];
-      if (l === layer) return false;
-      if (l.kind !== 'tile' || l.visible === false || !l.mat) continue;
-      if (l.grid[cell] || (l.extraTiles && l.extraTiles.has(cell))) return true;
-    }
-    return false;
+  // 是否走自动侵蚀描边：墙体 + 树叶/藤蔓/海草/通风叶等「叠层但带边缘图案」的材质
+  function isErodeMat(mat) {
+    if (!mat) return false;
+    if (typeof mat.erode === 'boolean') return mat.erode;
+    return isWallMat(mat) || (isOverlayMat(mat) && mat.kind === 'partial');
   }
 
   // ---------- 自动描边（边缘向内侵蚀） ----------
   // 图案位：TL=8 TR=4 BR=2 BL=1。
   // 角落规则：某象限保留 ⇔ 自身 + 组成该角的两个正交邻格 + 对角邻格 都是墙（地图外按墙算，图边不侵蚀）。
-  // 这正好等价于 Tiled corner wangset 的「四格共角」语义，官方地图 90% 以上的非整格瓦片都符合它。
   function autoPattern(grid, W, H, x, y) {
     const g = (xx, yy) => (xx < 0 || yy < 0 || xx >= W || yy >= H) ? 1 : grid[yy * W + xx];
     const N = g(x, y - 1), E = g(x + 1, y), S = g(x, y + 1), Wg = g(x - 1, y);
@@ -115,13 +113,35 @@
     if (cnt === 2) {
       if (e && w) return (nw + ne > sw + se) ? 12 : 3;   // 横线：上半 / 下半
       if (n && s) return (nw + sw > ne + se) ? 9 : 6;    // 竖线：左半 / 右半
-      if (e && s) return 7;    // 缺左上（连接右 + 下）
-      if (s && w) return 11;   // 缺右上（连接下 + 左）
-      if (w && n) return 13;   // 缺右下（连接左 + 上）
-      return 14;               // n && e：缺左下（连接上 + 右）
+      if (e && s) return 7;    // 缺左上
+      if (s && w) return 11;   // 缺右上
+      if (w && n) return 13;   // 缺右下
+      return 14;               // n && e：缺左下
     }
     if (e || w) return (nw + ne > sw + se) ? 12 : 3;
     return (nw + sw > ne + se) ? 9 : 6;
+  }
+
+  // 某格是否被上方可见瓦片层挡住（被挡住的墙体瓦片不跟着邻居重算，保持原样，避免从上层侵蚀边缘里露出来变成残边）
+  function isHidden(doc, layer, tx, ty) {
+    const cell = ty * doc.width + tx;
+    for (let i = doc.stack.length - 1; i >= 0; i--) {
+      const l = doc.stack[i];
+      if (l === layer) return false;
+      if (l.kind !== 'tile' || l.visible === false || !l.mat) continue;
+      if (l.grid[cell] || (l.extraTiles && l.extraTiles.has(cell))) return true;
+    }
+    return false;
+  }
+
+  // 整格模式下由整格表派生某格的 ¼ 格图案（只对改过的格 / 派生用）
+  function recomputePatCell(doc, db, layer, ci) {
+    if (!layer || layer.kind !== 'tile' || !layer.mat) return;
+    if (layer.extraTiles.has(ci)) { layer.pat[ci] = 0; return; }
+    if (!layer.grid[ci]) { layer.pat[ci] = 0; return; }
+    const mat = db ? db.materials.get(layer.mat) : null;
+    const W = doc.width;
+    layer.pat[ci] = isErodeMat(mat) ? autoPattern(layer.grid, W, doc.height, ci % W, (ci / W) | 0) : 15;
   }
 
   // 取某格最终渲染/碰撞/导出用的瓦片（{tileId, flags} 或 null）
@@ -139,11 +159,8 @@
       const t = db.tileFromGid(og, doc.firstgid);
       return t ? { tileId: t.tile.id, flags: t.flags } : null;
     }
-    if (!layer.mat || !layer.grid[i]) return null;
-    const mat = db.materials.get(layer.mat);
-    if (!mat) return null;
-    const pat = isWallMat(mat) ? autoPattern(layer.grid, W, doc.height, tx, ty) : 15;
-    const pick = db.resolve(layer.mat, pat, layer.varTile[i]);
+    if (!layer.mat || !layer.pat[i]) return null;
+    const pick = db.resolve(layer.mat, layer.pat[i], layer.varTile[i]);
     return pick ? { tileId: pick.tileId, flags: pick.flags } : null;
   }
 
@@ -159,12 +176,12 @@
   async function importTmj(tmj, opts, db) {
     const width = tmj.width | 0, height = tmj.height | 0;
     if (!width || !height) throw new Error('tmj 缺少 width/height');
-    const W = width, H = height;
+    const W = width, H = height, N = W * H;
     const tilesets = Array.isArray(tmj.tilesets) ? tmj.tilesets : [];
     const firstgid = (tilesets[0] && tilesets[0].firstgid) || 1;
     const doc = {
       name: opts.name || 'map', path: opts.path || null,
-      width: W, height: H,
+      width: W, height: H, editMode: 'tile',
       tilewidth: tmj.tilewidth || 512, tileheight: tmj.tileheight || 512,
       firstgid, tilesetSource: (tilesets[0] && tilesets[0].source) || '../tiles/tileset.tsj',
       tilesetsRaw: clone(tilesets),
@@ -184,29 +201,31 @@
         const layer = {
           kind: 'tile', id: raw.id, name: raw.name || 'layer', visible: raw.visible !== false,
           properties: clone(raw.properties || []), extra: pickExtra(raw, TILE_KNOWN), mat: null,
-          grid: new Uint8Array(W * H), varTile: new Uint8Array(W * H),
-          origGid: new Uint32Array(W * H), extraTiles: new Map(),
+          grid: new Uint8Array(N), pat: new Uint8Array(N), varTile: new Uint8Array(N),
+          origGid: new Uint32Array(N), extraTiles: new Map(),
         };
         // 主材质 = 出现最多的材质；其它材质 / 未知瓦片进 extraTiles 原样保留
-        const infos = new Array(W * H);
+        const infos = new Array(N);
         const counts = new Map();
-        for (let i = 0; i < W * H; i++) {
+        for (let i = 0; i < N; i++) {
           const rawGid = gids[i];
           if (!rawGid) continue;
           const t = db.tileFromGid(rawGid, firstgid);
           if (!t) { infos[i] = { rawGid, unknown: true }; continue; }
-          infos[i] = { rawGid, tile: t.tile, mat: t.tile.material };
+          const pat = db.transformMask(t.tile.mask, t.flags);
+          infos[i] = { rawGid, tile: t.tile, pat };
           counts.set(t.tile.material, (counts.get(t.tile.material) || 0) + 1);
         }
         let primary = null, best = 0;
         for (const [k, c] of counts) if (c > best) { best = c; primary = k; }
         layer.mat = primary;
-        for (let i = 0; i < W * H; i++) {
+        for (let i = 0; i < N; i++) {
           const info = infos[i];
           if (!info) { layer.origGid[i] = 0; continue; }
           layer.origGid[i] = info.rawGid >>> 0;
-          if (info.unknown || info.mat !== primary) { layer.extraTiles.set(i, info.rawGid >>> 0); continue; }
+          if (info.unknown || info.tile.material !== primary) { layer.extraTiles.set(i, info.rawGid >>> 0); continue; }
           layer.grid[i] = 1;
+          layer.pat[i] = info.pat || 0;
           layer.varTile[i] = info.tile.variant;
         }
         doc.stack.push(layer);
@@ -231,13 +250,8 @@
     if (layer.extraTiles.has(i)) return layer.extraTiles.get(i) >>> 0;
     const og = layer.origGid[i];
     if (og !== MOD) return og >>> 0;
-    if (!layer.mat || !layer.grid[i]) return 0;
-    const mat = db.materials.get(layer.mat);
-    if (!mat) return 0;
-    const W = doc.width;
-    const tx = i % W, ty = (i / W) | 0;
-    const pat = isWallMat(mat) ? autoPattern(layer.grid, W, doc.height, tx, ty) : 15;
-    const pick = db.resolve(layer.mat, pat, layer.varTile[i]);
+    if (!layer.mat || !layer.pat[i]) return 0;
+    const pick = db.resolve(layer.mat, layer.pat[i], layer.varTile[i]);
     if (!pick) return 0;
     return (((doc.firstgid + pick.tileId) >>> 0) | db.flipRawBits(pick.flags)) >>> 0;
   }
@@ -282,10 +296,11 @@
 
   // ---------- 新建 ----------
   function makeTileLayer(doc, name, mat) {
+    const N = doc.width * doc.height;
     return {
       kind: 'tile', id: doc.nextLayerId++, name: name || 'layer', visible: true, properties: [], extra: {},
-      mat: mat || null, grid: new Uint8Array(doc.width * doc.height), varTile: new Uint8Array(doc.width * doc.height),
-      origGid: new Uint32Array(doc.width * doc.height), extraTiles: new Map(),
+      mat: mat || null, grid: new Uint8Array(N), pat: new Uint8Array(N), varTile: new Uint8Array(N),
+      origGid: new Uint32Array(N), extraTiles: new Map(),
     };
   }
   function makeObjectLayer(doc, name, objects) {
@@ -294,12 +309,11 @@
       objects: objects || [],
     };
   }
-  // 新图：地板层铺满（在地面材质层下面），墙体层也铺满 —— 整张图初始是实心墙体，
-  // 默认选中的是地面材质，直接涂抹就是把地面从墙体里抠出来，边缘自动向内侵蚀。
+  // 新图：地板层铺满（地面），墙体层也铺满（实心墙）——默认选中地面层，直接涂抹就是把地面从墙体里抠出来
   function createDoc(opts, db) {
-    const W = opts.width | 0, H = opts.height | 0;
+    const W = opts.width | 0, H = opts.height | 0, N = W * H;
     const doc = {
-      name: opts.name || 'new_map', path: null, width: W, height: H,
+      name: opts.name || 'new_map', path: null, width: W, height: H, editMode: 'tile',
       tilewidth: opts.tilewidth || 512, tileheight: opts.tilewidth || 512,
       firstgid: 1, tilesetSource: opts.tilesetSource || '../tiles/tileset.tsj',
       tilesetsRaw: [{ firstgid: 1, source: opts.tilesetSource || '../tiles/tileset.tsj' }],
@@ -310,13 +324,15 @@
     const fm = db.materials.get(opts.floorMat);
     const floor = makeTileLayer(doc, opts.floorMat, opts.floorMat);
     floor.grid.fill(1);
+    floor.pat.fill(15);
     const vars = fm && fm.variants.length ? fm.variants : [0];
-    for (let i = 0; i < W * H; i++) floor.varTile[i] = vars[(Math.random() * vars.length) | 0];
+    for (let i = 0; i < N; i++) floor.varTile[i] = vars[(Math.random() * vars.length) | 0];
     floor.origGid.fill(MOD);
     doc.stack.push(floor);
     if (opts.wallMat && db.materials.has(opts.wallMat)) {
       const wall = makeTileLayer(doc, opts.wallMat, opts.wallMat);
       wall.grid.fill(1);
+      wall.pat.fill(15);
       wall.origGid.fill(MOD);
       doc.stack.push(wall);
     }
@@ -326,9 +342,7 @@
     return doc;
   }
 
-  // ---------- 整格绘制原语 ----------
-  // 改一格后：墙体材质要把自己 + 8 邻格都标成待重算（边缘描边自动跟着变）；地面/叠层不侵蚀，只标自己。
-  // 被上层挡住的隐藏瓦片（如城堡底下的泥土）不重算，保持原样对齐，避免从上层侵蚀边缘里露出来成为残边。
+  // ---------- 整格模式：改一格后自己 + 8 邻格标 MOD（墙体类），隐藏瓦片跳过 ----------
   function markAround(doc, layer, tx, ty, out, expand) {
     const W = doc.width, H = doc.height;
     if (!expand) {
@@ -348,8 +362,8 @@
     }
   }
 
-  // 整格画 / 擦一个图层的占位：val=1 置 1（可带变体），val=0 清除（也清掉该格的例外瓦片）。
-  // 返回受影响的瓦片格数组（墙体含邻格）或 null。
+  // 整格画 / 擦一个图层的整格表（整格模式）：val=1 置 1（可带变体），val=0 清除（也清掉该格的例外瓦片）。
+  // 同步刷新受影响的 ¼ 格表（pat）；清掉上层时把下层被挡住的墙体格也重新露出来重算。返回受影响的瓦片格数组或 null。
   function paintTile(doc, db, layer, tx, ty, val, variant) {
     if (!layer || layer.kind !== 'tile' || !layer.mat) return null;
     const W = doc.width, H = doc.height;
@@ -365,8 +379,8 @@
     layer.extraTiles.delete(ci);
     const mat = db ? db.materials.get(layer.mat) : null;
     const dirty = [];
-    markAround(doc, layer, tx, ty, dirty, isWallMat(mat));
-    // 清掉上层后，下层被挡住的墙体瓦片重新露出来：把它们标成待重算，按当前网格重新侵蚀
+    markAround(doc, layer, tx, ty, dirty, isErodeMat(mat));
+    for (const c of dirty) recomputePatCell(doc, db, layer, c);
     if (!val) {
       for (let i = 0; i < doc.stack.length; i++) {
         const l = doc.stack[i];
@@ -374,19 +388,19 @@
         if (l.kind !== 'tile' || !l.mat) continue;
         if (!l.grid[ci] && !l.extraTiles.has(ci)) continue;
         const lm = db ? db.materials.get(l.mat) : null;
-        if (!isWallMat(lm)) continue;
+        if (!isErodeMat(lm)) continue;
         if (l.extraTiles.has(ci)) continue;
-        if (l.origGid[ci] !== MOD) l.origGid[ci] = MOD;
+        if (l.origGid[ci] !== MOD) { l.origGid[ci] = MOD; recomputePatCell(doc, db, l, ci); }
         dirty.push(ci);
       }
     }
     return dirty;
   }
 
-  // 用当前材质「画」一格（整格）：
-  //   · 地面材质：该格置为这种地面（可带变体），并清掉它上方的所有图层 —— 从墙体中抠出地面
-  //   · 墙体材质：该格置 1，并清掉同格所有「非地面」图层（上方和下方的其它墙体 / 叠层）—— 旧墙体不再残留在侵蚀边缘里；地面层保留当底板
-  //   · 叠层材质（桥 / 装饰，无描边）：只叠加在最上面，只清掉它上方的叠层，不清除下方水体或墙体
+  // 整格模式：用当前材质「画」一格：
+  //   · 地面：该格置 1 + 清掉上方所有图层（从墙体中抠出地面）
+  //   · 墙体：该格置 1 + 清掉同格所有非地面图层（上下方旧墙体/叠层都清，地面层保留当底板）
+  //   · 叠层（桥/装饰/密道树叶…）：只置 1 + 清掉上方叠层，不清除下方墙体或水体
   function paintMaterial(doc, db, layer, tx, ty, variant) {
     if (!layer || layer.kind !== 'tile' || !layer.mat) return null;
     const mat = db.materials.get(layer.mat);
@@ -403,13 +417,9 @@
       const l = doc.stack[i];
       if (l === layer || l.kind !== 'tile' || !l.mat) continue;
       const lm = db.materials.get(l.mat);
-      if (mode === 'overlay') {
-        if (i < idx) continue;                          // 叠层：只清上方
-      } else if (mode === 'ground') {
-        if (i < idx) continue;                          // 地面：清上方所有图层
-      } else {
-        if (isGroundMat(lm)) continue;                  // 墙体：清同格所有非地面图层（上方 + 下方）
-      }
+      if (mode === 'overlay') { if (i < idx) continue; }
+      else if (mode === 'ground') { if (i < idx) continue; }
+      else { if (isGroundMat(lm)) continue; }
       if (!l.grid[ci] && !l.extraTiles.has(ci)) continue;
       add(paintTile(doc, db, l, tx, ty, 0, null));
     }
@@ -421,8 +431,113 @@
     return layer.extraTiles.has(ci) || layer.grid[ci] === 1;
   }
 
+  // ---------- 偏移格模式：直接操作 ¼ 格表（pat），无侵蚀 ----------
+  // 偏移格 (cx, cy) 以瓦片角点 (cx*tw, cy*th) 为中心、大小 1 格；cx∈[0,W], cy∈[0,H]。
+  // 它恰好覆盖四周 4 个瓦片各 1 个象限：TL(8) of (cx,cy)、TR(4) of (cx-1,cy)、BR(2) of (cx-1,cy-1)、BL(1) of (cx,cy-1)
+  function offsetQuads(doc, cx, cy) {
+    const W = doc.width, H = doc.height, out = [];
+    if (cx < 0 || cy < 0 || cx > W || cy > H) return out;
+    if (cx < W && cy < H) out.push({ tx: cx, ty: cy, bit: 8 });
+    if (cx > 0 && cy < H) out.push({ tx: cx - 1, ty: cy, bit: 4 });
+    if (cx > 0 && cy > 0) out.push({ tx: cx - 1, ty: cy - 1, bit: 2 });
+    if (cx < W && cy > 0) out.push({ tx: cx, ty: cy - 1, bit: 1 });
+    return out;
+  }
+
+  // 画 / 擦一个偏移格（只对走侵蚀描边的材质：墙体 + 树叶类叠层）。
+  // val=1：置位四周 4 个象限；墙体角色同时清掉同格其它侵蚀层同一象限（叠层角色只清上方叠层，不清下方墙体）。
+  // val=0：只清当前层的该象限。
+  // 若会让任何瓦片变成对角图案（5 / 10，瓦片库没有对应瓦片）→ 整格跳过并返回 'diag'（避免残缺瓦片）。
+  // 返回 'ok' | 'noop' | 'diag'
+  function paintOffsetCell(doc, db, layer, cx, cy, val, outCells) {
+    if (!layer || layer.kind !== 'tile' || !layer.mat) return 'noop';
+    const mat = db.materials.get(layer.mat);
+    if (!mat || !isErodeMat(mat)) return 'noop';
+    const W = doc.width, H = doc.height;
+    const qs = offsetQuads(doc, cx, cy);
+    if (!qs.length) return 'noop';
+    const role = matRole(mat);
+    const activeIdx = doc.stack.indexOf(layer);
+    const plan = new Map(); // 'layerId:ci' -> { layer, ci, pat }
+    const planSet = (l, ci, np) => { plan.set(l.id + ':' + ci, { layer: l, ci, pat: np }); };
+    for (const q of qs) {
+      const ci = q.ty * W + q.tx;
+      let p = layer.pat[ci];
+      if (val) p |= q.bit; else p &= ~q.bit;
+      if (p === 5 || p === 10) return 'diag';
+      planSet(layer, ci, p);
+      if (val && (role === 'wall' || role === 'overlay')) {
+        for (let i = 0; i < doc.stack.length; i++) {
+          const l = doc.stack[i];
+          if (l === layer || l.kind !== 'tile' || !l.mat) continue;
+          const lm = db.materials.get(l.mat);
+          if (!isErodeMat(lm)) continue;
+          if (role === 'overlay' && i < activeIdx) continue;
+          const before = l.pat[ci];
+          if (!(before & q.bit)) continue;
+          const np = before & ~q.bit;
+          if (np === 5 || np === 10) return 'diag';
+          planSet(l, ci, np);
+        }
+      }
+    }
+    const dirty = new Set();
+    let changed = false;
+    for (const e of plan.values()) {
+      const l = e.layer, ci = e.ci;
+      const hadExtra = l.extraTiles.has(ci);
+      if (l.pat[ci] === e.pat && !hadExtra && l.origGid[ci] === MOD) continue;
+      l.pat[ci] = e.pat;
+      l.grid[ci] = e.pat ? 1 : 0;
+      l.extraTiles.delete(ci);
+      l.origGid[ci] = MOD;
+      dirty.add(ci);
+      changed = true;
+    }
+    if (!changed) return 'noop';
+    if (outCells) for (const c of dirty) outCells.add(c);
+    return 'ok';
+  }
+
+  // ---------- 模式互转：整格表 ⇄ ¼ 格表 ----------
+  function switchMode(doc, db, to) {
+    if (!doc || !db) return false;
+    const from = doc.editMode || 'tile';
+    if (from === to) return false;
+    const W = doc.width, H = doc.height, N = W * H;
+    for (const layer of doc.stack) {
+      if (layer.kind !== 'tile' || !layer.mat) continue;
+      if (to === 'offset') {
+        // 整格 → 偏移：官方未改格取原瓦片实际图案；改过的格取整格表派生的 ¼ 图案
+        for (let i = 0; i < N; i++) {
+          if (layer.extraTiles.has(i)) { layer.pat[i] = 0; continue; }
+          const og = layer.origGid[i];
+          if (og !== MOD) {
+            if (!og) { layer.pat[i] = 0; continue; }
+            const t = db.tileFromGid(og, doc.firstgid);
+            if (t) { layer.pat[i] = db.transformMask(t.tile.mask, t.flags); layer.grid[i] = 1; } else layer.pat[i] = 0;
+          } else {
+            recomputePatCell(doc, db, layer, i);
+          }
+        }
+      } else {
+        // 偏移 → 整格：整格表 = ¼ 表非空；改过的格再按整格表重新侵蚀（派生 pat），未改的官方格保持原样
+        for (let i = 0; i < N; i++) {
+          if (layer.extraTiles.has(i)) { layer.grid[i] = 0; layer.pat[i] = 0; continue; }
+          layer.grid[i] = layer.pat[i] ? 1 : 0;
+        }
+        for (let i = 0; i < N; i++) {
+          if (layer.extraTiles.has(i)) continue;
+          if (layer.origGid[i] !== MOD) continue;
+          recomputePatCell(doc, db, layer, i);
+        }
+      }
+    }
+    doc.editMode = to;
+    return true;
+  }
+
   // ---------- 油漆桶（整格：连通同材质区域整体替换） ----------
-  // 某格「看起来是什么材质」：最上层可见材质图层在该格有东西（含例外瓦片）就返回它
   function tileProvider(doc, tx, ty) {
     const W = doc.width, cell = ty * W + tx;
     for (let i = doc.stack.length - 1; i >= 0; i--) {
@@ -434,10 +549,8 @@
     return { layer: null, key: '' };
   }
 
-  // 把 (tx,ty) 所在的连通同材质区域（四邻接、整格）一次性换成 activeLayer 的材质：
-  //   · 地面：区域里 active 置 1，清掉它上方的所有图层（下方地面保留）
-  //   · 墙体：区域里 active 置 1，清掉同格所有非地面图层（旧墙体/叠层，无论在上方还是下方）；地面层保留当底板
-  //   · 叠层（桥/装饰）：区域里 active 置 1，只清它上方的叠层，不清除下方水体或墙体
+  // 把 (tx,ty) 所在的连通同材质区域（四邻接、整格）一次性换成 activeLayer 的材质（整格模式）：
+  //   地面：清上方所有图层；墙体：清同格所有非地面图层（含下方旧墙体）；叠层：只清上方叠层，不清下方
   function bucketFill(doc, db, activeLayer, tx, ty, opts) {
     opts = opts || {};
     if (!activeLayer || activeLayer.kind !== 'tile' || !activeLayer.mat) return null;
@@ -469,9 +582,9 @@
     for (const ci of region) {
       const x = ci % W, y = (ci / W) | 0;
       const v = pickVar ? pickVar() : null;
-      const before = activeLayer.grid[ci] + ':' + activeLayer.varTile[ci] + ':' + (activeLayer.extraTiles.has(ci) ? 1 : 0);
+      const before = activeLayer.grid[ci] + ':' + activeLayer.pat[ci] + ':' + activeLayer.varTile[ci] + ':' + (activeLayer.extraTiles.has(ci) ? 1 : 0);
       add(paintTile(doc, db, activeLayer, x, y, 1, v));
-      const after = activeLayer.grid[ci] + ':' + activeLayer.varTile[ci] + ':' + (activeLayer.extraTiles.has(ci) ? 1 : 0);
+      const after = activeLayer.grid[ci] + ':' + activeLayer.pat[ci] + ':' + activeLayer.varTile[ci] + ':' + (activeLayer.extraTiles.has(ci) ? 1 : 0);
       if (before !== after) count++;
       for (let i = 0; i < doc.stack.length; i++) {
         const l = doc.stack[i];
@@ -523,8 +636,8 @@
     if (l.kind === 'tile') {
       return {
         kind: 'tile', id: l.id, name: l.name, visible: l.visible, properties: clone(l.properties),
-        extra: clone(l.extra), mat: l.mat, grid: new Uint8Array(l.grid), varTile: new Uint8Array(l.varTile),
-        origGid: new Uint32Array(l.origGid), extraTiles: new Map(l.extraTiles),
+        extra: clone(l.extra), mat: l.mat, grid: new Uint8Array(l.grid), pat: new Uint8Array(l.pat),
+        varTile: new Uint8Array(l.varTile), origGid: new Uint32Array(l.origGid), extraTiles: new Map(l.extraTiles),
       };
     }
     if (l.kind === 'object') {
@@ -539,8 +652,8 @@
     if (l.kind === 'tile') {
       return {
         kind: 'tile', id: l.id, name: l.name, visible: l.visible, properties: clone(l.properties),
-        extra: clone(l.extra), mat: l.mat, grid: new Uint8Array(l.grid), varTile: new Uint8Array(l.varTile),
-        origGid: new Uint32Array(l.origGid), extraTiles: new Map(l.extraTiles),
+        extra: clone(l.extra), mat: l.mat, grid: new Uint8Array(l.grid), pat: new Uint8Array(l.pat),
+        varTile: new Uint8Array(l.varTile), origGid: new Uint32Array(l.origGid), extraTiles: new Map(l.extraTiles),
       };
     }
     if (l.kind === 'object') {
@@ -553,13 +666,13 @@
   }
   function snapshotDoc(doc) {
     return {
-      name: doc.name, path: doc.path, dirty: doc.dirty,
+      name: doc.name, path: doc.path, dirty: doc.dirty, editMode: doc.editMode || 'tile',
       properties: clone(doc.properties), nextLayerId: doc.nextLayerId, nextObjectId: doc.nextObjectId,
       stack: doc.stack.map(snapLayer),
     };
   }
   function restoreSnapshot(doc, snap) {
-    doc.name = snap.name; doc.path = snap.path; doc.dirty = snap.dirty;
+    doc.name = snap.name; doc.path = snap.path; doc.dirty = snap.dirty; doc.editMode = snap.editMode || 'tile';
     doc.properties = clone(snap.properties);
     doc.nextLayerId = snap.nextLayerId; doc.nextObjectId = snap.nextObjectId;
     doc.stack = snap.stack.map(cloneSnapLayer);
@@ -567,9 +680,11 @@
 
   ME.DOC = {
     MOD, clone, bytesToB64, b64ToBytes, decodeLayer, encodeLayer,
-    isGroundMat, isWallMat, isOverlayMat, matRole, isHidden, autoPattern, layerTileAt, importTmj, exportTmj, exportCellGid,
+    isGroundMat, isWallMat, isOverlayMat, isErodeMat, matRole, isHidden, autoPattern,
+    recomputePatCell, layerTileAt, importTmj, exportTmj, exportCellGid,
     createDoc, makeTileLayer, makeObjectLayer,
     paintTile, paintMaterial, cellHasMaterial, tileProvider, bucketFill,
+    offsetQuads, paintOffsetCell, switchMode,
     getProp, setProp, inferType, objectProps,
     snapshotDoc, restoreSnapshot,
   };

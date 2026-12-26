@@ -140,11 +140,13 @@
     };
   }
 
+  // 载入 assets 文件夹（数据库父文件夹）：里面要有瓦片库 *.tsj（如 static/tiles/tileset.tsj），通常还有 *.tmj 地图
   async function loadDatabase(dirArg, onProgress) {
-    const resp = await fetch('/api/editor/db?dir=' + encodeURIComponent(dirArg || ''));
+    if (!dirArg) throw new Error('请选择一个 assets 文件夹');
+    const resp = await fetch('/api/editor/assets?dir=' + encodeURIComponent(dirArg));
     let meta;
-    try { meta = await resp.json(); } catch (e) { throw new Error('数据库接口返回异常'); }
-    if (!resp.ok) throw new Error(meta && meta.error ? meta.error : '数据库载入失败');
+    try { meta = await resp.json(); } catch (e) { throw new Error('assets 接口返回异常'); }
+    if (!resp.ok) throw new Error(meta && meta.error ? meta.error : 'assets 文件夹载入失败');
     const tsj = meta.tsj;
     const tiles = Array.isArray(tsj.tiles) ? tsj.tiles.filter((t) => t.image) : [];
     if (!tiles.length) throw new Error('tileset.tsj 里没有任何带 image 的瓦片');
@@ -161,8 +163,12 @@
       }
     }
 
+    const tsjDir = meta.tsjDir || '';
+    const joinRel = (a, b) => (a ? a + '/' + b : b);
     const db = {
       dir: meta.dir, abs: meta.abs, assetBase: meta.assetBase, tsj,
+      tsjRel: meta.tsjRel || '', tsjDir,
+      maps: meta.maps || [], mapsDirDefault: meta.mapsDirDefault || 'static/maps', registryMobs: meta.registryMobs || [],
       tilewidth: tsj.tilewidth || 256, tileheight: tsj.tileheight || 256,
       tilesById: new Map(), tilesByName: new Map(), materials: new Map(), materialList: [],
       _flipCache: new Map(), _swatchCache: new Map(),
@@ -174,7 +180,7 @@
     let done = 0;
     const records = await Promise.all(tiles.map(async (t) => {
       const name = String(t.image).replace(/^.*[\\/]/, '').replace(/\.svg$/i, '');
-      const url = meta.assetBase + encodeURIComponent(t.image);
+      const url = meta.assetBase + encodeURIComponent(joinRel(tsjDir, t.image));
       const img = await loadImage(url);
       const parsed = parseTileName(name);
       let cov = [0, 0, 0, 0], color = '#555';
@@ -231,21 +237,24 @@
       mat.maxVariant = Math.max(0, ...mat.variants);
       const complete = ALL_PATTERNS.every((p) => mat.patterns.has(p));
       mat.kind = (avail.length === 1 && avail[0] === 15) ? 'full' : (complete ? 'quad' : 'partial');
-      // 材质三类角色：
+      // 材质三类角色 + 是否自动侵蚀描边：
       //   ground 地面：整格铺、不侵蚀；涂抹时清掉上方所有图层（从墙体中抠出地面）
       //   wall   墙体：整格绘制，边缘自动向内侵蚀；涂抹时替换同格其它墙体（保留地面层当底板）
-      //   overlay 叠层：无描边（桥 / 装饰图块），叠加在最上面，不清除下方水体或墙体
-      // 判定：quad（有全部 13 种图案）→ wall；partial 有图案 15（沙地/苔草）→ ground，否则 wall；
-      //       full（只有整格）：瓦片带 covers_everything → 地板 ground，否则（桥/蚁穴/入口等）→ overlay
+      //   overlay 叠层：叠加在最上面，不清除下方墙体/水体：
+      //       · 树叶 / 藤蔓 / 海草 / 通风叶 / 下水道入口2（partial 且无图案 15）：仍按 autoPattern 侵蚀描边（erode=true）
+      //       · 桥 / 蚁穴 / 入口 / 地窖门 / 金字塔等（full 且无 covers_everything）：无描边（erode=false）
+      // 判定：quad（有全部 13 种图案）→ wall；partial 有图案 15（沙地/苔草）→ ground，否则 → overlay(erode)；
+      //       full：瓦片带 covers_everything → 地板 ground，否则 → overlay(无描边)
       const allCover = mat.tiles.every((t) => (t.props || []).some((q) => q.name === 'covers_everything' && (q.value === true || q.value === 'true')));
       let role;
       if (mat.kind === 'quad') role = 'wall';
-      else if (mat.kind === 'partial') role = mat.patterns.has(15) ? 'ground' : 'wall';
+      else if (mat.kind === 'partial') role = mat.patterns.has(15) ? 'ground' : 'overlay';
       else role = allCover ? 'ground' : 'overlay';
       mat.role = role;
       mat.isGround = role === 'ground';
       mat.isWall = role === 'wall';
       mat.isOverlay = role === 'overlay';
+      mat.erode = role === 'wall' || (role === 'overlay' && mat.kind === 'partial');
       // 代表瓦片（画材质色块用）：覆盖最多、flags=0、变体最小
       let best = mat.tiles[0], bestScore = -1;
       for (const t of mat.tiles) {

@@ -140,17 +140,25 @@ node map-editor/server.js --port 8091 --db assets/static/tiles --maps assets/sta
 ```
 
 - 不改游戏任何文件，只读取瓦片数据库文件夹（`tileset.tsj` + SVG）与 `assets/static/maps/*.tmj`；保存前把旧文件备份为 `.tmj.bak`。
-- 模型（整格编辑，**没有四分之一格编辑**）：每个材质图层 = 主材质 + 整格占位 `grid(W×H)` + 每格变体 + 原始 gid（未改格原样写回）+ 混合材质例外表 `extraTiles`。
-  材质分地面（`mat.isGround`：整格材质 + 带图案 15 的部分材质，如草地/沙地/苔草）与墙体（其余：城堡/泥土/水/树叶…）。
-  地面画笔 = 该格置 1 并清掉上方所有图层（从墙体中抠出地面）；墙体画笔 = 该格置 1；新图默认整张铺满墙体、默认选中地面层。
-- 自动描边（边缘向内侵蚀）：`doc.js autoPattern(grid,W,H,x,y)` 角落规则 = 象限保留 ⇔ 自身+两正交邻格+对角邻格都是墙（图外按墙算）；
+- 模型（双表）：每个材质图层 = 主材质 + 整格表 `grid(W×H)` + ¼ 格表 `pat(W×H)`（每格 4 bit：TL=8 TR=4 BR=2 BL=1）+ 每格变体 + 原始 gid（未改格原样写回）+ 例外表 `extraTiles`。
+  两种编辑模式（`doc.editMode`，`switchMode` 互转）：
+  · `tile` 整格模式（默认）：所有操作只改整格表，¼ 格表由整格表动态派生（`recomputePatCell`：走侵蚀的材质 `autoPattern`，地面/无描边叠层恒 15）。改一格把该格与 8 邻格标 MOD 重算（地面/无侵蚀只标自己），**被上层挡住的隐藏瓦片跳过重算**（`isHidden`），上层被清掉时再把下层墙体标 MOD 重新侵蚀。
+  · `offset` 偏移格模式：格点相对整格偏移半格——偏移格以瓦片角点为中心、大小 1 格（`cx∈[0,W],cy∈[0,H]`），每个偏移格 = 四周 4 个瓦片各 1 象限（`offsetQuads`）。直接编辑 ¼ 格表（`paintOffsetCell`），整格表由 pat 派生（非空即 1），无侵蚀；若落笔会让任一瓦片变成对角图案（5/10，瓦片库没有）则跳过该偏移格并 toast（避免残缺瓦片）；只能按偏移格操作（地面/无描边叠层仍整格，油漆桶仅整格模式可用）。
+  · 互转：整格→偏移（未改官方格取原瓦片实际图案，改过格取派生 pat）；偏移→整格（grid=pat?1:0，改过格再 autoPattern 重新侵蚀）。整格→偏移→整格 往返 diff=0。
+  材质三类角色（`db.js` `mat.role` / `isGround` / `isWall` / `isOverlay` / `erode`）：
+  · `ground` 地面（整格地板：瓦片带 `covers_everything`，或 partial 且带图案 15 如沙地/苔草）：涂抹 = 置 1 + 清掉上方所有图层（从墙体中抠出地面）；
+  · `wall` 墙体（quad：城堡/泥土/水/…）：整格绘制 + 自动侵蚀；涂抹 = 置 1 + 清同格所有非地面图层（上下方旧墙体/叠层都清，地面层留作底板）；
+  · `overlay` 叠层：full 且无 `covers_everything`（桥 bridge、蚁穴/入口/地窖门/金字塔等，**无描边 erode=false**）与 partial 无 15（树叶 foliage/藤蔓/海草/通风叶/下水道入口2，**仍自动侵蚀 erode=true**）：叠加在最上面，不清除下方墙体/水体（密道树叶画在城堡上不会挖墙）。
+  图层插入顺序 地面（最后一个地面层之后）< 墙体（最后一个非叠层瓦片层之后）< 叠层（最上面）；新图默认整张铺满墙体、默认选中地面层。
+- 自动描边（`autoPattern(grid,W,H,x,y)`，只对 erode 材质）：角落规则 = 象限保留 ⇔ 自身+两正交邻格+对角邻格都是墙（图外按墙算）；
   细墙/孤立块回退：横线→上/下半格、竖线→左/右半格、细线拐角→连接两向的三格、孤立/十字中心→整格。
-  改一格会把该格与 8 邻格标 MOD 重算（地面不侵蚀只标自己）；导出按图案取瓦片+翻转位（`gid | 0x80000000/0x40000000/0x20000000`），gzip+base64。
+  导出：未改格写回 origGid；改过格用 pat → `db.resolve` 取瓦片+翻转位（`gid | 0x80000000/0x40000000/0x20000000`），gzip+base64。
+- 渲染防黑缝（`render.js`）：低倍率合成画布每格像素取整数（cellPx≤20，画布 W*cellPx × H*cellPx）且相邻格多盖 1px；直接绘制按屏幕像素取整（Math.round）并多盖 1px；编辑时合成画布只清自身矩形再重画。偏移格模式网格线画在瓦片中心（半格偏移）。
 - 碰撞视图：与 `js/map.js` 的 `buildCollision()` 同口径（tileset objectgroup 多边形 → 48×48 细网格；`collisions !== false` 的可见瓦片层）；
   白=可通行、黑=碰撞、灰=密道（`collisions=false` / 名为 `shortcut` 的层）。改动 `js/map.js` 碰撞口径时记得同步 `map-editor/js/collision.js`。
 - 对象：`spawn_mobs` / `checkpoint` / `warp` / `shortcut` 有专用表单与渲染，其余类型与 `img` gid 图块通用保留、可视化、可编辑。
-- 绘制工具：整格画笔（`brushSize` N×N 瓦片，1/2/3/5；地面=绿光标、墙体=蓝光标）、橡皮、矩形、油漆桶（`G`：`tileProvider` / `bucketFill`，整格四邻接连通同材质区域 → 清掉当前层之上 + 当前层置 1，一步撤销；`Shift+G` 网格）、吸管、平移；`js/doc.js` 是唯一实现。
-- 回归脚本在 `dev/_maptool/`（`test1`~`test5`：往返一致性、新建/绘制/对象/撤销/保存、游戏侧 `loadGardenData`+`createGardenMap` 校验）。
+- 绘制工具：画笔（整格模式单位=瓦片；偏移格模式对 erode 材质单位=偏移格；`brushSize` 1/2/3/5；地面绿光标、墙体蓝光标、叠层金光标）、橡皮、矩形、油漆桶（`G`：`tileProvider` / `bucketFill`，整格模式专用）、吸管、平移、`M` 切整格/偏移格；`js/doc.js` 的 `paintTile` / `paintMaterial` / `paintOffsetCell` / `bucketFill` / `switchMode` 是唯一实现。
+- 回归脚本在 `dev/_maptool/`（`test1`~`test10`：往返一致性、整格绘制/对象/撤销/保存、游戏侧 `loadGardenData`+`createGardenMap` 校验、油漆桶与三类角色、双表/低倍率无黑缝/密道叠层/偏移格与互转/无残缺瓦片）。
 
 ## 3. 目录与职责
 

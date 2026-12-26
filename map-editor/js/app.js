@@ -86,6 +86,7 @@
 
     // ---------------- 文档生命周期 ----------------
     setDoc(doc) {
+      if (!doc.editMode) doc.editMode = 'tile';
       this.doc = doc;
       this.undoStack = []; this.redoStack = []; this._pending = null; this._rev = 0; this.drag = null; this.cursor = null;
       this.state.selObj = null; this.state.hoverObj = null; this.state.pendingAdd = null;
@@ -345,6 +346,40 @@
       if (!['brush', 'eraser', 'rect'].includes(this.state.tool)) this.state.tool = 'brush';
     },
     setBrushSize(n) { this.state.brushSize = Math.max(1, Math.min(7, n | 0)); this.ensureBrushTool(); UI.renderChrome(); UI.updateStatus(); this.requestRender(); },
+    isOffsetMode() { return !!this.doc && (this.doc.editMode || 'tile') === 'offset'; },
+    isOffsetErode(layer) {
+      if (!this.doc || !layer || !layer.mat || !this.isOffsetMode()) return false;
+      const mat = this.db.materials.get(layer.mat);
+      return !!(mat && DOC.isErodeMat(mat));
+    },
+    // 整格模式 ⇄ 偏移格模式：互转整格表与 ¼ 格表
+    setEditMode(mode) {
+      const doc = this.doc; if (!doc || !this.db) return;
+      mode = mode === 'offset' ? 'offset' : 'tile';
+      if ((doc.editMode || 'tile') === mode) return;
+      this.beginAction();
+      DOC.switchMode(doc, this.db, mode);
+      this._rev++; doc.dirty = true;
+      this.drag = null;
+      Render.invalidateAll();
+      this.commitAction();
+      UI.renderAll(); this.requestRender();
+      UI.toast(mode === 'offset'
+        ? '已切到偏移格模式：格点偏移半格，直接编辑 ¼ 格表（无自动侵蚀）'
+        : '已切回整格模式：¼ 格表由整格表自动派生（边缘自动侵蚀）', 'ok');
+    },
+    // 偏移格笔刷：以角点格 (cx,cy) 为锚点画 N×N 个偏移格
+    paintOffsetBrush(cx, cy, val, layer, outCells) {
+      const doc = this.doc, db = this.db;
+      const n = this.brushSize(), off = (n - 1) >> 1;
+      let diag = 0, ok = false;
+      for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+        const r = DOC.paintOffsetCell(doc, db, layer, cx - off + dx, cy - off + dy, val, outCells);
+        if (r === 'diag') diag++; else if (r === 'ok') ok = true;
+      }
+      if (diag) UI.toast('对角图案（只有左上+右下 / 右上+左下）没有对应瓦片，已跳过 ' + diag + ' 个偏移格');
+      return ok;
+    },
     setVariant(v) { this.state.variantSel = v; UI.renderVariants(); this.requestRender(); },
     startCreate(kind) {
       if (!this.doc) return;
@@ -413,7 +448,7 @@
       const p = this.evPos(e);
       const w = Render.screenToWorld(p.sx, p.sy);
       const tw = this.doc.tilewidth, th = this.doc.tileheight;
-      this.cursor = { sx: p.sx, sy: p.sy, x: w.x, y: w.y, wx: w.x, wy: w.y, tx: Math.floor(w.x / tw), ty: Math.floor(w.y / th) };
+      this.cursor = { sx: p.sx, sy: p.sy, x: w.x, y: w.y, wx: w.x, wy: w.y, tx: Math.floor(w.x / tw), ty: Math.floor(w.y / th), ox: Math.round(w.x / tw), oy: Math.round(w.y / th) };
     },
 
     // ---------------- 绘制原语 ----------------
@@ -449,6 +484,14 @@
       const doc = this.doc, db = this.db;
       if (!doc || !layer || layer.kind !== 'tile' || !layer.mat) return false;
       if (!db.materials.get(layer.mat)) return false;
+      if (this.isOffsetErode(layer)) {
+        const cx = Math.round(w.x / doc.tilewidth), cy = Math.round(w.y / doc.tileheight);
+        if (cx < 0 || cy < 0 || cx > doc.width || cy > doc.height) return false;
+        const cells = new Set();
+        this.paintOffsetBrush(cx, cy, erase ? 0 : 1, layer, cells);
+        if (cells.size) { this._rev++; doc.dirty = true; Render.invalidateCells(doc, db, [...cells]); return true; }
+        return false;
+      }
       const tx = Math.floor(w.x / doc.tilewidth), ty = Math.floor(w.y / doc.tileheight);
       if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return false;
       const cells = new Set();
@@ -463,6 +506,22 @@
     strokeTo(w, d) {
       const layer = d.layer; if (!layer || !layer.mat) return;
       const doc = this.doc;
+      if (this.isOffsetErode(layer)) {
+        const ocx = Math.round(w.x / doc.tilewidth), ocy = Math.round(w.y / doc.tileheight);
+        let changed = false;
+        if (d.lastU && (d.lastU.x !== ocx || d.lastU.y !== ocy)) {
+          const x0 = d.lastU.x, y0 = d.lastU.y, dx = ocx - x0, dy = ocy - y0;
+          const steps = Math.max(Math.abs(dx), Math.abs(dy));
+          for (let i = 1; i <= steps; i++) {
+            const ux = Math.round(x0 + dx * i / steps), uy = Math.round(y0 + dy * i / steps);
+            if (this.paintAt({ x: ux * doc.tilewidth, y: uy * doc.tileheight }, d.erase, layer)) changed = true;
+          }
+        }
+        if (this.paintAt(w, d.erase, layer)) changed = true;
+        d.lastU = { x: ocx, y: ocy };
+        if (changed) { this.requestRender(); UI.updateDirty(); }
+        return;
+      }
       const cx = Math.floor(w.x / doc.tilewidth), cy = Math.floor(w.y / doc.tileheight);
       let changed = false;
       if (d.lastU && (d.lastU.x !== cx || d.lastU.y !== cy)) {
@@ -483,6 +542,20 @@
       const doc = this.doc, db = this.db, mat = db.materials.get(layer.mat); if (!mat) return;
       const tw = doc.tilewidth, th = doc.tileheight;
       let x0 = Math.min(rect.x0, rect.x1), x1 = Math.max(rect.x0, rect.x1), y0 = Math.min(rect.y0, rect.y1), y1 = Math.max(rect.y0, rect.y1);
+      if (this.isOffsetErode(layer)) {
+        let cx0, cx1, cy0, cy1;
+        if (x1 - x0 < tw * 0.2 && y1 - y0 < th * 0.2) { cx0 = cx1 = Math.round(x0 / tw); cy0 = cy1 = Math.round(y0 / th); }
+        else { cx0 = Math.ceil(x0 / tw - 0.5); cx1 = Math.floor(x1 / tw + 0.5); cy0 = Math.ceil(y0 / th - 0.5); cy1 = Math.floor(y1 / th + 0.5); }
+        cx0 = Math.max(0, cx0); cx1 = Math.min(doc.width, cx1); cy0 = Math.max(0, cy0); cy1 = Math.min(doc.height, cy1);
+        const cells = new Set(); let diag = 0;
+        for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+          const r = DOC.paintOffsetCell(doc, db, layer, cx, cy, erase ? 0 : 1, cells);
+          if (r === 'diag') diag++;
+        }
+        if (diag) UI.toast('对角图案没有对应瓦片，已跳过 ' + diag + ' 个偏移格');
+        if (cells.size) { this._rev++; doc.dirty = true; Render.invalidateCells(doc, db, [...cells]); this.requestRender(); }
+        return;
+      }
       if (x1 - x0 < 1e-6) x1 = x0 + tw * 0.5;
       if (y1 - y0 < 1e-6) y1 = y0 + th * 0.5;
       const tx0 = Math.max(0, Math.floor(x0 / tw)), tx1 = Math.min(doc.width - 1, Math.floor((x1 - 1e-6) / tw));
@@ -502,11 +575,18 @@
       const tx = Math.floor(w.x / tw), ty = Math.floor(w.y / th);
       if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
       const ci = ty * doc.width + tx;
+      const lx = w.x / tw - tx, ly = w.y / th - ty;
+      const bit = ly < 0.5 ? (lx < 0.5 ? 8 : 4) : (lx < 0.5 ? 1 : 2);
+      const offsetMode = this.isOffsetMode();
       for (let li = doc.stack.length - 1; li >= 0; li--) {
         const layer = doc.stack[li];
         if (layer.kind !== 'tile' || layer.visible === false || !layer.mat) continue;
         const mat = db.materials.get(layer.mat); if (!mat) continue;
-        if (!DOC.cellHasMaterial(doc, layer, tx, ty)) continue;
+        let hit;
+        if (layer.extraTiles.has(ci)) hit = true;
+        else if (offsetMode && DOC.isErodeMat(mat)) hit = (layer.pat[ci] & bit) !== 0;
+        else hit = DOC.cellHasMaterial(doc, layer, tx, ty);
+        if (!hit) continue;
         this.state.selLayerId = layer.id; this.state.lastTileLayerId = layer.id; this.state.selObj = null; this.state.hoverObj = null;
         const v = layer.varTile[ci];
         this.state.variantSel = mat.variants.length > 1 && mat.variants.includes(v) ? v : 'rand';
@@ -524,6 +604,7 @@
       if (!layer || !layer.mat) { UI.toast('先在左侧材质面板选一个材质（或选中一个材质图层）', 'err'); return; }
       if (layer.visible === false) { UI.toast('当前材质图层被隐藏了，先点图层旁的 👁 显示它', 'err'); return; }
       const mat = db.materials.get(layer.mat); if (!mat) return;
+      if (this.isOffsetMode() && DOC.isErodeMat(mat)) { UI.toast('偏移格模式直接编辑 ¼ 格表：请用画笔 / 矩形 / 橡皮；油漆桶只在整格模式下可用', 'err'); return; }
       const tw = doc.tilewidth, th = doc.tileheight;
       const tx = Math.floor(w.x / tw), ty = Math.floor(w.y / th);
       if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
@@ -722,7 +803,8 @@
         this.beginAction();
         this.drag = { mode: 'paint', erase, layer, lastU: null };
         if (this.paintAt(w, erase, layer)) { this.requestRender(); UI.updateDirty(); }
-        this.drag.lastU = { x: Math.floor(w.x / this.doc.tilewidth), y: Math.floor(w.y / this.doc.tileheight) };
+        if (this.isOffsetErode(layer)) this.drag.lastU = { x: Math.round(w.x / this.doc.tilewidth), y: Math.round(w.y / this.doc.tileheight) };
+        else this.drag.lastU = { x: Math.floor(w.x / this.doc.tilewidth), y: Math.floor(w.y / this.doc.tileheight) };
         return;
       }
       if (tool === 'rect') {
@@ -906,6 +988,7 @@
       else if (k === 'r') this.setTool('rect');
       else if (k === 'i') this.setTool('picker');
       else if (k === 'h') this.setTool('pan');
+      else if (k === 'm') this.setEditMode(this.isOffsetMode() ? 'tile' : 'offset');
       else if (k === 'f') { Render.fit(this.doc); this.requestRender(); UI.updateStatus(); }
       else if (k === 'g') { if (e.shiftKey) { this.state.showGrid = !this.state.showGrid; UI.renderChrome(); this.requestRender(); } else this.setTool('bucket'); }
       else if (e.key === 'Delete' || e.key === 'Backspace') { if (this.state.selObj) { e.preventDefault(); this.deleteSelectedObject(); } }

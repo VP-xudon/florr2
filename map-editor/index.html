@@ -68,7 +68,7 @@
 
       <div id="toolDock" class="tool-dock">
         <button class="tool" data-tool="select" title="选择 / 移动对象（V）"><b>➤</b><span>选择</span></button>
-        <button class="tool on" data-tool="brush" title="画笔（整格）：选地面材质 = 从墙体中抠出地面（清掉上方图层）；选墙体材质 = 添加墙体，边缘自动向内侵蚀（B）"><b>✎</b><span>画笔</span></button>
+        <button class="tool on" data-tool="brush" title="画笔（整格）：地面材质 = 从墙体中抠出地面（清掉上方图层）；墙体材质 = 添加墙体并替换同格其它墙体（边缘自动向内侵蚀）；叠层材质（桥/装饰）= 叠加在表面，无描边、不清除下方（B）"><b>✎</b><span>画笔</span></button>
         <button class="tool" data-tool="eraser" title="橡皮：擦掉当前材质图层在该格的占位，露出下面图层（E）"><b>⌫</b><span>橡皮</span></button>
         <button class="tool" data-tool="rect" title="矩形填充（整格）：拖拽画，Alt/右键擦（R）"><b>▭</b><span>矩形</span></button>
         <button class="tool" data-tool="bucket" title="油漆桶：把连通的同材质区域一次换成当前材质（G）"><b>◐</b><span>油漆桶</span></button>
@@ -77,7 +77,11 @@
       </div>
 
       <div id="brushBar" class="brush-bar">
-        <span class="brush-label" title="笔刷块大小（单位：瓦片）">笔刷大小</span>
+        <span class="brush-label" title="整格模式：所有操作都在整格表上，¼ 格表由整格表自动派生（边缘自动向内侵蚀）；偏移格模式：格点相对整格偏移半格，直接编辑 ¼ 格表、没有侵蚀（M 切换）">模式</span>
+        <button class="chip" data-edit="tile" title="整格模式：操作整格表，¼ 表自动派生并侵蚀描边（M 切换）">整格</button>
+        <button class="chip" data-edit="offset" title="偏移格模式：格点偏移半格，直接编辑 ¼ 格表，无自动侵蚀（M 切换）">偏移格</button>
+        <span class="brush-sep"></span>
+        <span class="brush-label" title="笔刷块大小（整格模式单位=瓦片；偏移格模式单位=偏移格）">笔刷大小</span>
         <button class="chip" data-size="1" title="1×1 瓦片">1×1</button>
         <button class="chip" data-size="2" title="2×2 瓦片">2×2</button>
         <button class="chip" data-size="3" title="3×3 瓦片">3×3</button>
@@ -100,7 +104,8 @@
       <div id="addObjBlock" class="panel-block">
         <div class="panel-head"><span>添加对象</span><span class="hint">点按钮后在地图上拖出 / 点一下</span></div>
         <div class="add-grid">
-          <button class="btn add" data-add="spawn" title="生成区（spawn_mobs 多边形）"><b>✦</b><span>生成区</span></button>
+          <button class="btn add" data-add="spawn" title="生成区（spawn_mobs 多边形）：逐点点击画多边形，点回第一个节点 / 双击 / Enter 闭合"><b>✦</b><span>生成区</span></button>
+          <button class="btn add" data-add="smart" title="智能生成区：框选一块区域，自动按可站立 ¼ 格（可指定材质种类）生成多边形生成区"><b>✧</b><span>智能生成区</span></button>
           <button class="btn add" data-add="checkpoint" title="重生 / 复活区域（checkpoint 矩形）"><b>⚑</b><span>重生点</span></button>
           <button class="btn add" data-add="warp" title="传送门（warp 点）"><b>◎</b><span>传送门</span></button>
           <button class="btn add" data-add="shortcut" title="密道矩形（shortcut 对象）"><b>◈</b><span>密道矩形</span></button>
@@ -128,17 +133,18 @@
     <div class="start-head">
       <div class="start-logo">F</div>
       <div>
-        <h1>florr 地图编辑器</h1>
-        <p>整格编辑 · 墙体边缘自动向内侵蚀 · 实际效果 / 黑白碰撞双视图 · 完整 tmj（材质图层 / 密道 / 生成区 / 重生点 / 传送门）</p>
+        <h1>通用地图编辑器</h1>
+        <p>自选 assets 文件夹 · 整格 / 偏移格双模式 · 自动描边 · 实际效果 / 黑白碰撞 · 完整 tmj（材质图层 / 密道 / 多边形生成区 / 重生点 / 传送门）</p>
       </div>
     </div>
 
     <div class="start-step" id="stepDb">
-      <div class="step-title"><i>1</i>选择瓦片数据库文件夹<span class="req">必需</span></div>
-      <p class="step-desc">数据库文件夹 = 包含 <code>tileset.tsj</code> 与瓦片 SVG 的目录（默认 <code>assets/static/tiles</code>）。材质清单、图案 / 翻转表、碰撞多边形都从它读取；没有它编辑器无法启动。</p>
+      <div class="step-title"><i>1</i>选择 assets 文件夹（数据库父文件夹）<span class="req">必需</span></div>
+      <p class="step-desc">选一个符合格式的 <code>assets</code> 文件夹：里面要能找到瓦片库 <code>*.tsj</code>（如 <code>static/tiles/tileset.tsj</code>）与瓦片图片，通常还有 <code>static/maps/*.tmj</code> 地图；有 <code>registry.js</code> 时会自动提取生物名单。编辑器独立运行、不绑定任何项目路径——材质清单、图案 / 翻转表、碰撞多边形，以及已有地图里的参数名 / 取值、生成区预设都从这个文件夹里自动提取。</p>
       <div class="db-row">
-        <input id="dbPath" class="input mono" placeholder="assets/static/tiles" spellcheck="false" autocomplete="off">
-        <button class="btn primary" id="btnLoadDb">载入数据库</button>
+        <input id="dbPath" class="input mono" placeholder="输入或浏览选择 assets 文件夹路径（例如 D:/florr/assets）" spellcheck="false" autocomplete="off">
+        <button class="btn" id="btnBrowseAssets">浏览…</button>
+        <button class="btn primary" id="btnLoadDb">载入 assets</button>
       </div>
       <div class="db-cands" id="dbCands"></div>
       <div class="db-status" id="dbStatus"></div>
@@ -151,7 +157,7 @@
           <div class="col-title">现有地图 <span class="hint" id="mapsDirHint"></span></div>
           <div id="mapList" class="map-list"></div>
           <div class="open-any">
-            <input id="openPath" class="input mono" placeholder="或输入 tmj 路径，如 assets/static/maps/garden.tmj" spellcheck="false">
+            <input id="openPath" class="input mono" placeholder="或输入相对 assets 的 tmj 路径，如 static/maps/garden.tmj" spellcheck="false">
             <button class="btn" id="btnOpenPath">打开</button>
           </div>
         </div>
@@ -211,7 +217,9 @@
         <h3>对象</h3>
         <ul class="keys">
           <li>选择工具下：拖动对象本体移动，拖动白色手柄改尺寸 / 顶点</li>
-          <li>生成区（多边形）：双击边加点，<kbd>Alt</kbd>+点击顶点删点</li>
+          <li>生成区（多边形）：<b>点击边新建节点</b>，拖动节点移动，<kbd>Alt</kbd>+点击节点删除</li>
+          <li>创建生成区：逐点点击画多边形，<b>点回第一个节点 / 双击 / Enter</b> 闭合；<kbd>Backspace</kbd> 撤销上一点，<kbd>Esc</kbd> 取消</li>
+          <li>智能生成区：选好「可站立材质种类」与「生成区预设」后拖框，自动把框内可站立 ¼ 格按连通区域生成多边形</li>
           <li>右侧检查器可改所有属性（mobs / density / difficulty / team / level / map / warp_point…）</li>
         </ul>
       </div>
@@ -220,8 +228,41 @@
     <div class="help-foot">
       <b>整格编辑 · 自动描边：</b>所有绘制都以整格瓦片为单位（没有四分之一格编辑）。<br>
       <b>地面材质</b>（草地 / 沙地 / 苔草 / 石板路…）整格铺：用地面材质涂抹时，该格置为这种地面并清掉它上方的所有图层——也就是「从墙体中抠出地面」；新图默认整张铺满墙体，默认选中的就是地面材质，直接涂抹即可开凿。<br>
-      <b>墙体材质</b>（城堡 / 泥土 / 水 / 树叶…）整格绘制：渲染与导出时按相邻格自动向内侵蚀描边——每个角只保留「自己 + 两个正交邻格 + 对角邻格都是墙」的角（角落变单格、边变半格、拐角变三格）；1 格厚的细墙自动回退成半格，不会消失。改任意一格，它周围 8 格的描边都会自动重算。<br>
-      <b>油漆桶：</b>按最上层可见材质找连通区域（整格、四邻接），把整块区域一次性换成当前材质（被墙围住的房间只填内部）。油漆桶是点一下填充，不拖动涂抹。
+      <b>墙体材质</b>（城堡 / 泥土 / 水 / 树叶…）整格绘制：渲染与导出时按相邻格自动向内侵蚀描边——每个角只保留「自己 + 两个正交邻格 + 对角邻格都是墙」的角（角落变单格、边变半格、拐角变三格）；1 格厚的细墙自动回退成半格，不会消失。改任意一格，它周围 8 格的描边都会自动重算；涂抹时会把同格其它非地面图层清掉（旧墙体不会残留在新墙体的侵蚀边缘里），地面层保留当底板。<br>
+      <b>叠层材质</b>（桥 / 蚁穴 / 地窖门 / 各种入口…）没有描边：直接整格叠加在最上面，不会清除下方水体或墙体，也不会自动侵蚀。<br>
+      <b>油漆桶：</b>按最上层可见材质找连通区域（整格、四邻接），把整块区域一次性换成当前材质（被墙围住的房间只填内部）。换成地面 → 清掉区域上方所有图层；换成墙体 → 清掉同格所有非地面图层（包括下方的旧墙体，水面上不会残留棕色泥土边）；换成叠层（桥等）→ 只叠加，保留下方水体。油漆桶是点一下填充，不拖动涂抹。
+    </div>
+  </div>
+</div>
+
+<!-- 文件夹浏览器 -->
+<div id="browseOverlay" class="overlay hidden">
+  <div class="ask-card" style="width:min(640px,94vw)">
+    <div class="ask-title">选择 assets 文件夹</div>
+    <div class="ask-desc">进入包含 <code>*.tsj</code> 瓦片库的文件夹（通常名为 <code>assets</code>，里面有 <code>static/tiles</code> 与 <code>static/maps</code>）。带「assets」标记的目录可以直接选。</div>
+    <div class="browse-path mono" id="browsePath">—</div>
+    <div class="browse-list" id="browseList"></div>
+    <div class="ask-btns">
+      <button class="btn" id="browseUp">↑ 上一级</button>
+      <span class="grow"></span>
+      <button class="btn" id="browseCancel">取消</button>
+      <button class="btn primary" id="browsePick">选择当前文件夹</button>
+    </div>
+  </div>
+</div>
+
+<!-- 智能生成区 -->
+<div id="smartOverlay" class="overlay hidden">
+  <div class="ask-card">
+    <div class="ask-title">智能生成区（按可站立 ¼ 格自动生成多边形）</div>
+    <div class="ask-desc">在框选范围内找出「可站立」且符合材质种类的 ¼ 格，按连通区域自动生成多边形生成区。框选后可在检查器里继续调整。</div>
+    <div class="form-grid">
+      <label>可站立材质种类<select id="smartMat" class="input"></select></label>
+      <label>生成区预设<select id="smartPreset" class="input"></select></label>
+    </div>
+    <div class="ask-btns">
+      <button class="btn" id="smartCancel">取消</button>
+      <button class="btn primary" id="smartGo">开始框选</button>
     </div>
   </div>
 </div>

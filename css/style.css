@@ -35,8 +35,8 @@ body {
 
 /* HUD */
 /* 【整体 UI 缩放】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
-   基准 1280×720 = 1.0；按宽高比例的几何平均缩放（0.65~1.6），拖宽/拖高都会实时变化。
-   --ui-k 由 js/game.js 的 _resize() 按 sqrt((innerWidth/1280)*(innerHeight/720)) 写进 :root。
+   基准 1920×1080 = 1.0；取 min(宽比, 高比) 且只放大不缩小（夹在 1~1.6）。
+   --ui-k 由 js/game.js 的 _resize() 按 min(innerWidth/1920, innerHeight/1080) 写进 :root。
    用 zoom 而不是 transform:scale —— zoom 会同时缩放【布局尺寸】，
    子元素的 getBoundingClientRect 返回真实像素，点击命中/拖拽坐标都不用换算；
    transform 只是视觉缩放，rect 仍是原尺寸，拖卡和悬浮框会整体错位。

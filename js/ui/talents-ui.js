@@ -18,10 +18,8 @@ const TalentsUI = {
   refs: null,
   open_: false,
   info: null,
-  _rot: 0,             // 展开器转角（rad；只在 [_rotMin, _rotMax] 内，越界部分是橡皮筋过冲）
+  _rot: 0,             // 展开器转角（rad；正常在 [_rotMin, _rotMax] 内，越界是端点弹性墙的过冲）
   _vel: 0,             // 角速度（rad/s）
-  _overVel: 0,         // 越界回弹的弹簧速度（rad/s）
-  _wheelAt: 0,         // 最近一次滚轮输入的时间（ms）；松手超过 140ms 才开始回弹
   _spinRaf: 0,         // 惯性/回弹 rAF
   _nodes: null,
   _busy: false,
@@ -115,7 +113,16 @@ const TalentsUI = {
     this._build();
     this._bindInput();
     this.refs.reset.addEventListener('click', () => this._reset());
-    window.addEventListener('resize', () => { if (this.open_) this._place(); });
+    window.addEventListener('resize', () => {
+      if (!this.open_) return;
+      this._place();
+      // 尺寸变了行程也会变：不在惯性/回弹中时把转角夹回新行程
+      if (!this._spinRaf) {
+        const lim = this._limits();
+        this._rot = Math.max(lim.min, Math.min(lim.max, this._rot || 0));
+        this._place();
+      }
+    });
   },
 
   _localize() {
@@ -389,22 +396,50 @@ const TalentsUI = {
       if (n.phi < 0) n.phi += Math.PI * 2;
       delete n.dx; delete n.dy; delete n.lo; delete n.hi; delete n.side;
     }
-    // 展开器行程（有限，不是无限转盘）：
-    //   窗口可见区 = 展开器坐标 s ∈ [-FAN, FAN]（±135°，共 270°）；内容 = 所有节点的基准角 phi ∈ [phiMin, phiMax]。
-    //   把"窗口"沿内容滑动（内容跨度 span = phiMax - phiMin，本树≈358° > 270°）：
-    //     rotMin = FAN - phiMax：窗口右沿 = 最后一个分支（phiMax 在右压缩点 +FAN），前面多出的压在左压缩点；
-    //     rotMax = -FAN - phiMin：窗口左沿 = 第一个分支（phiMin 在左压缩点 -FAN），后面多出的压在右压缩点。
-    //   滚轮只能在这个区间里滑动，到端点就是"最后一个分支/第一个分支到了"，再滚只有橡皮筋过冲。
-    let phiMin = Math.PI * 2, phiMax = -Math.PI * 2;
-    for (const n of nodes) {
-      if (n.phi < phiMin) phiMin = n.phi;
-      if (n.phi > phiMax) phiMax = n.phi;
-    }
+    // 展开器行程（有限，不是无限转盘）——边界 = 【整条分支全部落在窗口内】，不是压缩点：
+    //   滚轮向下（rot 增大）时 s = phi + rot 增大，节点从左压缩点进场、滑过顶部、向右侧退场；
+    //   基准角 phi 越大的分支越早进场，phi 最小的分支最后进场。
+    //     · 起点 rotMin = 第一条分支（phi 最大）刚刚"全部节点都完整在窗口内"的转角；
+    //     · 终点 rotMax = 最后一条分支（phi 最小）刚刚"全部节点都完整在窗口内"的转角。
+    //   所以转到终点时最后一栏是完整可见的，再滚才顶到边界。
+    //   判定与 _place 用同一套映射（s 夹 ±FAN、a = FAN·sin(πs/2FAN)、r = r0·G(a)），0.25° 步长数值扫描；
+    //   "完整可见" = 该分支每个节点的圆（半径 32）都满足 0≤x±R≤W、0≤y±R≤H。
     const FAN = 135 * Math.PI / 180;
-    let rotMin = FAN - phiMax, rotMax = -FAN - phiMin;
-    if (rotMax - rotMin < 0.05) {           // 内容比窗口还窄时至少留一点行程，避免除零/抖动
-      const c = (rotMin + rotMax) / 2;
-      rotMin = c - 0.025; rotMax = c + 0.025;
+    const cx0 = W / 2, cy0 = H - 60, NR = 32;
+    const branches = [];
+    for (const k of rootKids) {
+      const list = [];
+      const walk = (i) => { list.push(i); for (const c of nodes[i].kids) walk(c); };
+      walk(idx[k + ':1']);
+      let ph = 0; for (const i of list) ph += nodes[i].phi; ph /= list.length;
+      branches.push({ ph, list });
+    }
+    branches.sort((a, b) => b.ph - a.ph);          // 进场顺序：phi 大的先
+    const screenOf = (n, rot) => {
+      const s = n.phi + rot;
+      const sc = s > FAN ? FAN : (s < -FAN ? -FAN : s);
+      const a = FAN * Math.sin(Math.PI * sc / (2 * FAN));
+      const rr = n.r * this._radialG(a * 180 / Math.PI);
+      return { x: cx0 + Math.sin(a) * rr, y: cy0 - Math.cos(a) * rr };
+    };
+    const firstFullRot = (br) => {
+      let bestRot = null, bestCnt = -1;
+      for (let d = -430; d <= 40; d += 0.25) {
+        const rot = d * Math.PI / 180;
+        let cnt = 0;
+        for (const i of br.list) {
+          const p = screenOf(nodes[i], rot);
+          if (p.x - NR >= 0 && p.x + NR <= W && p.y - NR >= 0 && p.y + NR <= H) cnt++;
+        }
+        if (cnt === br.list.length) return rot;
+        if (cnt > bestCnt) { bestCnt = cnt; bestRot = rot; }
+      }
+      return bestRot;
+    };
+    let rotMin = firstFullRot(branches[0]);
+    let rotMax = firstFullRot(branches[branches.length - 1]);
+    if (!(rotMax > rotMin + 0.05)) {               // 兜底（极端尺寸）
+      rotMin = -2 * Math.PI; rotMax = 0;
     }
     this._tl = { nodes, edges: g.edges, Rmax, rotMin, rotMax };
     this._tlKey = key;
@@ -533,59 +568,35 @@ const TalentsUI = {
     requestAnimationFrame(() => this._place());
   },
 
-  // ---------------- 输入：滚轮 = 展开器滑动（惯性 + 指数摩擦 + 端点橡皮筋） ----------------
+  // ---------------- 输入：滚轮 = 展开器滑动（惯性 + 指数摩擦 + 端点弹性墙） ----------------
   // 录屏逐帧拟合（255 帧）：滚轮每档给一个角速度冲量，松手后角速度按指数衰减
   //   ω(t) = ω0 * e^(-k t)，k ≈ 3.2 /s（每 0.1s 衰减到 ~0.73 倍），约 0.8~1.0s 停稳；
   //   峰值角速度 60~180°/s；正反两个方向都成立。
-  // 有限行程（用户口径：展开器不是无限转盘）：走到 [_rotMin, _rotMax] 端点后，
-  //   再往外的滚轮只产生【很吃力的橡皮筋过冲】（最多 OVER_MAX），松手 140ms 后弹簧弹回端点。
+  // 有限行程（展开器）：行程端点 = 第一条/最后一条分支完整可见（见 _treeLayout 的 rotMin/rotMax）。
+  // 端点弹性阻挡 = 物理弹簧-阻尼墙（不是"加一点再硬截断"）：
+  //   越界量 over 产生回拉加速度 -WALL_K·over，同时有阻尼 -WALL_C·v（近临界阻尼）；
+  //   继续滚滚轮 → 冲量先被墙吃掉，越往外弹簧越硬、净位移越来越少（吃力、只挪一点）；
+  //   松手 → 弹簧把越界部分平滑拉回端点（速度自然归零，不抽搐、不硬弹）。
   SPIN_FRICTION: 3.2,     // 角速度指数摩擦（1/s）
   WHEEL_K: 0.0075,        // 每单位 deltaY 注入的角速度（rad/s）；一格滚轮(≈100) ≈ 43°/s
   SPIN_MAX: 6.5,          // 角速度上限（rad/s ≈ 372°/s）
-  OVER_MAX: 0.16,         // 端点橡皮筋最多越界 ~9°
+  WALL_K: 180,            // 端点弹性墙劲度（rad/s² per rad）
+  WALL_C: 27,             // 端点弹性墙阻尼（≈ 2√WALL_K，临界阻尼）
+  OVER_MAX: 0.16,         // 越界硬上限（≈9°）仅兜底惯性猛撞，正常滚轮靠弹簧到不了这里
   _bindInput() {
     const vp = this.refs.viewport;
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
       const d = (e.deltaY || 0) + (e.deltaX || 0);
       if (!d) return;
-      const push = d * this.WHEEL_K;
-      const lim = this._limits();
-      const r = this._rot || 0;
-      this._wheelAt = performance.now();
-      // 顶到端点还继续往外推 → 橡皮筋：阻力随越界量增大（越拉越吃力），只挪一点点
-      const atMax = r >= lim.max - 1e-4 && push > 0;
-      const atMin = r <= lim.min + 1e-4 && push < 0;
-      if (atMax || atMin) {
-        const over = atMax ? (r - lim.max) : (lim.min - r);
-        const resist = 0.05 / (1 + Math.max(0, over) / 0.03);
-        let nr = r + push * resist;
-        nr = atMax ? Math.min(lim.max + this.OVER_MAX, nr) : Math.max(lim.min - this.OVER_MAX, nr);
-        this._rot = nr;
-        this._vel = 0;
-        this._overVel = 0;
-        this._startSpin();
-        return;
-      }
-      // 正在过冲里往回滚：先把过冲收回来，剩下的冲量再进正常速度（不会立刻跳回端点）
-      if ((r > lim.max && push < 0) || (r < lim.min && push > 0)) {
-        const back = (r > lim.max) ? (r - lim.max) : (lim.min - r);
-        const stepBack = Math.min(back, Math.abs(push) * 1.2);
-        this._rot = r + Math.sign(push) * stepBack;
-        const rest = Math.abs(push) - stepBack / 1.2;
-        if (rest > 0) this._vel = Math.max(-this.SPIN_MAX, Math.min(this.SPIN_MAX, (this._vel || 0) + Math.sign(push) * rest));
-        this._overVel = 0;
-        this._startSpin();
-        return;
-      }
-      const v = (this._vel || 0) + push;
+      const v = (this._vel || 0) + d * this.WHEEL_K;
       this._vel = Math.max(-this.SPIN_MAX, Math.min(this.SPIN_MAX, v));
       this._startSpin();
     }, { passive: false });
   },
 
-  // 惯性/回弹循环：每帧积分角速度并乘指数摩擦；撞到端点清掉朝外速度；
-  // 越界过冲在松手 140ms 后按弹簧弹回端点（略欠阻尼，回弹顺滑），停稳后不再占 rAF。
+  // 惯性 + 弹性墙循环：每帧积分角速度（指数摩擦）；越界后弹簧-阻尼回拉，回到端点即停；
+  // 停稳（速度归零且不在越界区）后不再占 rAF。
   _startSpin() {
     if (this._spinRaf) return;
     let last = performance.now();
@@ -594,32 +605,36 @@ const TalentsUI = {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       const lim = this._limits();
-      let r = this._rot || 0;
+      const r0 = this._rot || 0;
+      let r = r0;
       let v = this._vel || 0;
+      // 1) 惯性：积分 + 指数摩擦
       if (v) {
         r += v * dt;
         v *= Math.exp(-this.SPIN_FRICTION * dt);
         if (Math.abs(v) < 0.012) v = 0;
-        // 撞到端点：截在端点、清掉朝外速度（不反弹；越界只来自滚轮橡皮筋）
-        if (r > lim.max) { if (v > 0) v = 0; r = Math.min(r, lim.max); }
-        else if (r < lim.min) { if (v < 0) v = 0; r = Math.max(r, lim.min); }
       }
-      // 越界过冲回弹：松手（140ms 无滚轮输入）后弹簧拉回端点
-      if ((r > lim.max || r < lim.min) && (now - (this._wheelAt || 0)) > 140) {
-        const bound = r > lim.max ? lim.max : lim.min;
-        this._overVel = (this._overVel || 0) + ((bound - r) * 260 - (this._overVel || 0) * 22) * dt;
-        r += this._overVel * dt;
-        if (r > lim.max) r = lim.max;
-        if (r < lim.min) r = lim.min;
-        if (Math.abs(r - bound) < 0.0008 && Math.abs(this._overVel) < 0.01) { r = bound; this._overVel = 0; }
-      } else if (r >= lim.min && r <= lim.max) {
-        this._overVel = 0;
+      // 2) 端点弹性墙：越界后受与越界量成正比的回拉 + 阻尼（越往外越吃力）
+      if (r > lim.max) {
+        const over = r - lim.max;
+        v += (-over * this.WALL_K - v * this.WALL_C) * dt;
+        if (over > this.OVER_MAX) { r = lim.max + this.OVER_MAX; if (v > 0) v = 0; }
+      } else if (r < lim.min) {
+        const over = lim.min - r;
+        v += (over * this.WALL_K - v * this.WALL_C) * dt;
+        if (over > this.OVER_MAX) { r = lim.min - this.OVER_MAX; if (v < 0) v = 0; }
       }
+      // 3) 回弹穿过端点：停在端点（临界阻尼下到端点时速度已接近 0）
+      if (r0 > lim.max && r <= lim.max) { r = lim.max; if (v < 0) v = 0; }
+      else if (r0 < lim.min && r >= lim.min) { r = lim.min; if (v > 0) v = 0; }
+      // 4) 越界快贴回端点时收尾，避免死区拖尾
+      if (r > lim.max && r - lim.max < 0.0015 && Math.abs(v) < 0.02) { r = lim.max; v = 0; }
+      else if (r < lim.min && lim.min - r < 0.0015 && Math.abs(v) < 0.02) { r = lim.min; v = 0; }
       this._rot = r;
       this._vel = v;
       this._place();
-      const settled = !v && !this._overVel && r >= lim.min && r <= lim.max;
-      if (settled) { this._vel = 0; this._overVel = 0; this._spinRaf = 0; return; }
+      const settled = !v && r >= lim.min && r <= lim.max;
+      if (settled) { this._vel = 0; this._spinRaf = 0; return; }
       this._spinRaf = requestAnimationFrame(step);
     };
     this._spinRaf = requestAnimationFrame(step);
@@ -628,7 +643,6 @@ const TalentsUI = {
   _stopSpin() {
     if (this._spinRaf) { cancelAnimationFrame(this._spinRaf); this._spinRaf = 0; }
     this._vel = 0;
-    this._overVel = 0;
   },
 
   // ---------------- 与服务端同步 ----------------
@@ -927,31 +941,12 @@ const TalentsUI = {
   },
 
   // ---------------- 悬浮框：复用卡面/生物那个 canvas 引擎 ----------------
+  // 只显示天赋名 + 当前级的介绍文案；不再附带 Cost / Requires / 含前置总花费 /
+  // 已解锁 / 未接入等附加行，也不显示稀有度名（节点自身颜色与角标已表达这些信息）。
   _showTip(t, lv, el) {
     if (typeof UI === 'undefined' || !UI._drawTip) return;
-    const info = this.info || { levels: {}, available: 0 };
-    const cur = (info.levels[t.key] | 0);
     const tier = t.tiers[lv - 1];
     if (!tier) return;
-    const owned = lv <= cur;
-    const lines = [String(tier.desc || '')];
-    if (t.disabled) {
-      lines.push(I18N.t('UI/Talents/NotWired'));   // 暂未实装：只显示描述 + 未接入提示，不显示花费/前置
-    } else if (!owned) {
-      lines.push(I18N.tf('UI/Talents/TipCost', { 0: tier.cost }));
-      if (tier.req) {
-        const pre = Talents.byKey(tier.req.key);
-        const ok = (info.levels[tier.req.key] | 0) >= tier.req.level;
-        lines.push(I18N.tf('UI/Talents/TipReq', { 0: pre ? pre.name : tier.req.key, 1: tier.req.level })
-          + (ok ? '' : '  ✗'));
-      }
-      // 前置没补齐时，长按会把前置一起买：把"含前置总花费"也写出来，避免看到角标小数字误会
-      const need = this._buyCost(t.key, lv, info.levels || {});
-      if (isFinite(need) && need > (tier.cost | 0)) lines.push(I18N.tf('UI/Talents/TipTotal', { 0: need }));
-    } else {
-      lines.push(I18N.t('UI/Talents/Owned'));
-    }
-    if (!t.wired && !t.disabled) lines.push(I18N.t('UI/Talents/NotWired'));
 
     UI._tipSlide = !!(UI._tipOn || (performance.now() - (UI._tipHideAt || 0) < 120));
     if (UI._tipSlide) UI._tipAlpha = 1;
@@ -962,8 +957,8 @@ const TalentsUI = {
       name: t.name,
       rarity: tier.rarity,
       rarityColor: this._rarityColor(tier.rarity),
-      rarityName: this._rarityName(tier.rarity),
-      desc: lines.join('\n'),
+      rarityName: '',
+      desc: String(tier.desc || ''),
       stats: [],
       anchor: el,
     };
@@ -995,8 +990,8 @@ const TalentsUI = {
     this._stopSpin();
     this._rot = 0;
     this._place();
-    // 初始位置落在行程起点：滚轮向下（rot 增大）时分支从左侧压缩点依次进场、向右滑到右侧压缩点，
-    // 走完整个行程才顶到终点；打开时不会一滚就撞终点。
+    // 初始位置在行程起点：此时第一条分支完整可见；滚轮向下（rot 增大）后续分支依次从左侧进场，
+    // 直到最后一条分支也完整可见（终点）。
     const lim = this._limits();
     this._rot = lim.min;
     this._place();

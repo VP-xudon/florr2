@@ -68,12 +68,13 @@
 
   // ---------- 合成画布 ----------
   function makeCompCanvas(doc) {
-    const mw = doc.width * doc.tilewidth, mh = doc.height * doc.tileheight;
-    const scale = Math.min(1, Math.max(0.002, Math.min(2048 / mw, 3072 / mh)));
-    const cw = Math.max(16, Math.round(mw * scale)), ch = Math.max(16, Math.round(mh * scale));
+    // 合成画布的每格像素取【整数】，相邻格多画 1px 重叠：低倍率下不会因为小数坐标/抗锯齿出现黑缝
+    const cellPx = Math.max(4, Math.min(20, Math.floor(3000 / Math.max(doc.width, doc.height))));
+    const cellPy = Math.max(4, Math.round(cellPx * doc.tileheight / doc.tilewidth));
+    const cw = doc.width * cellPx, ch = doc.height * cellPy;
     const cv = document.createElement('canvas');
     cv.width = cw; cv.height = ch;
-    return { canvas: cv, ctx: cv.getContext('2d'), scale, cellPx: doc.tilewidth * scale, cellPy: doc.tileheight * scale, W: doc.width, H: doc.height };
+    return { canvas: cv, ctx: cv.getContext('2d'), scale: cellPx / doc.tilewidth, cellPx, cellPy, W: doc.width, H: doc.height };
   }
   function compKey(mode, doc) { return mode + '|' + doc.width + 'x' + doc.height; }
 
@@ -81,9 +82,9 @@
     const x = tx * comp.cellPx, y = ty * comp.cellPy, s = comp.cellPx, sy = comp.cellPy;
     if (mode === 'collision') {
       c.fillStyle = '#ffffff';
-      c.fillRect(x, y, s + 0.4, sy + 0.4);
+      c.fillRect(x, y, s + 1, sy + 1);
       const cv = ME.COL.cellCanvas(doc, db, tx, ty);
-      if (cv) { c.imageSmoothingEnabled = true; c.drawImage(cv, x, y, s + 0.4, sy + 0.4); }
+      if (cv) { c.imageSmoothingEnabled = true; c.drawImage(cv, x, y, s + 1, sy + 1); }
       return;
     }
     for (let li = 0; li < doc.stack.length; li++) {
@@ -92,7 +93,7 @@
       const t = ME.DOC.layerTileAt(doc, db, layer, tx, ty);
       if (!t) continue;
       const cv = db.flippedCanvas(t.tileId, t.flags);
-      if (cv) c.drawImage(cv, x, y, s + 0.4, sy + 0.4);
+      if (cv) c.drawImage(cv, x, y, s + 1, sy + 1);
     }
   }
 
@@ -121,7 +122,7 @@
       const c = comp.ctx;
       for (const ci of cells) {
         const tx = ci % doc.width, ty = (ci / doc.width) | 0;
-        c.clearRect(tx * comp.cellPx - 0.2, ty * comp.cellPy - 0.2, comp.cellPx + 0.8, comp.cellPy + 0.8);
+        c.clearRect(tx * comp.cellPx, ty * comp.cellPy, comp.cellPx, comp.cellPy);
         drawCellIntoComp(c, doc, db, mode, tx, ty, comp);
       }
     }
@@ -129,12 +130,14 @@
   R.invalidateAll = function () { comps.visual = null; comps.collision = null; };
 
   // ---------- 单个瓦片 ----------
-  function drawTile(c, db, tileId, flags, x, y, size) {
-    if (size <= 300) {
+  function drawTile(c, db, tileId, flags, x, y, size, h) {
+    const hh = h == null ? size : h;
+    if (Math.max(size, hh) <= 300) {
       const cv = db.flippedCanvas(tileId, flags);
-      if (cv) c.drawImage(cv, x, y, size + 0.6, size + 0.6);
+      if (cv) c.drawImage(cv, x, y, size + 1, hh + 1);
       return;
     }
+    if (Math.abs(hh - size) > 0.5) { size = Math.max(size, hh); }
     // 高倍率：直接用 SVG 矢量绘制（按翻转矩阵变换），保持锐利
     const tile = db.tilesById.get(tileId);
     if (!tile || !tile.img) return;
@@ -328,15 +331,19 @@
     const ty0 = Math.max(0, Math.floor(wy0 / th)), ty1 = Math.min(doc.height - 1, Math.floor(wy1 / th));
 
     if (tilePx >= DIRECT_MIN_TILE_PX) {
+      // 屏幕坐标取整到像素、每格多盖 1px：缩小到接近阈值时不会出现 1px 黑缝
+      const xAt = (tx) => Math.round((tx * tw - view.x) * zoom);
+      const yAt = (ty) => Math.round((ty * th - view.y) * zoom);
       if (mode === 'collision') {
         const smooth = tilePx < 48;
         ctx.imageSmoothingEnabled = smooth;
         for (let ty = ty0; ty <= ty1; ty++) {
-          const sy = (ty * th - view.y) * zoom;
+          const sy = yAt(ty), sh = Math.max(1, yAt(ty + 1) - sy);
           for (let tx = tx0; tx <= tx1; tx++) {
             const cv = ME.COL.cellCanvas(doc, db, tx, ty);
             if (!cv) continue;
-            ctx.drawImage(cv, (tx * tw - view.x) * zoom, sy, tilePx + 0.5, tilePy + 0.5);
+            const sx = xAt(tx), sw = Math.max(1, xAt(tx + 1) - sx);
+            ctx.drawImage(cv, sx, sy, sw + 1, sh + 1);
           }
         }
       } else {
@@ -345,11 +352,12 @@
           const layer = doc.stack[li];
           if (layer.kind !== 'tile' || !layer.visible) continue;
           for (let ty = ty0; ty <= ty1; ty++) {
-            const sy = (ty * th - view.y) * zoom;
+            const sy = yAt(ty), sh = Math.max(1, yAt(ty + 1) - sy);
             for (let tx = tx0; tx <= tx1; tx++) {
               const t = ME.DOC.layerTileAt(doc, db, layer, tx, ty);
               if (!t) continue;
-              drawTile(ctx, db, t.tileId, t.flags, (tx * tw - view.x) * zoom, sy, tilePx);
+              const sx = xAt(tx), sw = Math.max(1, xAt(tx + 1) - sx);
+              drawTile(ctx, db, t.tileId, t.flags, sx, sy, sw, sh);
             }
           }
         }
@@ -366,13 +374,25 @@
       ctx.lineWidth = 1;
       ctx.strokeStyle = isCol ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.075)';
       ctx.beginPath();
-      for (let tx = tx0; tx <= tx1 + 1; tx++) {
-        const x = Math.round((tx * tw - view.x) * zoom) + 0.5;
-        ctx.moveTo(x, Math.max(0, my)); ctx.lineTo(x, Math.min(cssH, my + mh * zoom));
-      }
-      for (let ty = ty0; ty <= ty1 + 1; ty++) {
-        const y = Math.round((ty * th - view.y) * zoom) + 0.5;
-        ctx.moveTo(Math.max(0, mx), y); ctx.lineTo(Math.min(cssW, mx + mw * zoom), y);
+      if ((doc.editMode || 'tile') === 'offset') {
+        // 偏移格模式：网格线画在瓦片中心（格点相对整格偏移半格）
+        for (let tx = tx0 - 1; tx <= tx1 + 1; tx++) {
+          const x = Math.round(((tx + 0.5) * tw - view.x) * zoom) + 0.5;
+          ctx.moveTo(x, Math.max(0, my)); ctx.lineTo(x, Math.min(cssH, my + mh * zoom));
+        }
+        for (let ty = ty0 - 1; ty <= ty1 + 1; ty++) {
+          const y = Math.round(((ty + 0.5) * th - view.y) * zoom) + 0.5;
+          ctx.moveTo(Math.max(0, mx), y); ctx.lineTo(Math.min(cssW, mx + mw * zoom), y);
+        }
+      } else {
+        for (let tx = tx0; tx <= tx1 + 1; tx++) {
+          const x = Math.round((tx * tw - view.x) * zoom) + 0.5;
+          ctx.moveTo(x, Math.max(0, my)); ctx.lineTo(x, Math.min(cssH, my + mh * zoom));
+        }
+        for (let ty = ty0; ty <= ty1 + 1; ty++) {
+          const y = Math.round((ty * th - view.y) * zoom) + 0.5;
+          ctx.moveTo(Math.max(0, mx), y); ctx.lineTo(Math.min(cssW, mx + mw * zoom), y);
+        }
       }
       ctx.stroke();
     }
@@ -424,37 +444,77 @@
       const mat = app.db.materials.get(layer.mat);
       if (!mat) return;
       const role = ME.DOC.matRole(mat);
-      const tx = Math.floor(cur.x / tw), ty = Math.floor(cur.y / th);
-      if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
+      const offsetMode = (doc.editMode || 'tile') === 'offset' && ME.DOC.isErodeMat(mat);
       const n = Math.max(1, Math.min(7, st.brushSize | 0));
       const off = (n - 1) >> 1;
-      const x0 = tx - off, y0 = ty - off;
-      // 光标颜色：地面绿色（抠出地面）/ 墙体蓝色（自动侵蚀）/ 叠层金色（无描边叠加）/ 橡皮红色
+      // 光标颜色：地面绿色（抠出地面）/ 墙体蓝色（自动侵蚀）/ 叠层金色 / 橡皮红色
       const fill = st.tool === 'eraser' ? 'rgba(255,110,110,0.18)' : role === 'ground' ? 'rgba(120,230,140,0.16)' : role === 'overlay' ? 'rgba(255,210,74,0.16)' : 'rgba(127,212,255,0.15)';
       const stroke = st.tool === 'eraser' ? '#ff7b7b' : role === 'ground' ? '#8ff0a0' : role === 'overlay' ? '#ffd24a' : '#7fd4ff';
-      for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
-        const cx2 = x0 + dx, cy2 = y0 + dy;
-        if (cx2 < 0 || cy2 < 0 || cx2 >= doc.width || cy2 >= doc.height) continue;
-        const sx = (cx2 * tw - view.x) * zoom, sy = (cy2 * th - view.y) * zoom;
-        ctx.fillStyle = fill;
-        ctx.fillRect(sx, sy, tw * zoom + 0.5, th * zoom + 0.5);
-      }
-      const cx0 = Math.max(0, x0), cy0 = Math.max(0, y0), cx1 = Math.min(doc.width, x0 + n), cy1 = Math.min(doc.height, y0 + n);
-      if (cx1 > cx0 && cy1 > cy0) {
-        const bx = (cx0 * tw - view.x) * zoom, by = (cy0 * th - view.y) * zoom, bw = (cx1 - cx0) * tw * zoom, bh = (cy1 - cy0) * th * zoom;
-        ctx.lineWidth = 2; ctx.strokeStyle = stroke; ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
-        if (n > 1) {
-          const sx = (tx * tw - view.x) * zoom, sy = (ty * th - view.y) * zoom;
-          ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(255,255,255,0.78)';
-          ctx.strokeRect(sx + 0.5, sy + 0.5, tw * zoom - 1, th * zoom - 1);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect((0 - view.x) * zoom, (0 - view.y) * zoom, doc.width * tw * zoom, doc.height * th * zoom);
+      ctx.clip();
+      if (offsetMode) {
+        // 偏移格模式：以瓦片角点为中心的整格大小格子（格点相对整格偏移半格）
+        const ocx = Math.round(cur.x / tw), ocy = Math.round(cur.y / th);
+        const x0 = ocx - off, y0 = ocy - off;
+        for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+          const gx = x0 + dx, gy = y0 + dy;
+          if (gx < 0 || gy < 0 || gx > doc.width || gy > doc.height) continue;
+          const sx = ((gx - 0.5) * tw - view.x) * zoom, sy = ((gy - 0.5) * th - view.y) * zoom;
+          ctx.fillStyle = fill;
+          ctx.fillRect(sx, sy, tw * zoom + 0.5, th * zoom + 0.5);
+        }
+        const bx0 = Math.max(0, x0), by0 = Math.max(0, y0), bx1 = Math.min(doc.width, x0 + n), by1 = Math.min(doc.height, y0 + n);
+        if (bx1 > bx0 && by1 > by0) {
+          const bx = ((bx0 - 0.5) * tw - view.x) * zoom, by = ((by0 - 0.5) * th - view.y) * zoom, bw = (bx1 - bx0) * tw * zoom, bh = (by1 - by0) * th * zoom;
+          ctx.lineWidth = 2; ctx.strokeStyle = stroke; ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+          if (n > 1) {
+            const sx = ((ocx - 0.5) * tw - view.x) * zoom, sy = ((ocy - 0.5) * th - view.y) * zoom;
+            ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+            ctx.strokeRect(sx + 0.5, sy + 0.5, tw * zoom - 1, th * zoom - 1);
+          }
+        }
+      } else {
+        const tx = Math.floor(cur.x / tw), ty = Math.floor(cur.y / th);
+        if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) { ctx.restore(); return; }
+        const x0 = tx - off, y0 = ty - off;
+        for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+          const cx2 = x0 + dx, cy2 = y0 + dy;
+          if (cx2 < 0 || cy2 < 0 || cx2 >= doc.width || cy2 >= doc.height) continue;
+          const sx = (cx2 * tw - view.x) * zoom, sy = (cy2 * th - view.y) * zoom;
+          ctx.fillStyle = fill;
+          ctx.fillRect(sx, sy, tw * zoom + 0.5, th * zoom + 0.5);
+        }
+        const cx0 = Math.max(0, x0), cy0 = Math.max(0, y0), cx1 = Math.min(doc.width, x0 + n), cy1 = Math.min(doc.height, y0 + n);
+        if (cx1 > cx0 && cy1 > cy0) {
+          const bx = (cx0 * tw - view.x) * zoom, by = (cy0 * th - view.y) * zoom, bw = (cx1 - cx0) * tw * zoom, bh = (cy1 - cy0) * th * zoom;
+          ctx.lineWidth = 2; ctx.strokeStyle = stroke; ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+          if (n > 1) {
+            const sx = (tx * tw - view.x) * zoom, sy = (ty * th - view.y) * zoom;
+            ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+            ctx.strokeRect(sx + 0.5, sy + 0.5, tw * zoom - 1, th * zoom - 1);
+          }
         }
       }
+      ctx.restore();
     } else if (st.tool === 'bucket') {
-      const btx = Math.floor(cur.x / tw), bty = Math.floor(cur.y / th);
-      if (btx < 0 || bty < 0 || btx >= doc.width || bty >= doc.height) return;
-      const sx = (btx * tw - view.x) * zoom, sy = (bty * th - view.y) * zoom;
-      ctx.fillStyle = 'rgba(255,210,74,0.30)'; ctx.fillRect(sx, sy, tw * zoom + 0.5, th * zoom + 0.5);
-      ctx.lineWidth = 2; ctx.strokeStyle = '#ffd24a'; ctx.strokeRect(sx + 1, sy + 1, tw * zoom - 2, th * zoom - 2);
+      const layer = app.getActiveTileLayer ? app.getActiveTileLayer() : null;
+      const mat = layer && layer.mat && app.db ? app.db.materials.get(layer.mat) : null;
+      const offsetMode = (doc.editMode || 'tile') === 'offset' && mat && ME.DOC.isErodeMat(mat);
+      if (offsetMode) {
+        const ocx = Math.round(cur.x / tw), ocy = Math.round(cur.y / th);
+        if (ocx < 0 || ocy < 0 || ocx > doc.width || ocy > doc.height) return;
+        const sx = ((ocx - 0.5) * tw - view.x) * zoom, sy = ((ocy - 0.5) * th - view.y) * zoom;
+        ctx.fillStyle = 'rgba(255,210,74,0.22)'; ctx.fillRect(sx, sy, tw * zoom + 0.5, th * zoom + 0.5);
+        ctx.lineWidth = 2; ctx.strokeStyle = '#ffd24a'; ctx.setLineDash([5, 4]); ctx.strokeRect(sx + 1, sy + 1, tw * zoom - 2, th * zoom - 2); ctx.setLineDash([]);
+      } else {
+        const btx = Math.floor(cur.x / tw), bty = Math.floor(cur.y / th);
+        if (btx < 0 || bty < 0 || btx >= doc.width || bty >= doc.height) return;
+        const sx = (btx * tw - view.x) * zoom, sy = (bty * th - view.y) * zoom;
+        ctx.fillStyle = 'rgba(255,210,74,0.30)'; ctx.fillRect(sx, sy, tw * zoom + 0.5, th * zoom + 0.5);
+        ctx.lineWidth = 2; ctx.strokeStyle = '#ffd24a'; ctx.strokeRect(sx + 1, sy + 1, tw * zoom - 2, th * zoom - 2);
+      }
     } else if (st.tool === 'select' && !app.drag) {
       const h = app.getHoverObj ? app.getHoverObj() : null;
       if (h && h.obj && h.obj.polygon) {
