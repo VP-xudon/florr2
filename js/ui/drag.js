@@ -68,6 +68,12 @@ Object.assign(UI, {
     const startPt = pt(ev) || { x: 0, y: 0 };
     const startX = startPt.x, startY = startPt.y;
     const startTime = ev.timeStamp || performance.now();
+    // 按下那一刻的修饰键（Shift / Ctrl / Alt）：跟着"点击"回调一起传下去，
+    // 让 onClick 能区分「普通点击」与「Shift+左键」这类组合（例：Shift+点装备槽 = 直接卸装）。
+    // 触屏事件没有这些字段，取 !! 之后恒为 false。
+    const mods = {
+      shift: !!ev.shiftKey, ctrl: !!ev.ctrlKey, alt: !!ev.altKey, meta: !!ev.metaKey
+    };
     let windowsClosed = false;   // 本次拖拽是否已经把窗口关掉了（只关一次）
     let dragging = false;        // 是否已进入拖拽态（已生成幽灵）
     let over = false;            // 本次交互是否已结束
@@ -122,7 +128,7 @@ Object.assign(UI, {
       if (!dragging) {
         // 点击（按住 < 0.1s）：无幽灵、无放大，但要走「飞入空槽」动画并扣数量。
         this._snap = null; this._snapPos = null; this._snapScale = null;
-        this._clickFly(card, from, srcEl, (t) => { if (onClick) onClick(card, t); });
+        this._clickFly(card, from, srcEl, (t) => { if (onClick) onClick(card, t, mods); });
         return;
       }
       // 按住≥0.2s -> 拖拽，窗口已关闭；吸附中的槽位优先作为落点（幽灵已对齐，松手即装）
@@ -133,7 +139,7 @@ Object.assign(UI, {
         const gr = ghost ? ghost.getBoundingClientRect() : null;
         this._removeGhost();
         this._incGallery(card);
-        this._clickFly(card, from, gr, (t) => { if (onClick) onClick(card, t); });
+        this._clickFly(card, from, gr, (t) => { if (onClick) onClick(card, t, mods); });
         this.restoreAutoClosed();
         return;
       }
@@ -146,7 +152,7 @@ Object.assign(UI, {
         const gr = ghost ? ghost.getBoundingClientRect() : null;
         this._removeGhost();
         if (srcEl && srcEl.isConnected) srcEl.style.visibility = '';   // 还原被隐藏的源卡
-        this._clickFly(card, from, gr || srcEl, (t) => { if (onClick) onClick(card, t); });
+        this._clickFly(card, from, gr || srcEl, (t) => { if (onClick) onClick(card, t, mods); });
         this.restoreAutoClosed();
         return;
       }
@@ -345,7 +351,7 @@ Object.assign(UI, {
       // 全部卡槽已满：恢复数量，原路飞回背包按钮（缩小 + 渐隐），不装备
       if (from.type === 'gallery') { this._incGallery(card); this.renderInventory(); }
       const [bx, by] = bagPos();
-      this._flyElFrom(sr, card, bx, by, 54 * 0.05, { dur: 0.5, fade: true });
+      this._flyElFrom(sr, card, bx, by, 64.8 * 0.05, { dur: 0.5, fade: true });
       return;
     }
     const rowEl = (t.row === 'slot') ? this.refs.slotRow : this.refs.subRow;
@@ -532,7 +538,7 @@ Object.assign(UI, {
     this._snapPos = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     this._snapScale = r.width / ghostSize();
   },
-  // 离开卡槽：还原为跟随指针的标准幽灵（50.54px + translate(-50%,-50%)）
+  // 离开卡槽：还原为跟随指针的标准幽灵（ghostSize() = 60.65px × --ui-k + translate(-50%,-50%)）
   _unlockGhostBox(g) {
     if (!g || !g._boxLocked) return;
     g._boxLocked = false;

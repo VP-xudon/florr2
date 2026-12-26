@@ -1248,11 +1248,17 @@ class AccountStore {
     return { ok: true };
   }
 
-  // 按名字找公会（邀请时管理员/会长输入的是玩家名 -> 先找账户）。
-  accountByName(name) {
+  // 按显示名找账户（邀请时输入的是玩家名 -> 先找账户）。
+  // 【默认不含游客】：公会邀请要求对方是正式号（游客名是系统发的 "Guest #1234"，
+  // 不能建会也不能入会，防止拿系统名仿冒）。小队邀请必须带 guests:true ——
+  // 在线玩家绝大多数是游客，排除掉的话 /squad-invite 永远"找不到该玩家"。
+  accountByName(name, opt) {
     const nv = String(name || '').trim();
     if (!nv) return null;
-    const r = this._q('SELECT * FROM accounts WHERE name = ? AND kind <> ? ORDER BY id ASC LIMIT 1').get(nv, 'guest');
+    const any = !!(opt && opt.guests);
+    const r = any
+      ? this._q('SELECT * FROM accounts WHERE name = ? ORDER BY id ASC LIMIT 1').get(nv)
+      : this._q('SELECT * FROM accounts WHERE name = ? AND kind <> ? ORDER BY id ASC LIMIT 1').get(nv, 'guest');
     return r ? AccountStore.row(r) : null;
   }
 
@@ -1466,6 +1472,10 @@ class AccountStore {
         this.db.exec('ROLLBACK');
         return { ok: false, error: 'not_found' };
       }
+      // 【删号要把这个人的全部引用一起删掉】只删 accounts + auth_keys 会留下指向
+      // "已经不存在的账户"的幽灵行：guild_members / guild_requests / oauth_links / auth_keys。
+      // 公会关系的清理（会长顺位、空会解散、清孤儿申请）全在 _removeGuildReferences 里做，
+      // 它不自己开事务（这里已经在 BEGIN IMMEDIATE 里），所以不能在事务中调 removeGuildMember。
       this._q('DELETE FROM auth_keys WHERE account_id = ?').run(id);
       this._q('DELETE FROM oauth_links WHERE account_id = ?').run(id);
       this._removeGuildReferences(id);

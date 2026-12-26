@@ -49,8 +49,32 @@ sysCombat(dt) {
   }
 },
 
-// 花瓣 vs 生物【不做实体分离】：花瓣穿过生物，两边都不位移（官方口径）。
-// 唯一位移在 PetalFX.onHit —— 花瓣往生物中心嵌一点；生物完全不受力，只被减速。
+// 花瓣 vs 生物【实体分离】的"生物一侧"：生物被推出花瓣轮廓。
+//   · 【口径】除了 Glass 与不可破坏的花瓣（= `PetalFX.canBeHit(b)` 为假的那些：Basil /
+//     Glass / Shovel），所有花瓣都和生物有直接物理碰撞；它们自己不参与分离、不传击退。
+//   · 反质量份额：花瓣越重，生物让得越多（与实体推挤 physicsPush 同一套权重）；
+//   · 保留 PETAL_CONTACT_SKIN 的穿透量：推成"刚好相切"下一 tick 判不到接触，
+//     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
+//   · 单帧位移封顶 16px：一发把巨型生物"弹开半张屏"是错的，其余的下一帧继续；
+//   · 被刚性粘合的链节不动：它们的位置每步末尾由 _solveChains 按轨迹重摆，
+//     推了会被立刻覆盖，只会产生"被推开又拉回"的高频抖动。
+//   · 【只动位置、不动角速度】花瓣的公转角速度不受这次碰撞影响（用户口径：目前对
+//     花瓣角速度影响不大 —— 官方那边这条耦合要靠小扁豆 Lentil 的吸引力一起调）。
+_separateMobFromPetal(m, b, hit) {
+  if (!m || !hit || hit.depth <= PETAL_CONTACT_SKIN) return;
+  // 没有碰撞箱的花瓣（Glass / 不可破坏的那些）：生物不被它推开
+  //（花瓣一侧同一判据，见 Player._separatePetalFromMobs）
+  if (typeof PetalFX !== 'undefined' && !PetalFX.canBeHit(b)) return;
+  if (m._chainLocked) return;
+  const invP = 1 / (b.weight || 1);
+  const invM = 1 / (m.weight || 1);
+  const shareM = invM / ((invP + invM) || 1);
+  // 落位型实体（Wax）是不可推动的障碍：单帧分离上限提高到 40px，
+  // 低于生物单帧位移时会靠持续挤压穿过去。
+  const cap = b.anchor ? 40 : 16;
+  const push = Math.min((hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareM, cap);
+  if (push > 0) { m.x -= hit.nx * push; m.y -= hit.ny * push; }
+},
 
 // src = 伤害来源（缺省 = 玩家）。仇恨是按"谁打的"记账的：花瓣/花朵本体的伤害就是玩家，
 // 但召唤物打敌人时来源是那只召唤物、敌人打召唤物时来源是那只敌人 ——
@@ -363,17 +387,34 @@ _announceBossKill(m) {
     if (!t.ent || t.ent.honey) continue;               // 蜜不是伤害来源
     if (t.dmg > best) { best = t.dmg; top = t.ent; }
   }
-  const killer = (top && top.name) ? top.name : 'Guest';
+  // 【伤害来源可能是召唤物，不是玩家本体】：蚁卵孵出的兵蚁（isSummon + followEnt）
+  // 拿下最高伤害时，threat 里记的是那【只兵蚁】—— 它没有名字，以前就一路掉到 'Guest'，
+  // 于是正式用户打完 super/eternal，公告里写的是"Guest 摧毁了它"（用户报的 bug）。
+  // 所以先顺着 owner/followEnt 爬到【主人玩家】，再取名字；爬不到才退回实体自己的名字。
+  const ownerPlayer = (ent) => {
+    let e = ent;
+    const seen = new Set();
+    while (e && !seen.has(e)) {
+      seen.add(e);
+      if (e.sess) return e;                             // 玩家本体（Player 上有 sess）
+      const nxt = e.isSummon ? (e.owner || e.followEnt) : null;
+      if (!nxt || nxt === e) break;
+      e = nxt;
+    }
+    return null;
+  };
+  const wp = ownerPlayer(top);
+  const killer = (wp && wp.name) || (top && top.name) || 'Guest';
   const rarName = I18N.t('Rarities/' + m.rarity + '/Name', m.rarity);
   const mobName = m.name || (m.type && m.type.name) || 'Mob';
   const art = /^[aeiou]/i.test(rarName) ? 'An' : 'A';
   const color = (typeof RARITIES !== 'undefined' && RARITIES[m.rarity])
     ? RARITIES[m.rarity].color : '#fff';
+  // 只下发【键 + 参数】（客户端按当前语言格式化，中文客户端不该看到英文公告）
   this._events.push({
     kind: 'sys', channel: 'global', color,
-    text: I18N.tf('Chat/Sys/BossDestroyed',
-      { 0: art, 1: rarName, 2: mobName, 3: killer },
-      art + ' ' + rarName + ' ' + mobName + ' was destroyed by ' + killer)
+    text: 'Chat/Sys/BossDestroyed',
+    args: { 0: art, 1: rarName, 2: mobName, 3: killer },
   });
 },
 
@@ -630,7 +671,7 @@ _combatTickFor(p) {
       //（Leaf 的持续回血不在这里 —— 见下方独立循环，它不该依赖"是否命中生物"）
       // ---- 花瓣 vs 生物（nx/ny = 接触法线，由生物表面指向花瓣）----
       // 这里只算公共量（质量 / 反质量份额 / 接近速度），传能规则由 PetalFX.onHit 决定。
-      // 实体分离由本方法 + Player._separatePetalFromMobs 共同完成（两边各推一半）。
+      // 实体分离由本方法（生物一侧）+ Player._separatePetalFromMobs（花瓣一侧）共同完成。
       // 【所有花瓣一视同仁】：不再有"有的花瓣穿过生物、有的会被挡住"的分叉，
       // 那套 solid 分派正是"花瓣和生物根本不结算碰撞"的来源。
       const nx = hit.nx, ny = hit.ny;
@@ -652,12 +693,14 @@ _combatTickFor(p) {
       // 【仅】作用于生物击退，钳在 [KB_DISPARITY_MIN, KB_DISPARITY_MAX]；
       // 实体之间的推动 / 位移分离不走这里，按反质量自然分配，【不设上限】。
       const kbBoost = clamp(Math.sqrt(wP / wM), KB_DISPARITY_MIN, KB_DISPARITY_MAX);
-      // ---- ① 物理分离：花瓣【穿过】生物，谁都不推 ----
-      // 官方口径：花瓣是"攻击判定"，不是实体障碍。打中生物时既不把生物推开，
-      // 花瓣也不会被顶出去。旧实现两边各推一半（生物一侧在这里、花瓣一侧在
-      // Player._separatePetalFromMobs），表现就是"生物被花瓣钉在原地一卡一卡"。
-      // 接触期间唯一位移是 PetalFX.onHit 里"花瓣往生物中心嵌一点"（PETAL_EMBED_*）。
-      // 落位型实体（Wax）的碰撞统一由 physicsTick 的物理段处理，不走这里。
+      // ---- ① 物理分离（"生物一侧"）：生物被推出花瓣轮廓 ----
+      // 花瓣一侧的分离在 Player._separatePetalFromMobs 里做（两端同源），
+      // 这里只动生物（生物只有服务端能动）。两边加起来 = 完整的一对多体碰撞。
+      // 【除了 Glass 与不可破坏花瓣，所有花瓣都和生物有直接物理碰撞】（用户口径）——
+      // 判据走 PetalFX.canBeHit（= !noHealth），不各自拼 noPush/noHealth 的组合。
+      // 带 shape 的花瓣（Wax）的碰撞统一由 physicsTick 的物理段处理，
+      // 这里只分离普通花瓣 —— 一个实体只进一套体系，不重复推。
+      if (PetalFX.canBeHit(b) && !b.shape) this._separateMobFromPetal(m, b, hit);
       // ---- ② 接触传能（撞上去那一下的击退 / 揉搓），所有花瓣同一套 ----
       // 不传递击退的花瓣（Glass）：跳过传能
       if (!pt.noKnockback) {

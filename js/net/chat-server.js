@@ -44,7 +44,9 @@ _announceCraft(typeKey, rarity, sess) {
     kind: 'sys',
     channel: 'global',
     color,
-    text: article + ' ' + rar + ' ' + petal + ' has been crafted by ' + name + '!',
+    // 只下发【键 + 参数】：客户端按自己当前语言格式化（中文客户端不该看到英文公告）
+    text: 'Chat/Sys/Crafted',
+    args: { 0: article, 1: rar, 2: petal, 3: name },
   });
 },
 
@@ -163,12 +165,50 @@ _matchPlayer(input) {
   return null;
 },
 
+// ---- 指令参数里的玩家名 ----
+// 【游客名带空格（"Guest #0123"）】：按空白拆词会把一个名字拆成两个参数，
+// 于是 /tp me Guest #0123、/kill Guest #0123、/give Guest #0123 … 全部对不上人
+// （以前只能写成 "#0123" 这种内部写法）。这里统一改成【最长已知玩家名优先】：
+// 从左往右扫，能整体吃掉一个在线玩家名就吃掉，剩下的才按空白拆。
+// 只有"参数是玩家名"的指令用这一份，普通聊天不走它。
+_splitArgs(text) {
+  let rest = String(text || '').trim();
+  const out = [];
+  const names = [];
+  const push = (pl) => { if (pl && pl.name) names.push(String(pl.name)); };
+  push(this.player);
+  for (const pl of this._allPlayers()) push(pl);
+  while (rest) {
+    const low = rest.toLowerCase();
+    let hit = '';
+    for (const n of names) {
+      if (n.length <= hit.length) continue;
+      const nl = n.toLowerCase();
+      if (low === nl || (low.startsWith(nl) && /\s/.test(low.charAt(nl.length)))) hit = n;
+    }
+    if (hit) {
+      out.push(rest.slice(0, hit.length));
+      rest = rest.slice(hit.length).trim();
+      continue;
+    }
+    const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(rest);
+    out.push(m[1]);
+    rest = (m[2] || '').trim();
+  }
+  return out;
+},
+
 // 服务端处理的指令：/init、/summon、/kill、/kill-mob、/resphere。
 // 其余指令均已在客户端 chat.js 本地实现；走到这里的一律按未知指令处理。
 _handleCommand(raw, channel, sess) {
   const p = sess && sess.player;
   if (!p) return;
   const parts = String(raw).trim().split(/\s+/).filter(Boolean);
+  // 玩家名参数的【空格友好】版本：/kill Guest #0123、/tp me Guest #0123 …
+  // 见 _splitArgs（游客名带空格，按空白拆词就会对不上人）。
+  const word = parts[0] || '';
+  const argText = String(raw).trim().slice(word.length).trim();
+  const nargs = this._splitArgs(argText);
   const cmd = (parts[0] || '').toLowerCase();
   if (ADMIN_COMMANDS.has(cmd) && !this.isAdminSess(sess.id)) {
     this._event(sess, { kind: 'sys', channel, text: 'Chat/CommandError/NoPermission' });
@@ -285,12 +325,12 @@ _handleCommand(raw, channel, sess) {
     InvulnFX.add(p, 'summon', 4);
     this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/summon/Done' });
   } else if (cmd === '/kill') {
-    // /kill <player>：杀死对应玩家（#0333 匹配 Guest #0333）；找不到报错
-    const target = this._matchPlayer(parts[1]);
+    // /kill <player>：杀死对应玩家（nargs 已按【最长玩家名】合并，"Guest #0333" 能整段命中）
+    const target = this._matchPlayer(nargs[0]);
     if (!target) { this._event(sess, { kind: 'sys', channel, text: 'Chat/CommandError/TargetNotFound' }); return; }
     target.hp = 0;
     if (typeof target.die === 'function') target.die();
-    this._event(sess, { kind: 'sys', channel, text: I18N.tf('Chat/Command/kill/Done', { 0: target.name }) });
+    this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/kill/Done', args: { 0: target.name } });
   } else if (cmd === '/kill-mob') {
     // /kill-mob <mob_id> <rarity|all> <near|all> [count]：count 仅 near 时必填
     // count = 击杀的【实体数】（多节生物的每一节都算一只，与快照里的粒数一致）。
@@ -327,10 +367,10 @@ _handleCommand(raw, channel, sess) {
       if (this._hitMob(m, KILL_MOB_HIT_DMG, p)) killed++;   // 只在真正死亡时计入，避免假报成功
       if (killed >= count) break;
     }
-    this._event(sess, { kind: 'sys', channel, text: I18N.tf('Chat/Command/kill-mob/Done', { 0: killed }) });
+    this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/kill-mob/Done', args: { 0: killed } });
   } else if (cmd === '/tp') {
-    // /tp <玩家> | /tp <玩家> me | /tp me <玩家> | /tp <x> <y>（管理员）
-    this._tpCommand(parts.slice(1), channel, sess);
+    // /tp <玩家> | /tp <玩家> me | /tp me <玩家> | /tp <x> <y> | /tp <地图> <x> <y>（管理员）
+    this._tpCommand(nargs, channel, sess);
   } else if (cmd === '/reload') {
     // /reload <done|redo|pause>：只改【自己】带装填属性的花瓣计时。
     // 静默执行：回执统一由客户端 chat.js 打一条，服务端不再重复发系统消息。
@@ -395,27 +435,47 @@ _summonPoints(n, mobR, cx, cy) {
   return out;
 },
 // ---------------- 传送玩家（管理员，/tp） ----------------
-// 四种写法：
+// 五种写法：
 //   /tp <玩家>        把那【名玩家】传送到我脚下
 //   /tp <玩家> me     同上（显式写法，语义完全一致）
 //   /tp me <玩家>     把【我】传送到那名玩家脚下
-//   /tp <x> <y>       把【我】传送到坐标（客户端已本地实现同样语义，服务端保留权威版）
-// 传送只有一条实现：session.js 的 teleport() —— 同一套"能不能站人"校验、
-// 同一个 teleported 事件（客户端据此清预测位置/相机跳过去），绝不新写第二套移动。
+//   /tp <x> <y>       把【我】传送到坐标（本图）
+//   /tp <地图> [<x> <y>]  把【我】传送到另一张图（跨图）：给了坐标就落到坐标、否则落在出生点
+// 【跨图】走 WorldSet.transferTo —— 和传送门【同一条路】（同一个 transfer、同一个 warp 事件），
+// 玩家实体/背包/状态都跟着走，只是落点由这里给。以前这里一律"跨图拒绝"，
+// 结果管理员想把人挪到另一张图只能用传送门走过去（用户报"没写跨服传送"）。
+// 同图传送仍然只有一条实现：session.js 的 teleport()。
 _tpCommand(args, channel, sess) {
   const p = sess && sess.player;
   if (!p) return;
-  // 回执统一走 i18n；新键在 js/i18n-extra.js 里补齐之前用英文兜底，不会显示成 <键名>。
+  // 回执统一走 i18n：只下发【键 + 参数】，由客户端按自己当前的语言格式化
+  //（服务端预翻译会把语言写死成服务端那一份，中文客户端会看到英文）。
+  // fallback 只在键缺失时兜底（客户端格式化不了时用）。
   const say = (key, params, fallback) => {
-    if (params) this._event(sess, { kind: 'sys', channel, text: I18N.tf(key, params, fallback) });
-    else this._event(sess, { kind: 'sys', channel, text: I18N.t(key, fallback) });
+    if (params) this._event(sess, { kind: 'sys', channel, text: key, args: params });
+    else this._event(sess, { kind: 'sys', channel, text: key });
+  };
+  const sayTo = (s, key, params, fallback) => {
+    if (!s) return;
+    if (params) this._event(s, { kind: 'sys', channel, text: key, args: params });
+    else this._event(s, { kind: 'sys', channel, text: key });
   };
   const usage = () => say('Chat/Command/tp/Usage', null,
-    'Usage: /tp <player> | /tp <player> me | /tp me <player> | /tp <x> <y>');
+    'Usage: /tp <player> | /tp <player> me | /tp me <player> | /tp <x> <y> | /tp <map> [<x> <y>]');
   const a0 = String(args[0] || '').trim();
   const a1 = String(args[1] || '').trim();
+  const a2 = String(args[2] || '').trim();
   const isMe = (s) => s.toLowerCase() === 'me';
   if (!a0) return usage();
+
+  // ---- 跨图坐标形式：/tp <地图> [<x> <y>] ----
+  const mapArg = this._mapNamed(a0);
+  if (mapArg) {
+    if (!isMe(a0)) {
+      const useXY = a1 && a2 && Number.isFinite(Number(a1)) && Number.isFinite(Number(a2));
+      return this._tpCrossMap(sess, mapArg, useXY ? Number(a1) : null, useXY ? Number(a2) : null, say);
+    }
+  }
 
   // 坐标形式：两个参数都是有限数（玩家名不允许纯数字，不会和坐标冲突）
   const nx = Number(a0), ny = Number(a1);
@@ -446,10 +506,24 @@ _tpCommand(args, channel, sess) {
   if (!msess || msess.detachedAt) {
     return say('Chat/Command/tp/NotOnline', { 0: moved.name }, '{0} is not online.');
   }
-  // 跨图拒绝：每个地图是各自独立的权威世界，"搬到另一张图"不是传送，是走传送门。
+  // 【跨图】：被搬的人与目的地不在同一张地图 -> 换图（走传送门同一条 transfer），
+  // 落点就是 anchor 的坐标。换图成功后再报一句"在 <地图> 传送"。
   if (sess.world && msess.world && msess.world !== sess.world) {
-    return say('Chat/Command/tp/DifferentMap', { 0: moved.name, 1: String(msess.world) },
-      '{0} is on another map ({1}).');
+    const toMap = (moved === p) ? String(msess.world) : String(sess.world);
+    const dest = (moved === p) ? { x: anchor.x, y: anchor.y } : { x: p.x, y: p.y };
+    const ok = !!(this.bus && this.bus.transferTo
+      && this.bus.transferTo(moved === p ? sess : msess, toMap, dest.x, dest.y));
+    if (!ok) {
+      return say('Chat/Command/tp/DifferentMap', { 0: moved.name, 1: String(msess.world) },
+        '{0} is on another map ({1}).');
+    }
+    if (moved === p) {
+      say('Chat/Command/tp/ToTarget', { 0: anchor.name }, 'Teleported to {0}.');
+    } else {
+      say('Chat/Command/tp/ToMe', { 0: moved.name }, 'Teleported {0} to you.');
+      sayTo(msess, 'Chat/Command/tp/Received', { 0: p.name }, '{0} teleported you.');
+    }
+    return;
   }
   // 落点 = anchor 当前脚下。toPlayer：那个点本来就站着人，不再拿整圆 canStandAt 判地形
   //（玩家贴着墙时会被无理由拒绝）；重叠由两端已有的玩家推挤解决。
@@ -460,11 +534,40 @@ _tpCommand(args, channel, sess) {
   } else {
     say('Chat/Command/tp/ToMe', { 0: moved.name }, 'Teleported {0} to you.');
     // 被搬走的人也要知道是谁干的（否则就是"毫无征兆地瞬移"）
-    this._event(msess, {
-      kind: 'sys', channel,
-      text: I18N.tf('Chat/Command/tp/Received', { 0: p.name }, '{0} teleported you.'),
-    });
+    sayTo(msess, 'Chat/Command/tp/Received', { 0: p.name }, '{0} teleported you.');
   }
+},
+
+// 地图名解析（跨图 /tp）：只有多图环境（有 WorldSet）才认得出地图名。
+// 大小写不敏感；认不出返回 null（调用方当"不是地图名"继续按玩家/坐标解析）。
+_mapNamed(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n || !this.bus || !this.bus.worlds) return null;
+  for (const k of this.bus.worlds.keys()) if (String(k).toLowerCase() === n) return String(k);
+  return null;
+},
+
+// 跨图传送（/tp <地图> [<x> <y>]）：把【发指令的人】搬到目标地图。
+// 落点 = 给定坐标（目标图站不住就退回它的出生点）；没给坐标 = 目标图出生点。
+// 走 WorldSet.transferTo —— 与传送门同一条路，客户端收到同一个 warp 事件后自己转场。
+_tpCrossMap(sess, mapName, x, y, say) {
+  const cur = String(sess && sess.world || '');
+  if (cur && cur.toLowerCase() === mapName.toLowerCase()) {
+    // 已经在这张图：给了坐标就退化成同图传送
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      const err = this.teleport(x, y, sess.id);
+      if (err) return say(err, null, 'Walk there if you can.');
+      return say('Chat/Command/tp/Done', { 0: Math.round(x), 1: Math.round(y) },
+        'Teleported to ({0}, {1}).');
+    }
+    return say('Chat/Command/tp/SameMap', { 0: mapName }, 'You are already on {0}.');
+  }
+  const ok = !!(this.bus && this.bus.transferTo && this.bus.transferTo(sess, mapName, x, y));
+  if (!ok) {
+    return say('Chat/Command/tp/BadMap', { 0: mapName }, 'Cannot teleport to {0}.');
+  }
+  return say('Chat/Command/tp/ToMap', { 0: mapName },
+    'Teleported to {0}.');
 },
 
 // 原地复活：保留死亡地点 (x,y)，只恢复状态/无敌/仇恨豁免

@@ -16,7 +16,7 @@
       mode: 'visual', showGrid: true, showObjects: true, showLabels: true, snap: true,
       tool: 'brush', brushSize: 1, variantSel: 'rand',
       selLayerId: null, lastTileLayerId: null, selObj: null, hoverObj: null,
-      pendingAdd: null, spaceDown: false,
+      pendingAdd: null, spaceDown: false, polyPts: null, smart: null,
     },
     undoStack: [], redoStack: [], _pending: null, _rev: 0, _dirtyRender: true,
 
@@ -55,23 +55,28 @@
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         this.info = await resp.json();
         UI.fillStartInfo(this.info);
+        UI.showStart(true);
+        if (this.info.assets) this.loadDb(this.info.assets);
+        return;
       } catch (e) {
-        UI.setDbStatus('✗ 无法连接编辑器服务：请在项目根目录运行 node map-editor/server.js，然后刷新本页', 'err');
+        UI.setDbStatus('✗ 无法连接编辑器服务：请先运行 node map-editor/server.js，然后刷新本页', 'err');
       }
       UI.showStart(true);
     },
     requestRender() { this._dirtyRender = true; },
 
-    // ---------------- 数据库 ----------------
+    // ---------------- assets 文件夹（数据库父文件夹） ----------------
     async loadDb(dir) {
-      if (!dir) { UI.setDbStatus('请输入数据库文件夹路径', 'err'); return; }
-      UI.setDbStatus('正在载入数据库…');
+      if (!dir) { UI.setDbStatus('请输入或浏览选择一个 assets 文件夹', 'err'); return; }
+      UI.setDbStatus('正在扫描 assets 文件夹…');
       try {
         const db = await DB.loadDatabase(dir, (done, total) => UI.setDbStatus('载入瓦片 ' + done + ' / ' + total + '…'));
         this.db = db;
         COL.reset(); Render.resetCaches();
-        UI.onDbLoaded(db);
-        for (const b of document.querySelectorAll('.db-cand')) b.classList.toggle('on', b.dataset.path === db.dir || b.dataset.path === dir);
+        UI.setDbStatus('正在分析已有地图（提取参数名 / 取值 / 生成区预设）…');
+        await new Promise((r) => setTimeout(r, 0));
+        this.meta = await this.extractMeta();
+        UI.onDbLoaded(db, this.meta);
         if (this.doc) { this.doc = null; this.setDocless(); UI.renderAll(); UI.showStart(true); }
         this.requestRender();
       } catch (e) {
@@ -79,9 +84,144 @@
         UI.setDbStatus('✗ ' + e.message, 'err');
       }
     },
+    // 从 assets 文件夹里已有地图 + registry.js 自动提取：参数名 / 取值、物种、生成区预设等
+    async extractMeta() {
+      const db = this.db;
+      const meta = {
+        maps: 0,
+        mapPropVals: new Map(), layerPropVals: new Map(), objPropVals: new Map(),
+        tileLayerNames: new Map(), objectLayerNames: new Map(), objectTypes: new Map(),
+        species: new Map(), speciesList: [], spawnPresets: [], spawnPresetMap: new Map(),
+        warpMaps: new Map(), warpPoints: new Map(), checkpointLevels: new Map(),
+        registryMobs: db.registryMobs || [],
+      };
+      const inc = (map, key, n) => { if (key === undefined || key === null || key === '') return; map.set(key, (map.get(key) || 0) + (n || 1)); };
+      const addVal = (valMap, name, val) => { let m = valMap.get(name); if (!m) { m = new Map(); valMap.set(name, m); } inc(m, String(val)); };
+      const maps = (db.maps || []).slice(0, 80);
+      for (const m of maps) {
+        let tmj;
+        try {
+          const r = await fetch('/api/editor/file?dir=' + encodeURIComponent(db.dir) + '&path=' + encodeURIComponent(m.rel));
+          if (!r.ok) continue;
+          tmj = JSON.parse(await r.text());
+        } catch (e) { continue; }
+        meta.maps++;
+        for (const p of tmj.properties || []) addVal(meta.mapPropVals, p.name, p.value);
+        for (const l of tmj.layers || []) {
+          if (l.type === 'tilelayer') {
+            inc(meta.tileLayerNames, l.name);
+            for (const p of l.properties || []) addVal(meta.layerPropVals, p.name, p.value);
+          } else if (l.type === 'objectgroup') {
+            inc(meta.objectLayerNames, l.name);
+            for (const o of l.objects || []) {
+              const t = o.type || (o.gid ? 'img' : 'object');
+              let info = meta.objectTypes.get(t);
+              if (!info) { info = { count: 0, props: new Map() }; meta.objectTypes.set(t, info); }
+              info.count++;
+              let objVals = meta.objPropVals.get(t);
+              if (!objVals) { objVals = new Map(); meta.objPropVals.set(t, objVals); }
+              const pr = {};
+              for (const p of o.properties || []) {
+                pr[p.name] = p.value;
+                let pi = info.props.get(p.name);
+                if (!pi) { pi = { types: new Set(), values: new Map() }; info.props.set(p.name, pi); }
+                pi.types.add(p.type);
+                inc(pi.values, String(p.value));
+                addVal(objVals, p.name, p.value);
+              }
+              if (t === 'spawn_mobs') {
+                const mobs = String(pr.mobs || '');
+                for (const part of mobs.split(/[;\n]+/)) {
+                  const tok = part.trim(); if (!tok) continue;
+                  const seg = tok.split(':');
+                  const sp = (seg[0] || '').trim(); if (!sp) continue;
+                  const w = seg.length > 1 ? seg.slice(1).join(':').trim() : '';
+                  let si = meta.species.get(sp);
+                  if (!si) { si = { count: 0, weights: new Set(), name: '' }; meta.species.set(sp, si); }
+                  si.count++;
+                  if (w) si.weights.add(w);
+                }
+                const keys = ['mobs', 'difficulty', 'density', 'extra_spawn_delay', 'team', 'force_rarity', 'max_rarity'];
+                const vals = {};
+                for (const k of keys) if (pr[k] !== undefined && pr[k] !== '') vals[k] = pr[k];
+                if (!vals.mobs) vals.mobs = 'rock:1;';
+                const key = JSON.stringify(vals);
+                let ps = meta.spawnPresetMap.get(key);
+                if (!ps) { ps = { key, values: vals, count: 0 }; meta.spawnPresetMap.set(key, ps); }
+                ps.count++;
+              } else if (t === 'warp') {
+                inc(meta.warpMaps, String(pr.map || ''));
+                inc(meta.warpPoints, String(pr.warp_point || ''));
+              } else if (t === 'checkpoint' || t === 'respawn_area') {
+                if (pr.level !== undefined) inc(meta.checkpointLevels, String(pr.level));
+              }
+            }
+          }
+        }
+      }
+      meta.spawnPresets = [...meta.spawnPresetMap.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 40)
+        .map((p) => ({ values: p.values, count: p.count, label: this.presetLabel(p.values) }));
+      for (const rm of meta.registryMobs) {
+        let si = meta.species.get(rm.slug);
+        if (!si) { si = { count: 0, weights: new Set(), name: rm.name }; meta.species.set(rm.slug, si); }
+        else if (!si.name) si.name = rm.name;
+      }
+      meta.speciesList = [...meta.species.entries()]
+        .map(([slug, v]) => ({ slug, count: v.count, name: v.name || '', weights: [...v.weights] }))
+        .sort((a, b) => (b.count - a.count) || ((b.name ? 1 : 0) - (a.name ? 1 : 0)) || a.slug.localeCompare(b.slug));
+      // 把 registry 里有但地图里没用过的物种也补进候选（排在后面）
+      const seenSp = new Set(meta.speciesList.map((x) => x.slug));
+      for (const rm of meta.registryMobs) if (!seenSp.has(rm.slug)) { seenSp.add(rm.slug); meta.speciesList.push({ slug: rm.slug, count: 0, name: rm.name, weights: [] }); }
+      meta.propValues = (type, name) => {
+        const info = meta.objectTypes.get(type);
+        const pi = info && info.props.get(name);
+        return pi ? [...pi.values.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]) : [];
+      };
+      meta.mapPropValues = (name) => { const m = meta.mapPropVals.get(name); return m ? [...m.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]) : []; };
+      meta.layerPropValues = (name) => { const m = meta.layerPropVals.get(name); return m ? [...m.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]) : []; };
+      meta.objPropValues = (type, name) => { const m = meta.objPropVals.get(type); const mm = m && m.get(name); return mm ? [...mm.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]) : []; };
+      meta.mapPropNames = [...meta.mapPropVals.keys()];
+      meta.layerPropNames = [...meta.layerPropVals.keys()];
+      meta.objPropNames = (type) => { const m = meta.objPropVals.get(type); return m ? [...m.keys()] : []; };
+      return meta;
+    },
+    presetLabel(values) {
+      const v = values || {};
+      const mobs = String(v.mobs || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean);
+      let s = mobs.slice(0, 2).join(' ') + (mobs.length > 2 ? ' +' + (mobs.length - 2) : '');
+      if (v.difficulty !== undefined) s += ' · 难度 ' + v.difficulty;
+      if (v.density !== undefined) s += ' · 密度 ' + v.density;
+      if (v.team !== undefined) s += ' · 阵营 ' + v.team;
+      if (v.extra_spawn_delay !== undefined) s += ' · 延迟 ' + v.extra_spawn_delay;
+      if (v.force_rarity !== undefined) s += ' · 稀有度 ' + v.force_rarity;
+      return s || '默认';
+    },
+    // 新建生成区时用的默认参数：优先从已有地图提取的「简单预设」（物种 ≤2 种且出现最多），否则通用默认
+    defaultSpawnValues() {
+      const ps = this.meta && this.meta.spawnPresets;
+      if (ps && ps.length) {
+        const simple = ps.find((p) => String(p.values.mobs || '').split(/[;\n]+/).filter(Boolean).length <= 2);
+        return JSON.parse(JSON.stringify((simple || ps[0]).values));
+      }
+      return { mobs: 'rock:1;', density: 1.4, difficulty: 0 };
+    },
+    spawnPropsFromValues(values) {
+      const v = values || {};
+      const num = (x) => { const n = Number(x); return isFinite(n) ? n : 0; };
+      const out = [{ name: 'mobs', type: 'string', value: String(v.mobs != null && v.mobs !== '' ? v.mobs : 'rock:1;') }];
+      if (v.difficulty !== undefined && v.difficulty !== '') out.push({ name: 'difficulty', type: 'float', value: num(v.difficulty) });
+      if (v.density !== undefined && v.density !== '') out.push({ name: 'density', type: 'float', value: num(v.density) });
+      if (v.extra_spawn_delay !== undefined && v.extra_spawn_delay !== '') out.push({ name: 'extra_spawn_delay', type: 'float', value: num(v.extra_spawn_delay) });
+      if (v.team !== undefined && v.team !== '') out.push({ name: 'team', type: 'int', value: Math.round(num(v.team)) });
+      if (v.force_rarity !== undefined && v.force_rarity !== '') out.push({ name: 'force_rarity', type: 'int', value: Math.round(num(v.force_rarity)) });
+      if (v.max_rarity !== undefined && v.max_rarity !== '') out.push({ name: 'max_rarity', type: 'int', value: Math.round(num(v.max_rarity)) });
+      return out;
+    },
     setDocless() {
       this.doc = null; this.undoStack = []; this.redoStack = []; this._pending = null; this.drag = null; this.cursor = null;
-      this.state.selLayerId = null; this.state.lastTileLayerId = null; this.state.selObj = null; this.state.hoverObj = null; this.state.pendingAdd = null;
+      this.state.selLayerId = null; this.state.lastTileLayerId = null; this.state.selObj = null; this.state.hoverObj = null; this.state.pendingAdd = null; this.state.polyPts = null; this.state.smart = null;
     },
 
     // ---------------- 文档生命周期 ----------------
@@ -119,7 +259,7 @@
       if (this.doc && this.doc.dirty && !(await UI.confirmBox('当前地图有未保存的修改，确定打开其它地图吗？'))) return;
       UI.busy('读取地图…'); await frame();
       try {
-        const resp = await fetch('/api/editor/file?path=' + encodeURIComponent(path));
+        const resp = await fetch('/api/editor/file?dir=' + encodeURIComponent(this.db.dir) + '&path=' + encodeURIComponent(path));
         const txt = await resp.text();
         if (!resp.ok) { let msg = txt; try { msg = JSON.parse(txt).error || txt; } catch (e) { /* ignore */ } throw new Error(msg); }
         const tmj = JSON.parse(txt);
@@ -131,7 +271,8 @@
         Render.draw(this);
         UI.renderAll(); UI.hideStart(); UI.hideBusy();
         const srcName = String(doc.tilesetSource || '').split('/').pop();
-        if (srcName && this.db.tsjName && srcName !== this.db.tsjName) UI.toast('注意：地图引用的 tileset（' + srcName + '）与当前数据库（' + this.db.tsjName + '）文件名不同，仍按 gid 解析', 'err');
+        const dbTsjName = String(this.db.tsjRel || '').split('/').pop();
+        if (srcName && dbTsjName && srcName !== dbTsjName) UI.toast('注意：地图引用的 tileset（' + srcName + '）与当前瓦片库（' + dbTsjName + '）文件名不同，仍按 gid 解析', 'err');
         else UI.toast('已打开 ' + doc.name + '（' + doc.width + '×' + doc.height + '，' + doc.stack.length + ' 个图层）', 'ok');
       } catch (e) {
         console.error(e); UI.hideBusy(); UI.toast('打开失败：' + e.message, 'err');
@@ -159,18 +300,13 @@
         UI.toast('已创建新地图 ' + doc.name + '（' + W + '×' + H + '）', 'ok');
       } catch (e) { console.error(e); UI.hideBusy(); UI.toast('创建失败：' + e.message, 'err'); }
     },
+    // 计算地图里 tilesets[0].source：从默认地图目录（相对 assets）到瓦片库（相对 assets）的相对路径
     computeTilesetRef() {
-      // 默认地图在 assets/static/maps、数据库在 assets/static/tiles → ../tiles/tileset.tsj
-      if (this.info && this.info.mapsDir && this.db && this.db.dir) {
-        const m = String(this.info.mapsDir).replace(/\\/g, '/').split('/').filter(Boolean);
-        const d = String(this.db.dir).replace(/\\/g, '/').split('/').filter(Boolean);
-        if (!/^[A-Za-z]:/.test(d[0] || '')) {
-          let i = 0; while (i < m.length && i < d.length && m[i] === d[i]) i++;
-          const up = '../'.repeat(m.length - i);
-          return up + d.slice(i).join('/') + '/' + (this.db.tsjName || 'tileset.tsj');
-        }
-      }
-      return '../tiles/tileset.tsj';
+      const from = String((this.db && this.db.mapsDirDefault) || 'static/maps').replace(/\\/g, '/').split('/').filter(Boolean);
+      const to = String((this.db && this.db.tsjRel) || 'tileset.tsj').replace(/\\/g, '/').split('/').filter(Boolean);
+      let i = 0;
+      while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+      return '../'.repeat(from.length - i) + to.slice(i).join('/');
     },
 
     // ---------------- 选择 / 图层 ----------------

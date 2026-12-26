@@ -183,19 +183,31 @@ class WorldSet {
   // ---------------- 传送门：会话在两个世界之间搬家 ----------------
   // 【唯一入口】。旧世界把玩家实体整个拿掉（不是死亡：不留尸体、不掉花瓣），
   // 新世界把同一个会话接进来，落点是目标地图里对应那道门的外侧。
-  transfer(sess, pt) {
+  // pos 可选：给了就直接用这个落点（管理端 /tp 跨图传送），不给才走"对应那道门的外推点"。
+  transfer(sess, pt, explicitPos) {
     if (!sess || !pt || !sess.player) return false;
     const from = this.worlds.get(sess.world);
     const to = this.ensureWorld(pt.to);
     if (!from || !to || from === to) return false;
     const p = sess.player;
 
-    // ---- 落点：目标地图里【对应那道门】的外推点 ----
+    // ---- 落点 ----
+    // ① 调用方指定（/tp <地图> <x> <y>）：先按目标地图的"能不能站人"校验，站不住退回出生点；
+    // ② 传送门：目标地图里【对应那道门】的外推点；
+    // ③ 都没有：目标地图的出生检查点。
     const dest = to.map && to.map.portalNamed ? to.map.portalNamed(pt.toPoint) : null;
-    const pos = dest
-      ? portalArrival(to.map, dest, p.r || 22)
-      : ((to.map && to.map.spawnCheckpointPoint && to.map.spawnCheckpointPoint(p.r || 22))
-        || { x: 0, y: 0 });
+    const spawnPos = () => ((to.map && to.map.spawnCheckpointPoint && to.map.spawnCheckpointPoint(p.r || 22))
+      || { x: 0, y: 0 });
+    let pos;
+    if (explicitPos && Number.isFinite(explicitPos.x) && Number.isFinite(explicitPos.y)) {
+      const ex = { x: explicitPos.x, y: explicitPos.y };
+      const okTerrain = !to.map || typeof to.map.canStandAt !== 'function'
+        || to.map.canStandAt(ex.x, ex.y, p.r || 22);
+      const inside = !to.map || typeof to.map.isInside !== 'function' || to.map.isInside(ex.x, ex.y);
+      pos = (okTerrain && inside) ? ex : spawnPos();
+    } else {
+      pos = dest ? portalArrival(to.map, dest, p.r || 22) : spawnPos();
+    }
 
     // ---- 旧世界：把这个人整个摘掉 ----
     from.sessions.delete(sess.id);
@@ -235,5 +247,16 @@ class WorldSet {
     to._event(sess, { kind: 'warp', map: to.name, x: pos.x, y: pos.y, from: from.name });
     console.info('[warp] ' + (sess.name || ('#' + sess.id)) + '：' + from.name + ' -> ' + to.name);
     return true;
+  }
+
+  // 管理端 /tp 跨图搬运：和传送门【同一条路】（同一个 transfer，只是落点由调用方给）。
+  // 返回 true = 已经换图了；false = 名字不对 / 已经在那张图（调用方自己走同图传送）。
+  transferTo(sess, mapName, x, y) {
+    if (!sess || !sess.player || !mapName) return false;
+    const name = String(mapName);
+    const from = this.worlds.get(sess.world);
+    const to = this.ensureWorld(name);
+    if (!from || !to || from === to) return false;
+    return this.transfer(sess, { to: name, toPoint: null }, { x, y });
   }
 }

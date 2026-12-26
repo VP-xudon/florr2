@@ -146,7 +146,10 @@ window.Settings = (function () {
     debug: false,         // 开发者模式（原 ?mode=debug）
     showMobHpBar: true,   // 图像：显示生物血量条（含顶部 Boss 血条）
     showFeedback: true,   // 图像：显示反馈数值（伤害 / 回血飘字）
-    autoJoinSquads: false // 游戏：靠近等级相近的玩家时自动组队（官方 Auto-join squads）
+    autoJoinSquads: false, // 游戏：靠近等级相近的玩家时自动组队（官方 Auto-join squads）
+    // 游戏：接收小队邀请（官方 UI/Settings/ReceiveSquadInvites）。关掉之后别人邀请你时
+    // 服务端直接回「无法加入」（见 server.js 的 squad-invite），不会在屏幕中间弹邀请框。
+    receiveSquadInvites: true
   };
   function load() {
     let raw = '';

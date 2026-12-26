@@ -115,26 +115,25 @@ const GuildUI = {
     if (tw) tw.textContent = I18N.t('UI/Guild/Title');
     root.appendChild(win);
 
-    // 小队面板：常驻 HUD（不是窗口，不参与互斥），贴左上角、淡入
+    // 小队面板：常驻 HUD（不是窗口，不参与互斥）。官方只列队友，
+    // 自己那一条就是左上角玩家状态框（官方截图里没有重复列自己），面板也不铺底。
     const sq = document.createElement('div');
     sq.id = 'squad';
     sq.className = 'squad-panel hidden';
-    sq.innerHTML = `
-      <div class="sq-head">
-        <span class="sq-title">${I18N.t('UI/Squad/Title')}</span>
-        <button class="sq-leave" id="sqLeaveBtn" type="button">${I18N.t('UI/Squad/Leave')}</button>
-      </div>
-      <div class="sq-rows" id="sqRows"></div>`;
+    sq.innerHTML = '<div class="sq-rows" id="sqRows"></div>';
     root.appendChild(sq);
 
-    // 小队邀请提示：收到 Chat/Squad/Invited 时出现，带 Accept / Decline
+    // 小队邀请：官方是【粉底窗口】—— 标题 UI/Squad/Invited1 + Invited2 邀请者 + Join / Ignore。
     const invite = document.createElement('div');
     invite.id = 'sqInvite';
-    invite.className = 'sq-invite hidden';
+    invite.className = 'sq-invwin hidden';
     invite.innerHTML = `
-      <span class="sq-inv-text" id="sqInvText"></span>
-      <button class="gd-btn" id="sqAcceptBtn" type="button">${I18N.t('UI/Squad/Accept')}</button>
-      <button class="gd-btn gd-btn-ghost" id="sqDeclineBtn" type="button">${I18N.t('UI/Guild/Decline')}</button>`;
+      <div class="sq-invtitle">${I18N.t('UI/Squad/Invited1')}</div>
+      <div class="sq-inv-by" id="sqInvBy"></div>
+      <div class="sq-inv-btns">
+        <button class="sq-invbtn sq-join" id="sqAcceptBtn" type="button">${I18N.t('UI/Squad/Invited/Join')}</button>
+        <button class="sq-invbtn sq-ignore" id="sqDeclineBtn" type="button">${I18N.t('UI/Squad/Invited/Ignore')}</button>
+      </div>`;
     root.appendChild(invite);
 
     const $ = (id) => win.querySelector('#' + id);
@@ -156,8 +155,8 @@ const GuildUI = {
       findBtn: $('gdFindBtn'), findList: $('gdFindList'),
       reqs: $('gdReqs'), reqsTitle: $('gdReqsTitle'), reqList: $('gdReqList'),
       chatBtn: $('gdChatBtn'), leaveBtn: $('gdLeaveBtn'),
-      squad: $r('squad'), sqRows: $r('sqRows'), sqLeaveBtn: $r('sqLeaveBtn'),
-      sqInvite: $r('sqInvite'), sqInvText: $r('sqInvText'),
+      squad: $r('squad'), sqRows: $r('sqRows'),
+      sqInvite: $r('sqInvite'), sqInvBy: $r('sqInvBy'),
       sqAcceptBtn: $r('sqAcceptBtn'), sqDeclineBtn: $r('sqDeclineBtn'),
     };
     const r = this.refs;
@@ -197,7 +196,6 @@ const GuildUI = {
       Chat.setChannelOpen('guild', !Chat.channelOpen('guild'));
       this._renderChatToggle();
     });
-    r.sqLeaveBtn.addEventListener('click', () => { this._sendCmd('/squad-leave'); });
     r.sqAcceptBtn.addEventListener('click', () => { this._sendCmd('/squad-accept'); this._hideSquadInvite(); });
     r.sqDeclineBtn.addEventListener('click', () => { this._sendCmd('/squad-decline'); this._hideSquadInvite(); });
 
@@ -237,9 +235,12 @@ const GuildUI = {
       try {
         if (ev && ev.kind === 'sys') {
           const k = String(ev.text || '');
-          if (k === 'Chat/Squad/Invited') this._showSquadInvite();
+          // 服务端把邀请人名字放在 args[0]（官方文案 Chat/Squad/Invited 没有占位符，
+          // 那是给聊天栏看的；面板里显示"邀请者：{0}"）
+          if (k === 'Chat/Squad/Invited') this._showSquadInvite(ev.args && ev.args[0]);
           else if (k === 'Chat/Guild/Invited') this._invSeen = true;
-          else if (k === 'Chat/Squad/Welcome' || k === 'Chat/Squad/Left') this._hideSquadInvite();
+          else if (k === 'Chat/Squad/Joined' || k === 'Chat/Squad/Created'
+            || k === 'Chat/Squad/Left' || k === 'Chat/Squad/Error/InviteExpired') this._hideSquadInvite();
         }
       } catch (e) { /* 界面出错不能影响聊天 */ }
       return out;
@@ -353,6 +354,20 @@ const GuildUI = {
         ld.className = 'gd-leader';
         ld.textContent = I18N.t('UI/Guild/Leader');
         row.appendChild(ld);
+      }
+      // 【组队】官方 UI/Guild/SquadButton：把这个会友邀进我的小队（/squad-invite <名字>）。
+      // 自己那一行不需要；对方不在线也没意义（服务端会回 CannotJoin）。
+      const meAcc = (typeof Account !== 'undefined' && Account.me) ? Account.me : null;
+      const isMe = !!(meAcc && m.id === meAcc.id);
+      if (!isMe) {
+        const sqBtn = document.createElement('button');
+        sqBtn.className = 'gd-kick';
+        sqBtn.type = 'button';
+        sqBtn.textContent = I18N.t('UI/Guild/SquadButton');
+        sqBtn.disabled = !m.online;
+        if (!m.online) sqBtn.title = I18N.t('Chat/Squad/Error/CannotJoin');
+        sqBtn.addEventListener('click', () => this._sendCmd('/squad-invite ' + m.name));
+        row.appendChild(sqBtn);
       }
       const kick = document.createElement('button');
       kick.className = 'gd-kick';
@@ -606,10 +621,15 @@ const GuildUI = {
   },
 
   // ---------------- 小队邀请 ----------------
-  _showSquadInvite() {
+  // from = 邀请人名字（服务端 args[0]）；官方面板第二行就是「邀请者：{0}」
+  _showSquadInvite(from) {
     const r = this.refs;
     if (!r) return;
-    r.sqInvText.textContent = I18N.t('Chat/Squad/Invited');
+    if (r.sqInvBy) {
+      r.sqInvBy.textContent = from
+        ? I18N.tf('UI/Squad/Invited2', { 0: from })
+        : '';
+    }
     r.sqInvite.classList.remove('hidden');
   },
   _hideSquadInvite() {
@@ -639,8 +659,10 @@ const GuildUI = {
     const r = this.refs;
     if (!r) return;
     const g = (typeof window !== 'undefined') ? window.__game : null;
-    const sq = (g && g.joined && g.sq && g.sq.members && g.sq.members.length) ? g.sq : null;
-    if (!sq) {
+    const sq = (g && g.joined && g.sq && g.sq.members) ? g.sq : null;
+    // 只列队友：自己那一条就是左上角的玩家状态框（官方截图里没有重复列自己）
+    const others = sq ? sq.members.filter((m) => !m.me) : [];
+    if (!others.length) {
       if (!r.squad.classList.contains('hidden')) r.squad.classList.add('hidden');
       this._sqSig = '';
       return;
@@ -649,65 +671,115 @@ const GuildUI = {
     const me = g.player;
     const myX = me ? me.x : 0, myY = me ? me.y : 0;
 
-    // 名单签名：成员/顺序变了才重建行；血量与朝向每帧只改样式与文字
+    // 名单签名：队友/顺序/公会标签变了才重建行；血量、朝向每帧只改样式
     let sig = String(sq.id) + '|';
-    for (const m of sq.members) sig += m.sid + ',';
+    for (const m of others) sig += m.sid + ':' + (m.name || '') + ':' + (m.gt || '') + ',';
     if (sig !== this._sqSig) {
       this._sqSig = sig;
-      this._buildSquadRows(sq);
+      this._buildSquadRows(others);
     }
     const rows = this._sqRows;
     if (!rows) return;
-    for (const m of sq.members) {
+    for (const m of others) {
       const e = rows.get(m.sid);
       if (!e) continue;
+      // 血条填充：胶囊内宽 = 147 - 2×4 = 139，宽度按 hp/maxHp 打折
       const ratio = (m.maxHp > 0) ? Math.max(0, Math.min(1, m.hp / m.maxHp)) : 0;
-      const pct = (ratio * 100).toFixed(1) + '%';
-      if (e.pct !== pct) { e.pct = pct; e.fill.style.width = pct; }
+      const r3 = ratio.toFixed(3);
+      if (e.ratio !== r3) {
+        e.ratio = r3;
+        e.fill.style.width = 'calc((100% - 8px) * ' + r3 + ')';
+      }
       // 血量颜色走项目唯一的合成器（纯色连续过渡，与游戏内血条同一口径）
       const col = (typeof hpBarColor === 'function') ? hpBarColor(ratio) : '#4fc23a';
       if (e.col !== col) { e.col = col; e.fill.style.background = col; }
-      // 方位箭头：指向他相对我的方向（屏幕坐标系，箭头默认朝上 = 顺时针 0°）。
-      // 只有"同一张图"才画：判据 = 他在本帧的远端玩家视图里（或就是我）。
-      let rot = null;
-      if (!m.me) {
-        const v = g.remotePlayers ? g.remotePlayers.get(m.sid) : null;
-        if (v && !v.gone) rot = Math.atan2(v.y - myY, v.x - myX) * 180 / Math.PI + 90;
+      // 方位三角：指向队友相对我的方向。三角静止朝左（= 180°），所以要减 180。
+      // 坐标用快照里的权威坐标（换图 / 视野外也照样指得准）。
+      if (m.x != null && m.y != null) {
+        const rot = Math.atan2(m.y - myY, m.x - myX) * 180 / Math.PI - 180;
+        const rots = rot.toFixed(0);
+        if (e.rot !== rots) { e.rot = rots; e.dir.style.transform = 'rotate(' + rots + 'deg)'; }
       }
-      if (rot == null) {
-        if (!e.arrow.classList.contains('hidden')) e.arrow.classList.add('hidden');
-      } else {
-        if (e.arrow.classList.contains('hidden')) e.arrow.classList.remove('hidden');
-        e.arrow.style.transform = 'rotate(' + rot.toFixed(1) + 'deg)';
-      }
-      if (e.dead !== !!m.dead) {
-        e.dead = !!m.dead;
-        e.row.classList.toggle('dead', e.dead);
-      }
+      this._drawSquadFace(e, m);
     }
   },
 
-  _buildSquadRows(sq) {
+  // 队友头像：与左上角玩家状态框【同一份】Player.drawFace。
+  // 远端视图在视野里就用它（带 mode/facing/皮肤/死亡叉眼）；不在视野里（换图 / 距离远）
+  // 就用快照里的 dead 画一张静态脸 —— 绝不另写一套五官。
+  _drawSquadFace(e, m) {
+    if (!e || !e.ctx) return;
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    const v = (g && g.remotePlayers) ? g.remotePlayers.get(m.sid) : null;
+    const sig = [m.dead ? 1 : 0, v ? (v.mode || '') : '', v ? (v.dead ? 1 : 0) : 0,
+      v ? (v.facing || 0).toFixed(2) : '', v ? (v.poisoned ? 1 : 0) : 0].join('|');
+    if (e.faceSig === sig) return;
+    e.faceSig = sig;
+    const ctx = e.ctx, dpr = e.dpr, S = 46;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, S, S);
+    // drawFace 的外径 = 2 × R × 1.0425（描边外扩 R×0.085/2）→ 反推 R 让外径正好 = 46
+    const R = S / 2.085;
+    const cx = S / 2, cy = S / 2;
+    if (v && typeof v.drawFace === 'function') {
+      v.drawFace(ctx, cx, cy, R);
+    } else if (typeof Player !== 'undefined' && Player.prototype.drawFace) {
+      const stub = {
+        mode: 'normal', modeT: 0, poisonFx: 0, facing: 0,
+        dead: !!m.dead, _bodySkinImage: () => null
+      };
+      Player.prototype.drawFace.call(stub, ctx, cx, cy, R);
+    }
+  },
+
+  _buildSquadRows(others) {
     const r = this.refs;
     const box = r.sqRows;
     box.textContent = '';
     this._sqRows = new Map();
-    for (const m of sq.members) {
+    const dpr = (typeof canvasPix === 'function') ? canvasPix(3) : 2;
+    for (const m of others) {
       const row = document.createElement('div');
-      row.className = 'sq-row' + (m.me ? ' me' : '');
-      const nm = document.createElement('span');
-      nm.className = 'sq-name';
-      nm.textContent = m.name || '';
-      const bar = document.createElement('span');
-      bar.className = 'sq-bar';
+      row.className = 'sq-row';
+      // 方位三角：白三角 + 黑描边（inline SVG，纯色无渐变）
+      const NS = 'http://www.w3.org/2000/svg';
+      const dir = document.createElementNS(NS, 'svg');
+      dir.setAttribute('class', 'sq-dir');
+      dir.setAttribute('viewBox', '0 0 20 20');
+      dir.setAttribute('aria-hidden', 'true');
+      const poly = document.createElementNS(NS, 'polygon');
+      poly.setAttribute('points', '3,10 16,3 16,17');
+      dir.appendChild(poly);
+      row.appendChild(dir);
+      // 头像画布
+      const cv = document.createElement('canvas');
+      cv.className = 'sq-face';
+      cv.width = Math.round(46 * dpr);
+      cv.height = Math.round(46 * dpr);
+      row.appendChild(cv);
+      // 名字胶囊：黑底 + 血条填充 + 名字
+      const plate = document.createElement('div');
+      plate.className = 'sq-plate';
       const fill = document.createElement('i');
       fill.className = 'sq-fill';
-      bar.appendChild(fill);
-      const arrow = document.createElement('i');
-      arrow.className = 'sq-arrow';
-      row.appendChild(nm); row.appendChild(bar); row.appendChild(arrow);
+      plate.appendChild(fill);
+      const nm = document.createElement('b');
+      nm.className = 'sq-name';
+      nm.textContent = m.name || '';
+      plate.appendChild(nm);
+      row.appendChild(plate);
+      // 公会标签：官方在胶囊正下方、左对齐胶囊左缘（没有公会就不画）
+      if (m.gt) {
+        const tag = document.createElement('div');
+        tag.className = 'sq-tag';
+        tag.textContent = '[' + m.gt + ']';
+        row.appendChild(tag);
+      }
       box.appendChild(row);
-      this._sqRows.set(m.sid, { row, fill, arrow, dead: null });
+      this._sqRows.set(m.sid, {
+        row, fill, dir, cv, ctx: cv.getContext('2d'), dpr,
+        faceSig: '', ratio: '', col: '', rot: ''
+      });
     }
   },
 };

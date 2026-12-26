@@ -101,15 +101,19 @@ const BanScreen = {
     const until = Number(info && info.banUntil) || 0;
     this._perm = perm;
     this._until = until;
+    this._ip = false;
+    this._reloaded = false;
     if (!this._el) this._build();
     this._el.style.display = 'flex';
     this._title.textContent = this._t('UI/Ban/Title', 'You have been banned');
     if (perm) {
       this._info.textContent = this._t('UI/Ban/Permanent', 'This ban is permanent.');
+      this._stopTimer();
     } else {
       this._render();
       this._startTimer();
     }
+    this._startPoll();
   },
 
   _render() {
@@ -149,11 +153,94 @@ const BanScreen = {
       this.show(me);
       return;
     }
-    try { location.reload(); } catch (e) { /* ignore */ }
+    this._reload();
+  },
+
+  // ---- 解禁的实时发现（轮询）----
+  //
+  // 【为什么必须轮询】被踢下线的那一刻 WS 已经关了，封禁期间这个页面没有任何连接，
+  // 服务端解禁时无处可推。所以只能由页面自己定时问一次 /api/auth：
+  // 服务端说"不封了"，就立刻整页重载（一次性到期解禁、管理员手动解禁都走这条路）。
+  //
+  // 间隔 5s：/api/auth 的限流是每 IP 每 5 分钟 90 次（server/api.js 的 RATE.maxAuth），
+  // 5s 一次 = 60 次/窗口，留得出余量。真被限流（rate_limited）就退避到最长 30s ——
+  // 轮询是本页唯一的发现通道，不能因为它自己太勤快而被永久挡在门外。
+  POLL_MS: 5000,
+  POLL_MAX_MS: 30000,
+  _poll: null,
+  _pollMs: 0,
+  _onVis: null,
+  _ip: false,
+  _reloaded: false,
+
+  _shown() { return !!(this._el && this._el.style.display === 'flex'); },
+
+  _startPoll() {
+    this._stopPoll();
+    this._pollMs = this.POLL_MS;
+    // 切回这个标签页时立刻问一次（玩家刚切回来就该看到最新状态，不用等下一个 5s）
+    this._onVis = () => { if (!document.hidden) this._pollOnce(); };
+    try { document.addEventListener('visibilitychange', this._onVis); } catch (e) { /* ignore */ }
+    this._armPoll();
+  },
+
+  _armPoll() {
+    if (this._poll) { clearTimeout(this._poll); this._poll = null; }
+    this._poll = setTimeout(() => {
+      this._poll = null;
+      this._pollOnce().then(() => { if (this._shown()) this._armPoll(); });
+    }, this._pollMs);
+  },
+
+  _stopPoll() {
+    if (this._poll) { clearTimeout(this._poll); this._poll = null; }
+    if (this._onVis) {
+      try { document.removeEventListener('visibilitychange', this._onVis); } catch (e) { /* ignore */ }
+      this._onVis = null;
+    }
+  },
+
+  // 问一次服务端：不封了 -> 重载；封禁时长变了 -> 按服务端的新值重画。
+  async _pollOnce() {
+    if (this._reloaded) return;
+    if (typeof Account === 'undefined' || !Account.refresh || Account.offline) return;
+    try { await Account.refresh({ silent: true }); } catch (e) { /* ignore */ }
+    if (this._reloaded) return;
+    if (Account._lastError === 'rate_limited') {
+      this._pollMs = Math.min(this.POLL_MAX_MS, this._pollMs * 2);
+      return;
+    }
+    this._pollMs = this.POLL_MS;
+    // IP 封禁：所有请求都是 403，问不到账户状态，只能等 IP 被解封
+    if (Account._lastError === 'ip_banned') {
+      if (!this._ip) this.showIp();
+      return;
+    }
+    const me = Account.me;
+    if (me && me.banned) {
+      // 还封着。时长被改过（永久 <-> 有期，或改到别的时刻）就按新值重画
+      const perm = !!me.banPerm;
+      const until = Number(me.banUntil) || 0;
+      if (perm !== this._perm || until !== this._until) this.show(me);
+      return;
+    }
+    // 服务端说"不封了"：整页重载回正常页面
+    this._reload();
+  },
+
+  // 重载只做一次（倒计时到期与轮询可能同时命中）
+  _reload() {
+    if (this._reloaded) return;
+    this._reloaded = true;
+    this._stopTimer();
+    this._stopPoll();
+    if (this._info) this._info.textContent = this._t('UI/Ban/Expired', 'Your ban has expired. Reloading…');
+    try { location.reload(); } catch (e) { this._reloaded = false; }
   },
 
   hide() {
     this._stopTimer();
+    this._stopPoll();
     if (this._el) this._el.style.display = 'none';
   },
 
@@ -163,10 +250,15 @@ const BanScreen = {
   // 不铺这一层就会卡在准备页上反复重连，看不出原因。
   showIp() {
     this._stopTimer();
+    this._ip = true;
+    this._perm = true;
+    this._until = 0;
+    this._reloaded = false;
     if (!this._el) this._build();
     this._el.style.display = 'flex';
     this._title.textContent = this._t('UI/Ban/IpTitle', 'Access denied');
     this._info.textContent = this._t('UI/Ban/IpText', 'Your IP address has been banned permanently.');
+    this._startPoll();
   },
 
   // 统一入口：账户摘要里带封禁就直接铺满屏幕，返回 true 表示"已封禁，别往下走"。

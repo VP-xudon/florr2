@@ -83,8 +83,17 @@ _updateCell(box, card, drop, i, isSub) {
   cardEl.style.visibility = '';
   inner.appendChild(cardEl);
   this._bindCard(cardEl, card, { type: drop, index: i },
-    () => { if (isSub) { if (this.onSubClick) this.onSubClick(i); }
-            else if (this.onSlotClick) this.onSlotClick(i); });
+    (c, t, mods) => {
+      // 【Shift + 左键点装备槽上的卡 = 直接卸装】（官方口径）：主槽 / 副槽都算装备槽，
+      // 卡直接回背包画廊（与"拖到背包"同一条路：moveSlotToInv / moveSubToBag）。
+      // mods 由 _beginPointer 按下那一刻取（拖拽/点击两条路径共用同一套修饰键判定）。
+      if (mods && mods.shift && (drop === 'slot' || drop === 'subslot')) {
+        if (this.onSlotUnequip) this.onSlotUnequip(i, drop === 'subslot');
+        return;
+      }
+      if (isSub) { if (this.onSubClick) this.onSubClick(i); }
+      else if (this.onSlotClick) this.onSlotClick(i);
+    });
   this._bindTip(cardEl, card.type, card.rarity);
 },
 

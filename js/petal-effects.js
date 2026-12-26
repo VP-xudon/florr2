@@ -390,11 +390,12 @@ const PetalFX = {
 
   // 花瓣 vs 生物的【接触帧】（每 tick、每次接触调一次；伤害不在这里）。
   // contact = { dt, mob, hit:{nx,ny,depth}, approach, relN, jmass, jshare, wP, wM, shareP, shareM, kbBoost }
-  // 【官方口径】：花瓣就是一发攻击判定，穿过生物 —— 生物不受力（不位移、不被揉搓），
-  // 只吃【减速】；花瓣自己则往生物中心嵌进去一点。所以这里只做两件事：
-  //   ① 命中脉冲（kbT 冷却）：给生物挂 slowed；
-  //   ② 每 tick 朝生物中心挪一小步（平滑）。
-  // 位置分离两边都已经删掉（见 net/combat.js 与 Player._separatePetalFromMobs）。
+  // 这里只做两件事：
+  //   ① 命中脉冲（kbT 冷却）：给生物挂 slowed（唯一例外：Heavy 会把生物拍开）；
+  //   ② 注册项自己的 onHit（PetalFX 注册表优先）。
+  // 【位置分离不在这里】：物理碰撞 = 生物一侧 LocalServer._separateMobFromPetal +
+  // 花瓣一侧 Player._separatePetalFromMobs（除了 Glass 与不可破坏花瓣，所有花瓣都与
+  // 生物有直接物理碰撞）；这里只负责传能。
   // 注册项的 onHit 仍拥有最高优先级。
   onHit(body, player, contact) {
     const type = body && body.card && body.card.type;
@@ -950,6 +951,15 @@ PetalFX.register('rock', {});
 const MOON_SPIN_TICKS = 375;     // 自转一圈 375 ticks（= 15s）的绝对角速度
 const MOON_MOVE_K = 0.2;         // 随机游走速度 = 玩家默认最高速度 × 0.2
 const MOON_TURN_TICKS = 2000;    // 每 2000 tick 换一次方向
+// 牵引（不许自己漂走）：离玩家超过 R + 玩家半径 + 这个余量就往回走；
+// 回来时最快 MOON_PULL_MAX_K × 自走速度（= 1.2× 玩家移速，追得上跑动的玩家）。
+const MOON_LEASH_PAD = 70;
+const MOON_PULL_MAX_K = 6;
+// 牵引不是"直冲花心"：往玩家方向【斜 66°】切回去 = 顺着牵引半径绕着玩家转（像颗月亮），
+// 否则它会笔直穿过玩家再从另一边出去（实测在 3px ↔ 254px 之间来回穿，看着像抽风）。
+const MOON_ORBIT_TILT = 1.15;
+// 太贴脸（距离 < 牵引半径的这个比例）就往外推，别压在花心上（月石半径 175~225，压上去整个花都被盖住）
+const MOON_NEAR_K = 0.6;
 const MOON_RIM = 4;              // 外圈描边的绝对粗细（px）：用户在 common 半径 25 时定下的口径
 
 // 墙体判定：中心 + 一圈采样点都要能站（圆 = 碰撞箱，所以按半径判）。
@@ -1125,18 +1135,43 @@ PetalFX.register('moon_rock', {
   // 服务端权威副本每帧推进（客户端副本不调用，直接走快照插值）。
   selfMove(ctx, dt) {
     const b = ctx.petal, p = ctx.player;
-    if (!b.mv) b.mv = { dir: rand(0, TAU), ticks: 0 };
+    if (!b.mv) b.mv = { dir: rand(0, TAU), ticks: 0, side: 0 };
     const mv = b.mv;
     // 自转：绝对 15s 一圈（不随移动/被绕改变）
     b.selfRot = (b.selfRot || 0) + (TAU / (MOON_SPIN_TICKS * TICK_DT)) * dt;
-    // 定期换向：每 2000 tick 一次（不取 180° 翻转，避免来回往复）
-    mv.ticks = (mv.ticks | 0) + 1;
-    if (mv.ticks >= MOON_TURN_TICKS) { mv.ticks = 0; mv.dir += rand(0.6, TAU - 0.6); }
     const R = b.cr || 25;
     const map = p && p._mapRef;
     const sp = PLAYER_BASE_SPEED * MOON_MOVE_K;
-    const dx = Math.cos(mv.dir) * sp * dt;
-    const dy = Math.sin(mv.dir) * sp * dt;
+    // 【牵引：月石不许自己漂走】（玩家反馈"月石机制有问题"）
+    // 以前它是纯随机游走、没有任何回拉：实测 7 秒就飘到离玩家 950px 开外，
+    // 而【其它花瓣是绕着月石公转的】—— 花瓣跟着它一起飞走，玩家等于光杆。
+    // 现在分三档（都以"牵引半径 leash = R + 玩家半径 + 余量"为基准）：
+    //   d > leash        : 斜 66° 往玩家那边切回去（绕着玩家转，不是直冲花心），越远越快，
+    //                      上限 6× 自走速度 = 1.2× 玩家移速 —— 追得上跑动的玩家；
+    //   d < leash·0.6    : 太贴脸（月石半径 175~225，压上去整个花都被盖住）-> 往外推开；
+    //   其余              : 原来的慢速随机游走（每 2000 tick 换一次向，不取 180° 翻转）。
+    let dir = mv.dir, mul = 1;
+    if (p) {
+      const vx = p.x - b.x, vy = p.y - b.y;
+      const d = Math.hypot(vx, vy);
+      const leash = R + (p.r || 22) + MOON_LEASH_PAD;
+      if (!mv.side) mv.side = ((b.slotIndex | 0) & 1) ? 1 : -1;   // 绕行方向：按槽位固定（同一个槽永远同向）
+      if (d > leash) {
+        dir = Math.atan2(vy, vx) + mv.side * MOON_ORBIT_TILT;
+        mv.dir = dir; mv.ticks = 0;
+        mul = Math.min(MOON_PULL_MAX_K, 1 + (d - leash) / Math.max(1, leash * 0.5));
+      } else if (d < leash * MOON_NEAR_K) {
+        dir = Math.atan2(-vy, -vx) + mv.side * MOON_ORBIT_TILT;
+        mv.dir = dir; mv.ticks = 0;
+      } else {
+        mv.ticks = (mv.ticks | 0) + 1;
+        if (mv.ticks >= MOON_TURN_TICKS) { mv.ticks = 0; mv.dir += rand(0.6, TAU - 0.6); }
+        dir = mv.dir;
+      }
+    }
+    const step = sp * mul * dt;
+    const dx = Math.cos(dir) * step;
+    const dy = Math.sin(dir) * step;
     if (map && typeof map.move === 'function') {
       // 走地图自己的圆碰撞解算（沿墙滑动 / 被卡住时自动推出），
       // 只要有接触法线 = 撞到墙 -> 立即进行一次转向。
@@ -1245,4 +1280,3 @@ PetalFX.netImage = function () {
   if (!this._netLoading) { this._netLoading = true; SpriteStore.load(WEB_NET_KEY, WEB_NET_SRC); }
   return null;
 };
-

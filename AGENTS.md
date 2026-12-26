@@ -549,8 +549,25 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   `/squad-create`（自建单人队）、`/squad-invite <名>`、`/squad-accept`、`/squad-decline`、`/squad-leave`。
 - 加入时校验：不同队、未满 4 人、**同一张地图**（`session.world` 相同）。
   掉线（`conn.onclose`）与主动退出（`t:'leave'`）都 `squadLeave()`；队长走了自动顺位。
-- 频道：`channel:'squad'` 只投给同队会话；快照 `snap.sq = {id, leader, members:[{sid,name,x,y,hp,maxHp,dead,me}]}`
-  给 HUD 面板与粉点用（≤4 条，可忽略带宽）。
+- 频道：`channel:'squad'` 只投给同队会话；快照
+  `snap.sq = {id, leader, pub, members:[{sid,name,x,y,hp,maxHp,dead,me,gt,leader}]}` 给 HUD 面板与粉点用
+  （≤4 条，可忽略带宽）。`gt` = 该成员的公会标签（来源与 `players[].gt` 同一个 `guildOfAccount`）。
+- **小队面板（官方 2026-12 截图实测，`css/style.css` 的 `.squad-panel` + `js/ui/guild-ui.js` 的 `_tickSquad`）**：
+  - 官方**不是窗口**：不铺底、没有标题栏 / 公开徽标 / 队长标记 / 退队按钮（那些都是我们自造后被否掉的，
+    离队用 `/squad-leave`）。官方截图里只有两种东西：自己的玩家状态框 + **队友行**（自己不再重复列一行）。
+  - 队友行 = 白色左向方位三角（SVG polygon，静止朝左，`rotate(角度-180)`）+ 头像（调的是玩家状态框那一份
+    `Player.drawFace`，远端视图不在视野里就用 `dead` 画静态脸）+ 黑名字胶囊（含血条填充）+ 胶囊正下方
+    左对齐的青色公会标签 `[TAG]`。
+  - 换算锚点：官方图标按钮彩色面 55 ↔ 我们 38（同一份 SVG），`k = 38/55 = 0.6909`。
+    官方 头像外径 67→46、胶囊 208×38→144×26（填充内缩 6→4）、行距 105→72.5、名字字号 24→16、
+    公会标签 21→14.5；首行头像顶在状态框下方 34px（状态框底 137 → 面板 `top:171px`）。
+- **左上角玩家状态框同样按官方截图换算**（`js/ui.js` 的 `_PH`）：头像外径 60（画布 60，`R = face×0.4793`
+  让圆+描边正好等于画布，否则头像和名字条之间会露一条缝）、名字胶囊 33 高 / 可见宽 184 /
+  等级条 150×16.5 居中在下面、间距 2.8、两条底色都是官方实测的 `rgba(0,0,0,.9)`（不是 `#2b2b33`）、
+  位置 `left:26px; top:71px`（头像左缘 = 齿轮按钮中心偏右 25px）。等级文字走官方键
+  `UI/LevelBar/Level`（`Lvl {0}` / `{0}级`），悬停换 `UI/LevelBar/XP`；名牌第三行走 `UI/Flower/Level`。
+- **小队邀请是粉底窗口**（`.sq-invwin`，`#sqInvite`）：标题 `UI/Squad/Invited1` + `Invited2`（邀请者：{0}）
+  + `Invited/Join` / `Invited/Ignore` 两个按钮。以前那条屏幕下方的青色横幅已废弃。
 - 掉落本来就是"地上谁都能捡"，所以官方那套「按队伍平均伤害算 loot 阈值」没有额外实现。
 
 **永恒触角（sight 9 → camZoom 0.1）会让「醒着半径」涨到全图**：`viewR` 上行 8491px，
@@ -779,15 +796,31 @@ EntityFX.hurt(ent, dur);
 - 物种可选手写 `MOB_TRAITS[slug].collider = { type:'circle', k }`。
 - 蜘蛛轮廓从删除 8 条腿后的身体素材提取。
 - `Mob.walkR / walkSize / walkHull` 只用于墙体与禁行地形；伤害、推挤、花瓣命中用 `r / shape / collSize`。
-- 花瓣与生物【没有实体碰撞】——花瓣是攻击判定，直接穿过生物。官方口径：
-  - 生物完全不受力（不位移、不被揉搓），只吃 `slowed` 状态（减速，见下）；
-  - 花瓣自己每 tick 朝生物中心嵌一小步（`PETAL_EMBED_STEP` / `PETAL_EMBED_K`），
-    打中是"打进身体里"，不是停在表面；
-  - 伤害由 `LocalServer._combatTick` 每 tick 结算。
-  旧实现（`PETAL_TRAITS[slug].solid` 分派 + 两侧各推一半 + 切向揉搓 + 击退冲量）已全部删除：
-  两股推力每 tick 对着干，表现就是"生物被打中以后被钉在原地一卡一卡"。
-- 落位型实体（Wax，有 `shape`）仍然走分离：它是场地障碍，不是攻击判定
-  （`Player._separatePetalFromMobs` 只处理这类，且保留 `PETAL_CONTACT_SKIN` 穿透量）。
+- **花瓣 ↔ 生物【有直接物理碰撞】**（用户 2026-12 口径：除了 Glass 与不可破坏花瓣，
+  其它花瓣都该和生物直接发生物理碰撞；目前这条耦合【不动角速度】——公转/自转速率一点不变，
+  官方那边那层耦合要等小扁豆 Lentil 的吸引力一起做）。落地方式 = 两侧各推一半：
+  · 生物一侧：`LocalServer._separateMobFromPetal(m, b, hit)`（`js/net/combat.js`）
+    —— 反质量份额、保留 `PETAL_CONTACT_SKIN`(2.2px) 穿透、单帧位移封顶 16px（Wax 40px）、
+    `_chainLocked` 的链节不动（它的位置每步末由 `_solveChains` 按轨迹重摆）；
+  · 花瓣一侧：`Player._separatePetalFromMobs(b, mobs)`（`js/sim/player.js`）——
+    同一个份额公式 + 法线方向速度按 `PETAL_BOUNCE`(0.45) 反弹、切向速度保留。
+  · **判据只有一条**：`PetalFX.canBeHit(b)`（= `!type.noHealth`）。Glass / Basil / Shovel
+    （= Glass 与不可破坏花瓣）两侧都跳过 —— 它们穿过生物。不要各自拼 `noPush`/`noHealth`。
+  · 有 `shape` 的花瓣（Wax）不走这条：它是场地障碍，归 `sysPush` 的物理段（`physicsPush`），
+    一个实体只进一套体系。
+  · 击退/揉搓仍不在这里：命中只挂 `slowed`（Heavy 唯一例外，会把生物拍开）。
+- `PETAL_TRAITS[slug].solid` 那套"有的花瓣挡得住、有的穿过去"的分派已彻底删除：
+  所有花瓣同一口径（除了上面那三个穿透型）。
+- **脱轨 / 滞留中的花瓣同样走物理 + 引力**（`b.stationary` 分支：Peas / Missile / Web / Pollen）——
+  用户口径：「这个应该走物理」+「物理不代表没有引力，你注意一下」。
+  · 引力只有一份实现 `Player._petalGravAccel(b, mobs)`（返回加速度，源点 = 生物轮廓最近点，
+    封顶 `PETAL_GRAV_MAX_ACC`，落位 Wax `b.anchor` 与阵型子体不参与）；轨道花瓣直接用它算合加速度，
+    脱轨/滞留花瓣用 `Player._addPetalGravity(b, mobs, dtc)` 把它加到速度上（同一质量口径
+    `PETAL_SPRING_MASS`、同样受 `PETAL_MAX_SPEED` 限速）。
+  · 位移积分之后调同一个 `_separatePetalFromMobs`（Glass / 不可破坏照旧穿透；落地后的网
+    `b.noCollide` 是场地不算实体）。
+  · `b.nToX != null` 的那条（联机时脱轨花瓣的位置由服务端权威插值）不再重复施加力与分离 ——
+    权威端跑的是同一段代码，客户端只跟插值。
 - 花瓣吸附对所有花瓣生效（不再限 `solid`）。
 - 召唤物（Ant Egg）与普通生物同一口径：生成时立刻 `_ensureShape()` 建轮廓，
   不等下一次 `sysMobs`（否则首帧只有外接圆、F3 也没有碰撞箱）。
@@ -1117,9 +1150,14 @@ EntityFX.hurt(ent, dur);
 - 卡面多体排布只有一张表：`CardRenderer` 的 `LIGHT_LAYOUTS[n]`（阵型型走 `FORMATION_LAYOUTS`），
   几何以单体直径 D 为单位、`k` 是单体缩放；新增 N 体花瓣只补档位，不写花瓣专属系数。
   引擎不做“整簇缩放”（`drawMulti` 的 scale 恒为 1）：单体大小只由素材内容与 `k` 决定。
-- Ant Egg 的 `51.svg` 里只是【一个蛋】素材（原四蛋图已拆成 4 个独立实体），尺寸保持原样；
-  卡面由 `LIGHT_LAYOUTS[4]` 摆 4 个：`r = 14.28/40 = 0.357` 是原四蛋素材里的蛋心位置，
-  `k = 1` 是单蛋原尺寸（= 改排列前卡面画的那个蛋的大小），圆心位置也保持原样。
+- Ant Egg 的 `51.svg` 里只是【一个蛋】素材（原四蛋图已拆成 4 个独立实体）。
+  **卡面按官方截图实测（2026-12）摆 4 个蛋**：`LIGHT_LAYOUTS[4] = [{x:0.39,y:0,k:0.78}（右）,
+  {-0.39,0}（左）, {0,0.39}（下）, {0,-0.39}（上，最后画=最上层）]`。
+  官方比例（88×97 截图，卡面内板 66×66）：单蛋 ⌀ = 内板宽 **39.4%**、圆心距 = **0.5 蛋径**
+  （4 个蛋叠成"一坨"，重叠半个半径）、簇宽 = 2d = **78.8%**、簇高 74.2%。
+  实机校准：`dev/_egg_live.js` 量我们自己的渲染 —— k=0.73 偏小 5%（37.8%/73.3%），
+  最终 k=0.78 / r=0.39 实测单蛋 40%、簇宽 77.8%（对上官方）。
+  走过的弯路：r=0.60/k=0.72（蛋 34.7%、簇 94.7% → 蛋小还摊太开）；k=0.82 偏大 13%。
 - 花瓣实体的绘制直径 = `CardRenderer.entityArtSize(svg, PETAL_ENT_SIZE)`：
   素材窗口相对 Basic 参考窗口的比例。卡面与世界用的是同一套比例，所以素材本身大的花瓣
   （Basil）在世界里也大，不再一律塞进同一个方框。
@@ -1136,6 +1174,11 @@ EntityFX.hurt(ent, dur);
   `/summon` 等非自然生成不经过它。
 - Glass：穿透实体、没有血量，接触生物时每一片实体每 `interval` 秒结算一次单向伤害；
   图层在生物之上（`overMobs` + `Player.drawOverMobs`）。
+  **美术 = 官方素材 `assets/petals/79.svg`（一片圆角三角碎片），不再自画碎片**：
+  本地只有这一种 79.svg，官方那"几种碎片"没有对应素材文件（2026-12 用户口径：
+  找不到素材就删掉自画的，用回默认）。`PetalFX.register('glass', …)` 的
+  `drawBody`（GLASS_SHARDS / glassShardPath / drawGlassShard）已整块删除；
+  要恢复多种样式，唯一正路是拿到官方那几张 svg 并按 `SpriteStore` 的正常素材通道加载。
 - Basil：`healBonus` 只有 Mythic+ 四档（Mythic 45% / Ultra 50% / Super 55% / Eternal 60%）；
   没有伤害、没有血量、没有碰撞（`noDamage + noHealth + noPush +
   noKnockback`），也不结算伤害；装填 2.5s。悬浮框只有 `Healing Bonus: +45%` 一行，
@@ -1233,6 +1276,23 @@ EntityFX.hurt(ent, dur);
 花瓣轨道 = 解析公转 + 残差弹簧：先按 `rotMax × ROT_SCALE` 把花瓣整体搬运同一角度，
 弹簧只修残差。这样轨道半径严格等于 `reach`，与转速无关。
 
+**阻尼拆成两份**（2026-12 用户口径：「原来那个阻尼很好，唯一问题就是来回晃悠」——
+所以绝对阻尼 `D=7.5` 一个字不动，另加一份只吃晃动的相对阻尼）：
+`_syncPetals` 的弹簧 = `a = [K(g−x) − D·v − D_REL·(v − v目标) + grav] / MASS`，
+`K = PETAL_SPRING_K = 600`、`MASS = PETAL_SPRING_MASS = 2`、`D = PETAL_SPRING_D = 7.5`、**`D_REL = PETAL_SPRING_D_REL = 20`**。
+- `D`（世界速度）= 跟手 / 拖尾：稳态拖尾 = `|v目标|·D/K`（满速 232px/s 实测 ~1px）。**调大它就变肉**（试过 D=28 → 拖尾 7px，被否）。
+- `D_REL`（相对目标的速度）= 只吃"相对目标的晃动"：稳态时 `v == v目标`，它一点力都不出 →
+  **跟手感与原来完全一致**，只有来回摆动被掐掉。
+- `v目标` = 目标点自身的世界速度 = 玩家速度 `this.vx/vy` + 公转线速度 `ω×(g−C)`（ω = `orbitRate·rockK`，
+  与解析公转搬运同一个角速度）；钳 ±600px/s 防 `/tp` 瞬移时爆一下。
+- `dev/_spring_sim.js`（同一套方程、世界坐标、60Hz 逐步积分）实测：
+  · 纯 D=7.5（原）：拖尾 −0.9px；撞开 25px → 17.4→12.1→8.3→6.2→4.3→3.0→2.1→1.6px（1.4s 还在晃）；
+    急停前冲 11.1px，之后 10.4→7.8→5.4→3.7→2.6→1.9→1.3
+  · 纯 D=28（已否）：拖尾 7.0px（肉）；撞开 5.3→1.2
+  · **D 7.5 + D_REL 20（现行）**：拖尾 −1.0px（= 原来）；撞开 25px → **5.5→1.3px（= 晃一次）**；
+    急停前冲 7.0px，之后 6.5→1.6
+  · D_REL 14：撞开 8.5→2.9（第二下还看得出来）；D_REL 27：3.3px 一次（偏僵）
+
 `baseReach = baseR × (1 + PETAL_REACH) × 1.105` —— **基准是 `baseR`（不含 Soil）**，
 不是当前 `r`。Soil 只让花朵变大，不许顺手把花瓣轨道推远；花瓣到边缘的距离只由
 延伸参数（`PETAL_REACH` / `reachBonus` / 模式倍率）控制。
@@ -1282,6 +1342,13 @@ EntityFX.hurt(ent, dur);
 - `UI.init()` 在 `#ui` 中创建所有元素；`index.html` 不写死 HUD。
 - 背包、图鉴、设置是独立窗口；`Escape` 只退出聊天输入。
 - 快捷栏：主槽 `slots` + 副槽 `subSlots`；点击同列互换；`1..9,0` 换列；`R` 整行交换。
+  · **Shift + 左键点装备槽上的卡 = 直接卸装**（官方口径，用户 2026-12）：主槽 / 副槽都算装备槽。
+    修饰键在 `_beginPointer` 里【按下那一刻】取（`mods = {shift,ctrl,alt,meta}`），随点击回调
+    一起传下去（三个 `_clickFly` 调用点都传 `onClick(card, t, mods)`）；`inventory-ui._updateCell`
+    见到 `mods.shift && (drop === 'slot' || drop === 'subslot')` 就调 `UI.onSlotUnequip(i, isSub)`。
+    落点 = 既有那两条卸装路：主槽 `moveSlotToInv` / 副槽 `moveSubToBag`（与"拖回背包"同一条，
+    卡回背包由服务端按 loadout 差集结算），卸之前先用 `flySlotCardToBag` 播一段飞回背包的幽灵。
+    画廊卡（背包里的卡）Shift+点击仍是原来的"点击装备"，没变。
 - `CardRenderer`：稀有度外框 + 内板，名称按 i18n 实时绘制，`drawReload` 扇形、`drawHpShadow` 血量阴影。
 - 聊天四频道 `local/squad/guild/whisper`，只有 Local 可发送；系统消息红色。
 - 聊天指令：`/local /global /map /guild /squad /whisper(/w) /reply(/r) /help /rot-speed /speed

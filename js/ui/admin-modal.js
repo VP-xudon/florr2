@@ -630,6 +630,9 @@ const AdminModal = {
     inst.acc = Object.assign({}, inst.acc, r.account);
     this._msg(inst, I18N.t('UI/Account/Admin/Banned'), 'ok');
     this._renderBan(inst);
+    // 弹窗背后那份账户列表要立刻跟上（行尾的红色 "B" 标记）：
+    // 以前只有改等级/经验的 _save 会刷列表，封禁/解禁之后列表还是旧的。
+    if (typeof AccountUI !== 'undefined' && AccountUI.refreshList) AccountUI.refreshList();
   },
 
   async _unban(inst) {
@@ -638,6 +641,7 @@ const AdminModal = {
     inst.acc = Object.assign({}, inst.acc, r.account);
     this._msg(inst, I18N.t('UI/Account/Admin/Unbanned'), 'ok');
     this._renderBan(inst);
+    if (typeof AccountUI !== 'undefined' && AccountUI.refreshList) AccountUI.refreshList();
   },
 
   _msg(inst, text, kind) {

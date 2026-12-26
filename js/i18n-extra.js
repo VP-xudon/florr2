@@ -114,6 +114,8 @@
 
     // ---- 全服击杀公告 ----
     'Chat/Sys/BossDestroyed': '{0} {1} {2} was destroyed by {3}',
+    // 合成公告（原来服务端直接拼英文句子，中文客户端会看到英文）
+    'Chat/Sys/Crafted': '{0} {1} {2} has been crafted by {3}!',
 
     // ---- 全服生成公告（super / eternal 才播）----
     // 默认模板：A <rarity> <mobname> has been spawned!
@@ -197,7 +199,7 @@
     'UI/Drop/PickupPartial': 'Some drops could not be claimed. Move away and back to retry.',
     'UI/Drop/PickupUnavailable': 'A drop expired or is no longer available. Inventory was synchronized.',
     'UI/Drop/PickupNetwork': 'Pickup could not be confirmed. The drop is visible again; move away and back to retry.',
-    'UI/Level/Short': 'Lv{0}',
+    // 状态框/名牌上的等级文字用官方键 UI/LevelBar/Level、UI/Flower/Level（已随官方语言包加载）
     'UI/Level/Level': 'Level {0}',
     'UI/Hud/Hp': 'Health',
     'UI/Hud/Xp': 'XP',
@@ -300,6 +302,8 @@
     'UI/Account/Busy': 'Working…',
     'UI/Account/Reconnect': 'Returning to the ready screen…',
     'UI/Account/Elsewhere': 'This account is now playing in another window.',
+    // 被管理员删号（/api/admin/remove）：踢下线的 reason='deleted'
+    'UI/Account/Deleted': 'This account has been deleted. Returning to the ready screen…',
     'UI/Account/Error/name_len': 'Name must be 3~13 characters.',
     'UI/Account/Error/name_alnum3': 'Must have at least 3 alphanumeric chars.',
     'UI/Account/Error/name_twice': 'Cannot contain consecutive _- chars.',
@@ -432,7 +436,6 @@
     'UI/Guild/Name': 'Name',
     'UI/Guild/Tag': 'Tag',
     'UI/Guild/CreateHint': 'Name 3-13 characters, tag 2-4 letters or digits. Level 50 required.',
-    'Chat/CommandError/SquadLevelGap': 'Squad members must be within 20 levels of each other.',
     'UI/Guild/SearchHint': 'Search guilds by name or tag',
     'UI/Guild/Search': 'Search',
     'UI/Guild/Recommended': 'Recommended guilds',
@@ -461,28 +464,21 @@
     'UI/Guild/Offline': 'Offline',
     'UI/Guild/Invite': 'Invite',
     'UI/Guild/InviteHint': 'Player name',
-    'UI/Squad/Title': 'Squad',
-    'UI/Squad/Accept': 'Accept',
-    'UI/Squad/Leave': 'Leave',
-    'UI/Squad/Full': 'Your squad is full.',
+    // 小队面板按官方截图重做后不再需要自造文案：标题/邀请窗口全部用官方键
+    // （UI/Squad/Title、Invited1/2、Invited/Join、Invited/Ignore 都在官方 ui.txt 里）
     'Chat/Guild/KickedSelf': 'You have been kicked from the guild.',
     'Chat/Guild/None': 'Not in a guild.',
-    'Chat/Squad/Welcome': 'Welcome to the squad.',
+    // 小队：官方 assets/i18n 里已经有全套（Chat/Squad/*、Chat/Squad/Error/*、
+    // Chat/SquadChannelNotInSquad、UI/Squad/Invited*），这里只留官方没有的两条 ——
+    // 公开/私密切换（/squad-public / /squad-private）的回执。
     'Chat/Squad/Invited': "You've been invited to join a squad.",
-    'Chat/Squad/PlayerJoined': '{0} has joined the squad.',
-    'Chat/Squad/PlayerLeft': '{0} has left the squad.',
     'Chat/Squad/Declined': 'Squad invitation declined.',
-    'Chat/Squad/None': 'Not in a squad.',
+    'Chat/Squad/NowPublic': 'Your squad is now public.',
+    'Chat/Squad/NowPrivate': 'Your squad is now private.',
     'Chat/CommandError/PlayerNotFound': 'Player not found.',
     'Chat/CommandError/NoGuildInvite': "You don't have a guild invite.",
-    'Chat/CommandError/AlreadyInSquad': "You're already in a squad.",
     'Chat/CommandError/MustBeSquadLeader': 'You must be the squad leader to do that.',
-    'Chat/CommandError/SquadCannotInviteSelf': "You can't invite yourself.",
-    'Chat/CommandError/PlayerAlreadyInSquad': 'Player is already in a squad.',
-    'Chat/CommandError/PlayerHasPendingSquadInvite': 'This player already has a pending squad invite.',
-    'Chat/CommandError/NoSquadInvite': "You don't have a squad invite.",
-    'Chat/CommandError/SquadInviteExpired': 'Squad invitation has already expired.',
-    'Chat/CommandError/SquadDifferentMap': 'You can only squad with players on the same map.'
+    'Chat/CommandError/SquadCannotInviteSelf': "You can't invite yourself."
   };
 
   const ZH = {
@@ -588,6 +584,7 @@
     'Petals/starowo/Description': '谁不想拥有的第三人格？这家伙小小一只的，可爱捏。',
 
     'Chat/Sys/BossDestroyed': '{3} 摧毁了 {1} {2}',
+    'Chat/Sys/Crafted': '{3} 合成了 {1} {2}！',
 
     // ---- 全服生成公告（super / eternal 才播）----
     // 中文没有冠词，{0}（A/An）不参与拼接；默认：一只<稀有度><生物名>已在某处生成！
@@ -665,7 +662,6 @@
     'UI/Drop/PickupPartial': '部分掉落未能认领，请离开后再靠近未拾取的掉落物重试。',
     'UI/Drop/PickupUnavailable': '掉落物已过期或不可用，背包已与服务器同步。',
     'UI/Drop/PickupNetwork': '拾取结果暂时无法确认，掉落物已恢复显示；请离开后再靠近重试。',
-    'UI/Level/Short': '{0}级',
     'UI/Level/Level': '等级 {0}',
     'UI/Hud/Hp': '生命',
     'UI/Hud/Xp': '经验',
@@ -763,6 +759,7 @@
     'UI/Account/Busy': '处理中…',
     'UI/Account/Reconnect': '正在返回准备页…',
     'UI/Account/Elsewhere': '该账户已在另一个窗口进入游戏。',
+    'UI/Account/Deleted': '该账户已被管理员删除，正在返回准备页…',
     'UI/Account/Error/name_len': '玩家名长度必须是 3~13 个字符。',
     'UI/Account/Error/name_alnum3': '至少要包含 3 个字母或数字。',
     'UI/Account/Error/name_twice': '不能出现连续的 - 或 _ 。',
@@ -894,7 +891,6 @@
     'UI/Guild/Name': '名字',
     'UI/Guild/Tag': '标签',
     'UI/Guild/CreateHint': '名字 3~13 个字符，标签 2~4 个字母数字。需要 50 级。',
-    'Chat/CommandError/SquadLevelGap': '小队成员的等级差必须在 20 级以内。',
     'UI/Guild/SearchHint': '按名字或标签搜索公会',
     'UI/Guild/Search': '搜索',
     'UI/Guild/Recommended': '推荐公会',
@@ -923,28 +919,16 @@
     'UI/Guild/Offline': '离线',
     'UI/Guild/Invite': '邀请',
     'UI/Guild/InviteHint': '玩家名',
-    'UI/Squad/Title': '小队',
-    'UI/Squad/Accept': '接受',
-    'UI/Squad/Leave': '离队',
-    'UI/Squad/Full': '你的小队已经满了。',
     'Chat/Guild/KickedSelf': '你被移出了公会。',
     'Chat/Guild/None': '你不在任何公会里。',
-    'Chat/Squad/Welcome': '欢迎加入小队。',
     'Chat/Squad/Invited': '你收到了加入小队的邀请。',
-    'Chat/Squad/PlayerJoined': '{0} 加入了小队。',
-    'Chat/Squad/PlayerLeft': '{0} 离开了小队。',
     'Chat/Squad/Declined': '已拒绝小队邀请。',
-    'Chat/Squad/None': '你不在任何小队里。',
+    'Chat/Squad/NowPublic': '小队已设为公开。',
+    'Chat/Squad/NowPrivate': '小队已设为私密。',
     'Chat/CommandError/PlayerNotFound': '找不到该玩家。',
     'Chat/CommandError/NoGuildInvite': '你没有公会邀请。',
-    'Chat/CommandError/AlreadyInSquad': '你已经在某个小队里了。',
     'Chat/CommandError/MustBeSquadLeader': '只有队长才能这么做。',
-    'Chat/CommandError/SquadCannotInviteSelf': '你不能邀请自己。',
-    'Chat/CommandError/PlayerAlreadyInSquad': '该玩家已经在某个小队里了。',
-    'Chat/CommandError/PlayerHasPendingSquadInvite': '该玩家已经有一条待接受的小队邀请。',
-    'Chat/CommandError/NoSquadInvite': '你没有小队邀请。',
-    'Chat/CommandError/SquadInviteExpired': '小队邀请已经过期。',
-    'Chat/CommandError/SquadDifferentMap': '只能和同一张地图上的玩家组队。'
+    'Chat/CommandError/SquadCannotInviteSelf': '你不能邀请自己。'
   };
 
   I18N.addPack('en_US', EN);
@@ -959,6 +943,7 @@
     "Chat/Command/HelpList": "Commands:",
     "Chat/Command/NoReply": "No one to reply to.",
     "Chat/Command/NotBlocked": "{0} is not blocked.",
+    "Chat/Command/Blocked": "Blocked {0}.",
     "Chat/Command/PrintPlayers": "Players near you: {0}",
     "Chat/Command/RotSpeed/Set": "Petal rotation speed set to {0}.",
     "Chat/Command/RotSpeed/Usage": "Usage: /rot-speed <0.0 - 1.0>",
@@ -998,7 +983,7 @@
     "Chat/Command/sure/Args": "",
     "Chat/Command/sure/Description": "Confirm a multi-step command",
     "Chat/Command/sure/Nothing": "Nothing to confirm.",
-    "Chat/Command/tp/Args": "<player> [me] | me <player> | <x> <y>",
+    "Chat/Command/tp/Args": "<player> [me] | me <player> | <x> <y> | <map> [<x> <y>]",
     "Chat/Command/tp/Blocked": "Walk there if you can.",
     "Chat/Command/tp/NotOnline": "{0} is not online.",
     "Chat/Command/tp/Self": "That would be you.",
@@ -1010,6 +995,10 @@
     "Chat/Command/tp/Done": "Teleported to ({0}, {1}).",
     "Chat/Command/tp/Pending": "Teleport to ({0}, {1})? Type /sure to confirm.",
     "Chat/Command/tp/Usage": "Usage: /tp <x> <y>",
+    // 跨服/跨图传送（/tp <地图> [<x> <y>]）
+    "Chat/Command/tp/ToMap": "Teleported to {0}.",
+    "Chat/Command/tp/SameMap": "You are already on {0}.",
+    "Chat/Command/tp/BadMap": "Cannot teleport to {0}.",
     "Chat/CommandError/GiveInvalidCount": "Count must be a positive integer (1-999).",
     "Chat/CommandError/GiveInvalidPetal": "Unknown petal id: {0}",
     "Chat/CommandError/GiveInvalidRarity": "Unknown rarity: {0}. Valid: {1}",
@@ -1044,7 +1033,6 @@
     "UI/Talents/Err/Generic": "Cannot do that",
     'UI/Confirm/Ok': 'OK',
     'UI/Confirm/Cancel': 'Cancel',
-    'UI/Settings/AutoJoinSquad': 'Auto-join squads',
     "UI/Settings/MouseNote": "Unchecked: the flower follows the mouse cursor.",
     "UI/Settings/Restart": "Restart the game to apply.",
     "UI/Settings/Tab/Controls": "Controls",
@@ -1058,6 +1046,7 @@
     "Chat/Command/HelpList": "指令列表：",
     "Chat/Command/NoReply": "没有可回复的对象。",
     "Chat/Command/NotBlocked": "{0} 不在屏蔽列表中。",
+    "Chat/Command/Blocked": "已屏蔽 {0}。",
     "Chat/Command/PrintPlayers": "你附近的玩家：{0}",
     "Chat/Command/RotSpeed/Set": "花瓣转速已设为 {0}。",
     "Chat/Command/RotSpeed/Usage": "用法：/rot-speed <0.0 - 1.0>",
@@ -1095,7 +1084,7 @@
     "Chat/Command/sure/Args": "",
     "Chat/Command/sure/Description": "确认一些多步骤指令",
     "Chat/Command/sure/Nothing": "当前没有待确认的指令。",
-    "Chat/Command/tp/Args": "<player> [me] | me <player> | <x> <y>",
+    "Chat/Command/tp/Args": "<player> [me] | me <player> | <x> <y> | <map> [<x> <y>]",
     "Chat/Command/tp/Blocked": "你要是能去你自己走着去吧。",
     "Chat/Command/tp/NotOnline": "{0} 不在线。",
     "Chat/Command/tp/Self": "目标就是你，不用传。",
@@ -1103,10 +1092,13 @@
     "Chat/Command/tp/ToMe": "已把 {0} 传送到你脚下。",
     "Chat/Command/tp/ToTarget": "已传送到 {0} 脚下。",
     "Chat/Command/tp/Received": "{0} 把你传送走了。",
-    "Chat/Command/tp/Description": "把玩家传送到你脚下 / 把自己传送到玩家或坐标（也可标点后用 /sure）",
+    "Chat/Command/tp/Description": "把玩家传送到你脚下 / 把自己传送到玩家、坐标或别的图（也可标点后用 /sure）",
     "Chat/Command/tp/Done": "已传送到（{0}, {1}）。",
     "Chat/Command/tp/Pending": "传送到（{0}, {1}）？输入 /sure 确认。",
     "Chat/Command/tp/Usage": "用法：/tp <x> <y>",
+    "Chat/Command/tp/ToMap": "已传送到 {0}。",
+    "Chat/Command/tp/SameMap": "你已经就在 {0} 了。",
+    "Chat/Command/tp/BadMap": "无法传送到 {0}。",
     "Chat/CommandError/GiveInvalidCount": "数量必须为正整数（1-999）。",
     "Chat/CommandError/GiveInvalidPetal": "未知的花瓣ID：{0}",
     "Chat/CommandError/GiveInvalidRarity": "未知的稀有度：{0}。可用值：{1}",
@@ -1141,7 +1133,6 @@
     "UI/Talents/Err/Generic": "无法执行",
     'UI/Confirm/Ok': '确定',
     'UI/Confirm/Cancel': '取消',
-    'UI/Settings/AutoJoinSquad': '自动加入小队',
     "UI/Settings/MouseNote": "不勾选：花朵跟随鼠标指针移动。",
     "UI/Settings/Restart": "重启游戏后生效。",
     "UI/Settings/Tab/Controls": "操作",
