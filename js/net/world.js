@@ -58,14 +58,17 @@ _addEnt(m) {
 // 额外的 Clover 不装填、也不叠加 —— 所以这里是 max 而不是 sum。
 // 只在生成生物时读一次，不进每帧循环。
 _playerLuck(p) {
-  if (!p || !p.petals) return 0;
-  let best = 0;
-  for (const b of p.petals) {
-    if (!b || b.dead || !b.card) continue;
-    const st = petalStatsFor(b.card.type, b.card.rarity);
-    if (st.luck && st.luck > best) best = st.luck;
+  if (!p) return 0;
+  // Luck 天赋已移除：幸运只来自玩家活着的 Clover 花瓣（只取最高的一片，不叠加多片）。
+  let clover = 0;
+  if (p.petals) {
+    for (const b of p.petals) {
+      if (!b || b.dead || !b.card) continue;
+      const st = petalStatsFor(b.card.type, b.card.rarity);
+      if (st.luck && st.luck > clover) clover = st.luck;
+    }
   }
-  return best;
+  return clover;
 },
 
 // Clover 的特殊机制（官方 Wiki）：传奇幸运草给一个 1% 的"额外掉落"概率 ——

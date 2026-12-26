@@ -10,15 +10,18 @@
 
 ## 天赋系统（当前实现状态）
 - 布局在 `js/ui/talents-ui.js`：`_treeGraph()`（节点带 kids）→ `_treeLayout(W,H)`（360° 极坐标圆盘：Rmax=cy-36，R0=102，MIN_D=80/1500 轮排斥松弛 → 实测最小圆心距 79.68、maxR=416、topEdge≥2.2px）→ `_place()`（`ang=phi+rot`，x=cx+sin(ang)*r，y=cy-cos(ang)*r，无夹取，溢出由 `overflow:hidden` 裁剪）。窗口挂在 `#ui` 内（随 `--ui-k` 等比缩放）；`_place` 按视觉尺寸写 560×560 布局尺寸。
-- 可买高亮：`_buyCost(key,lv,levels)` 与服务端 `talentsBuy` 的 `raise()` 同口径；`_apply` 用 `need<=available` 点亮 `next`。
+- 可买高亮：`_buyCost(key,lv,levels)` 与服务端 `talentsBuy` 的 `raise()` 同口径；`_apply` 用 `need<=available` 点亮 `next`。Luck 天赋已移除（17 天赋/88 节点）；Duplicator 标 `disabled` 强制灰锁（UI+服务端拒绝）；Magnetism→掉落拾取半径 `pickupBonus`；Reload 换卡缓冲 `talentSwapDelay`(2.5→0)；Second Chance 走 `InvulnFX.add('secondChance')`+HUD 金色血条+重生清冷却。
 - 左下 Body 数值：`_apply` 里 recompute 后立即 `_syncBody()`；Health 天赋 `talentHpMul` 在 `Player.recompute()` 里按倍率差立刻缩放 maxHp/hp（`_tickSoil` 目标与 `server.js` 入服血量也乘它）。
 - Canvas 2D 上下文丢失自愈：`js/util.js` 的 `CanvasGuard`（contextlost/contextrestored + 哨兵画布自检）；各模块 `onRecover` 清缓存重画（SpriteStore/CardRenderer/map `_mmCache`/drops/UI/天赋粒子）。
 - UI 缩放：`UI_BASE_W/H = 1280×720`，几何平均 sqrt((W/1280)*(H/720))，夹 0.65~1.6；`#ui` 挂 zoom，playerHud/minimap/死亡面板/talents 都吃 `--ui-k`。
 
-## 官方天赋盘参考模型（2026-12-20 从官方录屏逐帧拟合，待实现）
-- 数据：`dev/_test/_official_talents_blobs.json`（204 帧、每帧节点圆心/半径/颜色；视频 698×666，根固定在 (345.3,593.3)，节点直径≈76px）。
-- 运动：滚轮给角速度冲量，绕根旋转带惯性与指数摩擦：速度每 0.1s 衰减 ≈0.55~0.6 倍（τ≈0.18s，k≈5.4/s），约 0.6~0.9s 停稳；每档滚轮约加 40~90°/s。
-- 几何（拟合平均误差 1.09px）：屏幕角 `a = φ0 + θ`（同帧所有节点 Δa 相同）；屏幕半径 `r = r0 * g(|a|)`，`g=1 (|a|≤40°)`，`g = 1 + 0.38*clamp((|a|-40)/50,0,1)^1.75`（60°≈1.08、70°≈1.15、80°≈1.26、90°≈1.38）。即节点转到左右水平方向被向外拉远→那里间距变大（用户："离那里越近间距反而越大"）；|a|>90° 落到根下方被窗口裁掉。
-- 虚线：父子节点屏幕坐标间直线虚线，随形变一起转/弯（角度随节点变）。
-- 官方树结构：节点聚成"天赋簇"（每天赋各级围绕 hub 成扇形），边长≈90~150 视频px（≈85~120 布局px），簇间有空隙，所以同时只见 9~19 个节点；窗口边缘直接裁切节点（无夹取）。
-- 待做：把 g(a) 径向拉伸 + 惯性摩擦旋转实现进 `_place`/滚轮；验证 g 下任意旋转角最小间距仍 ≥68；可选：把 97 节点布局重排成官方式树簇以降低可见密度。
+## 官方天赋盘参考模型（2026-12-25 已实现：轮盘/展开器，见 2026-12-25.md）
+- 数据：`dev/_test/_official_talents_blobs2.json`（255 帧全量节点）、`_official_theta.json`；官方窗口 698×666，根 (345.3,593.3)，节点直径≈76（我们按比例 64）。
+- 运动（用户口径 + 录屏拟合）：滚轮冲量 + 惯性指数摩擦 k≈3.2/s；不是 360° 刚体转盘，而是“轮盘/展开器”：
+  `s=wrap(phi+rot)`，`sc=clamp(s, ±135°)`（左下45°~右下45° 两端为压缩点，超出部分压在两端堆叠），
+  `a = 135°·sin(π·sc/270°)`（中心速度×1.57，两端速度 0），`r = r0·G(|a|)`，`G=1+0.59·clamp((|a|-34.5)/65.5,0,1)^2.3`。
+  实现参数：`WHEEL_K=0.0075`、`SPIN_FRICTION=3.2`、`SPIN_MAX=6.5`。
+- 虚线：`_treeGraph()` 按每级真实 `tier.req` 建父子树（链式/星形 hub/跨天赋分叉），直线虚线连节点屏幕坐标。
+- 布局：10 根分支各占独立扇区（2° 间隔），区间内松弛（MIN_D=73/EDGE_MAX=140/PUSH=0.4/1200 轮），链式节点左右交替；实测连线交叉 0、最小可见圆心距 71.3、顶部不溢出、同屏可见 23~27（平均 24.8）、布局≈100~170ms 缓存。
+- 有限行程（2026-12-26）：`_tl.rotMin=FAN-phiMax`、`rotMax=-FAN-phiMin`（≈[-220.7°,-140.2°]）；`_place` 的 s 不回绕；端点橡皮筋 `OVER_MAX=0.16rad`、阻力 `0.05/(1+over/0.03)`、松手 140ms 后弹簧(k=260,c=22)弹回；`open()` 初始 `_rot=lim.min`。
+- 死亡/濒死晕影（2026-12-26）：`UI._newVignette/_paintVignette` 径向 canvas 暗角（椭圆距离 alpha，死亡 0.18→0.94、濒死 0.08→0.82），不再用 inset box-shadow（会呈方框）。

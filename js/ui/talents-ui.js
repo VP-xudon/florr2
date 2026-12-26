@@ -18,7 +18,11 @@ const TalentsUI = {
   refs: null,
   open_: false,
   info: null,
-  _rot: 0,             // 圆盘旋转角（左右拖 = 转盘）
+  _rot: 0,             // 展开器转角（rad；只在 [_rotMin, _rotMax] 内，越界部分是橡皮筋过冲）
+  _vel: 0,             // 角速度（rad/s）
+  _overVel: 0,         // 越界回弹的弹簧速度（rad/s）
+  _wheelAt: 0,         // 最近一次滚轮输入的时间（ms）；松手超过 140ms 才开始回弹
+  _spinRaf: 0,         // 惯性/回弹 rAF
   _nodes: null,
   _busy: false,
   _tip: null,
@@ -203,57 +207,73 @@ const TalentsUI = {
     rootEl.style.margin = '-65px 0 0 -65px';
   },
 
-  // ---------------- 布局：树形（参考官方天赋排布） ----------------
-  // 官方天赋盘 = 一棵以花为根的树：每个天赋是一条链（等级沿链向外），
-  // 跨天赋前置从【前置的那一级】旁边分叉出去（不是所有天赋都从根发射）。
-  //   · 根 10 个一级天赋，按子树大小分角度铺满 360°（下方/两侧的出屏幕被裁掉）；
-  //   · 初始用弹簧+排斥做一次松弛：边长 ≈ 84（根边 112），任意两节点 ≥ 70 —— 距离平均、不挤；
-  //   · 结果只算一次并缓存（坐标相对根），窗口变化只改平移。
+  // ---------------- 天赋树（按官方前置关系建图） ----------------
+  // 官方的连线不是"每级都连上一级"的假链，而是【每一级真实的前置】：
+  //   · 链式天赋（Petal Health / Health / Sharp Edges ...）：L1→L2→...→L9；
+  //   · 星式天赋（Poison）：L1→L2→L3，L4..L9 的前置都是 L3（围绕 hub 成扇形）；
+  //   · 跨天赋前置（Concentrated Poison 需要 Poison:3）：从【前置那一级】分叉出去；
+  //   · 没有前置的 L1 从根（花）发出，共 10 条根分支。
+  // 每个节点记录真实父节点 parent（-1 = 根），连线 = 这些父子边（官方虚线就是它们）。
   _treeGraph() {
     if (this._tg) return this._tg;
-    const nodes = [], idx = {}, edges = [], kids = {}, rootKids = [];
+    const nodes = [], idx = {}, edges = [], rootKids = [];
     for (const t of TALENTS) {
       for (let lv = 1; lv <= t.tiers.length; lv++) {
         idx[t.key + ':' + lv] = nodes.length;
-        nodes.push({ key: t.key, lv, kids: [] });
+        nodes.push({ key: t.key, lv, kids: [], parent: -1 });
       }
     }
     for (const t of TALENTS) {
-      for (let lv = 1; lv < t.tiers.length; lv++) {
-        const a = idx[t.key + ':' + lv], b = idx[t.key + ':' + (lv + 1)];
-        edges.push({ a, b, len: 84, kind: 'chain', d: t.key + ':' + (lv + 1) });
-        nodes[a].kids.push(b);
-      }
-      const r = t.tiers[0].req;
-      if (r && Talents.byKey(r.key)) {
-        const pre = Talents.byKey(r.key);
-        const plv = Math.min(r.level, pre.tiers.length);
-        const a = idx[pre.key + ':' + plv], b = idx[t.key + ':1'];
-        edges.push({ a, b, len: 84, kind: 'cross', d: t.key + ':1' });
-        nodes[a].kids.push(b);
-        (kids[pre.key] = kids[pre.key] || []).push(t.key);
-      } else {
-        rootKids.push(t.key);
-        edges.push({ a: -1, b: idx[t.key + ':1'], len: 112, kind: 'root', d: t.key + ':1' });
+      for (let lv = 1; lv <= t.tiers.length; lv++) {
+        const me = idx[t.key + ':' + lv];
+        const tier = t.tiers[lv - 1];
+        const r = tier.req;
+        const pre = r ? Talents.byKey(r.key) : null;
+        const p = (r && pre) ? idx[r.key + ':' + Math.min(r.level, pre.tiers.length)] : undefined;
+        if (p !== undefined) {
+          nodes[me].parent = p;
+          nodes[p].kids.push(me);
+          edges.push({ a: p, b: me, kind: (r.key === t.key ? 'chain' : 'cross'), d: t.key + ':' + lv });
+        } else if (lv === 1) {
+          nodes[me].parent = -1;
+          rootKids.push(t.key);
+          edges.push({ a: -1, b: me, kind: 'root', d: t.key + ':1' });
+        } else {
+          // 数据缺 req 的兜底：挂到上一级，保证每个节点都连得上
+          const prev = idx[t.key + ':' + (lv - 1)];
+          nodes[me].parent = prev;
+          nodes[prev].kids.push(me);
+          edges.push({ a: prev, b: me, kind: 'chain', d: t.key + ':' + lv });
+        }
       }
     }
-    this._tg = { nodes, idx, edges, kids, rootKids };
+    this._tg = { nodes, idx, edges, rootKids };
     return this._tg;
   },
 
-  // ---------------- 布局：360° 极坐标圆盘（固定半径、刚体旋转、永不重叠） ----------------
-  // 约束（用户口径）：
-  //   · 根钉在窗口下底边中心稍上；整张盘以根为圆心做 360° 排布；
-  //   · 每个节点到根的距离 r 在布局时定死 —— 滚轮只把极角整体加旋转角，r 不变，
-  //     所以任意两节点的间距永远不变（怎么转都不会重新挤在一起）；
-  //   · 所有节点 r ≤ Rmax = cy - PAD（根到窗口上沿内边界的距离）⇒ 无论转到哪，
-  //     最高点也在窗口上沿以内（【顶部永不溢出】）；
-  //   · 左右/下方不夹取：节点可以跑到窗口视野外，由 .tal-viewport 的 overflow 裁剪
-  //     （"被边框阻拦"）。允许左右溢出后可用面积翻倍，间距才拉得开（不再挤成一团）。
+  // 【官方径向拉伸】录屏逐帧拟合（255 帧 / 126 条轨迹，平均误差 ≈1px）：
+  //   节点屏幕极角 a = 基准角 φ + 旋转角 θ；到根的距离 r = r0 * G(a)，
+  //   G(|a|) 在 |a| ≤ 34.5° 恒为 1，之后随 |a| 增大：60°≈1.07、75°≈1.20、90°≈1.41、95°≈1.49，
+  //   公式 G = 1 + 0.59 * clamp((|a|-34.5)/65.5, 0, 1)^2.3（角度制）。
+  //   效果：节点转到左右水平方向被向外拉远 → 越靠近左右/左下 45° 间距越大（官方观感）；
+  //   顶部 a=0 时 G=1，不破坏"顶部不溢出"（r0 ≤ Rmax ⇒ 最高点永不越界）。
+  _radialG(aDeg) {
+    const x = Math.min(1, Math.max(0, (Math.abs(aDeg) - 34.5) / 65.5));
+    return 1 + 0.59 * Math.pow(x, 2.3);
+  },
+
+  // ---------------- 布局：基准极坐标圆盘（供“展开器”轮盘映射使用，不重叠、顶部不溢出） ----------------
+  // 约束（用户口径 + 官方录屏拟合）：
+  //   · 根钉在窗口下底边中心稍上；节点在基准平面里做 360° 排布，得到固定基准极坐标 (r0, phi)；
+  //   · 旋转时由 _place 做“展开器”映射：分支只在 左下45°~右下45°（±135°）范围内滑动，
+  //     中间（正上方）最快、越靠两端越慢，到压缩点停住堆叠；同时 r = r0 * G(|a|) 径向拉伸；
+  //   · r0 ≤ Rmax = cy - PAD，且 a=0 时 G=1 ⇒ 最高点永不越出窗口上沿（【顶部永不溢出】）；
+  //   · 左右/下方不夹取：节点可跑到窗口视野外，由 .tal-viewport 的 overflow 裁剪；
+  //   · 可见区里展开映射的导数 ≥1 且 G ≥1，所以基准布局的两两间距在屏幕上只会变大不会变小。
   // 算法（只依赖窗口尺寸，结果缓存）：
   //   1. 按子树大小把 10 个根分支分到 360° 扇区，深度 → 半径，奇数/偶数层左右折出之字形；
-  //   2. 确定性排斥松弛：两两 ≥ MIN_D（圆 68 + 间隙）、边 ≤ EDGE_MAX、径向夹在 [R0, Rmax]；
-  //   3. 转成相对"正上"的极坐标 (r, phi)；旋转时只做 ang = phi + rot。
+  //   2. 确定性排斥松弛：两两 ≥ MIN_D（圆 64 + 间隙）、边 ≤ EDGE_MAX、径向夹在 [R0, Rmax]；
+  //   3. 转成相对"正上"的极坐标 (r0, phi)；旋转映射在 _place 里做。
   _treeLayout(W, H) {
     const key = W + 'x' + H;
     if (this._tl && this._tlKey === key) return this._tl;
@@ -262,9 +282,9 @@ const TalentsUI = {
     const cy = H - 60, PAD = 36;
     const Rmax = Math.max(140, cy - PAD);   // 顶部上限：根到上沿的距离（再留 2px 边距）
     const MAXD = 9;
-    const R0 = Math.min(102, Rmax * 0.26);  // 内圈：根半径 65 + 节点半径 34 = 99，取 102
+    const R0 = Math.min(100, Rmax * 0.26);  // 内圈：根半径 65 + 节点半径 32 = 97，取 100
     const DR = (Rmax - R0) / (MAXD - 1);
-    const MIN_D = 80, EDGE_MAX = 160, EDGE_PULL = 0.04;
+    const MIN_D = 73, EDGE_MAX = 140, EDGE_PULL = 0.05;
 
     // 子树大小（含自身）——根分支的扇区宽度按它分配
     const size = new Array(nodes.length).fill(0);
@@ -278,31 +298,43 @@ const TalentsUI = {
     let total = 0;
     for (const k of rootKids) total += size[idx[k + ':1']];
 
-    // 1) 初值：扇区 + 深度半径 + 左右折叠（角度 0 = 正上，顺时针）
-    const place = (i, depth, a0, a1, sign) => {
+    // 1) 初值：每个根分支分到独立扇区（扇区之间留空隙，分支互不交叉），
+    //    分支内部按子树大小递归细分角度区间 [lo, hi]，深度 → 半径（角度 0 = 正上，顺时针）。
+    //    [lo, hi] 在后续松弛中作为【硬约束】：节点只能在自己的角度区间里滑动，
+    //    因此任意两个分支永远干净分开、同分支的父子连线也不会互相穿插。
+    const place = (i, depth, a0, a1, side) => {
       const n = nodes[i];
       const r = R0 + (depth - 1) * DR;
-      const fold = Math.min(0.30, Math.asin(Math.min(0.95, (0.5 * MIN_D) / r)));
-      n.phi = (a0 + a1) / 2 + sign * fold;
+      n.lo = a0; n.hi = a1; n.side = side || 0;
+      const mid = (a0 + a1) / 2;
+      // 链式节点严格左右交替（side=±1 各占扇区的一半）→ 之字形连线永不自我交叉
+      n.phi = n.side < 0 ? (a0 + mid) / 2 : (n.side > 0 ? (mid + a1) / 2 : mid);
       n.dx = Math.sin(n.phi) * r;
       n.dy = -Math.cos(n.phi) * r;
+      const kk = n.kids;
+      if (kk.length === 1) {
+        place(kk[0], depth + 1, a0, a1, n.side > 0 ? -1 : 1);
+        return;
+      }
       let cur = a0;
-      for (const c of n.kids) {
+      for (const c of kk) {
         const w = (a1 - a0) * (size[c] / size[i]);
-        place(c, depth + 1, cur, cur + w, -sign);
+        place(c, depth + 1, cur, cur + w, 0);
         cur += w;
       }
     };
+    const BRANCH_GAP = 2 * Math.PI / 180;            // 相邻根分支扇区之间的空隙（共 20°）
+    const usable = Math.PI * 2 - BRANCH_GAP * rootKids.length;
     let a = 0;
     for (const k of rootKids) {
       const i = idx[k + ':1'];
-      const w = Math.PI * 2 * (size[i] / total);
-      place(i, 1, a, a + w, 1);
-      a += w;
+      const w = usable * (size[i] / total);
+      place(i, 1, a, a + w, 0);
+      a += w + BRANCH_GAP;
     }
 
-    // 2) 排斥松弛（确定性）：推开重叠、压住过长的边、径向夹在 [R0, Rmax]
-    for (let it = 0; it < 1500; it++) {
+    // 2) 扇区内排斥松弛（确定性）：推开重叠、压住过长的边；角度夹在 [lo, hi]、半径夹在 [R0, Rmax]
+    for (let it = 0; it < 1200; it++) {
       for (let i = 0; i < nodes.length; i++) {
         const A = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
@@ -311,7 +343,7 @@ const TalentsUI = {
           let d = Math.hypot(dx, dy);
           if (d < 1e-4) { dx = Math.cos(i * 1.7 + j); dy = Math.sin(i * 1.7 + j); d = 1; }
           if (d < MIN_D) {
-            const push = (MIN_D - d) * 0.5;
+            const push = (MIN_D - d) * 0.4;
             dx /= d; dy /= d;
             A.dx -= dx * push; A.dy -= dy * push;
             B.dx += dx * push; B.dy += dy * push;
@@ -331,22 +363,50 @@ const TalentsUI = {
         }
       }
       for (const n of nodes) {
-        const r = Math.hypot(n.dx, n.dy);
-        if (r > Rmax) { const t = Rmax / r; n.dx *= t; n.dy *= t; }
-        else if (r < R0) {
-          if (r < 1e-4) { n.dx = 0; n.dy = -R0; }
-          else { const t = R0 / r; n.dx *= t; n.dy *= t; }
+        let r = Math.hypot(n.dx, n.dy);
+        if (r > Rmax) r = Rmax; else if (r < R0) r = R0;
+        if (r < 1e-4) {
+          const am = (n.lo + n.hi) / 2;
+          n.dx = Math.sin(am) * R0; n.dy = -Math.cos(am) * R0;
+          continue;
         }
+        let ang = Math.atan2(n.dx, -n.dy);
+        if (ang < 0) ang += Math.PI * 2;
+        const pad = Math.min(0.015, (n.hi - n.lo) * 0.12);
+        const mid = (n.lo + n.hi) / 2;
+        let lo = n.lo + pad, hi = n.hi - pad;
+        if (n.side < 0) hi = Math.min(hi, mid - pad);
+        else if (n.side > 0) lo = Math.max(lo, mid + pad);
+        if (ang < lo) ang = lo; else if (ang > hi) ang = hi;
+        n.dx = Math.sin(ang) * r; n.dy = -Math.cos(ang) * r;
       }
     }
 
-    // 3) 转成极坐标（r 固定、phi 相对正上）；不保留平面坐标，防止旋转时误用
+    // 3) 转成极坐标（基准半径 r0、基准角 phi 相对正上）；不保留平面坐标，防止旋转时误用
     for (const n of nodes) {
       n.r = Math.min(Rmax, Math.hypot(n.dx, n.dy));
       n.phi = Math.atan2(n.dx, -n.dy);
-      delete n.dx; delete n.dy;
+      if (n.phi < 0) n.phi += Math.PI * 2;
+      delete n.dx; delete n.dy; delete n.lo; delete n.hi; delete n.side;
     }
-    this._tl = { nodes, edges: g.edges, Rmax };
+    // 展开器行程（有限，不是无限转盘）：
+    //   窗口可见区 = 展开器坐标 s ∈ [-FAN, FAN]（±135°，共 270°）；内容 = 所有节点的基准角 phi ∈ [phiMin, phiMax]。
+    //   把"窗口"沿内容滑动（内容跨度 span = phiMax - phiMin，本树≈358° > 270°）：
+    //     rotMin = FAN - phiMax：窗口右沿 = 最后一个分支（phiMax 在右压缩点 +FAN），前面多出的压在左压缩点；
+    //     rotMax = -FAN - phiMin：窗口左沿 = 第一个分支（phiMin 在左压缩点 -FAN），后面多出的压在右压缩点。
+    //   滚轮只能在这个区间里滑动，到端点就是"最后一个分支/第一个分支到了"，再滚只有橡皮筋过冲。
+    let phiMin = Math.PI * 2, phiMax = -Math.PI * 2;
+    for (const n of nodes) {
+      if (n.phi < phiMin) phiMin = n.phi;
+      if (n.phi > phiMax) phiMax = n.phi;
+    }
+    const FAN = 135 * Math.PI / 180;
+    let rotMin = FAN - phiMax, rotMax = -FAN - phiMin;
+    if (rotMax - rotMin < 0.05) {           // 内容比窗口还窄时至少留一点行程，避免除零/抖动
+      const c = (rotMin + rotMax) / 2;
+      rotMin = c - 0.025; rotMax = c + 0.025;
+    }
+    this._tl = { nodes, edges: g.edges, Rmax, rotMin, rotMax };
     this._tlKey = key;
     return this._tl;
   },
@@ -374,18 +434,30 @@ const TalentsUI = {
     this._geo = { cx, cy, W, H };
     const lay = this._treeLayout(W, H);
     const rot = this._rot || 0;
-    const R = 34;
+    const R = 32;
     this._nodeR = R;
 
-    // 【刚体旋转】每个节点到根的距离 r 是布局时定死的：滚轮只把极角整体加 rot，
-    // 不夹取、不缩放 —— 任意两节点间距恒定（永不重合）；r ≤ cy - PAD 保证顶部永不溢出；
-    // 左右/下方超出视口的部分由 .tal-viewport 的 overflow 裁剪（被边框阻拦）。
+    // 【官方轮盘 / 展开器】每个节点有基准极坐标 (r0, phi)，滚轮只改总转角 rot（有限行程，见 _treeLayout）：
+    //   1) s = phi + rot（【不回绕】：内容是一条有限长的"带子"，滚到两端就没了，不是无限转盘）。
+    //   2) 分支转动范围 = 左下 45° ~ 右下 45°（±135°）：|s| > 135° 的分支被压在两端
+    //      压缩点（±135°，窗口左下/右下角外侧，堆叠停住）；中间是可见的展开区。
+    //   3) 展开映射 a = 135° · sin(π·s / 270°)：s=0（正中间）处角速度最快（×π/2≈1.57），
+    //      越靠近两端越慢，到 ±135° 时速度为 0（到压缩点停下）；分支依次从左边出场、
+    //      滑过顶部落到右边压缩点（反向滚动则反过来）。
+    //   4) 屏幕半径 r = r0 · G(|a|)（见 _radialG）：越靠近左右水平被向外拉远（间距变大）。
+    //      a=0 时 G=1 ⇒ r0 ≤ Rmax 保证顶部永不溢出；超出窗口的部分由 overflow 裁剪。
+    const FAN = 135 * Math.PI / 180;          // 半展开角：±135°（左下/右下 45°）
     const scr = new Array(lay.nodes.length);
     for (let i = 0; i < lay.nodes.length; i++) {
       const n = lay.nodes[i];
-      const ang = n.phi + rot;
-      const x = cx + Math.sin(ang) * n.r;
-      const y = cy - Math.cos(ang) * n.r;
+      const sAng = n.phi + rot;
+      // 压缩点：超过 ±135° 的部分全部压在边界上（停住、堆叠）
+      const sc = sAng > FAN ? FAN : (sAng < -FAN ? -FAN : sAng);
+      // 展开器映射：中间快、两端慢（导数 = (π/2)·cos(π·s/(2·FAN))，中心 1.57、端点 0）
+      const a = FAN * Math.sin(Math.PI * sc / (2 * FAN));
+      const rr = n.r * this._radialG(a * 180 / Math.PI);
+      const x = cx + Math.sin(a) * rr;
+      const y = cy - Math.cos(a) * rr;
       scr[i] = { x, y, r: R };
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
@@ -396,7 +468,7 @@ const TalentsUI = {
       el.style.margin = (-R) + 'px 0 0 ' + (-R) + 'px';
       el.style.borderWidth = '5px';
       el.style.setProperty('--glyph-size', Math.round(R * 2 * 0.454) + 'px');
-      el.style.setProperty('--cost-size', '22px');
+      el.style.setProperty('--cost-size', '21px');
     }
     const rx = cx, ry = cy;
     this.refs.rootNode.style.left = rx + 'px';
@@ -448,22 +520,115 @@ const TalentsUI = {
     this._spawnT = setTimeout(() => vp.classList.remove('spawning'), 1200);
   },
 
+  // 展开器行程（rad）：布局没算出来前视为无限制（只会发生在首帧 _place 之前）。
+  _limits() {
+    const tl = this._tl;
+    if (tl && typeof tl.rotMin === 'number' && typeof tl.rotMax === 'number') return { min: tl.rotMin, max: tl.rotMax };
+    return { min: -Infinity, max: Infinity };
+  },
+
   _queuePlace() {
     if (this._placeQueued) return;
     this._placeQueued = true;
     requestAnimationFrame(() => this._place());
   },
 
-  // ---------------- 输入：滚轮 = 转盘旋转（不拖拽） ----------------
+  // ---------------- 输入：滚轮 = 展开器滑动（惯性 + 指数摩擦 + 端点橡皮筋） ----------------
+  // 录屏逐帧拟合（255 帧）：滚轮每档给一个角速度冲量，松手后角速度按指数衰减
+  //   ω(t) = ω0 * e^(-k t)，k ≈ 3.2 /s（每 0.1s 衰减到 ~0.73 倍），约 0.8~1.0s 停稳；
+  //   峰值角速度 60~180°/s；正反两个方向都成立。
+  // 有限行程（用户口径：展开器不是无限转盘）：走到 [_rotMin, _rotMax] 端点后，
+  //   再往外的滚轮只产生【很吃力的橡皮筋过冲】（最多 OVER_MAX），松手 140ms 后弹簧弹回端点。
+  SPIN_FRICTION: 3.2,     // 角速度指数摩擦（1/s）
+  WHEEL_K: 0.0075,        // 每单位 deltaY 注入的角速度（rad/s）；一格滚轮(≈100) ≈ 43°/s
+  SPIN_MAX: 6.5,          // 角速度上限（rad/s ≈ 372°/s）
+  OVER_MAX: 0.16,         // 端点橡皮筋最多越界 ~9°
   _bindInput() {
     const vp = this.refs.viewport;
     vp.addEventListener('wheel', (e) => {
       e.preventDefault();
-      // 转盘：滚动 = 整张圆盘绕根刚体旋转（根在圆心/下底边中心不动）
-      const twoPi = Math.PI * 2;
-      this._rot = (((this._rot || 0) + (e.deltaY + e.deltaX) * 0.0016) % twoPi + twoPi) % twoPi;
-      this._queuePlace();
+      const d = (e.deltaY || 0) + (e.deltaX || 0);
+      if (!d) return;
+      const push = d * this.WHEEL_K;
+      const lim = this._limits();
+      const r = this._rot || 0;
+      this._wheelAt = performance.now();
+      // 顶到端点还继续往外推 → 橡皮筋：阻力随越界量增大（越拉越吃力），只挪一点点
+      const atMax = r >= lim.max - 1e-4 && push > 0;
+      const atMin = r <= lim.min + 1e-4 && push < 0;
+      if (atMax || atMin) {
+        const over = atMax ? (r - lim.max) : (lim.min - r);
+        const resist = 0.05 / (1 + Math.max(0, over) / 0.03);
+        let nr = r + push * resist;
+        nr = atMax ? Math.min(lim.max + this.OVER_MAX, nr) : Math.max(lim.min - this.OVER_MAX, nr);
+        this._rot = nr;
+        this._vel = 0;
+        this._overVel = 0;
+        this._startSpin();
+        return;
+      }
+      // 正在过冲里往回滚：先把过冲收回来，剩下的冲量再进正常速度（不会立刻跳回端点）
+      if ((r > lim.max && push < 0) || (r < lim.min && push > 0)) {
+        const back = (r > lim.max) ? (r - lim.max) : (lim.min - r);
+        const stepBack = Math.min(back, Math.abs(push) * 1.2);
+        this._rot = r + Math.sign(push) * stepBack;
+        const rest = Math.abs(push) - stepBack / 1.2;
+        if (rest > 0) this._vel = Math.max(-this.SPIN_MAX, Math.min(this.SPIN_MAX, (this._vel || 0) + Math.sign(push) * rest));
+        this._overVel = 0;
+        this._startSpin();
+        return;
+      }
+      const v = (this._vel || 0) + push;
+      this._vel = Math.max(-this.SPIN_MAX, Math.min(this.SPIN_MAX, v));
+      this._startSpin();
     }, { passive: false });
+  },
+
+  // 惯性/回弹循环：每帧积分角速度并乘指数摩擦；撞到端点清掉朝外速度；
+  // 越界过冲在松手 140ms 后按弹簧弹回端点（略欠阻尼，回弹顺滑），停稳后不再占 rAF。
+  _startSpin() {
+    if (this._spinRaf) return;
+    let last = performance.now();
+    const step = (now) => {
+      if (!this.open_) { this._spinRaf = 0; return; }
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const lim = this._limits();
+      let r = this._rot || 0;
+      let v = this._vel || 0;
+      if (v) {
+        r += v * dt;
+        v *= Math.exp(-this.SPIN_FRICTION * dt);
+        if (Math.abs(v) < 0.012) v = 0;
+        // 撞到端点：截在端点、清掉朝外速度（不反弹；越界只来自滚轮橡皮筋）
+        if (r > lim.max) { if (v > 0) v = 0; r = Math.min(r, lim.max); }
+        else if (r < lim.min) { if (v < 0) v = 0; r = Math.max(r, lim.min); }
+      }
+      // 越界过冲回弹：松手（140ms 无滚轮输入）后弹簧拉回端点
+      if ((r > lim.max || r < lim.min) && (now - (this._wheelAt || 0)) > 140) {
+        const bound = r > lim.max ? lim.max : lim.min;
+        this._overVel = (this._overVel || 0) + ((bound - r) * 260 - (this._overVel || 0) * 22) * dt;
+        r += this._overVel * dt;
+        if (r > lim.max) r = lim.max;
+        if (r < lim.min) r = lim.min;
+        if (Math.abs(r - bound) < 0.0008 && Math.abs(this._overVel) < 0.01) { r = bound; this._overVel = 0; }
+      } else if (r >= lim.min && r <= lim.max) {
+        this._overVel = 0;
+      }
+      this._rot = r;
+      this._vel = v;
+      this._place();
+      const settled = !v && !this._overVel && r >= lim.min && r <= lim.max;
+      if (settled) { this._vel = 0; this._overVel = 0; this._spinRaf = 0; return; }
+      this._spinRaf = requestAnimationFrame(step);
+    };
+    this._spinRaf = requestAnimationFrame(step);
+  },
+
+  _stopSpin() {
+    if (this._spinRaf) { cancelAnimationFrame(this._spinRaf); this._spinRaf = 0; }
+    this._vel = 0;
+    this._overVel = 0;
   },
 
   // ---------------- 与服务端同步 ----------------
@@ -508,22 +673,24 @@ const TalentsUI = {
         const el = this._nodes[t.key + ':' + lv];
         if (!el) continue;
         const tier = t.tiers[lv - 1];
+        // 【暂未实装的天赋（disabled，如 Duplicator）】：强制灰色锁定、不可购买（用户口径：先强制灰色，后面实装）
+        const dis = !!t.disabled;
         const owned = lv <= cur;
         // 【可以点的都要亮】：任意未解锁等级，只要 TP 够"买下它 + 补齐它的全部前置"
         // （同天赋低级 + 跨天赋前置，递归累加）就亮成 next 态；
         // 此时长按/点击会自动连带所有前置一起买（服务端 talentsBuy 的 raise 同一口径）。
-        const need = owned ? 0 : this._buyCost(t.key, lv, levels);
-        const canBuy = !owned && need <= avail;
-        el.classList.toggle('owned', owned);
+        const need = (owned || dis) ? 0 : this._buyCost(t.key, lv, levels);
+        const canBuy = !dis && !owned && need <= avail;
+        el.classList.toggle('owned', owned && !dis);
         el.classList.toggle('next', canBuy);
-        el.classList.toggle('locked', !owned && !canBuy);
+        el.classList.toggle('locked', dis || (!owned && !canBuy));
         // 连"自己和前置"都买不起 -> 角标数字变淡红（用户口径）
-        el.classList.toggle('cant', !owned && need > avail);
+        el.classList.toggle('cant', !dis && !owned && need > avail);
         // 【官方三态配色】owned = 满色；next（可买）= 降饱和压暗（官方实测 saturate .45/brightness .72）；
-        // locked（买不起/前置未满足）= 统一灰（#777 / 环 #606060，见 CSS）。
+        // locked（买不起/前置未满足/暂未实装）= 统一灰（#777 / 环 #606060，见 CSS）。
         const col = this._rarityColor(tier.rarity);
         const ring = this._shade(col, 0.8);              // 官方环 = 填充 ×0.8（#7eef6d -> #66c258）
-        if (owned) {
+        if (owned && !dis) {
           el.style.setProperty('--tal-fill', col);
           el.style.setProperty('--tal-ring', ring);
         } else if (canBuy) {
@@ -614,6 +781,7 @@ const TalentsUI = {
   // ---------------- 长按 1.5 秒解锁 ----------------
   _beginHold(t, lv, el) {
     this._endHold();
+    if (t && t.disabled) return;                 // 暂未实装：不可长按购买/退款
     const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
     const action = (lv <= cur) ? 'refund' : 'buy';
     el.classList.add('holding');
@@ -638,6 +806,7 @@ const TalentsUI = {
 
   async _buy(t, lv, el) {
     if (this._busy) return;
+    if (t && t.disabled) { this._flashHint(I18N.t('UI/Talents/NotWired')); return; }
     const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
     if (lv <= cur) return;
     // 允许长按任意未解锁的等级：服务端会连带前置一起买（wiki 口径），TP 不够时回 no_tp
@@ -675,7 +844,7 @@ const TalentsUI = {
   },
 
   _errText(code) {
-    const map = { no_tp: 'UI/Talents/Err/NoTP', need_prereq: 'UI/Talents/Err/Prereq', no_change: 'UI/Talents/Err/NoChange' };
+    const map = { no_tp: 'UI/Talents/Err/NoTP', need_prereq: 'UI/Talents/Err/Prereq', no_change: 'UI/Talents/Err/NoChange', disabled: 'UI/Talents/NotWired' };
     return I18N.t(map[code] || 'UI/Talents/Err/Generic');
   },
 
@@ -766,7 +935,9 @@ const TalentsUI = {
     if (!tier) return;
     const owned = lv <= cur;
     const lines = [String(tier.desc || '')];
-    if (!owned) {
+    if (t.disabled) {
+      lines.push(I18N.t('UI/Talents/NotWired'));   // 暂未实装：只显示描述 + 未接入提示，不显示花费/前置
+    } else if (!owned) {
       lines.push(I18N.tf('UI/Talents/TipCost', { 0: tier.cost }));
       if (tier.req) {
         const pre = Talents.byKey(tier.req.key);
@@ -780,7 +951,7 @@ const TalentsUI = {
     } else {
       lines.push(I18N.t('UI/Talents/Owned'));
     }
-    if (!t.wired) lines.push(I18N.t('UI/Talents/NotWired'));
+    if (!t.wired && !t.disabled) lines.push(I18N.t('UI/Talents/NotWired'));
 
     UI._tipSlide = !!(UI._tipOn || (performance.now() - (UI._tipHideAt || 0) < 120));
     if (UI._tipSlide) UI._tipAlpha = 1;
@@ -821,7 +992,13 @@ const TalentsUI = {
     this.open_ = true;
     this._localize();
     this.refs.root.classList.remove('hidden');
+    this._stopSpin();
     this._rot = 0;
+    this._place();
+    // 初始位置落在行程起点：滚轮向下（rot 增大）时分支从左侧压缩点依次进场、向右滑到右侧压缩点，
+    // 走完整个行程才顶到终点；打开时不会一滚就撞终点。
+    const lim = this._limits();
+    this._rot = lim.min;
     this._place();
     this._playSpawn();
     this._startFace();
@@ -843,6 +1020,7 @@ const TalentsUI = {
     if (!this.open_) return;
     this.open_ = false;
     this._stopTick();
+    this._stopSpin();
     this._endHold();
     this._fx = [];
     if (this._fxRaf) { cancelAnimationFrame(this._fxRaf); this._fxRaf = 0; }

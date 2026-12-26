@@ -126,7 +126,11 @@ _applySnap(snap) {
     if (Number.isFinite(sp.xpNext)) p.xpNext = sp.xpNext;
     // 客户端不跑 hurt()/die()，死亡这一刻要在这里补一次：花瓣转退场幽灵 + 尸体旋转。
     // 少了它花瓣会"啪一下消失"，且 _petalGen 只有在 die() 里才会与实体一起清空。
-    if (p.dead && !wasDead) p.die();
+    // 死亡瞬间也要抖屏（服务端致死一击不会发带 shake 的 hurt 事件，这里补上）。
+    if (p.dead && !wasDead) {
+      p.die();
+      this.shake = Math.max(this.shake || 0, DEATH_SHAKE);
+    }
     // 无敌状态以服务端为准（花瓣/技能给的无敌必须能立刻反映到光晕与白血条上）
     if (sp.invuln > p.invuln) InvulnFX.add(p, 'server', sp.invuln);
     else if (sp.invuln <= 0 && p.invulnSrc && p.invulnSrc.server != null) {

@@ -11,8 +11,17 @@ const WORLD_R = 1500 * 0.75;  // 1125：地图/世界缩至原 0.75（主角不�
 // 现在回到 1 = 和更早版本一致；sight 天赋/触角仍然在此基础上按 1/(1+sight) 拉远。
 const VIEW_BASE = 1;
 // 真实受伤时的屏幕抖动峰值（像素）。按反馈放大到 2.3 倍（原 2.6 -> 5.98），更明显。
-// 衰减沿用既有的 shake -= dt*30。
+// 衰减沿用既有的 shake -= dt*30。实际绘制时还要乘 camZoom（见 render），
+// 视野拉远（camZoom 变小）时屏幕抖动等比例变小，世界内的相对抖动幅度保持一致。
 const HURT_SHAKE = 5.98;
+const DEATH_SHAKE = HURT_SHAKE * 1.6;   // 死亡瞬间额外一次更明显的抖动
+
+// 视野滚轮调节（仅在有 Antennae 加成时生效）：
+// 用归一化视野档位 _viewT ∈ [0,1]（0=默认视野，1=增加后的最大视野）+ 速度惯性。
+// 每格滚轮给速度一个冲量，摩擦按指数衰减；撞到 0/1 边界立刻把速度归零（硬停，不反弹）。
+const VIEW_WHEEL_IMPULSE = 2.2;    // 速度冲量（档位/秒，每 100px 滚轮；一格约走 49% 视野范围）
+const VIEW_WHEEL_FRICTION = 4.5;   // 指数摩擦（1/s）
+const VIEW_WHEEL_MAX_VEL = 5.0;    // 最大调整速度（档位/秒）
 // 【UI 缩放基准】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
 // 基准 1280×720（16:9）为 1.0（用户口径：标准大小再放大一档）；按宽、高比例的几何平均缩放，
 // 所以拖宽/拖高都会实时变化，不会因为「取 min」被另一条边锁死（夹在 0.65~1.6）。
@@ -85,12 +94,13 @@ const EVT_HANDLERS = {
     if (ev.drops && ev.drops.length) this.spawnServerDrops(ev.drops, ev.x, ev.y);
   },
   hurt(ev) {
-    // 玩家份额的反弹：以【速度冲量】施加到预测实体上（随后指数衰减 -> 平滑滑出去），
-    // 不再是直接改坐标（那样会看到人物瞬移一下）。无敌免伤时服务端不会发这个事件。
+    // 玩家份额的反弹：以【速度冲量】施加到预测实体上（随后指数衰减 -> 平滑滑出去）。
+    // 抖动必须在 p.dead 判断之前触发：致死一击也要有死亡抖动。
     const p = this.player;
-    if (!p || p.dead) return;
+    if (!p) return;
+    if (ev && ev.shake) this.shake = Math.max(this.shake, HURT_SHAKE);
+    if (p.dead) return;
     applyKnockback(p, ev.ux, ev.uy, ev.total);
-    this.shake = Math.max(this.shake, HURT_SHAKE);   // 很轻微地抖一下
     // 中毒：状态效果不进快照，靠这条事件在本地副本上挂同一份毒（dur/dps 与服端一致）。
     // 本地预测会照常每帧扣血 —— 下一份权威快照会把血量拉回服务端的真实值。
     if (ev.poison && typeof StatusFX !== 'undefined') {
@@ -372,9 +382,18 @@ class Game {
     });
 
     // 游戏是一个统一的"窗口"：屏蔽 Ctrl+滚轮 触发的浏览器整页缩放（避免不同元素被单独放大）
+    // 非 Ctrl 滚轮：有视野加成时用于调节视野档位（默认视野 ↔ 增加后的最大视野）。
+    // 用捕获阶段挂在 window 上：即使鼠标下方某个元素吞掉了冒泡，滚轮仍能到达这里。
+    // 只有真正在窗口/聊天记录上滚动时让给它们（天赋窗口滚轮旋转、列表滚动等）。
     window.addEventListener('wheel', (e) => {
-      if (e.ctrlKey) e.preventDefault();
-    }, { passive: false });
+      if (e.ctrlKey) { e.preventDefault(); return; }
+      if (!this.joined || !this.player) return;
+      if (isTypingTarget(e.target)) return;
+      if (typeof AdminModal !== 'undefined' && AdminModal.isOpen()) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('.window, #chatLog')) return;
+      if (this._wheelViewImpulse(e.deltaY, e.deltaMode)) e.preventDefault();
+    }, { passive: false, capture: true });
 
     // UI 由 ui.js 动态生成；绑定回调
     UI.onBagToggle = () => this.toggleBag();
@@ -530,6 +549,10 @@ class Game {
     this.camera.x = this.player.x; this.camera.y = this.player.y;
     // 相机缩放（1 = 正常；<1 = 看得更远）。由 Antennae（触角）的视野加成驱动，平滑过渡。
     this.camZoom = 1; this.camZoomTarget = 1;
+    // 视野滚轮调节状态：0=默认视野，1=增加后的最大视野；速度带惯性，超出边界直接截停。
+    // _sightShown 只负责装备/天赋改变视野上限时的平滑过渡；滚轮档位直接映射到 camZoom，
+    // 不再额外阻尼（避免接近边界时出现被"吸附/拉过去"的观感）。
+    this._viewT = 0; this._viewVel = 0; this._viewSightMax = 0; this._sightShown = 0;
     // 预取蜘蛛的步态素材（8 条腿曲线 + 无腿身体图）：与场上有没有蜘蛛无关。
     // 早点拿到，蜘蛛的碰撞轮廓才能第一时间就是"去掉腿的身体"（见 Mob._ensureShape），
     // 否则要等第一只蜘蛛出现后才会开始加载，那之前它的碰撞箱会一直是含腿的大圈。
@@ -717,6 +740,8 @@ class Game {
       // 表现就是"账户不保存 5 槽之后的槽位"。数据全留着，UI 只渲染前 slotCount() 格。
       while (arr.length < pl.slots.length) arr.push(null);
       pl.slots = arr;
+      // 存档载入不是"换卡"：重建装填状态（不带换卡缓冲），否则每张卡都会白等 2.5s
+      if (typeof pl._initReloads === 'function') pl._initReloads();
     }
     if (Array.isArray(st.subSlots) && st.subSlots.length > 0) {
       const arr = st.subSlots.map(card);
@@ -823,6 +848,7 @@ class Game {
     p.maxHp = FLOWER_BASE_HP;
     p.baseMaxHp = FLOWER_BASE_HP;   // Soil 加成以它为基准（重置时清掉旧加成）
     p.talentHpMul = 1;              // 天赋 Health 倍率由紧接着的 p.recompute() 重新乘上
+    this._viewT = 0; this._viewVel = 0; this._viewSightMax = 0; this._sightShown = 0;
     // 移速 / 转速倍率是【服务端权威的玩家属性】：新会话的服务端玩家是默认值 1，
     // 客户端必须一起归位，否则刚进服就会被拽回（两端速度不一致）。
     p.speedMult = 1;
@@ -951,6 +977,67 @@ class Game {
     if (typeof UI !== 'undefined' && UI.onViewportResize) {
       try { UI.onViewportResize(); } catch (e) { /* UI 尚未初始化 */ }
     }
+  }
+
+  // 滚轮给视野调节速度加一个冲量（归一化档位/秒）。返回 true 表示事件已被消费。
+  // 方向：滚轮向下（deltaY > 0）= 拉远视野（档位增大）；向上 = 拉近回默认视野。
+  _wheelViewImpulse(deltaY, deltaMode) {
+    const p = this.player;
+    const sightMax = Math.max(0, (p && p.sightBonus) || 0);
+    if (!(sightMax > 0)) return false;
+    let d = Number(deltaY) || 0;
+    if (deltaMode === 1) d *= 16;          // 行模式
+    else if (deltaMode === 2) d *= 100;    // 页模式
+    if (!d) return false;
+    const dir = d > 0 ? 1 : -1;
+    const mag = Math.min(2.5, Math.max(0.2, Math.abs(d) / 100));
+    let t = (this._viewT == null) ? 1 : this._viewT;
+    let v = this._viewVel || 0;
+    // 已经顶在边界还继续往外滚：速度直接归零（不积攒冲量，不产生额外吸附）。
+    if ((dir > 0 && t >= 1 && v >= 0) || (dir < 0 && t <= 0 && v <= 0)) {
+      this._viewVel = 0;
+      return true;
+    }
+    v += dir * VIEW_WHEEL_IMPULSE * mag;
+    this._viewVel = clamp(v, -VIEW_WHEEL_MAX_VEL, VIEW_WHEEL_MAX_VEL);
+    return true;
+  }
+
+  // 每帧推进视野档位：带指数摩擦的惯性；积分结果超出 0/1 时直接 clamp 到边界并截停速度。
+  // 不做任何提前减速或边界吸附；camZoom 由调用方按 _viewT 直接映射。
+  _tickViewAdjust(dt) {
+    const p = this.player;
+    const sightMax = Math.max(0, (p && p.sightBonus) || 0);
+    if (!(sightMax > 0)) {
+      // 卸下视野加成：保留 _viewT，由 _sightShown 阻尼回 0，camZoom 平滑回到默认视野。
+      this._viewVel = 0;
+      this._viewSightMax = 0;
+      if (this._viewT == null) this._viewT = 0;
+      return 0;
+    }
+    // 刚获得视野加成：默认直接显示增加后的最大视野（保持旧行为），之后可用滚轮往回收。
+    if (!(this._viewSightMax > 0)) {
+      this._viewT = 1;
+      this._viewVel = 0;
+    }
+    this._viewSightMax = sightMax;
+    let t = (this._viewT == null) ? 1 : this._viewT;
+    let v = this._viewVel || 0;
+    if (v !== 0) {
+      const next = t + v * dt;
+      if (next < 0) {
+        t = 0; v = 0;                 // 超出下界：截停在 0
+      } else if (next > 1) {
+        t = 1; v = 0;                 // 超出上界：截停在 1
+      } else {
+        t = next;
+        v *= Math.exp(-VIEW_WHEEL_FRICTION * dt);
+        if (Math.abs(v) < 0.005) v = 0;
+      }
+    }
+    this._viewT = t;
+    this._viewVel = v;
+    return sightMax * t;
   }
 
   toggleBag() {
@@ -1374,7 +1461,8 @@ class Game {
     // 掉落物：拾取范围 = 2 × 玩家直径；进入范围后缩小并飞向玩家中心，飞完才真正入包。
     // 停留期间持续冒正方形粒子的时长由掉落概率决定（≤5% 3s / <1% 6s / <0.3% 15s /
     // <0.1% 与 Ultra+ 永久），普通掉落只在落地时炸一次。
-    const pickR = (p.r * 2) * DROP_PICK_R;
+    // 掉落物拾取半径 = 基础（2×玩家直径×DROP_PICK_R）+ 天赋 Magnetism 的拾取加成（px）
+    const pickR = (p.r * 2) * DROP_PICK_R + ((p.pickupBonus > 0) ? p.pickupBonus : 0);
     for (const d of this.drops) {
       d.update(dt, p);
       const dropDist2 = dist2(d.x, d.y, p.x, p.y);
@@ -1436,16 +1524,21 @@ class Game {
     const hw = Math.min(this.W / (2 * _cz), half), hh = Math.min(this.H / (2 * _cz), half);
     this.camera.x = clamp(p.x, -half + hw, half - hw);
     this.camera.y = clamp(p.y, -half + hh, half - hh);
-    // 【相机缩放平滑过渡】：目标 = 1/(1+视野加成)，当前值按指数阻尼逼近 ——
-    // 装备/卸下触角时镜头是平滑拉远/拉近，瞬变会让人眩晕（也会让世界坐标换算突然错位）。
-    // 视野加成【不设上限】：官方 Eternal 触角 = 900% 视野 = 相机缩放 0.1（能看到全图）。
-    const sight = Math.max(0, (this.player && this.player.sightBonus) || 0);
+    // 【相机缩放】目标 = 1/(1+视野加成)；装备/卸下触角改变视野上限时平滑过渡。
+    // 滚轮调节的 _viewT 直接映射到 camZoom（不再额外阻尼）：惯性来自 _viewT 自身，
+    // 接近边界不会提前减速/被吸附，积分超出 0/1 时直接截停在边界。
+    this._tickViewAdjust(dt);
+    const sightMax = Math.max(0, (this.player && this.player.sightBonus) || 0);
+    if (this._sightShown == null) this._sightShown = sightMax;
+    this._sightShown = damp(this._sightShown, sightMax, 4.5, dt);
+    if (Math.abs(this._sightShown - sightMax) < 0.001) this._sightShown = sightMax;
     // 【乘 screenK，但它 >= 1】：大屏把相机等比放大，保证"看到的范围"和 1080p 一致
     // （否则 4K 屏能看见别人看不见的生物）。1080p 及以下 screenK = 1，
     // 相机就是纯 1/(1+sight)，与准备页一致 —— 不会再有"变宽阔、元素变小"。
-    // 基准 VIEW_BASE(=2)：初始视野比旧版近一半；大屏（screenK>1）仍然只放大不缩小。
-    this.camZoomTarget = (1 / (1 + sight)) * Math.max(1, this.screenK || 1) * VIEW_BASE;
-    this.camZoom = damp(this.camZoom || 1, this.camZoomTarget, 4.5, dt);
+    const baseZoom = Math.max(1, this.screenK || 1) * VIEW_BASE;
+    const viewT = (this._viewT == null) ? 0 : this._viewT;
+    this.camZoomTarget = baseZoom / (1 + sightMax * viewT);
+    this.camZoom = baseZoom / (1 + this._sightShown * viewT);
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);
     // F3 调试屏幕：只在打开时更新（内部再限频 5Hz）
@@ -2062,8 +2155,11 @@ class Game {
     const z = this.camZoom || 1;
     // 可见范围（世界单位）：屏幕 W/H 对应 W/z、H/z 的世界长度。
     const vw = this.W / z, vh = this.H / z;
+    // 抖动幅度随视野缩放等比例缩小：视野拉远（z 变小）时屏幕位移 × z，
+    // 世界内看到的相对抖动幅度不变，不会因为生物变小而晃得看不清。
+    const shakeAmp = this.shake * z;
     let shx = 0, shy = 0;
-    if (this.shake > 0) { shx = rand(-this.shake, this.shake); shy = rand(-this.shake, this.shake); }
+    if (shakeAmp > 0) { shx = rand(-shakeAmp, shakeAmp); shy = rand(-shakeAmp, shakeAmp); }
 
     // 背景：先铺一层草地绿（屏幕空间），瓦片就绪后会在世界空间叠加其上。
     ctx.fillStyle = '#1ea761';

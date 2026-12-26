@@ -75,7 +75,7 @@ sysPlayer(dt) {
           if (gone) {
             b.holdRespawn = false;
             b.summonUnit = null;
-            b.respawnT = petalReloadOf(b.card) || 60;
+            b.respawnT = (typeof p.reloadTimeOf === 'function' ? p.reloadTimeOf(b.card) : petalReloadOf(b.card)) || 60;
           } else {
             continue;
           }
@@ -662,7 +662,7 @@ _destroyPetal(b, owner) {
   b.dead = true;
   EntityFX.despawn(b);          // 权威侧也走同一条离场通道（复活时由 spawn 重新入场）
   const c = b.card;
-  const dur = petalReloadOf(c);
+  const dur = (p && typeof p.reloadTimeOf === 'function') ? p.reloadTimeOf(c) : petalReloadOf(c);
   if (!p) return;
   // 放在地上的实体（Pollen / Honey 脱轨后）：打碎就是打碎，不会"复活"——
   // 它不属于当前这一批，卡槽在脱轨那一刻就已经进入冷却（Honey 的冷却暂停

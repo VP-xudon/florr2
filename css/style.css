@@ -220,31 +220,27 @@ body {
   position: fixed; left: 0; top: 0; z-index: 500; pointer-events: none;
 }
 
-/* 死亡效果：全屏【边缘晕影】压暗（置于所有 UI 之下、pointer-events:none 不挡交互）
+/* 死亡效果：全屏【径向晕影】压暗（置于所有 UI 之下、pointer-events:none 不挡交互）
    + 面板从屏幕下方滑入渐显（0.35s 回弹曲线）。退出反向，播完再摘除 DOM。
-   【纯色】项目美术规则：禁止任何渐变（linear/radial-gradient），一律纯色。
-   晕影用 inset box-shadow 的模糊做边缘过渡（不是渐变 API），中心只压一点点，
-   所以是"四周黑、中间还看得见"的晕，而不是一整块纯黑。 */
+   【为什么不是 box-shadow】以前用 inset box-shadow 的模糊做边缘过渡，但 box-shadow 沿元素
+   矩形内边界扩散 → 四个角叠加、四边深浅不同，看起来像一圈"方框"（用户反馈"不均匀/方块"）。
+   现在两层晕影都是 canvas：UI._paintVignette 按【到屏幕中心的椭圆距离】逐像素算 alpha
+   （纯色 rgb(8,8,8)，只变 alpha），四周各向同性、四边四角过渡一致；CSS 只管定位与透明度。
+   opacity 由 JS 控制（死亡 0->1 过渡，濒死随血量变化）。 */
+.death-vignette,
+.lowhp-vignette {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; display: block; opacity: 0;
+}
 .death-vignette {
-  position: fixed; inset: 0; z-index: 10;   /* 高于 canvas(0)、低于所有 UI(45+) */
-  pointer-events: none;
-  background: rgba(8, 8, 8, .22);
-  box-shadow: inset 0 0 240px 110px rgba(8, 8, 8, .95);
-  opacity: 0; transition: opacity 0.45s ease;
+  z-index: 10;   /* 高于 canvas(0)、低于所有 UI(45+) */
+  transition: opacity 0.45s ease;
 }
 .death-vignette.on { opacity: 1; }
-
-/* 濒死晕影：血量 ≤30% 时屏幕四周渐渐压暗，随血量平滑变化。
-   与死亡晕影同一套做法（inset box-shadow 做边缘过渡，不是渐变）；
-   强度只由 JS 改 opacity（0 -> LOW_HP_VIG_MAX_OPACITY），这里写的是"满强度"的浓度，
-   所以别把阴影 alpha 拉满 —— 叠到 opacity 1 会糊住整个视野。
-   JS 侧没有最低底座，暗角永远从全透明开始浮现。 */
+/* 濒死晕影：血量 ≤40% 时屏幕四周渐渐压暗，随血量平滑变化。
+   强度只由 JS 改 opacity（0 -> LOW_HP_VIG_MAX_OPACITY），像素 alpha 由 _paintVignette 写死。 */
 .lowhp-vignette {
-  position: fixed; inset: 0; z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
-  pointer-events: none;
-  background: rgba(8, 8, 8, .10);
-  box-shadow: inset 0 0 200px 150px rgba(8, 0, 0, .80);
-  opacity: 0;
+  z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
 }
 .death-overlay {
   position: fixed; inset: 0; z-index: 900;
@@ -2041,8 +2037,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 #talents .win-head { flex: 0 0 auto; padding: 10px 54px 2px; }
 #talents .win-title { font-size: 24px; -webkit-text-stroke: 3.5px #000; paint-order: stroke fill; }
-/* 关闭按钮：官方是深红圆角方块 + 浅色叉，比其它窗口大（~34px） */
-#talents .win-close { top: 10px; right: 12px; width: 34px; height: 34px; }
+/* 关闭按钮：不再单独放大 —— 与其它窗口统一用 .win-close 的标准尺寸（17px）。
+   之前写 34px 且 top:10px，超出 .win-head 高度被 #talents 的 overflow:hidden 裁掉底边。 */
 #talents .win-body { display: none; }   /* 这个窗口没有 .win-body，内容是下面的 viewport */
 
 /* 解锁粒子层：盖在视口上、不接事件、不参与拖动（坐标在 _burst 里换算） */

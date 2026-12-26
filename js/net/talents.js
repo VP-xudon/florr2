@@ -75,6 +75,7 @@ const TalentSystem = {
     if (!sess) return { ok: false, error: 'no_sess' };
     const t = Talents.byKey(key);
     if (!t) return { ok: false, error: 'bad_key' };
+    if (t.disabled) return { ok: false, error: 'disabled' };   // 暂未实装的天赋（如 Duplicator）强制锁定
     const cur = this.talentLevels(sessId);
     const from = cur[key] | 0;
     const to = Math.max(0, Math.min(t.tiers.length, Math.floor(Number(targetLevel) || 0)));

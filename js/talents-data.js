@@ -260,6 +260,7 @@ const TALENTS = [
   "y": 0,
   "startOffset": 96,
   "wired": true,
+  "disabled": true,
   "tiers": [
    {
     "rarity": "legendary",
@@ -902,103 +903,6 @@ const TALENTS = [
      "level": 6
     },
     "effect": 0.6
-   }
-  ]
- },
- {
-  "key": "luck",
-  "name": "Luck",
-  "x": 990,
-  "y": 0,
-  "startOffset": 0,
-  "wired": true,
-  "tiers": [
-   {
-    "rarity": "common",
-    "cost": 2,
-    "desc": "Increases Luck by 0.1.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": null,
-    "effect": 0.1
-   },
-   {
-    "rarity": "unusual",
-    "cost": 3,
-    "desc": "Increases Luck by 0.15.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 1
-    },
-    "effect": 0.15
-   },
-   {
-    "rarity": "rare",
-    "cost": 4,
-    "desc": "Increases Luck by 0.2.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 2
-    },
-    "effect": 0.2
-   },
-   {
-    "rarity": "epic",
-    "cost": 5,
-    "desc": "Increases Luck by 0.25.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 3
-    },
-    "effect": 0.25
-   },
-   {
-    "rarity": "legendary",
-    "cost": 6,
-    "desc": "Increases Luck by 0.3.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 4
-    },
-    "effect": 0.3
-   },
-   {
-    "rarity": "mythic",
-    "cost": 7,
-    "desc": "Increases Luck by 0.35.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 5
-    },
-    "effect": 0.35
-   },
-   {
-    "rarity": "ultra",
-    "cost": 8,
-    "desc": "Increases Luck by 0.4.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 6
-    },
-    "effect": 0.4
-   },
-   {
-    "rarity": "super",
-    "cost": 9,
-    "desc": "Increases Luck by 0.45.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 7
-    },
-    "effect": 0.45
-   },
-   {
-    "rarity": "eternal",
-    "cost": 10,
-    "desc": "Increases Luck by 0.5.Luck is used by specific petals to change their stats. Luck also increases the rarity of mobs that spawn around you.",
-    "req": {
-     "key": "luck",
-     "level": 8
-    },
-    "effect": 0.5
    }
   ]
  },

@@ -294,6 +294,8 @@ pickup(ids, sessId) {
   const alreadyPickedIds = [];
   const retryableIds = [];
   const nowTick = this._dropTickNow();
+  // 拾取半径 = 基础 DROP_PICK_RANGE + 天赋 Magnetism 的拾取加成（pickupBonus，px；活着才生效）
+  const pickRange = DROP_PICK_RANGE + ((!p.dead && p.pickupBonus > 0) ? p.pickupBonus : 0);
   for (const id of ids) {
     const rec = this._dropClaims.get(id);
     if (!rec) continue;                                   // 已过期 / 回执保留期结束
@@ -311,7 +313,7 @@ pickup(ids, sessId) {
     }
     const dx = rec.x - p.x, dy = rec.y - p.y;
     if (!Number.isFinite(dx) || !Number.isFinite(dy)
-      || dx * dx + dy * dy > DROP_PICK_RANGE * DROP_PICK_RANGE) {
+      || dx * dx + dy * dy > pickRange * pickRange) {
       retryableIds.push(id);                         // 记录仍有效，客户端可恢复显示后再试
       continue;
     }

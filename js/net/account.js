@@ -22,6 +22,9 @@ const AccountSystem = {
     if (p) p.name = sess.name;
     // 权限位挂在玩家上：指令判定（chat-server.js）与快照都读它
     if (p) p.isAdmin = sess.isAdmin;
+    // 基础血量上限永远是 FLOWER_BASE_HP（客户端模板可能带着旧天赋放大后的 maxHp，
+    // 不能拿它当 baseMaxHp，否则恢复 Health 天赋时会按倍率再乘一遍）。
+    if (p && typeof FLOWER_BASE_HP === 'number') p.baseMaxHp = FLOWER_BASE_HP;
 
     const st = (acc.state && typeof acc.state === 'object') ? acc.state : null;
     // 库版本号：写库时作为乐观锁的期望值（见 server.js 的 flushSession）。
@@ -102,7 +105,12 @@ const AccountSystem = {
       };
       const slotN = p ? ((typeof slotCount === 'function') ? slotCount(p) : p.slots.length) : 0;
       const slots = cards(st.slots, slotN);
-      if (slots && p) { p.slots = slots; p.recompute(); }
+      if (slots && p) {
+        p.slots = slots;
+        p.recompute();
+        // 载入存档不是换卡：按存档槽位重建装填（不带换卡缓冲）
+        if (typeof p._initReloads === 'function') p._initReloads();
+      }
       const sub = cards(st.subSlots, slotN || (p ? p.subSlots.length : 0));
       if (sub && p) p.subSlots = sub;
       if (p && Array.isArray(st.invBar)) p.invBar = st.invBar.map((c) => (c ? this._cardFromWire(c) : null)).filter(Boolean);
@@ -133,6 +141,14 @@ const AccountSystem = {
       p.level = n.level;
       p.xp = n.xp;
       p.xpNext = n.xpNext;
+      // 血量上限按【基础 100 × Health 倍率 + Soil】对齐，避免模板里旧的 maxHp 与天赋重复叠乘。
+      const baseHp = (typeof FLOWER_BASE_HP === 'number') ? FLOWER_BASE_HP : 100;
+      const targetMax = baseHp * (p.talentHpMul || 1) + (p.soilHp || 0);
+      if (targetMax > 0 && Math.abs(p.maxHp - targetMax) > 0.01) {
+        const ratio = (p.maxHp > 0) ? Math.max(0, Math.min(1, p.hp / p.maxHp)) : 1;
+        p.maxHp = targetMax;
+        p.hp = Math.min(targetMax, ratio * targetMax);
+      }
     }
     sess.dirty = false;
     if (repairedState && typeof this.markDirty === 'function') this.markDirty(sessId);

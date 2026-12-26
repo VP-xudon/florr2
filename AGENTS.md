@@ -132,6 +132,26 @@ python -m http.server 8000
 python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件契约
 ```
 
+### 地图编辑器（`map-editor/`，独立于游戏本体）
+
+```text
+node map-editor/server.js            # http://127.0.0.1:8091/map-editor/
+node map-editor/server.js --port 8091 --db assets/static/tiles --maps assets/static/maps
+```
+
+- 不改游戏任何文件，只读取瓦片数据库文件夹（`tileset.tsj` + SVG）与 `assets/static/maps/*.tmj`；保存前把旧文件备份为 `.tmj.bak`。
+- 模型（整格编辑，**没有四分之一格编辑**）：每个材质图层 = 主材质 + 整格占位 `grid(W×H)` + 每格变体 + 原始 gid（未改格原样写回）+ 混合材质例外表 `extraTiles`。
+  材质分地面（`mat.isGround`：整格材质 + 带图案 15 的部分材质，如草地/沙地/苔草）与墙体（其余：城堡/泥土/水/树叶…）。
+  地面画笔 = 该格置 1 并清掉上方所有图层（从墙体中抠出地面）；墙体画笔 = 该格置 1；新图默认整张铺满墙体、默认选中地面层。
+- 自动描边（边缘向内侵蚀）：`doc.js autoPattern(grid,W,H,x,y)` 角落规则 = 象限保留 ⇔ 自身+两正交邻格+对角邻格都是墙（图外按墙算）；
+  细墙/孤立块回退：横线→上/下半格、竖线→左/右半格、细线拐角→连接两向的三格、孤立/十字中心→整格。
+  改一格会把该格与 8 邻格标 MOD 重算（地面不侵蚀只标自己）；导出按图案取瓦片+翻转位（`gid | 0x80000000/0x40000000/0x20000000`），gzip+base64。
+- 碰撞视图：与 `js/map.js` 的 `buildCollision()` 同口径（tileset objectgroup 多边形 → 48×48 细网格；`collisions !== false` 的可见瓦片层）；
+  白=可通行、黑=碰撞、灰=密道（`collisions=false` / 名为 `shortcut` 的层）。改动 `js/map.js` 碰撞口径时记得同步 `map-editor/js/collision.js`。
+- 对象：`spawn_mobs` / `checkpoint` / `warp` / `shortcut` 有专用表单与渲染，其余类型与 `img` gid 图块通用保留、可视化、可编辑。
+- 绘制工具：整格画笔（`brushSize` N×N 瓦片，1/2/3/5；地面=绿光标、墙体=蓝光标）、橡皮、矩形、油漆桶（`G`：`tileProvider` / `bucketFill`，整格四邻接连通同材质区域 → 清掉当前层之上 + 当前层置 1，一步撤销；`Shift+G` 网格）、吸管、平移；`js/doc.js` 是唯一实现。
+- 回归脚本在 `dev/_maptool/`（`test1`~`test5`：往返一致性、新建/绘制/对象/撤销/保存、游戏侧 `loadGardenData`+`createGardenMap` 校验）。
+
 ## 3. 目录与职责
 
 | 路径 | 职责 |
@@ -195,6 +215,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `assets/static/maps/*.tmj` | 官方地图，运行时只用 `garden.tmj` |
 | `scripts/` | 资源抓取、注册表生成、地图烘焙、i18n 抓取、校验、`deploy.sh`（拉代码不碰库） |
 | `tools/` | 离线图像处理：SVG 裁剪、碰撞轮廓、位图转矢量 |
+| `map-editor/` | 独立地图编辑器（整格编辑 · 从墙体抠出地面 · 边缘自动向内侵蚀 · 实际效果/黑白碰撞双视图 · 完整 tmj 读写）：`index.html` + `css/` + `js/` + `server.js`；运行 `node map-editor/server.js`（默认 8091），必须先载入瓦片数据库文件夹（默认 `assets/static/tiles`）。详见 `map-editor/README.md` |
 | `docs/DEPLOY.md` | 部署/更新：库路径优先级、systemd、备份恢复、安全清单 |
 | `docs/ADMIN_GUIDE.md` | 管理员手册：管理面板、账户/背包编辑、指令全表、调试工具、不可撤销操作 |
 | `README.md` | 项目介绍 + 开服 / 更新 / 维护指南（面向拿到项目的人） |

@@ -516,6 +516,19 @@ const PetalFX = {
         player.hp = Math.min(player.maxHp, player.hp + (n || 0) * k);
         return player.hp - before;
       },
+      // 【预留接口：给友方回血】目前游戏里还没有友方治疗花瓣；以后新增（如群体治疗的 Rose/Leaf）
+      // 必须走这个入口：用【施疗者 player】的 healBonus（Medic 天赋与 Basil 相加后的总加成）
+      // 和【目标自己的减疗状态】统一结算 —— 这样 Medic 的 "Affects allies healed by your petals" 天然成立。
+      // 返回实际回血量（目标满血/死亡返回 0）。
+      healAlly: (target, n) => {
+        if (!target || target === player || !(n > 0)) return 0;
+        if (target.dead || typeof target.hp !== 'number' || typeof target.maxHp !== 'number') return 0;
+        const down = (typeof StatusFX !== 'undefined' && StatusFX.healMul) ? StatusFX.healMul(target) : 1;
+        const k = (1 + (player.healBonus || 0)) * down;
+        const before = target.hp;
+        target.hp = Math.min(target.maxHp, target.hp + n * k);
+        return target.hp - before;
+      },
       // 弹飘字：走 textSink（game.spawnText），样式与攻击反馈完全一致（DamageText）。
       // _suppress 为 true 时静音 —— 服务端权威副本也会跑特效逻辑（为了结算治疗量），
       // 但表现层只能由客户端出，否则同一帧会弹两次。
@@ -533,7 +546,8 @@ const PetalFX = {
     body.dead = true;
     const c = body.card;
     // 装填时长只有一份来源（含按稀有度，Shovel）
-    player.reload[body.slotIndex] = { card: c, age: 0, dur: petalReloadOf(c) };
+    const dur = (typeof player.reloadTimeOf === 'function') ? player.reloadTimeOf(c) : petalReloadOf(c);
+    player.reload[body.slotIndex] = { card: c, age: 0, dur };
   },
 };
 
@@ -866,9 +880,9 @@ PetalFX.register('wax', {
         const th = (k / 8) * TAU;
         if (map.solidAtPoint(cx + Math.cos(th) * rr, cy + Math.sin(th) * rr)) return false;
       }
-      // 【暗道里也不许放】：shortcut 图层的碰撞是空的（那正是"能穿过去"的意思），
-      // 但它视觉上是墙 —— 一块蜡/一朵花粉落进去就等于把暗道指给所有人看。
-      // 所以落位判定要同时排除"实心"与"暗道"，不能只看碰撞层。
+      // 【密道里也不许放】：密道区块（地图 shortcut 矩形对象）视觉上是墙、碰撞为空（能穿过去），
+      // 一块蜡/一朵花粉落进去就等于把密道指给所有人看。
+      // 所以落位判定要同时排除"实心"与"密道区块"，不能只看碰撞层。
       if (map.secretAt && map.secretAt(cx, cy)) return false;
       return true;
     };

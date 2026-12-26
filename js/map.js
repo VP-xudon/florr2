@@ -258,6 +258,21 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
     }
   }
 
+  // ---- 密道区块（地图自带）----
+  // 密道 = objectgroup 里 type=shortcut 的【矩形对象】（tmj 像素坐标，tile=512），不是靠识别瓦片：
+  //   · tilelayer 'shortcut' 只负责"看起来是墙"的画面（属性 collisions=false，碰撞层里没有它，
+  //     所以能穿过去）；它只是贴图，不代表哪里算密道。
+  //   · 真正定义"这一块是密道"的是这些矩形区块：生成/落位判定（蜡块、花粉…不许暴露密道）
+  //     按区块范围排除。没有区块的地图（哪怕有 collisions=false 的贴图层）不算密道。
+  const shortcuts = [];
+  for (const layer of tmj.layers || []) {
+    if (layer.type !== 'objectgroup' || !layer.visible) continue;
+    for (const obj of layer.objects || []) {
+      if (obj.type !== 'shortcut') continue;
+      shortcuts.push({ raw: [obj.x || 0, obj.y || 0, obj.width || 0, obj.height || 0] });
+    }
+  }
+
   // ---- 复活区域（地图自带）----
   // objectgroup 里 type=checkpoint 的对象是【矩形区域】（不是点），带 level 属性；
   // 顺序 = (level 升序, 距原点升序)，也就是玩家由近及远的推进顺序。
@@ -288,6 +303,7 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
     spawnZones,
     checkpoints,
     warps,
+    shortcuts,
     assets: [...usedAssets].map(([name, src]) => ['tile' + name, src])
   };
 }
@@ -752,42 +768,25 @@ function createGardenMap(data) {
 
   buildCollision();
 
-  // ---- 暗道（shortcut）掩码 ----
-  // tmj 里名为 "shortcut" 的 tilelayer 就是暗道：贴图看起来是墙（甚至与墙面完全相同），
-  // 但碰撞层里没有它 —— 玩家能穿过去，这是"捷径"而不是 bug。
-  // 问题在于【生成判定只看碰撞层】：暗道格子被当成"空地"，花瓣/落位实体能生成在里面，
-  // 于是暗道被花瓣暴露出来（用户报的"暗道瓦片可以加载出花瓣，失去效果"）。
-  // 蚂蚁地狱里还有一层"贴图与墙面相同、但覆盖在地面上"的暗道，同样落在这个图层里，
-  // 所以按图层名统一识别，不需要猜贴图长什么样。
-  let secretMask = null;
-  (function buildSecretMask() {
-    const layers = data.layers || [];
-    for (let i = 0; i < layers.length; i++) {
-      const layer = layers[i];
-      if (!layer || !layer.tiles) continue;
-      // 判据两条，命中任一即算暗道：
-      //   ① 图层名叫 shortcut（garden / ant_hill 的标准写法）；
-      //   ② 图层显式标了 collisions=false —— 这是 Tiled 里"这层的贴图不参与碰撞"的
-      //      唯一写法。蚂蚁地狱里那些"贴图和墙一样、但覆盖在地面上"的暗道就走这条，
-      //      它们不一定叫 shortcut。地面层（grass / dirt …）没写这个属性，
-      //      解析出来是 collisions:true，所以不会被误判成暗道。
-      const isSecret = layer.name === 'shortcut' || layer.collisions === false;
-      if (!isSecret) continue;
-      if (!secretMask) secretMask = new Uint8Array(W * H);
-      const tiles = layer.tiles;
-      for (let k = 0; k < tiles.length && k < W * H; k++) {
-        const raw = tiles[k];
-        if (!raw || raw === -1) continue;
-        secretMask[k] = 1;
-      }
-    }
-  })();
-  // 某世界坐标是否落在暗道瓦片上（按整格判定：暗道是一整格的概念，不做亚格细分）
+  // ---- 密道区块（shortcut）判定 ----
+  // 地图文件里 objectgroup 的 type=shortcut 矩形对象才是密道本体（见 loadGardenData 的 shortcuts）。
+  // tmj 对象坐标是"每格 tmj.tilewidth(=512)px"，世界是"每格 GARDEN_TILE(288)px"，
+  // 所以统一乘 OBJ_SCALE、再平移 -half 换到世界坐标（与 spawnZones / warps 同一口径）。
+  // 注意：不按"shortcut 贴图层"识别 —— 那层只是墙的贴图（collisions=false 只影响碰撞），
+  // 没有密道区块的地图（如 sewers 的 grate_bg）不应被当成密道。
+  const OBJ_SCALE_S = GARDEN_TILE / (data.tile || 512);
+  const secretRects = (data.shortcuts || []).map((sc) => {
+    const raw = sc.raw || sc;
+    const x0 = raw[0] * OBJ_SCALE_S - half, y0 = raw[1] * OBJ_SCALE_S - half;
+    return { x0, y0, x1: x0 + raw[2] * OBJ_SCALE_S, y1: y0 + raw[3] * OBJ_SCALE_S };
+  }).filter((r) => r.x1 > r.x0 && r.y1 > r.y0);
+  // 某世界坐标是否落在密道区块内（矩形区块范围，含边界）
   function secretAt(x, y) {
-    if (!secretMask) return false;
-    const tx = Math.floor((x + half) / tile), ty = Math.floor((y + half) / tile);
-    if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
-    return secretMask[ty * W + tx] === 1;
+    for (let i = 0; i < secretRects.length; i++) {
+      const r = secretRects[i];
+      if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return true;
+    }
+    return false;
   }
 
   // ---- 生物生成区（世界坐标）----
@@ -1075,7 +1074,7 @@ function createGardenMap(data) {
   }
   return {
     R: half, half, tile, width: W, height: H, size: data.size, solid, solidQuad, FW, FH, poly,
-    isSolid, solidAtPoint, secretAt, collide, move: moveCircle, moveShape, isInside, randomPoint, spawnPointAwayFrom,
+    isSolid, solidAtPoint, secretAt, secretRects, collide, move: moveCircle, moveShape, isInside, randomPoint, spawnPointAwayFrom,
     clampTo: (x, y, r) => collide(x, y, r || 22),
     minimapCanvas, drawCollisionRegion,
     name: data.name || 'map',

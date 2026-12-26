@@ -194,6 +194,40 @@ function runRefactorModuleTests() {
     setLevelDenied && setLevelOk && setLevelBad && setLevelMax,
     { setLevelDenied, setLevelOk, setLevelBad, setLevelMax, level: player.level, xp: player.xp, xpNext: player.xpNext });
 
+  // T2：Health 立即生效、重复 recompute / 快照先到都不叠乘；视野天赋与装备触角取 Max。
+  const pT = new Player();
+  pT.baseMaxHp = 100; pT.maxHp = 100; pT.hp = 100;
+  pT.talents = { health: 1 };
+  pT.recompute();
+  const hpOnce = pT.maxHp;
+  pT.recompute();
+  const hpTwice = pT.maxHp;
+  const pRace = new Player();
+  pRace.baseMaxHp = 100; pRace.maxHp = 125; pRace.hp = 125; pRace.talentHpMul = 1;
+  pRace.talents = { health: 1 }; pRace.recompute();
+  const petalTypesT = vm.runInContext('PETAL_TYPES', ctx);
+  const antT = petalTypesT.find((t) => t.slug === 'antennae');
+  const basicT = petalTypesT.find((t) => t.key === 'p1');
+  pT.slots = [{ type: antT, rarity: 'eternal', lunge: 0 }];
+  pT.talents = { antennae: 3 };
+  pT.recompute();
+  const sightMaxEquip = pT.sightBonus;
+  pT.slots = [{ type: antT, rarity: 'common', lunge: 0 }];
+  pT.recompute();
+  const sightMaxTalent = pT.sightBonus;
+  const reloadBase = vm.runInContext('petalReloadOf', ctx)({ type: basicT, rarity: 'common' });
+  pT.slots = [];
+  pT.talents = { reload: 1, luck: 1 };
+  pT.recompute(); pT.recompute();
+  const reloadT = pT.reloadTimeOf({ type: basicT, rarity: 'common' });
+  const luckT = pT.luck;
+  const luckAura = world._playerLuck({ luck: 0.1, petals: [] });
+  check('T2 Health 立即生效且不叠乘，视野取 Max，Reload/Luck 生效',
+    hpOnce === 125 && hpTwice === 125 && pRace.maxHp === 125 && pRace.hp === 125
+    && sightMaxEquip === 9 && sightMaxTalent === 1
+    && Math.abs(reloadT - reloadBase * 0.9) < 1e-9 && luckT === 0.1 && Math.abs(luckAura - 0.1) < 1e-9,
+    { hpOnce, hpTwice, raceMax: pRace.maxHp, sightMaxEquip, sightMaxTalent, reloadBase, reloadT, luckT, luckAura });
+
   // N1：binary 输入拒绝非有限数与越界分量；会话入口将 JSON Infinity 安全归零。
   const badPacket = Buffer.alloc(14);
   badPacket[0] = 0x02;
@@ -333,6 +367,35 @@ async function runDropClientTests() {
     p3.slots[0] && p3.slots[0].type.key === petalType.key && takeCount1 === 1 && takeCount2 === 1
     && popCalls.some((c) => c[0] === 'slot' && c[1] === 0),
     { slot0: p3.slots[0], takeCount1, takeCount2, claimCalls, popCalls });
+
+  // 视野滚轮：带惯性，积分超出 0/1 边界直接截停（不提前吸附/不反弹）。
+  const gView = Object.create(Game.prototype);
+  gView.player = { sightBonus: 1 };
+  gView._viewT = 1; gView._viewVel = 0; gView._viewSightMax = 1;
+  gView._wheelViewImpulse(-100, 0);
+  const wheelV0 = gView._viewVel;
+  let sawMid = false;
+  for (let i = 0; i < 180 && gView._viewT > 0; i++) {
+    if (i > 0 && i % 24 === 0) gView._wheelViewImpulse(-100, 0);
+    gView._tickViewAdjust(1 / 60);
+    if (gView._viewT > 0 && gView._viewT < 1 && gView._viewVel < 0) sawMid = true;
+  }
+  const hitMin = gView._viewT === 0 && gView._viewVel === 0;
+  gView._wheelViewImpulse(-100, 0);
+  const wallMin = gView._viewT === 0 && gView._viewVel === 0;
+  gView._viewT = 0; gView._viewVel = 0;
+  gView._wheelViewImpulse(100, 0);
+  gView._tickViewAdjust(1 / 60);
+  const movingBack = gView._viewT > 0 && gView._viewT < 1 && gView._viewVel > 0;
+  check('视野滚轮带惯性且超出边界直接截停',
+    wheelV0 < 0 && sawMid && hitMin && wallMin && movingBack,
+    { wheelV0, sawMid, hitMin, wallMin, movingBack, t: gView._viewT, v: gView._viewVel });
+
+  // 死亡时即使玩家已标记 dead，hurt 事件仍应触发抖屏。
+  const handlers = vm.runInContext('EVT_HANDLERS', ctx);
+  const deadShakeCtx = { player: { dead: true }, shake: 0 };
+  handlers.hurt.call(deadShakeCtx, { ux: 0, uy: 0, total: 0, shake: true });
+  check('死亡 hurt 事件仍触发抖屏', deadShakeCtx.shake > 0, deadShakeCtx.shake);
   ctx.UI = oldUI;
 }
 

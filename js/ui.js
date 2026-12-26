@@ -826,12 +826,63 @@ const UI = {
   // 半透明灰色蒙版渐显 + 面板从屏幕下方滑入渐显（退出反向），符合全 UI 平滑过渡要求。
   // 结构：死亡标题（i18N UI/Death/Title）换行 死因（文案键，本地化由本层做）
   //       + 绿色 Continue 按钮（UI/Death/Continue）→ onRespawn 回调重生。
+  // ---------------- 全屏径向晕影（死亡 / 濒死共用） ----------------
+  // 按【到屏幕中心的归一化椭圆距离】逐像素写 alpha：中心淡、四周深、各向同性（不是方框）。
+  // 纯色像素 rgb(8,8,8) + 变化的 alpha；不用任何 gradient API，也不依赖 box-shadow。
+  // 画布按视口一半分辨率绘制（暗角很柔，半分辨率放大后完全看不出），窗口 resize 时重画。
+  _paintVignette(cv, baseA, edgeA) {
+    const w = Math.max(2, Math.round((window.innerWidth || 800) / 2));
+    const h = Math.max(2, Math.round((window.innerHeight || 600) / 2));
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    const rx = w / 2, ry = h / 2, iw = 1 / rx, ih = 1 / ry;
+    let p = 0;
+    for (let y = 0; y < h; y++) {
+      const dy = (y + 0.5 - ry) * ih, dy2 = dy * dy;
+      for (let x = 0; x < w; x++) {
+        const dx = (x + 0.5 - rx) * iw;
+        const dist = Math.sqrt(dx * dx + dy2);       // 0=中心 1=边中 √2=角
+        let t = (dist - 0.30) / 0.90;                // 中心 30% 保持均匀淡底，之后平滑加深
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        t = t * t * (3 - 2 * t);
+        d[p] = 8; d[p + 1] = 8; d[p + 2] = 8;
+        d[p + 3] = Math.round((baseA + (edgeA - baseA) * t) * 255);
+        p += 4;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  },
+  _newVignette(className, baseA, edgeA) {
+    if (!this._vigResizeBound) {
+      this._vigResizeBound = true;
+      window.addEventListener('resize', () => {
+        const list = this._vignettes;
+        if (!list) return;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const it = list[i];
+          if (!it.cv.isConnected) { list.splice(i, 1); continue; }
+          this._paintVignette(it.cv, it.baseA, it.edgeA);
+        }
+      });
+    }
+    const list = this._vignettes || (this._vignettes = []);
+    for (let i = list.length - 1; i >= 0; i--) if (!list[i].cv.isConnected) list.splice(i, 1);
+    const cv = document.createElement('canvas');
+    cv.className = className;
+    this._paintVignette(cv, baseA, edgeA);
+    list.push({ cv, baseA, edgeA });
+    return cv;
+  },
+
   showDeathScreen(cause) {
     if (this._deathEl) return;
     const t = (typeof I18N !== 'undefined') ? I18N.t : (k, fb) => fb;
-    // ① 晕影层：全屏径向灰黑渐变，置于所有 UI 之下、不挡交互（.death-vignette）
-    const vig = document.createElement('div');
-    vig.className = 'death-vignette';
+    // ① 晕影层：全屏径向暗角 canvas（UI._newVignette），置于所有 UI 之下、不挡交互（.death-vignette）
+    const vig = this._newVignette('death-vignette', 0.18, 0.94);
     document.body.appendChild(vig);
     // ② 死亡面板：标题 + 死因 + Continue；容器不挡交互，仅按钮可点
     const wrap = document.createElement('div');
@@ -1093,7 +1144,9 @@ const UI = {
     const name = p.name || 'Guest';
     const hover = !!this._phHoverLevel;
     // 签名：只在视觉真的变化时重画
-    const sig = [hpR.toFixed(3), ghR.toFixed(3), xpR.toFixed(3), lv, name, hover].join('|');
+    // 无敌视觉（Second Chance 等）：血条插值到金色；invulnA 是平滑量，纳入签名才会逐帧重画
+    const invA = Math.max(0, Math.min(1, p.invulnA || 0));
+    const sig = [hpR.toFixed(3), ghR.toFixed(3), xpR.toFixed(3), invA.toFixed(2), lv, name, hover].join('|');
     if (this._phBarsSig === sig) return;
     this._phBarsSig = sig;
 
@@ -1110,7 +1163,7 @@ const UI = {
     // 血条：黑框被头像压住左端，填充从头像右缘开始（滑动部分不被遮挡），再内缩一点
     drawHpBar(ctx, {
       x: P.hpX, y: hpY, w: hpW, h: P.hpH,
-      ratio: hpR, ghost: ghR, pad: 2.5, fillX: P.hpFillX, stroke: 1.5, radius: P.hpH / 2
+      ratio: hpR, ghost: ghR, invulnA: invA, pad: 2.5, fillX: P.hpFillX, stroke: 1.5, radius: P.hpH / 2
     });
     // 名字（压在血条上）：Ubuntu 800 + 纯黑描边（与生物名牌/卡面同款漫画字）
     ctx.save();
@@ -1217,14 +1270,14 @@ const UI = {
   // ---------------- 濒死晕影 ----------------
   // 血量 ≤ LOW_HP_RATIO(30%) 时，屏幕四周的暗角【逐渐出现】并随血量平滑加深；
   // 高于 30% 完全消失；死亡时到达 LOW_HP_VIG_MAX_OPACITY（与死亡晕影接力）。
-  // 实现：只用 inset box-shadow 的模糊做边缘过渡（不是渐变），符合"美术只用纯色"。
+  // 实现：UI._newVignette 的径向暗角画布（按椭圆距离算 alpha，均匀对称，不再是方框）。
   // 强度与 k 成正比、没有最低底座 —— 暗角永远从全透明开始长出来，不会突然出现。
   _lowHpEl: null,
   _lowHpK: 0,
   mountLowHpVignette() {
     if (this._lowHpEl) return this._lowHpEl;
-    const el = document.createElement('div');
-    el.className = 'lowhp-vignette';
+    // 与死亡晕影同一套径向暗角画布（中心 0.08 -> 边缘 0.82；整体强度再由 opacity 缩放）
+    const el = this._newVignette('lowhp-vignette', 0.08, 0.82);
     document.body.appendChild(el);
     this._lowHpEl = el;
     return el;
@@ -1241,8 +1294,7 @@ const UI = {
     const rate = (target > (this._lowHpK || 0)) ? 5.5 : 3.2;
     const k = damp(this._lowHpK || 0, target, rate, Math.min(0.05, dt || 0.016));
     this._lowHpK = k;
-    // 只改 opacity：阴影的模糊/扩散写死在 CSS 里。
-    // （实测：把 box-shadow 写成 inline 字符串时 Chromium 不重绘，整层不显示。）
+    // 只改 opacity：暗角像素的 alpha 分布是画布内容，不动。
     // 强度必须【严格正比于 k】，不能加最低底座：一旦有底座，刚跌破 LOW_HP_RATIO 的
     // 那一帧就会从 0 跳到"底座"，看上去就是暗角突然出现而不是渐渐浮现。
     const op = (k < 0.004) ? 0 : Math.min(1, LOW_HP_VIG_MAX_OPACITY * k);

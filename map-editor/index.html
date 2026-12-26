@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0c0e12" />
+  <title>florr 地图编辑器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%235A9FDB%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-size=%2720%27 font-weight=%27700%27 text-anchor=%27middle%27 fill=%27%23fff%27%3EF%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
+  <link rel="stylesheet" href="css/editor.css?v=1" />
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <div class="brand-logo">F</div>
+      <div class="brand-text">
+        <div class="brand-title">florr 地图编辑器</div>
+        <div class="brand-sub" id="mapMeta">未打开地图</div>
+      </div>
+    </div>
+
+    <div class="mode-switch" id="modeSwitch" title="切换视图 (Tab)">
+      <button data-mode="visual" class="on">实际效果</button>
+      <button data-mode="collision">黑白碰撞</button>
+    </div>
+
+    <div class="top-toggles">
+      <label class="chk"><input type="checkbox" id="tgGrid" checked><span>网格</span></label>
+      <label class="chk"><input type="checkbox" id="tgObj" checked><span>对象</span></label>
+      <label class="chk"><input type="checkbox" id="tgLabel" checked><span>标签</span></label>
+      <label class="chk"><input type="checkbox" id="tgSnap" checked><span>吸附</span></label>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn icon" id="btnUndo" title="撤销 (Ctrl+Z)">↶</button>
+      <button class="btn icon" id="btnRedo" title="重做 (Ctrl+Y)">↷</button>
+      <span class="sep"></span>
+      <button class="btn" id="btnOpen" title="打开 / 新建 / 切换数据库">打开</button>
+      <button class="btn" id="btnSave" title="保存到 tmj 文件 (Ctrl+S)">保存</button>
+      <button class="btn primary" id="btnExport" title="导出下载 tmj (Ctrl+E)">导出 tmj</button>
+      <button class="btn icon" id="btnHelp" title="快捷键与说明">?</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <aside id="leftPanel">
+      <section class="panel-block" id="layersBlock">
+        <div class="panel-head">
+          <span>图层</span>
+          <div class="head-btns">
+            <button class="mini" id="btnAddShortcut" title="添加密道贴图层（collisions=false，游戏里可穿过）">+ 密道层</button>
+            <button class="mini" id="btnAddObjectLayer" title="添加一个空对象图层">+ 对象层</button>
+          </div>
+        </div>
+        <div id="layerList" class="list"></div>
+      </section>
+      <section class="panel-block grow" id="matsBlock">
+        <div class="panel-head"><span>材质</span><span class="hint">点击即选为画笔</span></div>
+        <div id="matPalette" class="mat-palette"></div>
+      </section>
+    </aside>
+
+    <section id="stage">
+      <canvas id="view"></canvas>
+
+      <div id="toolDock" class="tool-dock">
+        <button class="tool" data-tool="select" title="选择 / 移动对象（V）"><b>➤</b><span>选择</span></button>
+        <button class="tool on" data-tool="brush" title="画笔（整格）：选地面材质 = 从墙体中抠出地面（清掉上方图层）；选墙体材质 = 添加墙体，边缘自动向内侵蚀（B）"><b>✎</b><span>画笔</span></button>
+        <button class="tool" data-tool="eraser" title="橡皮：擦掉当前材质图层在该格的占位，露出下面图层（E）"><b>⌫</b><span>橡皮</span></button>
+        <button class="tool" data-tool="rect" title="矩形填充（整格）：拖拽画，Alt/右键擦（R）"><b>▭</b><span>矩形</span></button>
+        <button class="tool" data-tool="bucket" title="油漆桶：把连通的同材质区域一次换成当前材质（G）"><b>◐</b><span>油漆桶</span></button>
+        <button class="tool" data-tool="picker" title="吸管：取光标处的材质 / 图层（I）"><b>◉</b><span>吸管</span></button>
+        <button class="tool" data-tool="pan" title="平移视图：拖动 / 按住空格（H）"><b>✥</b><span>平移</span></button>
+      </div>
+
+      <div id="brushBar" class="brush-bar">
+        <span class="brush-label" title="笔刷块大小（单位：瓦片）">笔刷大小</span>
+        <button class="chip" data-size="1" title="1×1 瓦片">1×1</button>
+        <button class="chip" data-size="2" title="2×2 瓦片">2×2</button>
+        <button class="chip" data-size="3" title="3×3 瓦片">3×3</button>
+        <button class="chip" data-size="5" title="5×5 瓦片">5×5</button>
+        <span class="brush-sep"></span>
+        <span class="brush-label">变体</span>
+        <div id="variantRow" class="variant-row"></div>
+      </div>
+
+      <div id="legend" class="legend hidden">
+        <span><i class="sw sw-free"></i>可通行</span>
+        <span><i class="sw sw-solid"></i>碰撞体</span>
+        <span><i class="sw sw-secret"></i>密道（不碰撞）</span>
+      </div>
+
+      <div id="busy" class="busy hidden"><div class="spinner"></div><div id="busyText">载入中…</div></div>
+    </section>
+
+    <aside id="rightPanel">
+      <div id="addObjBlock" class="panel-block">
+        <div class="panel-head"><span>添加对象</span><span class="hint">点按钮后在地图上拖出 / 点一下</span></div>
+        <div class="add-grid">
+          <button class="btn add" data-add="spawn" title="生成区（spawn_mobs 多边形）"><b>✦</b><span>生成区</span></button>
+          <button class="btn add" data-add="checkpoint" title="重生 / 复活区域（checkpoint 矩形）"><b>⚑</b><span>重生点</span></button>
+          <button class="btn add" data-add="warp" title="传送门（warp 点）"><b>◎</b><span>传送门</span></button>
+          <button class="btn add" data-add="shortcut" title="密道矩形（shortcut 对象）"><b>◈</b><span>密道矩形</span></button>
+          <button class="btn add" data-add="generic" title="通用对象（自由类型 + 属性）"><b>＋</b><span>通用对象</span></button>
+          <button class="btn add" data-add="img" title="装饰图块（gid 瓦片对象）"><b>▣</b><span>装饰图块</span></button>
+        </div>
+      </div>
+      <div id="inspector" class="inspector"></div>
+    </aside>
+  </main>
+
+  <footer id="statusbar">
+    <span id="stCoord">—</span>
+    <span id="stTool">—</span>
+    <span id="stZoom">—</span>
+    <span class="grow"></span>
+    <span id="stInfo">—</span>
+  </footer>
+</div>
+
+<!-- 启动页：必须先选择「瓦片数据库文件夹」才能进入编辑器 -->
+<div id="startOverlay" class="overlay">
+  <div class="start-card">
+    <button class="start-close hidden" id="startClose" title="关闭">×</button>
+    <div class="start-head">
+      <div class="start-logo">F</div>
+      <div>
+        <h1>florr 地图编辑器</h1>
+        <p>整格编辑 · 墙体边缘自动向内侵蚀 · 实际效果 / 黑白碰撞双视图 · 完整 tmj（材质图层 / 密道 / 生成区 / 重生点 / 传送门）</p>
+      </div>
+    </div>
+
+    <div class="start-step" id="stepDb">
+      <div class="step-title"><i>1</i>选择瓦片数据库文件夹<span class="req">必需</span></div>
+      <p class="step-desc">数据库文件夹 = 包含 <code>tileset.tsj</code> 与瓦片 SVG 的目录（默认 <code>assets/static/tiles</code>）。材质清单、图案 / 翻转表、碰撞多边形都从它读取；没有它编辑器无法启动。</p>
+      <div class="db-row">
+        <input id="dbPath" class="input mono" placeholder="assets/static/tiles" spellcheck="false" autocomplete="off">
+        <button class="btn primary" id="btnLoadDb">载入数据库</button>
+      </div>
+      <div class="db-cands" id="dbCands"></div>
+      <div class="db-status" id="dbStatus"></div>
+    </div>
+
+    <div class="start-step locked" id="stepMap">
+      <div class="step-title"><i>2</i>打开现有地图 或 新建地图</div>
+      <div class="start-cols">
+        <div class="start-col">
+          <div class="col-title">现有地图 <span class="hint" id="mapsDirHint"></span></div>
+          <div id="mapList" class="map-list"></div>
+          <div class="open-any">
+            <input id="openPath" class="input mono" placeholder="或输入 tmj 路径，如 assets/static/maps/garden.tmj" spellcheck="false">
+            <button class="btn" id="btnOpenPath">打开</button>
+          </div>
+        </div>
+        <div class="start-col">
+          <div class="col-title">新建地图</div>
+          <div class="form-grid">
+            <label>名称<input id="newName" class="input" value="my_map" spellcheck="false" autocomplete="off"></label>
+            <label>瓦片尺寸<input id="newTile" class="input" type="number" min="128" max="1024" step="64" value="512"></label>
+            <label>宽（瓦片）<input id="newW" class="input" type="number" min="4" max="220" value="40"></label>
+            <label>高（瓦片）<input id="newH" class="input" type="number" min="4" max="220" value="40"></label>
+            <label>主要地板材质<select id="newFloor" class="input"></select></label>
+            <label>主要墙体材质<select id="newWall" class="input"></select></label>
+          </div>
+          <button class="btn primary wide" id="btnCreate">创建并开始编辑</button>
+          <p class="step-desc small">新图默认整张铺满所选<b>墙体材质</b>（实心墙）；默认选中的是<b>地面材质</b>（地板材质），直接在墙上涂抹就是把地面从墙体里抠出来，墙体边缘会自动向内侵蚀（半格 / 三格 / 单角平滑）。同时建立生成区 / 重生点 / 传送门图层。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 帮助 -->
+<div id="helpOverlay" class="overlay hidden">
+  <div class="help-card">
+    <button class="start-close" id="helpClose" title="关闭">×</button>
+    <h2>快捷键与操作</h2>
+    <div class="help-cols">
+      <div>
+        <h3>工具</h3>
+        <ul class="keys">
+          <li><kbd>V</kbd>选择 / 移动对象</li>
+          <li><kbd>B</kbd>画笔（整格）：选<b>地面材质</b> = 从墙体中抠出地面；选<b>墙体材质</b> = 添加墙体（左键画，右键擦）</li>
+          <li><kbd>E</kbd>橡皮（擦当前材质图层在该格的占位，露出下面图层）</li>
+          <li><kbd>R</kbd>矩形填充（整格；Alt 或右键 = 擦）</li>
+          <li><kbd>G</kbd>油漆桶：把连通的同材质区域一次换成当前材质</li>
+          <li><kbd>I</kbd>吸管</li>
+          <li><kbd>H</kbd>平移（任何工具下按住 <kbd>空格</kbd> 或鼠标中键都可以平移）</li>
+        </ul>
+        <h3>视图</h3>
+        <ul class="keys">
+          <li><kbd>Tab</kbd>实际效果 ⇄ 黑白碰撞</li>
+          <li><kbd>滚轮</kbd>以光标为中心缩放</li>
+          <li><kbd>F</kbd>适应窗口</li>
+          <li><kbd>Shift</kbd>+<kbd>G</kbd>网格开关</li>
+          <li>按住 <kbd>Alt</kbd> 临时关闭吸附</li>
+        </ul>
+      </div>
+      <div>
+        <h3>编辑</h3>
+        <ul class="keys">
+          <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> 撤销 / 重做</li>
+          <li><kbd>Delete</kbd> 删除选中对象</li>
+          <li><kbd>Esc</kbd> 取消创建 / 取消选择</li>
+          <li><kbd>Ctrl</kbd>+<kbd>S</kbd> 保存 tmj，<kbd>Ctrl</kbd>+<kbd>E</kbd> 导出下载</li>
+          <li>笔刷条「笔刷大小」：1×1 / 2×2 / 3×3 / 5×5 瓦片（绿色光标 = 地面 / 抠出，蓝色 = 墙体，红色 = 橡皮）</li>
+        </ul>
+        <h3>对象</h3>
+        <ul class="keys">
+          <li>选择工具下：拖动对象本体移动，拖动白色手柄改尺寸 / 顶点</li>
+          <li>生成区（多边形）：双击边加点，<kbd>Alt</kbd>+点击顶点删点</li>
+          <li>右侧检查器可改所有属性（mobs / density / difficulty / team / level / map / warp_point…）</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="help-foot">
+      <b>整格编辑 · 自动描边：</b>所有绘制都以整格瓦片为单位（没有四分之一格编辑）。<br>
+      <b>地面材质</b>（草地 / 沙地 / 苔草 / 石板路…）整格铺：用地面材质涂抹时，该格置为这种地面并清掉它上方的所有图层——也就是「从墙体中抠出地面」；新图默认整张铺满墙体，默认选中的就是地面材质，直接涂抹即可开凿。<br>
+      <b>墙体材质</b>（城堡 / 泥土 / 水 / 树叶…）整格绘制：渲染与导出时按相邻格自动向内侵蚀描边——每个角只保留「自己 + 两个正交邻格 + 对角邻格都是墙」的角（角落变单格、边变半格、拐角变三格）；1 格厚的细墙自动回退成半格，不会消失。改任意一格，它周围 8 格的描边都会自动重算。<br>
+      <b>油漆桶：</b>按最上层可见材质找连通区域（整格、四邻接），把整块区域一次性换成当前材质（被墙围住的房间只填内部）。油漆桶是点一下填充，不拖动涂抹。
+    </div>
+  </div>
+</div>
+
+<div id="askOverlay" class="overlay hidden">
+  <div class="ask-card">
+    <div class="ask-title" id="askTitle">提示</div>
+    <div class="ask-desc" id="askDesc"></div>
+    <input id="askInput" class="input mono hidden" spellcheck="false" autocomplete="off">
+    <div class="ask-btns">
+      <button class="btn" id="askCancel">取消</button>
+      <button class="btn primary" id="askOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="js/db.js?v=1"></script>
+<script src="js/doc.js?v=1"></script>
+<script src="js/collision.js?v=1"></script>
+<script src="js/render.js?v=1"></script>
+<script src="js/ui.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
