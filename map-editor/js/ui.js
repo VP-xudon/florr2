@@ -321,9 +321,9 @@
     const activeMat = activeLayer ? activeLayer.mat : null;
     els.matPalette.innerHTML = '';
     const groups = [
-      ['地面材质 · 整格铺（涂抹 = 从墙体中抠出地面）', db.materialList.filter((m) => DOC().isGroundMat(m))],
-      ['墙体材质 · 自动边缘侵蚀（整格绘制）', db.materialList.filter((m) => !DOC().isGroundMat(m) && m.kind === 'quad')],
-      ['墙体 / 边缘材质 · 部分图案（缺的图案自动回退）', db.materialList.filter((m) => !DOC().isGroundMat(m) && m.kind !== 'quad')],
+      ['地面材质 · 整格铺（涂抹 = 从墙体中抠出地面）', db.materialList.filter((m) => DOC().matRole(m) === 'ground')],
+      ['墙体材质 · 自动边缘侵蚀（整格绘制，替换同格其它墙体）', db.materialList.filter((m) => DOC().matRole(m) === 'wall')],
+      ['叠层材质 · 无描边（叠加在最上面：桥 / 装饰图块）', db.materialList.filter((m) => DOC().matRole(m) === 'overlay')],
     ];
     for (const [title, list] of groups) {
       if (!list.length) continue;
@@ -335,7 +335,7 @@
         const tag = m.variants.length > 1 ? h('span', { class: 'tag' }, ' ×' + m.variants.length) : null;
         grid.appendChild(h('button', {
           class: 'mat-item' + (m.key === activeMat ? ' on' : ''), 'data-mat': m.key,
-          title: m.label + '（' + m.key + '）· ' + (DOC().isGroundMat(m) ? '地面材质（整格铺，涂抹清掉上方图层）' : '墙体材质（整格绘制，边缘自动向内侵蚀）') + ' · ' + m.tiles.length + ' 张瓦片' + (m.hasCollision ? ' · 含碰撞体' : ''),
+          title: m.label + '（' + m.key + '）· ' + (DOC().matRole(m) === 'ground' ? '地面材质（整格铺，涂抹清掉上方图层）' : DOC().matRole(m) === 'overlay' ? '叠层材质（无描边，叠加在表面，不清除下方）' : '墙体材质（整格绘制，边缘自动向内侵蚀）') + ' · ' + m.tiles.length + ' 张瓦片' + (m.hasCollision ? ' · 含碰撞体' : ''),
           onclick: () => app.selectMaterial(m.key),
         }, sw, h('span', { class: 'mat-info' }, h('span', { class: 'mat-name' }, m.label), h('span', { class: 'mat-key' }, m.key, tag))));
       }
@@ -598,10 +598,11 @@
       row.appendChild(field('材质', selectInput(layer.mat || '', options, (v) => { layer.mat = v || null; }, true)));
       sec.appendChild(row);
       if (mat) {
-        const ground = DOC().isGroundMat(mat);
-        sec.appendChild(h('div', { class: 'info-line' }, '绘制方式：', h('b', null, ground ? '地面材质' : '墙体材质'),
-          ground ? ' · 整格铺，变体 ' + mat.variants.length + ' 种 · 涂抹时清掉该格上方图层（从墙体中抠出地面）'
-                 : ' · 整格绘制 · 导出/渲染时边缘按相邻格自动向内侵蚀（半格 / 三格 / 单角）'));
+        const role = DOC().matRole(mat);
+        sec.appendChild(h('div', { class: 'info-line' }, '绘制方式：', h('b', null, role === 'ground' ? '地面材质' : role === 'overlay' ? '叠层材质（无描边）' : '墙体材质'),
+          role === 'ground' ? ' · 整格铺，变体 ' + mat.variants.length + ' 种 · 涂抹时清掉该格上方图层（从墙体中抠出地面）'
+          : role === 'overlay' ? ' · 整格叠加在最上面，无描边，不清除下方水体或墙体（桥 / 装饰图块）'
+          : ' · 整格绘制 · 导出/渲染时边缘按相邻格自动向内侵蚀（半格 / 三格 / 单角）· 涂抹时替换同格其它墙体，地面层保留当底板'));
       }
       sec.appendChild(h('label', { class: 'check-field' }, checkInput(layer.visible !== false, (v) => { layer.visible = v; }), 'visible（隐藏后不渲染、不参与碰撞）'));
       sec.appendChild(h('label', { class: 'check-field' }, checkInput(DOC().getProp(layer, 'collisions') !== false, (v) => {
@@ -665,9 +666,9 @@
     const mat = layer && layer.mat && app.db ? app.db.materials.get(layer.mat) : null;
     let toolTxt = '工具：' + (TOOL_NAMES[app.state.tool] || app.state.tool);
     if (mat && ['brush', 'eraser', 'rect'].includes(app.state.tool)) {
-      const ground = DOC().isGroundMat(mat);
-      toolTxt += ' · 材质：' + mat.label + '（' + layer.name + '）· ' + (ground ? '地面 → 涂抹即抠出地面（清掉上方图层）' : '墙体 → 添加墙体（边缘自动侵蚀）') + (app.state.brushSize > 1 ? ' · 笔刷 ' + app.state.brushSize + '×' + app.state.brushSize : '');
-    } else if (mat && app.state.tool === 'bucket') toolTxt += ' · 填充为：' + mat.label + '（' + (DOC().isGroundMat(mat) ? '地面' : '墙体') + '）';
+      const role = DOC().matRole(mat);
+      toolTxt += ' · 材质：' + mat.label + '（' + layer.name + '）· ' + (role === 'ground' ? '地面 → 涂抹即抠出地面（清掉上方图层）' : role === 'overlay' ? '叠层 → 叠加在表面（无描边，不清除下方）' : '墙体 → 添加墙体（边缘自动侵蚀，替换同格其它墙体）') + (app.state.brushSize > 1 ? ' · 笔刷 ' + app.state.brushSize + '×' + app.state.brushSize : '');
+    } else if (mat && app.state.tool === 'bucket') toolTxt += ' · 填充为：' + mat.label + '（' + (DOC().matRole(mat) === 'ground' ? '地面' : DOC().matRole(mat) === 'overlay' ? '叠层' : '墙体') + '）';
     if (app.state.pendingAdd) toolTxt += ' · 正在创建：' + (TYPE_NAMES[app.state.pendingAdd] || app.state.pendingAdd) + '（Esc 取消）';
     els.stTool.textContent = toolTxt;
     els.stZoom.textContent = '缩放 ' + (app.view.zoom * 100).toFixed(app.view.zoom < 0.1 ? 1 : 0) + '%（一格 ' + Math.round(appDoc.tilewidth * app.view.zoom) + 'px）';

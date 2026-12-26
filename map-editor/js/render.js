@@ -423,15 +423,15 @@
       if (!layer || !layer.mat || !layer.visible) return;
       const mat = app.db.materials.get(layer.mat);
       if (!mat) return;
-      const ground = ME.DOC.isGroundMat(mat);
+      const role = ME.DOC.matRole(mat);
       const tx = Math.floor(cur.x / tw), ty = Math.floor(cur.y / th);
       if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
       const n = Math.max(1, Math.min(7, st.brushSize | 0));
       const off = (n - 1) >> 1;
       const x0 = tx - off, y0 = ty - off;
-      // 地面材质用绿色提示「抠出地面」，墙体材质用蓝色，橡皮红色
-      const fill = st.tool === 'eraser' ? 'rgba(255,110,110,0.18)' : ground ? 'rgba(120,230,140,0.16)' : 'rgba(127,212,255,0.15)';
-      const stroke = st.tool === 'eraser' ? '#ff7b7b' : ground ? '#8ff0a0' : '#7fd4ff';
+      // 光标颜色：地面绿色（抠出地面）/ 墙体蓝色（自动侵蚀）/ 叠层金色（无描边叠加）/ 橡皮红色
+      const fill = st.tool === 'eraser' ? 'rgba(255,110,110,0.18)' : role === 'ground' ? 'rgba(120,230,140,0.16)' : role === 'overlay' ? 'rgba(255,210,74,0.16)' : 'rgba(127,212,255,0.15)';
+      const stroke = st.tool === 'eraser' ? '#ff7b7b' : role === 'ground' ? '#8ff0a0' : role === 'overlay' ? '#ffd24a' : '#7fd4ff';
       for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
         const cx2 = x0 + dx, cy2 = y0 + dy;
         if (cx2 < 0 || cy2 < 0 || cx2 >= doc.width || cy2 >= doc.height) continue;

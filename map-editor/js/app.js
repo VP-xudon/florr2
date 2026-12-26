@@ -237,23 +237,30 @@
       if (!layer) {
         this.beginAction();
         layer = DOC.makeTileLayer(doc, matKey, matKey);
-        const ground = DOC.isGroundMat(mat);
+        const role = DOC.matRole(mat);
         let idx = -1;
-        if (ground) {
-          // 地面材质层插在最后一个地面材质图层之后（墙体图层之下），涂抹时才能清掉上面的墙
+        if (role === 'ground') {
+          // 地面层：插在最后一个地面材质图层之后（墙体图层之下），涂抹时才能清掉上面的墙
           for (let i = 0; i < doc.stack.length; i++) {
             const l = doc.stack[i];
             if (l.kind === 'tile' && l.mat && DOC.isGroundMat(db.materials.get(l.mat))) idx = i;
           }
           if (idx < 0) { doc.stack.unshift(layer); idx = -2; }
+        } else if (role === 'wall') {
+          // 墙体层：插在最后一个「非叠层」瓦片层之后（叠层之下，渲染顺序 地面 < 墙体 < 叠层）
+          for (let i = 0; i < doc.stack.length; i++) {
+            const l = doc.stack[i];
+            if (l.kind === 'tile' && l.mat && !DOC.isOverlayMat(db.materials.get(l.mat))) idx = i;
+          }
         } else {
+          // 叠层（桥/装饰）：最上面
           for (let i = 0; i < doc.stack.length; i++) if (doc.stack[i].kind === 'tile') idx = i;
         }
         if (idx >= 0) doc.stack.splice(idx + 1, 0, layer);
         this._rev++; doc.dirty = true;
         this.commitAction();
         Render.invalidateAll();
-        UI.toast('已新建' + (ground ? '地面' : '墙体') + '材质图层「' + mat.label + '」', 'ok');
+        UI.toast('已新建' + (role === 'ground' ? '地面' : role === 'overlay' ? '叠层（无描边）' : '墙体') + '材质图层「' + mat.label + '」', 'ok');
       }
       this.state.selLayerId = layer.id; this.state.lastTileLayerId = layer.id; this.state.selObj = null; this.state.hoverObj = null;
       if (this.state.variantSel !== 'rand' && !mat.variants.includes(this.state.variantSel)) this.state.variantSel = 'rand';
@@ -296,7 +303,7 @@
       const layer = DOC.makeTileLayer(doc, 'shortcut', matKey);
       DOC.setProp(layer, 'collisions', false, 'bool');
       DOC.setProp(layer, 'force_minimap_collisions', false, 'bool');
-      let idx = -1; for (let i = 0; i < doc.stack.length; i++) if (doc.stack[i].kind === 'tile') idx = i;
+      let idx = -1; for (let i = 0; i < doc.stack.length; i++) { const l = doc.stack[i]; if (l.kind === 'tile' && l.mat && !DOC.isOverlayMat(db.materials.get(l.mat))) idx = i; }
       doc.stack.splice(idx + 1, 0, layer);
       this._rev++; doc.dirty = true; Render.invalidateAll();
       this.state.selLayerId = layer.id; this.state.lastTileLayerId = layer.id; this.state.selObj = null;
@@ -427,8 +434,7 @@
       if (tx < 0 || ty < 0 || tx >= doc.width || ty >= doc.height) return;
       let cells = null;
       if (erase) cells = DOC.paintTile(doc, db, layer, tx, ty, 0, null);
-      else if (DOC.isGroundMat(mat)) cells = DOC.paintGround(doc, db, layer, tx, ty, this.pickVariant(mat));
-      else cells = DOC.paintTile(doc, db, layer, tx, ty, 1, this.pickVariant(mat));
+      else cells = DOC.paintMaterial(doc, db, layer, tx, ty, this.pickVariant(mat));
       if (cells) for (const ci of cells) outCells.add(ci);
     },
     brushSize() { return Math.max(1, Math.min(7, this.state.brushSize | 0)); },
@@ -481,13 +487,11 @@
       if (y1 - y0 < 1e-6) y1 = y0 + th * 0.5;
       const tx0 = Math.max(0, Math.floor(x0 / tw)), tx1 = Math.min(doc.width - 1, Math.floor((x1 - 1e-6) / tw));
       const ty0 = Math.max(0, Math.floor(y0 / th)), ty1 = Math.min(doc.height - 1, Math.floor((y1 - 1e-6) / th));
-      const ground = DOC.isGroundMat(mat);
       const cells = new Set();
       for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
         let c;
         if (erase) c = DOC.paintTile(doc, db, layer, tx, ty, 0, null);
-        else if (ground) c = DOC.paintGround(doc, db, layer, tx, ty, this.pickVariant(mat));
-        else c = DOC.paintTile(doc, db, layer, tx, ty, 1, this.pickVariant(mat));
+        else c = DOC.paintMaterial(doc, db, layer, tx, ty, this.pickVariant(mat));
         if (c) for (const ci of c) cells.add(ci);
       }
       if (cells.size) { this._rev++; doc.dirty = true; Render.invalidateCells(doc, db, [...cells]); this.requestRender(); }
@@ -508,7 +512,7 @@
         this.state.variantSel = mat.variants.length > 1 && mat.variants.includes(v) ? v : 'rand';
         if (!['brush', 'eraser', 'rect', 'bucket'].includes(this.state.tool) && !this.state.pendingAdd) this.state.tool = 'brush';
         UI.renderAll(); this.requestRender();
-        UI.toast('已吸取：' + mat.label + '（' + (DOC.isGroundMat(mat) ? '地面' : '墙体') + '）· 图层「' + layer.name + '」');
+        UI.toast('已吸取：' + mat.label + '（' + (DOC.matRole(mat) === 'ground' ? '地面' : DOC.matRole(mat) === 'overlay' ? '叠层' : '墙体') + '）· 图层「' + layer.name + '」');
         return;
       }
       UI.toast('这里没有可吸取的材质');
