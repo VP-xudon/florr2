@@ -1,0 +1,1040 @@
+{
+  "_note": "天赋树：rarities 标志色顺序 + list（key/name/x/y/wired/tiers）。",
+  "rarities": [
+    "common",
+    "unusual",
+    "rare",
+    "epic",
+    "legendary",
+    "mythic",
+    "ultra",
+    "super",
+    "eternal"
+  ],
+  "list": [
+    {
+      "key": "petalHealth",
+      "name": "Petal Health",
+      "x": -462,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 2,
+          "desc": "Increases Petal Health from 100% to 115%.",
+          "req": null,
+          "effect": 1.15
+        },
+        {
+          "rarity": "unusual",
+          "cost": 4,
+          "desc": "Increases Petal Health from 115% to 132.25%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 1
+          },
+          "effect": 1.3225
+        },
+        {
+          "rarity": "rare",
+          "cost": 6,
+          "desc": "Increases Petal Health from 132.25% to 152.09%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 2
+          },
+          "effect": 1.5209
+        },
+        {
+          "rarity": "epic",
+          "cost": 8,
+          "desc": "Increases Petal Health from 152.09% to 174.9%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 3
+          },
+          "effect": 1.749
+        },
+        {
+          "rarity": "legendary",
+          "cost": 10,
+          "desc": "Increases Petal Health from 174.9% to 201.14%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 4
+          },
+          "effect": 2.0114
+        },
+        {
+          "rarity": "mythic",
+          "cost": 12,
+          "desc": "Increases Petal Health from 201.14% to 231.31%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 5
+          },
+          "effect": 2.3131
+        },
+        {
+          "rarity": "ultra",
+          "cost": 14,
+          "desc": "Increases Petal Health from 231.31% to 266%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 6
+          },
+          "effect": 2.66
+        },
+        {
+          "rarity": "super",
+          "cost": 16,
+          "desc": "Increases Petal Health from 266% to 305.9%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 7
+          },
+          "effect": 3.059
+        },
+        {
+          "rarity": "eternal",
+          "cost": 18,
+          "desc": "Increases Petal Health from 305.9% to 404.56%.",
+          "req": {
+            "key": "petalHealth",
+            "level": 8
+          },
+          "effect": 4.0456
+        }
+      ]
+    },
+    {
+      "key": "loadout",
+      "name": "Loadout",
+      "x": -858,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 3,
+          "desc": "Enables a 6th loadout slot to equip petals.",
+          "req": null,
+          "effect": 1
+        },
+        {
+          "rarity": "unusual",
+          "cost": 6,
+          "desc": "Enables a 7th loadout slot to equip petals.",
+          "req": {
+            "key": "loadout",
+            "level": 1
+          },
+          "effect": 2
+        },
+        {
+          "rarity": "rare",
+          "cost": 9,
+          "desc": "Enables a 8th loadout slot to equip petals.",
+          "req": {
+            "key": "loadout",
+            "level": 2
+          },
+          "effect": 3
+        },
+        {
+          "rarity": "epic",
+          "cost": 12,
+          "desc": "Enables a 9th loadout slot to equip petals.",
+          "req": {
+            "key": "loadout",
+            "level": 3
+          },
+          "effect": 4
+        },
+        {
+          "rarity": "legendary",
+          "cost": 15,
+          "desc": "Enables a 10th loadout slot to equip petals.",
+          "req": {
+            "key": "loadout",
+            "level": 4
+          },
+          "effect": 5
+        }
+      ]
+    },
+    {
+      "key": "antennae",
+      "name": "Antennae",
+      "x": -1122,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "rare",
+          "cost": 1,
+          "desc": "Increases vision range by 25%.",
+          "req": {
+            "key": "loadout",
+            "level": 1
+          },
+          "effect": 0.25
+        },
+        {
+          "rarity": "epic",
+          "cost": 3,
+          "desc": "Increases extra vision range from 25% to 50%.",
+          "req": {
+            "key": "antennae",
+            "level": 1
+          },
+          "effect": 0.5
+        },
+        {
+          "rarity": "legendary",
+          "cost": 5,
+          "desc": "Increases extra vision range from 50% to 100%.",
+          "req": {
+            "key": "antennae",
+            "level": 2
+          },
+          "effect": 1
+        }
+      ]
+    },
+    {
+      "key": "reach",
+      "name": "Reach",
+      "x": -990,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases petal Attack Range by 50.",
+          "req": {
+            "key": "loadout",
+            "level": 2
+          },
+          "effect": 50
+        },
+        {
+          "rarity": "mythic",
+          "cost": 6,
+          "desc": "Increases petal Attack Range by 50.",
+          "req": {
+            "key": "reach",
+            "level": 1
+          },
+          "effect": 100
+        },
+        {
+          "rarity": "super",
+          "cost": 9,
+          "desc": "Increases petal Attack Range by 50.",
+          "req": {
+            "key": "reach",
+            "level": 2
+          },
+          "effect": 150
+        }
+      ]
+    },
+    {
+      "key": "duplicator",
+      "name": "Duplicator",
+      "x": -726,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "disabled": true,
+      "tiers": [
+        {
+          "rarity": "legendary",
+          "cost": 10,
+          "desc": "Adds an extra copy for petals that have at least 2 copies.",
+          "req": {
+            "key": "loadout",
+            "level": 4
+          },
+          "effect": 1
+        },
+        {
+          "rarity": "ultra",
+          "cost": 20,
+          "desc": "Adds an extra copy for petals that have at least 2 copies.",
+          "req": {
+            "key": "duplicator",
+            "level": 1
+          },
+          "effect": 2
+        },
+        {
+          "rarity": "super",
+          "cost": 30,
+          "desc": "Adds an extra copy for the left-most petal in the loadout.",
+          "req": {
+            "key": "duplicator",
+            "level": 2
+          },
+          "effect": 3
+        },
+        {
+          "rarity": "eternal",
+          "cost": 40,
+          "desc": "Allows the previous talent to affect eternal and {{R|et}} petals.",
+          "req": {
+            "key": "duplicator",
+            "level": 3
+          },
+          "effect": 4
+        }
+      ]
+    },
+    {
+      "key": "magnetism",
+      "name": "Magnetism",
+      "x": -594,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "mythic",
+          "cost": 15,
+          "desc": "Increases petal pick up range by 1000 while alive.",
+          "req": {
+            "key": "loadout",
+            "level": 5
+          },
+          "effect": 1000
+        }
+      ]
+    },
+    {
+      "key": "reload",
+      "name": "Reload",
+      "x": 858,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 2,
+          "desc": "Decreases reload time for petals by -10%.Decreases minimum reload time when swapping petals from 2.5s to 2.0s.",
+          "req": null,
+          "effect": 0.1
+        },
+        {
+          "rarity": "unusual",
+          "cost": 6,
+          "desc": "Decreases reload time for petals from -10% to -19%.Decreases minimum reload time when swapping petals from 2.0s to 1.5s.",
+          "req": {
+            "key": "reload",
+            "level": 1
+          },
+          "effect": 0.19
+        },
+        {
+          "rarity": "rare",
+          "cost": 10,
+          "desc": "Decreases reload time for petals from -19% to -27.1%.Decreases minimum reload time when swapping petals from 1.5s to 1.0s.",
+          "req": {
+            "key": "reload",
+            "level": 2
+          },
+          "effect": 0.271
+        },
+        {
+          "rarity": "epic",
+          "cost": 12,
+          "desc": "Decreases reload time for petals from -27.1% to -34.39%.Decreases minimum reload time when swapping petals from 1.0s to 0.5s.",
+          "req": {
+            "key": "reload",
+            "level": 3
+          },
+          "effect": 0.3439
+        },
+        {
+          "rarity": "legendary",
+          "cost": 16,
+          "desc": "Decreases reload time for petals from -34.39% to -47.51%.Decreases minimum reload time when swapping petals from 0.5s to 0.0s.",
+          "req": {
+            "key": "reload",
+            "level": 4
+          },
+          "effect": 0.4751
+        },
+        {
+          "rarity": "mythic",
+          "cost": 20,
+          "desc": "Decreases reload time for petals from -47.51% to -58.01%.",
+          "req": {
+            "key": "reload",
+            "level": 5
+          },
+          "effect": 0.5801
+        },
+        {
+          "rarity": "ultra",
+          "cost": 24,
+          "desc": "Decreases reload time for petals from -58.01% to -66.41%.",
+          "req": {
+            "key": "reload",
+            "level": 6
+          },
+          "effect": 0.6641
+        },
+        {
+          "rarity": "super",
+          "cost": 28,
+          "desc": "Decreases reload time for petals from -66.41% to -73.13%.",
+          "req": {
+            "key": "reload",
+            "level": 7
+          },
+          "effect": 0.7313
+        },
+        {
+          "rarity": "eternal",
+          "cost": 32,
+          "desc": "Decreases reload time for petals from -73.13% to -81.19%.",
+          "req": {
+            "key": "reload",
+            "level": 8
+          },
+          "effect": 0.8119
+        }
+      ]
+    },
+    {
+      "key": "petalRotation",
+      "name": "Petal Rotation",
+      "x": 726,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 1,
+          "desc": "Increases petal Rotation Speed from 2.5 to 3.1 rad/s.",
+          "req": null,
+          "effect": 3.1
+        },
+        {
+          "rarity": "unusual",
+          "cost": 2,
+          "desc": "Increases petal Rotation Speed from 3.1 to 3.7 rad/s.",
+          "req": {
+            "key": "petalRotation",
+            "level": 1
+          },
+          "effect": 3.7
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases petal Rotation Speed from 3.7 to 4.3 rad/s.",
+          "req": {
+            "key": "petalRotation",
+            "level": 2
+          },
+          "effect": 4.3
+        },
+        {
+          "rarity": "epic",
+          "cost": 4,
+          "desc": "Increases petal Rotation Speed from 4.3 to 4.9 rad/s.",
+          "req": {
+            "key": "petalRotation",
+            "level": 3
+          },
+          "effect": 4.9
+        },
+        {
+          "rarity": "legendary",
+          "cost": 5,
+          "desc": "Increases petal Rotation Speed from 4.9 to 5.5 rad/s.",
+          "req": {
+            "key": "petalRotation",
+            "level": 4
+          },
+          "effect": 5.5
+        }
+      ]
+    },
+    {
+      "key": "health",
+      "name": "Health",
+      "x": -330,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 2,
+          "desc": "Increases base Flower Health by 25%.",
+          "req": null,
+          "effect": 1.25
+        },
+        {
+          "rarity": "unusual",
+          "cost": 5,
+          "desc": "Increases base Flower Health from 130% to 169%.",
+          "req": {
+            "key": "health",
+            "level": 1
+          },
+          "effect": 1.69
+        },
+        {
+          "rarity": "rare",
+          "cost": 8,
+          "desc": "Increases base Flower Health from 169% to 220%.",
+          "req": {
+            "key": "health",
+            "level": 2
+          },
+          "effect": 2.2
+        },
+        {
+          "rarity": "epic",
+          "cost": 11,
+          "desc": "Increases base Flower Health from 220% to 286%.",
+          "req": {
+            "key": "health",
+            "level": 3
+          },
+          "effect": 2.86
+        },
+        {
+          "rarity": "legendary",
+          "cost": 14,
+          "desc": "Increases base Flower Health from 286% to 371%.",
+          "req": {
+            "key": "health",
+            "level": 4
+          },
+          "effect": 3.71
+        },
+        {
+          "rarity": "mythic",
+          "cost": 17,
+          "desc": "Increases base Flower Health from 371% to 483%.",
+          "req": {
+            "key": "health",
+            "level": 5
+          },
+          "effect": 4.83
+        },
+        {
+          "rarity": "ultra",
+          "cost": 20,
+          "desc": "Increases base Flower Health from 483% to 627%.",
+          "req": {
+            "key": "health",
+            "level": 6
+          },
+          "effect": 6.27
+        },
+        {
+          "rarity": "super",
+          "cost": 21,
+          "desc": "Increases base Flower Health from 627% to 816%.",
+          "req": {
+            "key": "health",
+            "level": 7
+          },
+          "effect": 8.16
+        },
+        {
+          "rarity": "eternal",
+          "cost": 24,
+          "desc": "Increases base Flower Health from 816% to 1060%.",
+          "req": {
+            "key": "health",
+            "level": 8
+          },
+          "effect": 10.6
+        }
+      ]
+    },
+    {
+      "key": "secondChance",
+      "name": "Second Chance",
+      "x": -198,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "legendary",
+          "cost": 10,
+          "desc": "Prevents death for 0.3s upon taking fatal damage. Has a 60s cooldown.",
+          "req": {
+            "key": "health",
+            "level": 3
+          },
+          "effect": 1
+        },
+        {
+          "rarity": "mythic",
+          "cost": 20,
+          "desc": "Increases duration to 1.5s, decreases cooldown to 30s.",
+          "req": {
+            "key": "secondChance",
+            "level": 1
+          },
+          "effect": 2
+        }
+      ]
+    },
+    {
+      "key": "medic",
+      "name": "Medic",
+      "x": -66,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 2,
+          "desc": "Increases Healing from your petals from 100% to 115%.Affects allies healed by your petals.",
+          "req": null,
+          "effect": 1.15
+        },
+        {
+          "rarity": "unusual",
+          "cost": 5,
+          "desc": "Increases Healing from your petals from 115% to 132.25%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 1
+          },
+          "effect": 1.3225
+        },
+        {
+          "rarity": "rare",
+          "cost": 8,
+          "desc": "Increases Healing from your petals from 132.25% to 152.09%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 2
+          },
+          "effect": 1.5209
+        },
+        {
+          "rarity": "epic",
+          "cost": 11,
+          "desc": "Increases Healing from your petals from 152.09% to 174.9%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 3
+          },
+          "effect": 1.749
+        },
+        {
+          "rarity": "legendary",
+          "cost": 14,
+          "desc": "Increases Healing from your petals from 174.9% to 201.14%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 4
+          },
+          "effect": 2.0114
+        },
+        {
+          "rarity": "mythic",
+          "cost": 17,
+          "desc": "Increases Healing from your petals from 201.14% to 231.31%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 5
+          },
+          "effect": 2.3131
+        },
+        {
+          "rarity": "ultra",
+          "cost": 20,
+          "desc": "Increases Healing from your petals from 231.31% to 266%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 6
+          },
+          "effect": 2.66
+        },
+        {
+          "rarity": "super",
+          "cost": 23,
+          "desc": "Increases Healing from your petals from 266% to 305.9%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 7
+          },
+          "effect": 3.059
+        },
+        {
+          "rarity": "eternal",
+          "cost": 26,
+          "desc": "Increases Healing from your petals from 305.9% to 404.56%.Affects allies healed by your petals.",
+          "req": {
+            "key": "medic",
+            "level": 8
+          },
+          "effect": 4.0456
+        }
+      ]
+    },
+    {
+      "key": "summoner",
+      "name": "Summoner",
+      "x": 1122,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 2,
+          "desc": "Increases Health of summoned mobs from 100% to 115%.",
+          "req": null,
+          "effect": 1.15
+        },
+        {
+          "rarity": "unusual",
+          "cost": 5,
+          "desc": "Increases Health of summoned mobs from 115% to 132.25%.",
+          "req": {
+            "key": "summoner",
+            "level": 1
+          },
+          "effect": 1.3225
+        },
+        {
+          "rarity": "rare",
+          "cost": 8,
+          "desc": "Increases Health of summoned mobs from 132.25% to 152.09%.",
+          "req": {
+            "key": "summoner",
+            "level": 2
+          },
+          "effect": 1.5209
+        },
+        {
+          "rarity": "epic",
+          "cost": 11,
+          "desc": "Increases Health of summoned mobs from 152.09% to 174.9%.",
+          "req": {
+            "key": "summoner",
+            "level": 3
+          },
+          "effect": 1.749
+        },
+        {
+          "rarity": "legendary",
+          "cost": 14,
+          "desc": "Increases Health of summoned mobs from 174.9% to 201.14%.",
+          "req": {
+            "key": "summoner",
+            "level": 4
+          },
+          "effect": 2.0114
+        },
+        {
+          "rarity": "mythic",
+          "cost": 17,
+          "desc": "Increases Health of summoned mobs from 201.14% to 231.31%.",
+          "req": {
+            "key": "summoner",
+            "level": 5
+          },
+          "effect": 2.3131
+        },
+        {
+          "rarity": "ultra",
+          "cost": 20,
+          "desc": "Increases Health of summoned mobs from 231.31% to 266%.",
+          "req": {
+            "key": "summoner",
+            "level": 6
+          },
+          "effect": 2.66
+        },
+        {
+          "rarity": "super",
+          "cost": 23,
+          "desc": "Increases Health of summoned mobs from 266% to 305.9%.",
+          "req": {
+            "key": "summoner",
+            "level": 7
+          },
+          "effect": 3.059
+        },
+        {
+          "rarity": "eternal",
+          "cost": 26,
+          "desc": "Increases Health of summoned mobs from 305.9% to 404.56%.",
+          "req": {
+            "key": "summoner",
+            "level": 8
+          },
+          "effect": 4.0456
+        }
+      ]
+    },
+    {
+      "key": "sharpEdges",
+      "name": "Sharp Edges",
+      "x": 198,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 2,
+          "desc": "Increases Body Damage by 38%.",
+          "req": null,
+          "effect": 1.38
+        },
+        {
+          "rarity": "unusual",
+          "cost": 3,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 1
+          },
+          "effect": 1.9044
+        },
+        {
+          "rarity": "rare",
+          "cost": 4,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 2
+          },
+          "effect": 2.6281
+        },
+        {
+          "rarity": "epic",
+          "cost": 5,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 3
+          },
+          "effect": 3.6267
+        },
+        {
+          "rarity": "legendary",
+          "cost": 6,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 4
+          },
+          "effect": 5.0049
+        },
+        {
+          "rarity": "mythic",
+          "cost": 7,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 5
+          },
+          "effect": 6.9067
+        },
+        {
+          "rarity": "ultra",
+          "cost": 8,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 6
+          },
+          "effect": 9.5313
+        },
+        {
+          "rarity": "super",
+          "cost": 9,
+          "desc": "Increases Body Damage by 38%.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 7
+          },
+          "effect": 13.1532
+        }
+      ]
+    },
+    {
+      "key": "bodyToxicity",
+      "name": "Body Toxicity",
+      "x": 330,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "ultra",
+          "cost": 10,
+          "desc": "When colliding with an enemy, deals additional damage equal to 0.6x Body Damage as Poison over 1 seconds.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 6
+          },
+          "effect": 0.6
+        }
+      ]
+    },
+    {
+      "key": "poison",
+      "name": "Poison",
+      "x": 462,
+      "y": 0,
+      "startOffset": 0,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "common",
+          "cost": 1,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": null,
+          "effect": 1.0625
+        },
+        {
+          "rarity": "unusual",
+          "cost": 2,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 1
+          },
+          "effect": 1.12890625
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 2
+          },
+          "effect": 1.199462890625
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.2744293212890625
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.3540811548233032
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.4387112270842473
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.5286306787768875
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.624170096175318
+        },
+        {
+          "rarity": "rare",
+          "cost": 3,
+          "desc": "Increases all Poison damage by 6.25%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.7256807271862753
+        }
+      ]
+    },
+    {
+      "key": "concentratedPoison",
+      "name": "Concentrated Poison",
+      "x": 594,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "super",
+          "cost": 15,
+          "desc": "Increases Poison damage per second by 20%.Decreases Poison duration by 16.7%.",
+          "req": {
+            "key": "poison",
+            "level": 3
+          },
+          "effect": 1.2
+        }
+      ]
+    },
+    {
+      "key": "rigidBody",
+      "name": "Rigid Body",
+      "x": 66,
+      "y": 0,
+      "startOffset": 96,
+      "wired": true,
+      "tiers": [
+        {
+          "rarity": "ultra",
+          "cost": 5,
+          "desc": "Removes knockback from collisions between mobs.",
+          "req": {
+            "key": "sharpEdges",
+            "level": 5
+          },
+          "effect": 1
+        }
+      ]
+    }
+  ]
+}

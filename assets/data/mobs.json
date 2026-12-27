@@ -1,0 +1,4078 @@
+{
+  "_note": "生物数据表：仇恨类型、逐档数值校正、行为 traits（键=slug）、掉落表、生成组/权重/上限/别名。",
+  "fanmadeFrom": 84,
+  "hostility": {
+    "Passive": "passive",
+    "Neutral": "neutral",
+    "Hostile": "hostile"
+  },
+  "rarityOverrides": {
+    "1": {
+      "common": {
+        "hp": 50,
+        "dmg": 10,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 187.5,
+        "dmg": 30,
+        "armor": 2,
+        "exp": 1
+      },
+      "rare": {
+        "hp": 675,
+        "dmg": 90,
+        "armor": 7,
+        "exp": 3
+      },
+      "epic": {
+        "hp": 2700,
+        "dmg": 270,
+        "armor": 22,
+        "exp": 22
+      },
+      "legendary": {
+        "hp": 16200,
+        "dmg": 810,
+        "armor": 65,
+        "exp": 206
+      },
+      "mythic": {
+        "hp": 157950,
+        "dmg": 2430,
+        "armor": 194,
+        "exp": 3071
+      },
+      "ultra": {
+        "hp": 7290000,
+        "dmg": 7290,
+        "armor": 583,
+        "exp": 103973
+      },
+      "super": {
+        "hp": 218700000,
+        "dmg": 21870,
+        "armor": 583,
+        "exp": 6824717
+      },
+      "eternal": {
+        "hp": 1312200000,
+        "dmg": 65610,
+        "armor": 583,
+        "exp": 6824717
+      }
+    },
+    "4": {
+      "common": {
+        "hp": 35,
+        "dmg": 50,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 131.3,
+        "dmg": 150,
+        "armor": 2,
+        "exp": 1
+      },
+      "rare": {
+        "hp": 472.5,
+        "dmg": 450,
+        "armor": 7,
+        "exp": 5
+      },
+      "epic": {
+        "hp": 1890,
+        "dmg": 1350,
+        "armor": 22,
+        "exp": 44
+      },
+      "legendary": {
+        "hp": 11340,
+        "dmg": 4050,
+        "armor": 65,
+        "exp": 405
+      },
+      "mythic": {
+        "hp": 110565,
+        "dmg": 12150,
+        "armor": 194,
+        "exp": 5870
+      },
+      "ultra": {
+        "hp": 5103000,
+        "dmg": 36450,
+        "armor": 583,
+        "exp": 213236
+      },
+      "super": {
+        "hp": 153090000,
+        "dmg": 109350,
+        "armor": 583,
+        "exp": 13376259
+      },
+      "eternal": {
+        "hp": 918540000,
+        "dmg": 328050,
+        "armor": 583,
+        "exp": 13376259
+      }
+    },
+    "5": {
+      "common": {
+        "hp": 25,
+        "dmg": 10,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 93.8,
+        "dmg": 30,
+        "armor": 2,
+        "exp": 2
+      },
+      "rare": {
+        "hp": 337.5,
+        "dmg": 90,
+        "armor": 7,
+        "exp": 9
+      },
+      "epic": {
+        "hp": 1350,
+        "dmg": 270,
+        "armor": 22,
+        "exp": 67
+      },
+      "legendary": {
+        "hp": 8100,
+        "dmg": 810,
+        "armor": 65,
+        "exp": 615
+      },
+      "mythic": {
+        "hp": 78975,
+        "dmg": 2430,
+        "armor": 194,
+        "exp": 8164
+      },
+      "ultra": {
+        "hp": 3645000,
+        "dmg": 7290,
+        "armor": 583,
+        "exp": 345862
+      },
+      "super": {
+        "hp": 109350000,
+        "dmg": 21870,
+        "armor": 583,
+        "exp": 19893553
+      },
+      "eternal": {
+        "hp": 656100000,
+        "dmg": 65610,
+        "armor": 583,
+        "exp": 19893553
+      }
+    },
+    "6": {
+      "common": {
+        "hp": 60,
+        "dmg": 10,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 225,
+        "dmg": 30,
+        "armor": 2,
+        "exp": 1
+      },
+      "rare": {
+        "hp": 810,
+        "dmg": 90,
+        "armor": 7,
+        "exp": 4
+      },
+      "epic": {
+        "hp": 3240,
+        "dmg": 270,
+        "armor": 22,
+        "exp": 31
+      },
+      "legendary": {
+        "hp": 19440,
+        "dmg": 810,
+        "armor": 65,
+        "exp": 279
+      },
+      "mythic": {
+        "hp": 189540,
+        "dmg": 2430,
+        "armor": 194,
+        "exp": 4105
+      },
+      "ultra": {
+        "hp": 8748000,
+        "dmg": 7290,
+        "armor": 583,
+        "exp": 147030
+      },
+      "super": {
+        "hp": 262440000,
+        "dmg": 21870,
+        "armor": 583,
+        "exp": 9345409
+      },
+      "eternal": {
+        "hp": 1574640000,
+        "dmg": 65610,
+        "armor": 583,
+        "exp": 9345409
+      }
+    },
+    "7": {
+      "common": {
+        "hp": 100,
+        "dmg": 10,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 375,
+        "dmg": 30,
+        "armor": 2,
+        "exp": 2
+      },
+      "rare": {
+        "hp": 1350,
+        "dmg": 90,
+        "armor": 7,
+        "exp": 6
+      },
+      "epic": {
+        "hp": 5400,
+        "dmg": 270,
+        "armor": 22,
+        "exp": 44
+      },
+      "legendary": {
+        "hp": 32400,
+        "dmg": 810,
+        "armor": 65,
+        "exp": 400
+      },
+      "mythic": {
+        "hp": 315900,
+        "dmg": 2430,
+        "armor": 194,
+        "exp": 5437
+      },
+      "ultra": {
+        "hp": 14580000,
+        "dmg": 7290,
+        "armor": 583,
+        "exp": 227398
+      },
+      "super": {
+        "hp": 437400000,
+        "dmg": 21870,
+        "armor": 583,
+        "exp": 13608888
+      },
+      "eternal": {
+        "hp": 2624400000,
+        "dmg": 65610,
+        "armor": 583,
+        "exp": 13608888
+      }
+    },
+    "8": {
+      "common": {
+        "hp": 250,
+        "dmg": 10,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 937.5,
+        "dmg": 30,
+        "armor": 2,
+        "exp": 1
+      },
+      "rare": {
+        "hp": 3375,
+        "dmg": 90,
+        "armor": 7,
+        "exp": 4
+      },
+      "epic": {
+        "hp": 13500,
+        "dmg": 270,
+        "armor": 22,
+        "exp": 31
+      },
+      "legendary": {
+        "hp": 81000,
+        "dmg": 810,
+        "armor": 65,
+        "exp": 287
+      },
+      "mythic": {
+        "hp": 789750,
+        "dmg": 2430,
+        "armor": 194,
+        "exp": 4425
+      },
+      "ultra": {
+        "hp": 36450000,
+        "dmg": 7290,
+        "armor": 583,
+        "exp": 285763
+      },
+      "super": {
+        "hp": 1093500000,
+        "dmg": 21870,
+        "armor": 583,
+        "exp": 15878612
+      },
+      "eternal": {
+        "hp": 6561000000,
+        "dmg": 65610,
+        "armor": 583,
+        "exp": 15878612
+      }
+    },
+    "9": {
+      "common": {
+        "hp": 750,
+        "dmg": 15,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 2812.5,
+        "dmg": 45,
+        "armor": 2,
+        "exp": 2
+      },
+      "rare": {
+        "hp": 10125,
+        "dmg": 135,
+        "armor": 7,
+        "exp": 5
+      },
+      "epic": {
+        "hp": 40500,
+        "dmg": 405,
+        "armor": 22,
+        "exp": 39
+      },
+      "legendary": {
+        "hp": 243000,
+        "dmg": 1215,
+        "armor": 65,
+        "exp": 356
+      },
+      "mythic": {
+        "hp": 2369250,
+        "dmg": 3645,
+        "armor": 194,
+        "exp": 4980
+      },
+      "ultra": {
+        "hp": 109350000,
+        "dmg": 10935,
+        "armor": 583,
+        "exp": 197906
+      },
+      "super": {
+        "hp": 3280500000,
+        "dmg": 32805,
+        "armor": 583,
+        "exp": 12142438
+      },
+      "eternal": {
+        "hp": 19683000000,
+        "dmg": 98415,
+        "armor": 583,
+        "exp": 12142438
+      }
+    },
+    "11": {
+      "common": {
+        "hp": 50,
+        "dmg": 5,
+        "armor": 1,
+        "exp": 1,
+        "missileHp": 50,
+        "missileDmg": 5,
+        "missileDur": 2
+      },
+      "unusual": {
+        "hp": 150,
+        "dmg": 25,
+        "armor": 2,
+        "exp": 2,
+        "missileHp": 150,
+        "missileDmg": 25,
+        "missileDur": 3
+      },
+      "rare": {
+        "hp": 450,
+        "dmg": 125,
+        "armor": 7,
+        "exp": 6,
+        "missileHp": 450,
+        "missileDmg": 125,
+        "missileDur": 4
+      },
+      "epic": {
+        "hp": 1350,
+        "dmg": 625,
+        "armor": 22,
+        "exp": 53,
+        "missileHp": 1350,
+        "missileDmg": 625,
+        "missileDur": 5
+      },
+      "legendary": {
+        "hp": 4050,
+        "dmg": 3125,
+        "armor": 65,
+        "exp": 486,
+        "missileHp": 4050,
+        "missileDmg": 3125,
+        "missileDur": 6
+      },
+      "mythic": {
+        "hp": 12150,
+        "dmg": 15625,
+        "armor": 194,
+        "exp": 6900,
+        "missileHp": 12150,
+        "missileDmg": 15625,
+        "missileDur": 7
+      },
+      "ultra": {
+        "hp": 36450,
+        "dmg": 78125,
+        "armor": 583,
+        "exp": 328000,
+        "missileHp": 36450,
+        "missileDmg": 78125,
+        "missileDur": 8
+      },
+      "super": {
+        "hp": 109350,
+        "dmg": 390625,
+        "armor": 583,
+        "exp": 16000000,
+        "missileHp": 109350,
+        "missileDmg": 390625,
+        "missileDur": 9
+      },
+      "eternal": {
+        "hp": 984150,
+        "dmg": 9765625,
+        "armor": 583,
+        "exp": 16000000,
+        "missileHp": 984150,
+        "missileDmg": 9765625,
+        "missileDur": 10
+      }
+    },
+    "21": {
+      "common": {
+        "hp": 60,
+        "dmg": 15,
+        "armor": 1,
+        "exp": 1,
+        "poison": 40,
+        "poisonRate": 15
+      },
+      "unusual": {
+        "hp": 225,
+        "dmg": 45,
+        "armor": 2,
+        "exp": 2,
+        "poison": 120,
+        "poisonRate": 45
+      },
+      "rare": {
+        "hp": 810,
+        "dmg": 135,
+        "armor": 7,
+        "exp": 5,
+        "poison": 360,
+        "poisonRate": 135
+      },
+      "epic": {
+        "hp": 3240,
+        "dmg": 405,
+        "armor": 22,
+        "exp": 41,
+        "poison": 1080,
+        "poisonRate": 405
+      },
+      "legendary": {
+        "hp": 19440,
+        "dmg": 1215,
+        "armor": 65,
+        "exp": 379,
+        "poison": 3240,
+        "poisonRate": 1215
+      },
+      "mythic": {
+        "hp": 189540,
+        "dmg": 3645,
+        "armor": 194,
+        "exp": 5259,
+        "poison": 9720,
+        "poisonRate": 3645
+      },
+      "ultra": {
+        "hp": 8748000,
+        "dmg": 10935,
+        "armor": 583,
+        "exp": 219486,
+        "poison": 29160,
+        "poisonRate": 10935
+      },
+      "super": {
+        "hp": 262440000,
+        "dmg": 32805,
+        "armor": 583,
+        "exp": 13451796,
+        "poison": 87480,
+        "poisonRate": 32805
+      },
+      "eternal": {
+        "hp": 1574640000,
+        "dmg": 98415,
+        "armor": 583,
+        "exp": 13451796,
+        "poison": 262440,
+        "poisonRate": 98415
+      }
+    },
+    "27": {
+      "common": {
+        "hp": 25,
+        "dmg": 20,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 93.8,
+        "dmg": 60,
+        "armor": 2,
+        "exp": 1
+      },
+      "rare": {
+        "hp": 337.5,
+        "dmg": 180,
+        "armor": 7,
+        "exp": 10
+      },
+      "epic": {
+        "hp": 1350,
+        "dmg": 540,
+        "armor": 22,
+        "exp": 93
+      },
+      "legendary": {
+        "hp": 8100,
+        "dmg": 1620,
+        "armor": 65,
+        "exp": 877
+      },
+      "mythic": {
+        "hp": 78975,
+        "dmg": 4860,
+        "armor": 194,
+        "exp": 10568
+      },
+      "ultra": {
+        "hp": 3645000,
+        "dmg": 14580,
+        "armor": 583,
+        "exp": 492262
+      },
+      "super": {
+        "hp": 109350000,
+        "dmg": 43740,
+        "armor": 583,
+        "exp": 24350794
+      },
+      "eternal": {
+        "hp": 656100000,
+        "dmg": 131220,
+        "armor": 583,
+        "exp": 24350794
+      }
+    },
+    "36": {
+      "common": {
+        "hp": 25,
+        "dmg": 15,
+        "armor": 1,
+        "exp": 1,
+        "missileHp": 2.5,
+        "missileDmg": 15,
+        "missileDur": 5
+      },
+      "unusual": {
+        "hp": 93.8,
+        "dmg": 45,
+        "armor": 2,
+        "exp": 1,
+        "missileHp": 12.5,
+        "missileDmg": 45,
+        "missileDur": 5
+      },
+      "rare": {
+        "hp": 337.5,
+        "dmg": 135,
+        "armor": 7,
+        "exp": 3,
+        "missileHp": 62.5,
+        "missileDmg": 135,
+        "missileDur": 5
+      },
+      "epic": {
+        "hp": 1350,
+        "dmg": 405,
+        "armor": 22,
+        "exp": 23,
+        "missileHp": 312.5,
+        "missileDmg": 405,
+        "missileDur": 5
+      },
+      "legendary": {
+        "hp": 8100,
+        "dmg": 1215,
+        "armor": 65,
+        "exp": 211,
+        "missileHp": 1562.5,
+        "missileDmg": 1215,
+        "missileDur": 5
+      },
+      "mythic": {
+        "hp": 78975,
+        "dmg": 3645,
+        "armor": 194,
+        "exp": 2823,
+        "missileHp": 7812.5,
+        "missileDmg": 3645,
+        "missileDur": 5
+      },
+      "ultra": {
+        "hp": 3645000,
+        "dmg": 10935,
+        "armor": 583,
+        "exp": 120569,
+        "missileHp": 39062.5,
+        "missileDmg": 10935,
+        "missileDur": 5
+      },
+      "super": {
+        "hp": 109350000,
+        "dmg": 32805,
+        "armor": 583,
+        "exp": 7133325,
+        "missileHp": 195312.5,
+        "missileDmg": 32805,
+        "missileDur": 5
+      },
+      "eternal": {
+        "hp": 656100000,
+        "dmg": 98415,
+        "armor": 583,
+        "exp": 7133325,
+        "missileHp": 976562.5,
+        "missileDmg": 98415,
+        "missileDur": 5
+      }
+    },
+    "40": {
+      "common": {
+        "hp": 150,
+        "dmg": 3,
+        "armor": 1,
+        "exp": 1
+      },
+      "unusual": {
+        "hp": 562.5,
+        "dmg": 9,
+        "armor": 2,
+        "exp": 1
+      },
+      "rare": {
+        "hp": 2025,
+        "dmg": 27,
+        "armor": 7,
+        "exp": 3
+      },
+      "epic": {
+        "hp": 8100,
+        "dmg": 81,
+        "armor": 22,
+        "exp": 21
+      },
+      "legendary": {
+        "hp": 48600,
+        "dmg": 243,
+        "armor": 65,
+        "exp": 190
+      },
+      "mythic": {
+        "hp": 473850,
+        "dmg": 729,
+        "armor": 194,
+        "exp": 2614
+      },
+      "ultra": {
+        "hp": 21870000,
+        "dmg": 2187,
+        "armor": 583,
+        "exp": 106740
+      },
+      "super": {
+        "hp": 656100000,
+        "dmg": 6561,
+        "armor": 583,
+        "exp": 6475563
+      },
+      "eternal": {
+        "hp": 3936600000,
+        "dmg": 19683,
+        "armor": 583,
+        "exp": 6475563
+      }
+    }
+  },
+  "traits": {
+    "ladybug": {},
+    "bee": {
+      "sPath": true,
+      "sizeScale": 1.2555,
+      "chaseMult": 1.05,
+      "wanderFactor": 1.2
+    },
+    "bumble_bee": {
+      "sPath": true,
+      "sizeScale": 1.2555,
+      "wanderSpeedK": 1.05,
+      "pollenEvery": 0.6
+    },
+    "pollen_shot": {
+      "collider": {
+        "type": "circle",
+        "k": 0.15
+      }
+    },
+    "hornet": {
+      "sizeScale": 1.7577,
+      "chaseMult": 0.95,
+      "shootCd": {
+        "common": 3,
+        "unusual": 2.714,
+        "rare": 2.429,
+        "epic": 2.143,
+        "legendary": 1.857,
+        "mythic": 1.571,
+        "ultra": 1.286,
+        "super": 1,
+        "eternal": 0.8
+      }
+    },
+    "soldier_ant": {
+      "speed": "player",
+      "follow": {
+        "start": 420,
+        "stop": 240
+      },
+      "sizeTier": -1
+    },
+    "worker_ant": {
+      "speed": "player",
+      "sizeTier": -1,
+      "antRole": "worker"
+    },
+    "baby_ant": {
+      "sizeScale": 0.8465,
+      "sizeTier": -1
+    },
+    "ant_egg": {
+      "speed": 0,
+      "chaseMult": 0,
+      "immovable": true,
+      "onDeath": "spawnEggAvenger"
+    },
+    "queen_ant": {
+      "speed": "player",
+      "speedK": 0.6,
+      "sizeTier": -1,
+      "uniquePerZone": true,
+      "sizeScale": 2.738,
+      "queen": {
+        "minRarity": "rare",
+        "max": 7,
+        "eggCd": 1.5,
+        "hatch": 1
+      }
+    },
+    "rock": {
+      "speed": 0,
+      "immovable": true,
+      "sizeScale": 1
+    },
+    "dandelion": {
+      "speed": 0,
+      "immovable": true,
+      "sizeScale": 2,
+      "puffSalvo": {
+        "count": 10,
+        "phaseDeg": 225,
+        "stepDeg": 36,
+        "bodyR": 0.24092,
+        "puffR": 0.09529,
+        "puffDist": 0.40837,
+        "spokeR0": 0.226,
+        "spokeW": 0.06353,
+        "stemLen": 0.18237,
+        "stubK": 0.35,
+        "stubKMin": 0.1,
+        "fireIntervalTicks": 13,
+        "speedK": 1.3,
+        "life": 5,
+        "healDown": {
+          "amount": 0.2,
+          "durTicks": 750
+        }
+      }
+    },
+    "ant_hole": {
+      "speed": 0,
+      "immovable": true,
+      "spawnMin": 1,
+      "holeTick": true,
+      "onHurt": "antHoleHurt",
+      "passWith": [
+        "baby_ant",
+        "worker_ant",
+        "soldier_ant",
+        "queen_ant",
+        "ant_egg"
+      ],
+      "hole": {
+        "step": 0.07,
+        "queenAt": 0.4,
+        "init": [
+          [
+            "baby_ant",
+            3
+          ],
+          [
+            "worker_ant",
+            2
+          ],
+          [
+            "soldier_ant",
+            1
+          ]
+        ],
+        "pool": {
+          "baby_ant": 5,
+          "worker_ant": 8,
+          "soldier_ant": 26,
+          "queen_ant": 1
+        }
+      }
+    },
+    "centipede": {
+      "segmented": true,
+      "sizeScale": 1.4,
+      "segCount": {
+        "common": [
+          8,
+          15
+        ],
+        "unusual": [
+          8,
+          14
+        ],
+        "rare": [
+          7,
+          12
+        ],
+        "epic": [
+          7,
+          10
+        ],
+        "legendary": [
+          6,
+          9
+        ],
+        "mythic": [
+          6,
+          8
+        ],
+        "ultra": [
+          5,
+          7
+        ],
+        "super": [
+          4,
+          6
+        ],
+        "eternal": [
+          4,
+          6
+        ]
+      }
+    },
+    "spider": {
+      "sightR": 500,
+      "gait": true,
+      "immuneStatus": {
+        "web": true
+      }
+    }
+  },
+  "spawnLines": {
+    "ladybug": "Chat/Sys/Spawn/ladybug",
+    "bee": "Chat/Sys/Spawn/bee",
+    "centipede": "Chat/Sys/Spawn/centipede"
+  },
+  "i18nAliases": {
+    "worker_ant": "ant_worker",
+    "baby_ant": "ant_baby",
+    "soldier_ant": "ant_soldier",
+    "queen_ant": "ant_queen"
+  },
+  "spawnAliases": {
+    "ant_soldier": "soldier_ant",
+    "ant_worker": "worker_ant",
+    "ant_baby": "baby_ant",
+    "ant_queen": "queen_ant"
+  },
+  "spawnable": [
+    "ladybug",
+    "bee",
+    "bumble_bee",
+    "centipede",
+    "spider",
+    "hornet",
+    "soldier_ant",
+    "worker_ant",
+    "baby_ant",
+    "ant_egg",
+    "queen_ant",
+    "ant_hole",
+    "rock",
+    "dandelion"
+  ],
+  "defaultSpawn": "ladybug",
+  "groups": {
+    "garden": [
+      [
+        "ladybug",
+        3
+      ],
+      [
+        "bee",
+        2
+      ],
+      [
+        "bumble_bee",
+        1
+      ],
+      [
+        "spider",
+        2
+      ],
+      [
+        "centipede",
+        1
+      ],
+      [
+        "hornet",
+        1
+      ],
+      [
+        "rock",
+        0.5
+      ],
+      [
+        "ant_hole",
+        0.05
+      ]
+    ]
+  },
+  "spawnRockWeight": 0.5,
+  "spawnGlobalBonus": {
+    "garden": {
+      "ant_hole": 0.2,
+      "dandelion": 0.5
+    }
+  },
+  "spawnWeightScale": {
+    "ant_hell": {
+      "queen_ant": 0.1
+    }
+  },
+  "spawnAliveCap": {},
+  "dropTable": {
+    "common": [
+      [
+        "common",
+        0.598
+      ],
+      [
+        "unusual",
+        0.164
+      ]
+    ],
+    "unusual": [
+      [
+        "common",
+        0.485
+      ],
+      [
+        "unusual",
+        0.512
+      ]
+    ],
+    "rare": [
+      [
+        "common",
+        0.001
+      ],
+      [
+        "unusual",
+        0.834
+      ],
+      [
+        "rare",
+        0.165
+      ]
+    ],
+    "epic": [
+      [
+        "unusual",
+        0.067
+      ],
+      [
+        "rare",
+        0.81
+      ],
+      [
+        "epic",
+        0.123
+      ]
+    ],
+    "legendary": [
+      [
+        "rare",
+        0.072
+      ],
+      [
+        "epic",
+        0.877
+      ],
+      [
+        "legendary",
+        0.05
+      ]
+    ],
+    "mythic": [
+      [
+        "epic",
+        0.075
+      ],
+      [
+        "legendary",
+        0.917
+      ],
+      [
+        "mythic",
+        0.008
+      ]
+    ],
+    "ultra": [
+      [
+        "legendary",
+        0.312
+      ],
+      [
+        "mythic",
+        0.684
+      ],
+      [
+        "ultra",
+        0.004
+      ]
+    ],
+    "super": [
+      [
+        "mythic",
+        0.357
+      ],
+      [
+        "ultra",
+        0.643
+      ]
+    ],
+    "eternal": [
+      [
+        "mythic",
+        0.357
+      ],
+      [
+        "ultra",
+        0.643
+      ]
+    ]
+  },
+  "dropItems": {
+    "ladybug": [
+      "light",
+      "rose",
+      "mana_orb"
+    ],
+    "bee": [
+      "stinger",
+      "pollen",
+      "honey"
+    ],
+    "soldier_ant": [
+      "clover",
+      "glass"
+    ],
+    "worker_ant": [
+      "leaf",
+      "magic_leaf",
+      "corn"
+    ],
+    "baby_ant": [
+      "light",
+      "leaf",
+      "magic_leaf",
+      "rice"
+    ],
+    "ant_egg": [
+      "ant_egg"
+    ],
+    "queen_ant": [
+      "basil",
+      "ant_egg"
+    ],
+    "ant_hole": [
+      "soil",
+      "shovel"
+    ],
+    "centipede": [
+      "leaf",
+      "peas"
+    ],
+    "spider": [
+      "faster",
+      "web",
+      "third_eye",
+      "magic_eye"
+    ],
+    "bumble_bee": [
+      "honey",
+      "pollen",
+      "wax"
+    ],
+    "rock": [
+      "rock",
+      "heavy",
+      "moon_rock"
+    ],
+    "hornet": [
+      "missile",
+      "orange",
+      "antennae",
+      "magic_missile"
+    ],
+    "dandelion": [
+      "dandelion"
+    ]
+  },
+  "dropTableItem": {
+    "clover": {
+      "common": [
+        [
+          "common",
+          0.598
+        ],
+        [
+          "unusual",
+          0.164
+        ]
+      ],
+      "unusual": [
+        [
+          "common",
+          0.485
+        ],
+        [
+          "unusual",
+          0.512
+        ]
+      ],
+      "rare": [
+        [
+          "common",
+          0.001
+        ],
+        [
+          "unusual",
+          0.834
+        ],
+        [
+          "rare",
+          0.165
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.067
+        ],
+        [
+          "rare",
+          0.81
+        ],
+        [
+          "epic",
+          0.123
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.072
+        ],
+        [
+          "epic",
+          0.877
+        ],
+        [
+          "legendary",
+          0.05
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.075
+        ],
+        [
+          "legendary",
+          0.917
+        ],
+        [
+          "mythic",
+          0.008
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.312
+        ],
+        [
+          "mythic",
+          0.684
+        ],
+        [
+          "ultra",
+          0.004
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ]
+    },
+    "glass": {
+      "common": [
+        [
+          "common",
+          0.638
+        ],
+        [
+          "unusual",
+          0.194
+        ]
+      ],
+      "unusual": [
+        [
+          "common",
+          0.42
+        ],
+        [
+          "unusual",
+          0.579
+        ]
+      ],
+      "rare": [
+        [
+          "common",
+          0.0002
+        ],
+        [
+          "unusual",
+          0.805
+        ],
+        [
+          "rare",
+          0.195
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.039
+        ],
+        [
+          "rare",
+          0.815
+        ],
+        [
+          "epic",
+          0.146
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.043
+        ],
+        [
+          "epic",
+          0.897
+        ],
+        [
+          "legendary",
+          0.06
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.045
+        ],
+        [
+          "legendary",
+          0.946
+        ],
+        [
+          "mythic",
+          0.009
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.248
+        ],
+        [
+          "mythic",
+          0.748
+        ],
+        [
+          "ultra",
+          0.005
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.29
+        ],
+        [
+          "ultra",
+          0.71
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.29
+        ],
+        [
+          "ultra",
+          0.71
+        ]
+      ]
+    },
+    "missile": {
+      "common": [
+        [
+          "unusual",
+          0.164
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.512
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.834
+        ],
+        [
+          "rare",
+          0.165
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.067
+        ],
+        [
+          "rare",
+          0.81
+        ],
+        [
+          "epic",
+          0.123
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.072
+        ],
+        [
+          "epic",
+          0.877
+        ],
+        [
+          "legendary",
+          0.05
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.075
+        ],
+        [
+          "legendary",
+          0.917
+        ],
+        [
+          "mythic",
+          0.008
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.312
+        ],
+        [
+          "mythic",
+          0.684
+        ],
+        [
+          "ultra",
+          0.004
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ]
+    },
+    "orange": {
+      "common": [
+        [
+          "unusual",
+          0.164
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.512
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.834
+        ],
+        [
+          "rare",
+          0.165
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.067
+        ],
+        [
+          "rare",
+          0.81
+        ],
+        [
+          "epic",
+          0.123
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.072
+        ],
+        [
+          "epic",
+          0.877
+        ],
+        [
+          "legendary",
+          0.05
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.075
+        ],
+        [
+          "legendary",
+          0.917
+        ],
+        [
+          "mythic",
+          0.008
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.312
+        ],
+        [
+          "mythic",
+          0.684
+        ],
+        [
+          "ultra",
+          0.004
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ]
+    },
+    "magic_missile": {
+      "common": [
+        [
+          "unusual",
+          0.164
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.512
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.834
+        ],
+        [
+          "rare",
+          0.165
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.067
+        ],
+        [
+          "rare",
+          0.81
+        ],
+        [
+          "epic",
+          0.123
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.072
+        ],
+        [
+          "epic",
+          0.877
+        ],
+        [
+          "legendary",
+          0.05
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.075
+        ],
+        [
+          "legendary",
+          0.917
+        ],
+        [
+          "mythic",
+          0.008
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.312
+        ],
+        [
+          "mythic",
+          0.684
+        ],
+        [
+          "ultra",
+          0.004
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ]
+    },
+    "antennae": {
+      "rare": [
+        [
+          "rare",
+          0.07
+        ]
+      ],
+      "epic": [
+        [
+          "rare",
+          0.61
+        ],
+        [
+          "epic",
+          0.051
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.349
+        ],
+        [
+          "epic",
+          0.63
+        ],
+        [
+          "legendary",
+          0.02
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.356
+        ],
+        [
+          "legendary",
+          0.641
+        ],
+        [
+          "mythic",
+          0.003
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.628
+        ],
+        [
+          "mythic",
+          0.371
+        ],
+        [
+          "ultra",
+          0.002
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.662
+        ],
+        [
+          "ultra",
+          0.338
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.662
+        ],
+        [
+          "ultra",
+          0.338
+        ]
+      ]
+    },
+    "pollen": {
+      "common": [
+        [
+          "unusual",
+          0.472
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.922
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.541
+        ],
+        [
+          "rare",
+          0.459
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.0001
+        ],
+        [
+          "rare",
+          0.64
+        ],
+        [
+          "epic",
+          0.36
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.0001
+        ],
+        [
+          "epic",
+          0.839
+        ],
+        [
+          "legendary",
+          0.161
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.0002
+        ],
+        [
+          "legendary",
+          0.974
+        ],
+        [
+          "mythic",
+          0.026
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.019
+        ],
+        [
+          "mythic",
+          0.968
+        ],
+        [
+          "ultra",
+          0.013
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.03
+        ],
+        [
+          "ultra",
+          0.97
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.03
+        ],
+        [
+          "ultra",
+          0.97
+        ]
+      ]
+    },
+    "honey": {
+      "rare": [
+        [
+          "rare",
+          0.135
+        ]
+      ],
+      "epic": [
+        [
+          "rare",
+          0.786
+        ],
+        [
+          "epic",
+          0.1
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.122
+        ],
+        [
+          "epic",
+          0.837
+        ],
+        [
+          "legendary",
+          0.041
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.126
+        ],
+        [
+          "legendary",
+          0.867
+        ],
+        [
+          "mythic",
+          0.006
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.394
+        ],
+        [
+          "mythic",
+          0.603
+        ],
+        [
+          "ultra",
+          0.003
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.438
+        ],
+        [
+          "ultra",
+          0.562
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.438
+        ],
+        [
+          "ultra",
+          0.562
+        ]
+      ]
+    },
+    "peas": {
+      "common": [
+        [
+          "common",
+          0.191
+        ],
+        [
+          "unusual",
+          0.035
+        ]
+      ],
+      "unusual": [
+        [
+          "common",
+          0.51
+        ],
+        [
+          "unusual",
+          0.132
+        ]
+      ],
+      "rare": [
+        [
+          "common",
+          0.243
+        ],
+        [
+          "unusual",
+          0.722
+        ],
+        [
+          "rare",
+          0.035
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.582
+        ],
+        [
+          "rare",
+          0.392
+        ],
+        [
+          "epic",
+          0.026
+        ]
+      ],
+      "legendary": [
+        [
+          "unusual",
+          0.002
+        ],
+        [
+          "rare",
+          0.591
+        ],
+        [
+          "epic",
+          0.399
+        ],
+        [
+          "legendary",
+          0.01
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.596
+        ],
+        [
+          "legendary",
+          0.402
+        ],
+        [
+          "mythic",
+          0.002
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.792
+        ],
+        [
+          "mythic",
+          0.207
+        ],
+        [
+          "ultra",
+          0.001
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ]
+    },
+    "blueberries": {
+      "common": [
+        [
+          "common",
+          0.191
+        ],
+        [
+          "unusual",
+          0.035
+        ]
+      ],
+      "unusual": [
+        [
+          "common",
+          0.51
+        ],
+        [
+          "unusual",
+          0.132
+        ]
+      ],
+      "rare": [
+        [
+          "common",
+          0.243
+        ],
+        [
+          "unusual",
+          0.722
+        ],
+        [
+          "rare",
+          0.035
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.582
+        ],
+        [
+          "rare",
+          0.392
+        ],
+        [
+          "epic",
+          0.026
+        ]
+      ],
+      "legendary": [
+        [
+          "unusual",
+          0.002
+        ],
+        [
+          "rare",
+          0.591
+        ],
+        [
+          "epic",
+          0.399
+        ],
+        [
+          "legendary",
+          0.01
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.596
+        ],
+        [
+          "legendary",
+          0.402
+        ],
+        [
+          "mythic",
+          0.002
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.792
+        ],
+        [
+          "mythic",
+          0.207
+        ],
+        [
+          "ultra",
+          0.001
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ]
+    },
+    "leaf": {
+      "common": [
+        [
+          "unusual",
+          0.035
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.132
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.722
+        ],
+        [
+          "rare",
+          0.035
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.582
+        ],
+        [
+          "rare",
+          0.392
+        ],
+        [
+          "epic",
+          0.026
+        ]
+      ],
+      "legendary": [
+        [
+          "unusual",
+          0.002
+        ],
+        [
+          "rare",
+          0.591
+        ],
+        [
+          "epic",
+          0.399
+        ],
+        [
+          "legendary",
+          0.01
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.596
+        ],
+        [
+          "legendary",
+          0.402
+        ],
+        [
+          "mythic",
+          0.002
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.792
+        ],
+        [
+          "mythic",
+          0.207
+        ],
+        [
+          "ultra",
+          0.001
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ]
+    },
+    "magic_leaf": {
+      "common": [
+        [
+          "unusual",
+          0.035
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.132
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.722
+        ],
+        [
+          "rare",
+          0.035
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.582
+        ],
+        [
+          "rare",
+          0.392
+        ],
+        [
+          "epic",
+          0.026
+        ]
+      ],
+      "legendary": [
+        [
+          "unusual",
+          0.002
+        ],
+        [
+          "rare",
+          0.591
+        ],
+        [
+          "epic",
+          0.399
+        ],
+        [
+          "legendary",
+          0.01
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.596
+        ],
+        [
+          "legendary",
+          0.402
+        ],
+        [
+          "mythic",
+          0.002
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.792
+        ],
+        [
+          "mythic",
+          0.207
+        ],
+        [
+          "ultra",
+          0.001
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.814
+        ],
+        [
+          "ultra",
+          0.186
+        ]
+      ]
+    },
+    "web": {
+      "common": [
+        [
+          "unusual",
+          0.164
+        ]
+      ],
+      "unusual": [
+        [
+          "unusual",
+          0.512
+        ]
+      ],
+      "rare": [
+        [
+          "unusual",
+          0.834
+        ],
+        [
+          "rare",
+          0.165
+        ]
+      ],
+      "epic": [
+        [
+          "unusual",
+          0.067
+        ],
+        [
+          "rare",
+          0.81
+        ],
+        [
+          "epic",
+          0.123
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.072
+        ],
+        [
+          "epic",
+          0.877
+        ],
+        [
+          "legendary",
+          0.05
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.075
+        ],
+        [
+          "legendary",
+          0.917
+        ],
+        [
+          "mythic",
+          0.008
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.312
+        ],
+        [
+          "mythic",
+          0.684
+        ],
+        [
+          "ultra",
+          0.004
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.357
+        ],
+        [
+          "ultra",
+          0.643
+        ]
+      ]
+    },
+    "wax": {
+      "rare": [
+        [
+          "rare",
+          0.328
+        ]
+      ],
+      "epic": [
+        [
+          "rare",
+          0.746
+        ],
+        [
+          "epic",
+          0.251
+        ]
+      ],
+      "legendary": [
+        [
+          "rare",
+          0.003
+        ],
+        [
+          "epic",
+          0.889
+        ],
+        [
+          "legendary",
+          0.107
+        ]
+      ],
+      "mythic": [
+        [
+          "epic",
+          0.003
+        ],
+        [
+          "legendary",
+          0.98
+        ],
+        [
+          "mythic",
+          0.017
+        ]
+      ],
+      "ultra": [
+        [
+          "legendary",
+          0.077
+        ],
+        [
+          "mythic",
+          0.914
+        ],
+        [
+          "ultra",
+          0.008
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.104
+        ],
+        [
+          "ultra",
+          0.896
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.104
+        ],
+        [
+          "ultra",
+          0.896
+        ]
+      ]
+    },
+    "third_eye": {
+      "mythic": [
+        [
+          "mythic",
+          0.0003
+        ]
+      ],
+      "ultra": [
+        [
+          "mythic",
+          0.045
+        ],
+        [
+          "ultra",
+          0.0002
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.96
+        ],
+        [
+          "ultra",
+          0.04
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.96
+        ],
+        [
+          "ultra",
+          0.04
+        ]
+      ]
+    },
+    "magic_eye": {
+      "mythic": [
+        [
+          "mythic",
+          0.0003
+        ]
+      ],
+      "ultra": [
+        [
+          "mythic",
+          0.045
+        ],
+        [
+          "ultra",
+          0.0002
+        ]
+      ],
+      "super": [
+        [
+          "mythic",
+          0.96
+        ],
+        [
+          "ultra",
+          0.04
+        ]
+      ],
+      "eternal": [
+        [
+          "mythic",
+          0.96
+        ],
+        [
+          "ultra",
+          0.04
+        ]
+      ]
+    }
+  },
+  "dropTableMob": {
+    "worker_ant": {
+      "leaf": {
+        "common": [
+          [
+            "unusual",
+            0.101
+          ]
+        ],
+        "unusual": [
+          [
+            "unusual",
+            0.348
+          ]
+        ],
+        "rare": [
+          [
+            "unusual",
+            0.883
+          ],
+          [
+            "rare",
+            0.103
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.197
+          ],
+          [
+            "rare",
+            0.727
+          ],
+          [
+            "epic",
+            0.076
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.207
+          ],
+          [
+            "epic",
+            0.763
+          ],
+          [
+            "legendary",
+            0.031
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.212
+          ],
+          [
+            "legendary",
+            0.783
+          ],
+          [
+            "mythic",
+            0.005
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.498
+          ],
+          [
+            "mythic",
+            0.5
+          ],
+          [
+            "ultra",
+            0.002
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ]
+      },
+      "magic_leaf": {
+        "common": [
+          [
+            "unusual",
+            0.101
+          ]
+        ],
+        "unusual": [
+          [
+            "unusual",
+            0.348
+          ]
+        ],
+        "rare": [
+          [
+            "unusual",
+            0.883
+          ],
+          [
+            "rare",
+            0.103
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.197
+          ],
+          [
+            "rare",
+            0.727
+          ],
+          [
+            "epic",
+            0.076
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.207
+          ],
+          [
+            "epic",
+            0.763
+          ],
+          [
+            "legendary",
+            0.031
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.212
+          ],
+          [
+            "legendary",
+            0.783
+          ],
+          [
+            "mythic",
+            0.005
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.498
+          ],
+          [
+            "mythic",
+            0.5
+          ],
+          [
+            "ultra",
+            0.002
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ]
+      },
+      "corn": {
+        "common": [
+          [
+            "common",
+            0.455
+          ],
+          [
+            "unusual",
+            0.101
+          ]
+        ],
+        "unusual": [
+          [
+            "common",
+            0.613
+          ],
+          [
+            "unusual",
+            0.348
+          ]
+        ],
+        "rare": [
+          [
+            "common",
+            0.014
+          ],
+          [
+            "unusual",
+            0.883
+          ],
+          [
+            "rare",
+            0.103
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.197
+          ],
+          [
+            "rare",
+            0.727
+          ],
+          [
+            "epic",
+            0.076
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.207
+          ],
+          [
+            "epic",
+            0.763
+          ],
+          [
+            "legendary",
+            0.031
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.212
+          ],
+          [
+            "legendary",
+            0.783
+          ],
+          [
+            "mythic",
+            0.005
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.498
+          ],
+          [
+            "mythic",
+            0.5
+          ],
+          [
+            "ultra",
+            0.002
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ]
+      }
+    },
+    "queen_ant": {
+      "basil": {
+        "mythic": [
+          [
+            "mythic",
+            0.009
+          ]
+        ],
+        "ultra": [
+          [
+            "mythic",
+            0.748
+          ],
+          [
+            "ultra",
+            0.005
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.29
+          ],
+          [
+            "ultra",
+            0.71
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.29
+          ],
+          [
+            "ultra",
+            0.71
+          ]
+        ]
+      },
+      "ant_egg": {
+        "common": [
+          [
+            "common",
+            0.662
+          ],
+          [
+            "unusual",
+            0.306
+          ]
+        ],
+        "unusual": [
+          [
+            "common",
+            0.232
+          ],
+          [
+            "unusual",
+            0.768
+          ]
+        ],
+        "rare": [
+          [
+            "common",
+            4e-7
+          ],
+          [
+            "unusual",
+            0.697
+          ],
+          [
+            "rare",
+            0.303
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.004
+          ],
+          [
+            "rare",
+            0.764
+          ],
+          [
+            "epic",
+            0.231
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.005
+          ],
+          [
+            "epic",
+            0.897
+          ],
+          [
+            "legendary",
+            0.098
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.006
+          ],
+          [
+            "legendary",
+            0.979
+          ],
+          [
+            "mythic",
+            0.015
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.098
+          ],
+          [
+            "mythic",
+            0.895
+          ],
+          [
+            "ultra",
+            0.008
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.127
+          ],
+          [
+            "ultra",
+            0.873
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.127
+          ],
+          [
+            "ultra",
+            0.873
+          ]
+        ]
+      }
+    },
+    "ant_hole": {
+      "soil": {
+        "common": [
+          [
+            "common",
+            0.598
+          ],
+          [
+            "unusual",
+            0.164
+          ]
+        ],
+        "unusual": [
+          [
+            "common",
+            0.485
+          ],
+          [
+            "unusual",
+            0.512
+          ]
+        ],
+        "rare": [
+          [
+            "common",
+            0.001
+          ],
+          [
+            "unusual",
+            0.834
+          ],
+          [
+            "rare",
+            0.165
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.067
+          ],
+          [
+            "rare",
+            0.81
+          ],
+          [
+            "epic",
+            0.123
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.072
+          ],
+          [
+            "epic",
+            0.877
+          ],
+          [
+            "legendary",
+            0.05
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.075
+          ],
+          [
+            "legendary",
+            0.917
+          ],
+          [
+            "mythic",
+            0.008
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.312
+          ],
+          [
+            "mythic",
+            0.684
+          ],
+          [
+            "ultra",
+            0.004
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.357
+          ],
+          [
+            "ultra",
+            0.643
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.357
+          ],
+          [
+            "ultra",
+            0.643
+          ]
+        ]
+      },
+      "shovel": {
+        "common": [
+          [
+            "common",
+            0.539
+          ],
+          [
+            "unusual",
+            0.133
+          ]
+        ],
+        "unusual": [
+          [
+            "common",
+            0.553
+          ],
+          [
+            "unusual",
+            0.436
+          ]
+        ],
+        "rare": [
+          [
+            "common",
+            0.003
+          ],
+          [
+            "unusual",
+            0.862
+          ],
+          [
+            "rare",
+            0.135
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.114
+          ],
+          [
+            "rare",
+            0.786
+          ],
+          [
+            "epic",
+            0.1
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.122
+          ],
+          [
+            "epic",
+            0.837
+          ],
+          [
+            "legendary",
+            0.041
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.126
+          ],
+          [
+            "legendary",
+            0.867
+          ],
+          [
+            "mythic",
+            0.006
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.394
+          ],
+          [
+            "mythic",
+            0.603
+          ],
+          [
+            "ultra",
+            0.003
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.438
+          ],
+          [
+            "ultra",
+            0.562
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.438
+          ],
+          [
+            "ultra",
+            0.562
+          ]
+        ]
+      }
+    },
+    "baby_ant": {
+      "leaf": {
+        "common": [
+          [
+            "unusual",
+            0.101
+          ]
+        ],
+        "unusual": [
+          [
+            "unusual",
+            0.348
+          ]
+        ],
+        "rare": [
+          [
+            "unusual",
+            0.883
+          ],
+          [
+            "rare",
+            0.103
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.197
+          ],
+          [
+            "rare",
+            0.727
+          ],
+          [
+            "epic",
+            0.076
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.207
+          ],
+          [
+            "epic",
+            0.763
+          ],
+          [
+            "legendary",
+            0.031
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.212
+          ],
+          [
+            "legendary",
+            0.783
+          ],
+          [
+            "mythic",
+            0.005
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.498
+          ],
+          [
+            "mythic",
+            0.5
+          ],
+          [
+            "ultra",
+            0.002
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ]
+      },
+      "magic_leaf": {
+        "common": [
+          [
+            "unusual",
+            0.101
+          ]
+        ],
+        "unusual": [
+          [
+            "unusual",
+            0.348
+          ]
+        ],
+        "rare": [
+          [
+            "unusual",
+            0.883
+          ],
+          [
+            "rare",
+            0.103
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.197
+          ],
+          [
+            "rare",
+            0.727
+          ],
+          [
+            "epic",
+            0.076
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.207
+          ],
+          [
+            "epic",
+            0.763
+          ],
+          [
+            "legendary",
+            0.031
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.212
+          ],
+          [
+            "legendary",
+            0.783
+          ],
+          [
+            "mythic",
+            0.005
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.498
+          ],
+          [
+            "mythic",
+            0.5
+          ],
+          [
+            "ultra",
+            0.002
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ]
+      },
+      "rice": {
+        "common": [
+          [
+            "common",
+            0.662
+          ],
+          [
+            "unusual",
+            0.306
+          ]
+        ],
+        "unusual": [
+          [
+            "common",
+            0.232
+          ],
+          [
+            "unusual",
+            0.768
+          ]
+        ],
+        "rare": [
+          [
+            "common",
+            4e-7
+          ],
+          [
+            "unusual",
+            0.697
+          ],
+          [
+            "rare",
+            0.303
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.004
+          ],
+          [
+            "rare",
+            0.764
+          ],
+          [
+            "epic",
+            0.231
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.005
+          ],
+          [
+            "epic",
+            0.897
+          ],
+          [
+            "legendary",
+            0.098
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.006
+          ],
+          [
+            "legendary",
+            0.979
+          ],
+          [
+            "mythic",
+            0.015
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.098
+          ],
+          [
+            "mythic",
+            0.895
+          ],
+          [
+            "ultra",
+            0.008
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.127
+          ],
+          [
+            "ultra",
+            0.873
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.127
+          ],
+          [
+            "ultra",
+            0.873
+          ]
+        ]
+      }
+    },
+    "rock": {
+      "rock": {
+        "common": [
+          [
+            "common",
+            0.455
+          ],
+          [
+            "unusual",
+            0.101
+          ]
+        ],
+        "unusual": [
+          [
+            "common",
+            0.613
+          ],
+          [
+            "unusual",
+            0.348
+          ]
+        ],
+        "rare": [
+          [
+            "common",
+            0.014
+          ],
+          [
+            "unusual",
+            0.883
+          ],
+          [
+            "rare",
+            0.103
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.197
+          ],
+          [
+            "rare",
+            0.727
+          ],
+          [
+            "epic",
+            0.076
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.207
+          ],
+          [
+            "epic",
+            0.763
+          ],
+          [
+            "legendary",
+            0.031
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.212
+          ],
+          [
+            "legendary",
+            0.783
+          ],
+          [
+            "mythic",
+            0.005
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.498
+          ],
+          [
+            "mythic",
+            0.5
+          ],
+          [
+            "ultra",
+            0.002
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.539
+          ],
+          [
+            "ultra",
+            0.461
+          ]
+        ]
+      },
+      "heavy": {
+        "rare": [
+          [
+            "rare",
+            0.035
+          ]
+        ],
+        "epic": [
+          [
+            "rare",
+            0.392
+          ],
+          [
+            "epic",
+            0.026
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.591
+          ],
+          [
+            "epic",
+            0.399
+          ],
+          [
+            "legendary",
+            0.01
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.596
+          ],
+          [
+            "legendary",
+            0.402
+          ],
+          [
+            "mythic",
+            0.002
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.792
+          ],
+          [
+            "mythic",
+            0.207
+          ],
+          [
+            "ultra",
+            0.001
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.814
+          ],
+          [
+            "ultra",
+            0.186
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.814
+          ],
+          [
+            "ultra",
+            0.186
+          ]
+        ]
+      },
+      "moon_rock": {
+        "ultra": [
+          [
+            "ultra",
+            0.0001
+          ]
+        ],
+        "super": [
+          [
+            "ultra",
+            0.02
+          ]
+        ],
+        "eternal": [
+          [
+            "ultra",
+            0.02
+          ]
+        ]
+      }
+    },
+    "dandelion": {
+      "dandelion": {
+        "common": [
+          [
+            "unusual",
+            0.194
+          ]
+        ],
+        "unusual": [
+          [
+            "unusual",
+            0.579
+          ]
+        ],
+        "rare": [
+          [
+            "unusual",
+            0.805
+          ],
+          [
+            "rare",
+            0.195
+          ]
+        ],
+        "epic": [
+          [
+            "unusual",
+            0.039
+          ],
+          [
+            "rare",
+            0.815
+          ],
+          [
+            "epic",
+            0.146
+          ]
+        ],
+        "legendary": [
+          [
+            "rare",
+            0.043
+          ],
+          [
+            "epic",
+            0.897
+          ],
+          [
+            "legendary",
+            0.06
+          ]
+        ],
+        "mythic": [
+          [
+            "epic",
+            0.045
+          ],
+          [
+            "legendary",
+            0.946
+          ],
+          [
+            "mythic",
+            0.009
+          ]
+        ],
+        "ultra": [
+          [
+            "legendary",
+            0.248
+          ],
+          [
+            "mythic",
+            0.748
+          ],
+          [
+            "ultra",
+            0.005
+          ]
+        ],
+        "super": [
+          [
+            "mythic",
+            0.29
+          ],
+          [
+            "ultra",
+            0.71
+          ]
+        ],
+        "eternal": [
+          [
+            "mythic",
+            0.29
+          ],
+          [
+            "ultra",
+            0.71
+          ]
+        ]
+      }
+    }
+  },
+  "dropMagician": {
+    "ladybug": {
+      "rose": "mana_orb"
+    },
+    "centipede": {
+      "leaf": "magic_leaf",
+      "peas": "blueberries"
+    },
+    "spider": {
+      "third_eye": "magic_eye"
+    },
+    "hornet": {
+      "missile": "magic_missile"
+    },
+    "worker_ant": {
+      "leaf": "magic_leaf"
+    },
+    "baby_ant": {
+      "leaf": "magic_leaf"
+    }
+  },
+  "dropHidden": [
+    "mana_orb",
+    "blueberries",
+    "magic_leaf",
+    "magic_eye",
+    "magic_missile"
+  ],
+  "chainLongDrops": [
+    {
+      "rarity": "common",
+      "chance": 0.04
+    },
+    {
+      "rarity": "unusual",
+      "chance": 0.02
+    },
+    {
+      "rarity": "rare",
+      "chance": 0.008
+    },
+    {
+      "rarity": "epic",
+      "chance": 0.0035
+    },
+    {
+      "rarity": "legendary",
+      "chance": 0.0012
+    },
+    {
+      "rarity": "mythic",
+      "chance": 0.0005
+    },
+    {
+      "rarity": "ultra",
+      "chance": 0.0002
+    },
+    {
+      "rarity": "super",
+      "chance": 0.000003
+    },
+    {
+      "rarity": "eternal",
+      "chance": 1e-9
+    }
+  ]
+}
