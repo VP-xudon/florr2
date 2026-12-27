@@ -624,8 +624,16 @@ const BEHAVIOR_MOBS = Object.create(null);
 const BEHAVIOR_PETALS = Object.create(null);
 (() => {
   const b = _GD.behaviors || {};
-  for (const e of (b.mobs || [])) BEHAVIOR_MOBS[e.sid] = e;
-  for (const e of (b.petals || [])) BEHAVIOR_PETALS[e.sid] = e;
+  // 维基 sid 与本地 slug 可能不同（ant_soldier ↔ soldier_ant、moon ↔ moon_rock）：
+  // local.slug 是关联后的本地 slug，两个键都登记，保证按本地 slug 一定查得到。
+  for (const e of (b.mobs || [])) {
+    BEHAVIOR_MOBS[e.sid] = e;
+    if (e.local && e.local.slug) BEHAVIOR_MOBS[e.local.slug] = e;
+  }
+  for (const e of (b.petals || [])) {
+    BEHAVIOR_PETALS[e.sid] = e;
+    if (e.local && e.local.slug) BEHAVIOR_PETALS[e.local.slug] = e;
+  }
   for (const t of MOB_TYPES) {
     const bm = BEHAVIOR_MOBS[t.slug] || null;
     t.behavior = bm;
