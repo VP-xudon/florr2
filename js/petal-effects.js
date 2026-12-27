@@ -391,10 +391,11 @@ const PetalFX = {
   // 花瓣 vs 生物的【接触帧】（每 tick、每次接触调一次；伤害不在这里）。
   // contact = { dt, mob, hit:{nx,ny,depth}, approach, relN, jmass, jshare, wP, wM, shareP, shareM, kbBoost }
   // 这里只做两件事：
-  //   ① 命中脉冲（kbT 冷却）：给生物挂 slowed（唯一例外：Heavy 会把生物拍开）；
+  //   ① 命中脉冲（kbT 冷却）：给生物传一次击退冲量（见下方 _contactHit，不再挂 slowed）；
   //   ② 注册项自己的 onHit（PetalFX 注册表优先）。
-  // 【位置分离不在这里】：物理碰撞 = 生物一侧 LocalServer._separateMobFromPetal +
-  // 花瓣一侧 Player._separatePetalFromMobs（除了 Glass 与不可破坏花瓣，所有花瓣都与
+  // 【位置分离不在这里】：物理碰撞的唯一实现在 js/sim/physics.js 的 petalMobPush
+  // （生物一侧 side='mob' 在 LocalServer 的接触结算里调、花瓣一侧 side='petal' 在
+  // Player._separatePetalFromMobs 里调；除了 Glass 与不可破坏花瓣，所有花瓣都与
   // 生物有直接物理碰撞）；这里只负责传能。
   // 注册项的 onHit 仍拥有最高优先级。
   onHit(body, player, contact) {
@@ -409,30 +410,25 @@ const PetalFX = {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
     // ① 一次接触只结算一次命中脉冲（kbT 冷却）。
+    // 【击退】打中一下传一次冲量（位移），**不给生物挂减速**（用户 2026-12 口径：
+    // 「不该有打到后减速；低等级打同级有一点点击退，等级越高越不明显，低打高还要大减益」）。
+    //   total = PETAL_KB_BASE × 生物稀有度份额 × 撞击质量 × PETAL_KB_IMPACT
+    //           × 质量悬殊(kbBoost) × 等级衰减(lvlK) ×（Heavy 额外倍率 HEAVY_KB_K）
+    //   · 稀有度份额 KNOCKBACK_SHARE[生物稀有度][1]：common 0.85 → eternal 0.08；
+    //   · kbBoost 由 LocalServer 按 sqrt(wP/wM) 钳在 [KB_DISPARITY_MIN, KB_DISPARITY_MAX]；
+    //   · lvlK = 1/(1 + (生物等级-1)×KB_LEVEL_FALLOFF)。
+    // 方向 = 【碰撞箱接触点的法线方向】（用户 2026-12 口径：「方向应该是碰撞箱接触点切线的
+    // 垂线方向」）—— 也就是 contact.hit 的 (nx, ny) 取反：c.hit 的法线是「生物表面 → 花瓣」，
+    // 取反即「花瓣 → 生物表面」，生物被沿着接触面法线推出去（径向弹开，不会沿切线打滑）。
     if (!(b.kbT > 0)) {
-      // 【官方口径：命中 = 减速，不是击退】打中一下，生物变慢一小段时间，位置不动。
-      // 所有花瓣完全相同，与稀有度 / 等级 / 花瓣血量 / 速度一律无关
-      // （旧实现在这里传一次冲量，已废弃，见 sim/constants.js 的 MOB_SLOW_ON_HIT_*）。
-      StatusFX.add(m, 'slowed', { durTicks: MOB_SLOW_ON_HIT_TICKS });
-      // 【唯一例外：Heavy】官方卡面写着"东西太重了，什么都挡不住它" —— 它会把生物推开。
-      // 【方向 = 打击方向】（花瓣这一刻的飞行方向），不是接触法线：
-      //   法线只有"从生物指向花瓣"这一种口径，绕着转时会被带偏，
-      //   表现就是"被打中的生物沿切线滑开"而不是被拍飞。
-      // 强度仍走老的击退公式（稀有度份额 × 质量悬殊 × 等级衰减）再乘 Heavy 的倍率。
-      if (this.trait(ctx.type, 'knockback') && typeof applyKnockback === 'function') {
-        let ux = b.vx || 0, uy = b.vy || 0;
-        let len = Math.hypot(ux, uy);
-        if (len < 1e-3) {
-          // 花瓣几乎是静止的（贴在表面）：退回"花瓣 -> 生物"的方向
-          ux = m.x - b.x; uy = m.y - b.y;
-          len = Math.hypot(ux, uy) || 1;
-        }
-        ux /= len; uy /= len;
+      if (typeof applyKnockback === 'function') {
+        const ux = -(c.hit.nx || 0), uy = -(c.hit.ny || 0);
         const share = (typeof KNOCKBACK_SHARE !== 'undefined')
           ? (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[1] : 1;
-        const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * 0.35);
-        const boost = c.kbBoost || 1;
-        applyKnockback(m, ux, uy, PETAL_KB_BASE * share * boost * lvlK * HEAVY_KB_K);
+        const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * KB_LEVEL_FALLOFF);
+        const heavyK = this.trait(ctx.type, 'knockback') ? HEAVY_KB_K : 1;
+        applyKnockback(m, ux, uy, PETAL_KB_BASE * share * (c.jmass || 1)
+          * PETAL_KB_IMPACT * (c.kbBoost || 1) * lvlK * heavyK);
       }
       b.kbT = PETAL_KB_CD;
     }

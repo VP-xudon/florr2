@@ -71,6 +71,16 @@
     'Chat/Command/set-level/Usage': 'Usage: /set-level <level> (1-{0})',
     'Chat/Command/set-level/Done': 'Level set to {0}.',
 
+    // ---- /petal-hp <slot> <hp>（测试用）----
+    'Chat/Command/petal-hp/Args': '<slot> <hp>',
+    'Chat/Command/petal-hp/Description': 'Set the HP (durability) of the petal in one of your main slots',
+    'Chat/Command/petal-hp/Usage': 'Usage: /petal-hp <slot 1-{0}> <hp>',
+    'Chat/Command/petal-hp/BadHp': 'HP must be a positive number.',
+    'Chat/Command/petal-hp/NoPetal': 'Slot {0} has no live petal (still reloading?).',
+    'Chat/Command/petal-hp/Done': 'Slot {0}: HP set to {1} (max {2}) on {3} petal(s).',
+    // /summon 的可选 hp 参数（召唤指定耐久的生物）
+    'Chat/Command/summon/BadHp': 'HP must be a positive number (e.g. /summon 3 common[hp=5000] 1)',
+
     // ---- 花瓣名称：registry 的英文名是 Moon Rock（slug = moon_rock）----
     // 卡面用短名（与 Egg 同一口径：Name = 卡面，FullName = 悬浮框全称）
     'Petals/moon_rock/Name': 'Moon',
@@ -542,6 +552,16 @@
     'Chat/Command/set-level/Description': '将自身等级设为指定等级（本级经验归零）',
     'Chat/Command/set-level/Usage': '用法：/set-level <等级>（1-{0}）',
     'Chat/Command/set-level/Done': '等级已设为 {0} 级。',
+
+    // ---- /petal-hp <槽位> <耐久>（测试用）----
+    'Chat/Command/petal-hp/Args': '<槽位> <耐久>',
+    'Chat/Command/petal-hp/Description': '修改自己某个主槽里花瓣的耐久（血量）',
+    'Chat/Command/petal-hp/Usage': '用法：/petal-hp <槽位 1-{0}> <耐久>',
+    'Chat/Command/petal-hp/BadHp': '耐久必须是正数。',
+    'Chat/Command/petal-hp/NoPetal': '{0} 号槽位里没有活着的花瓣（还在装填？）',
+    'Chat/Command/petal-hp/Done': '{0} 号槽位：耐久已设为 {1}（上限 {2}），共 {3} 片。',
+    // /summon 的可选 hp 参数（召唤指定耐久的生物）
+    'Chat/Command/summon/BadHp': '耐久必须是正数（例：/summon 3 common[hp=5000] 1）',
 
     // ---- 花瓣名称：registry 的英文名是 Moon Rock（slug = moon_rock）----
     // 中文没有简化名：卡面与悬浮框都用"月石"

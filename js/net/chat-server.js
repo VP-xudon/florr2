@@ -8,7 +8,7 @@
 // /tp 的三种写法都在这里一道闸：/tp <玩家>（对方传到我脚下）、/tp <玩家> me（同上，显式）、
 // /tp me <玩家>（我传到对方脚下）、/tp <x> <y>（我传到坐标）；参数语义见 _tpCommand。
 const ADMIN_COMMANDS = new Set(['/init', '/speed', '/rot-speed', '/summon', '/kill', '/kill-mob',
-  '/reload', '/resphere', '/tp', '/give', '/set-level']);
+  '/reload', '/resphere', '/tp', '/give', '/set-level', '/petal-hp']);
 
 // /kill-mob 的"这一击伤害"。不能用 Infinity：_hitMob 只给【有限数】记伤害榜
 // （Number.isFinite(toMob)），Infinity 会被跳过 -> dmgByPlayer 空 -> _distributeDrops 一份都发不出来
@@ -269,6 +269,50 @@ _handleCommand(raw, channel, sess) {
       kind: 'sys', channel,
       text: I18N.tf('Chat/Command/set-level/Done', { 0: p.level }, 'Level set to {0}.'),
     });
+  } else if (cmd === '/petal-hp') {
+    // /petal-hp <slot 1..N> <hp>：把【自己主槽 N】里那一片花瓣的耐久改成 hp（测试用）。
+    //   · 多体卡（Light / Pea 等）一格有多片实体：这一格所有活着的一起改，回报实际改了计数；
+    //   · hp > 该片 maxHp 时把 maxHp 一起抬上去（不然会被血条钳成满血，测不到"高于原上限"）；
+    //   · 只动权威副本的 hp：存活花瓣的 hp 随快照下发（FX_FIELDS），客户端下一份快照就同步。
+    const slotArg = parseInt(parts[1], 10);
+    const hpArg = parseFloat(parts[2]);
+    const nSlot = (p.slots && p.slots.length) || 0;
+    if (!Number.isInteger(slotArg) || slotArg < 1 || slotArg > nSlot) {
+      this._event(sess, {
+        kind: 'sys', channel,
+        text: I18N.tf('Chat/Command/petal-hp/Usage', { 0: nSlot }, 'Usage: /petal-hp <slot 1-{0}> <hp>'),
+      });
+      return;
+    }
+    if (!Number.isFinite(hpArg) || hpArg <= 0) {
+      this._event(sess, {
+        kind: 'sys', channel,
+        text: I18N.tf('Chat/Command/petal-hp/BadHp', {}, 'HP must be a positive number.'),
+      });
+      return;
+    }
+    const slotIndex = slotArg - 1;
+    const list = (p.petals || []).filter((b) => b && !b.dead && b.slotIndex === slotIndex);
+    if (!list.length) {
+      this._event(sess, {
+        kind: 'sys', channel,
+        text: I18N.tf('Chat/Command/petal-hp/NoPetal', { 0: slotArg }, 'Slot {0} has no live petal.'),
+      });
+      return;
+    }
+    let hit = 0, maxSeen = 0;
+    for (const b of list) {
+      if (hpArg > (b.maxHp || 0)) b.maxHp = hpArg;   // 想测高于原上限的耐久：连上限一起抬
+      b.hp = hpArg;
+      if (b.maxHp > maxSeen) maxSeen = b.maxHp;
+      hit++;
+    }
+    this._event(sess, {
+      kind: 'sys', channel,
+      text: I18N.tf('Chat/Command/petal-hp/Done',
+        { 0: slotArg, 1: hpArg, 2: maxSeen, 3: hit },
+        'Slot {0}: HP set to {1} (max {2}) on {3} petal(s).'),
+    });
   } else if (cmd === '/summon') {
     // /summon <mob_id> <rarity>[<k=v,...>] <count>
     //   参数用方括号追加在稀有度后面，例如：/summon 3 common[type=long] 1
@@ -299,10 +343,22 @@ _handleCommand(raw, channel, sess) {
     }
     const type = MOB_BY_ID[mobId];
     const chain = isSegmentMob(type);
-    // 参数校验：只认多节生物的 type；其余组合一律报错，避免"写了参数却没生效"
+    // 参数校验：type 只认多节生物；hp 对【所有】物种都接受（测试耐久/击退用）。
+    // 其余组合一律报错，避免"写了参数却没生效"。
+    let hpOpt = 0;
     for (const k of Object.keys(opts)) {
+      if (k === 'hp') continue;
       if (k !== 'type' || !chain || (opts[k] !== 'normal' && opts[k] !== 'long')) {
         this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/summon/BadParam' }); return;
+      }
+    }
+    if (opts.hp != null) {
+      hpOpt = parseFloat(opts.hp);
+      if (!Number.isFinite(hpOpt) || hpOpt <= 0) {
+        this._event(sess, {
+          kind: 'sys', channel,
+          text: I18N.tf('Chat/Command/summon/BadHp', {}, 'HP must be a positive number.'),
+        }); return;
       }
     }
     const n = Math.max(1, Math.min(count, 50));   // 上限保护，避免一次刷太多
@@ -311,6 +367,7 @@ _handleCommand(raw, channel, sess) {
     const mobR = this._summonMobR(type, rarity);
     // 整批先算好落点：序号逐个吃掉，保证任何两只都不会拿到同一个点
     const pts = this._summonPoints(n, mobR, px, py);
+    const entBefore = this.ents.length;          // 记下起点：下面把这一批新实体的耐久改成 hp
     for (let i = 0; i < n; i++) {
       const pt = pts[i];
       if (chain) {
@@ -320,6 +377,15 @@ _handleCommand(raw, channel, sess) {
         this._spawnChain(type, pt.x, pt.y, rarity, null, opts.type);
       } else {
         this.addEnt('mob', mobId, rarity, 1, pt.x, pt.y);
+      }
+    }
+    if (hpOpt > 0) {
+      // 这一批（含多节生物的每一节）的耐久一起设成 hp：maxHp 与 hp 同值，避免被血条钳成满血。
+      for (let i = entBefore; i < this.ents.length; i++) {
+        const m = this.ents[i];
+        if (!m) continue;
+        m.maxHp = hpOpt;
+        m.hp = hpOpt;
       }
     }
     InvulnFX.add(p, 'summon', 4);
