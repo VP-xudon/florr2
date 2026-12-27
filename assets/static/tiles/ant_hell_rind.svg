@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#9f5837" stroke="#805038" stroke-width="7" d="M30 166q11-69 79-63 57 4 79-29 11-28-9-30-22-8-42 14l7 30q-17 14-36 11-17-31 4-55c27-32 90-20 102 24q13 57-46 81l-71 13q-39-2-23 35l20 7q-37 39-64-38Z"/>
+	<path fill="#a37043" stroke="#825536" stroke-width="6" d="M128 106q-6-35 19-52 19-18 40-7 13 9 1 33-9 19-60 26Zm-98 57q20-18 62-4-19 5-18 31 16 17 29 5-37 42-73-32Z"/>
+	<path fill="none" stroke="#ad6840" stroke-width="6" d="M65 129q19-11 53-8m54-9q29-15 25-36"/>
+	<g transform="translate(204 159)rotate(-18)scale(.66)">
+		<path fill="#a15b39" stroke="#855437" stroke-width="3" d="m-9 4 3-11 11-3 7 9-5 8-10 2Z"/>
+	</g>
+	<g transform="translate(190 174)rotate(24)scale(.86)">
+		<path fill="#a15b39" stroke="#855437" stroke-width="3" d="m-9 4 3-11 11-3 7 9-5 8-10 2Z"/>
+	</g>
+	<g transform="translate(143 188)rotate(23)scale(.48)">
+		<path fill="#a15b39" stroke="#855437" stroke-width="3" d="m-9 4 3-11 11-3 7 9-5 8-10 2Z"/>
+	</g>
+	<g transform="translate(155 173)rotate(47)scale(.84)">
+		<path fill="#77502f" stroke="#755033" stroke-width="3" d="M0-14c12 9 10 24 1 24-10 0-11-14-1-24Z"/>
+		<path fill="none" stroke="#845b34" stroke-width="2.4" d="m-3-2 1 6"/>
+	</g>
+</svg>

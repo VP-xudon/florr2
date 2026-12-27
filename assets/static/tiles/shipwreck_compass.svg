@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<circle cx="128" cy="128" r="96" fill="#b07f43" stroke="#a4743e" stroke-width="5"/>
+	<circle cx="128" cy="128" r="83" fill="none" stroke="#a4743e" stroke-width="2.5"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(11.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(33.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(56.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(78.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(101.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(123.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(146.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(168.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(191.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(213.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(236.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(258.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(281.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(303.75 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(326.25 128 128)"/>
+	<path fill="none" stroke="#a4743e" stroke-width="4" d="M128 33v10" transform="rotate(348.75 128 128)"/>
+	<g transform="rotate(45 128 128)">
+		<path fill="#bd8b4e" stroke="#a57540" stroke-width="3" d="m128 47-19 82h38Z"/>
+		<path fill="#a4743e" d="M128 48v78h17Z"/>
+	</g>
+	<g transform="rotate(135 128 128)">
+		<path fill="#bd8b4e" stroke="#a57540" stroke-width="3" d="m128 47-19 82h38Z"/>
+		<path fill="#a4743e" d="M128 48v78h17Z"/>
+	</g>
+	<g transform="rotate(225 128 128)">
+		<path fill="#bd8b4e" stroke="#a57540" stroke-width="3" d="m128 47-19 82h38Z"/>
+		<path fill="#a4743e" d="M128 48v78h17Z"/>
+	</g>
+	<g transform="rotate(315 128 128)">
+		<path fill="#bd8b4e" stroke="#a57540" stroke-width="3" d="m128 47-19 82h38Z"/>
+		<path fill="#a4743e" d="M128 48v78h17Z"/>
+	</g>
+	<path fill="#c08e50" stroke="#a57540" stroke-width="4" d="m128 8-26 120h52Z"/>
+	<path fill="#a4743e" d="M128 10v118h25Z"/>
+	<g transform="rotate(90 128 128)">
+		<path fill="#b77940" stroke="#a57540" stroke-width="4" d="m128 8-26 120h52Z"/>
+		<path fill="#aa653c" d="M128 10v118h25Z"/>
+	</g>
+	<g transform="rotate(180 128 128)">
+		<path fill="#c08e50" stroke="#a57540" stroke-width="4" d="m128 8-26 120h52Z"/>
+		<path fill="#a4743e" d="M128 10v118h25Z"/>
+	</g>
+	<g transform="rotate(270 128 128)">
+		<path fill="#c08e50" stroke="#a57540" stroke-width="4" d="m128 8-26 120h52Z"/>
+		<path fill="#a4743e" d="M128 10v118h25Z"/>
+	</g>
+	<circle cx="128" cy="128" r="26" fill="#bd8b4e" stroke="#a57540" stroke-width="4"/>
+	<circle cx="128" cy="128" r="14" fill="#a4743e"/>
+</svg>

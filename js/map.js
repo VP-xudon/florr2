@@ -143,7 +143,10 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
       const imagePath = new URL(tile.image, tileset.url).pathname;
       const name = decodeURIComponent(imagePath.slice(imagePath.lastIndexOf('/') + 1)).replace(/\.svg$/i, '');
       const gid = tileset.firstgid + tile.id;
-      tileInfo.set(gid, { name, image: new URL(tile.image, tileset.url).href });
+      tileInfo.set(gid, {
+        name, image: new URL(tile.image, tileset.url).href,
+        tw: tileset.data.tilewidth || 256, th: tileset.data.tileheight || 256
+      });
       const objects = tile.objectgroup && tile.objectgroup.objects;
       if (objects && objects.length) {
         collisionShapes[name] = objects.map((object) => {
@@ -166,49 +169,80 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
 
   const width = tmj.width, height = tmj.height;
   const layers = [];
+  // 渲染顺序表：官方新地图把「装饰对象层」（objectgroup 里带 gid 的瓦片对象：花草、落叶、藤蔓…）
+  // 与瓦片层交错摆放，必须按 tmj 图层原始顺序画才和官方一致。瓦片层同时进 layers（碰撞/小地图只读它）。
+  const renderStack = [];
   const usedAssets = new Map();
   for (const layer of tmj.layers || []) {
-    if (layer.type !== 'tilelayer' || !layer.visible || !layer.data) continue;
-    const encoded = Uint8Array.from(atob(layer.data), (char) => char.charCodeAt(0));
-    let decoded;
-    if (layer.compression === 'gzip') {
-      if (typeof DecompressionStream === 'undefined') throw new Error('This browser does not support gzip map decoding');
-      decoded = new Uint8Array(await new Response(new Blob([encoded]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-    } else if (layer.compression === 'zlib') {
-      if (typeof DecompressionStream === 'undefined') throw new Error('This browser does not support zlib map decoding');
-      decoded = new Uint8Array(await new Response(new Blob([encoded]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-    } else {
-      decoded = encoded;
-    }
+    if (layer.visible === false) continue;
+    if (layer.type === 'tilelayer') {
+      if (!layer.data) continue;
+      const encoded = Uint8Array.from(atob(layer.data), (char) => char.charCodeAt(0));
+      let decoded;
+      if (layer.compression === 'gzip') {
+        if (typeof DecompressionStream === 'undefined') throw new Error('This browser does not support gzip map decoding');
+        decoded = new Uint8Array(await new Response(new Blob([encoded]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      } else if (layer.compression === 'zlib') {
+        if (typeof DecompressionStream === 'undefined') throw new Error('This browser does not support zlib map decoding');
+        decoded = new Uint8Array(await new Response(new Blob([encoded]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+      } else {
+        decoded = encoded;
+      }
 
-    const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
-    const tiles = new Array(width * height);
-    for (let i = 0; i < tiles.length; i++) {
-      const rawGid = view.getUint32(i * 4, true);
-      const gid = rawGid & TILED_GID_MASK;
-      if (!gid) {
-        tiles[i] = -1;
-        continue;
-      }
-      let tile = null;
-      for (let ts = tilesets.length - 1; ts >= 0; ts--) {
-        if (gid >= tilesets[ts].firstgid) {
-          tile = tileInfo.get(gid);
-          break;
+      const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+      const tiles = new Array(width * height);
+      for (let i = 0; i < tiles.length; i++) {
+        const rawGid = view.getUint32(i * 4, true);
+        const gid = rawGid & TILED_GID_MASK;
+        if (!gid) {
+          tiles[i] = -1;
+          continue;
         }
+        let tile = null;
+        for (let ts = tilesets.length - 1; ts >= 0; ts--) {
+          if (gid >= tilesets[ts].firstgid) {
+            tile = tileInfo.get(gid);
+            break;
+          }
+        }
+        if (!tile) {
+          tiles[i] = -1;
+          continue;
+        }
+        const flags = (rawGid & TILED_FLIP_H ? 1 : 0) |
+          (rawGid & TILED_FLIP_V ? 2 : 0) |
+          (rawGid & TILED_FLIP_D ? 4 : 0);
+        tiles[i] = flags ? `${tile.name}#${flags}` : tile.name;
+        usedAssets.set(tile.name, tile.image);
       }
-      if (!tile) {
-        tiles[i] = -1;
-        continue;
+      const properties = Object.fromEntries((layer.properties || []).map((property) => [property.name, property.value]));
+      const tileLayer = { name: layer.name, tiles, collisions: properties.collisions !== false, opacity: layer.opacity == null ? 1 : layer.opacity };
+      layers.push(tileLayer);
+      renderStack.push({ type: 'tile', layer: tileLayer });
+    } else if (layer.type === 'objectgroup') {
+      // 装饰瓦片对象（gid 对象）：官方新地图的「各种叶子 / 花 / 石头 / 装饰」都在这里。
+      // 几何口径（Tiled 瓦片对象）：x,y 是瓦片左下角锚点，rotation 绕锚点顺时针旋转，width/height 是缩放后的尺寸。
+      const objs = [];
+      for (const obj of layer.objects || []) {
+        if (!obj.gid || obj.visible === false) continue;
+        const gid = obj.gid & TILED_GID_MASK;
+        const tile = tileInfo.get(gid);
+        if (!tile) continue;
+        const flags = (obj.gid & TILED_FLIP_H ? 1 : 0) |
+          (obj.gid & TILED_FLIP_V ? 2 : 0) |
+          (obj.gid & TILED_FLIP_D ? 4 : 0);
+        objs.push({
+          name: tile.name,
+          x: obj.x || 0, y: obj.y || 0,
+          w: obj.width > 0 ? obj.width : tile.tw,
+          h: obj.height > 0 ? obj.height : tile.th,
+          rot: obj.rotation || 0,
+          flags,
+        });
+        usedAssets.set(tile.name, tile.image);
       }
-      const flags = (rawGid & TILED_FLIP_H ? 1 : 0) |
-        (rawGid & TILED_FLIP_V ? 2 : 0) |
-        (rawGid & TILED_FLIP_D ? 4 : 0);
-      tiles[i] = flags ? `${tile.name}#${flags}` : tile.name;
-      usedAssets.set(tile.name, tile.image);
+      if (objs.length) renderStack.push({ type: 'deco', name: layer.name, objects: objs, opacity: layer.opacity == null ? 1 : layer.opacity });
     }
-    const properties = Object.fromEntries((layer.properties || []).map((property) => [property.name, property.value]));
-    layers.push({ name: layer.name, tiles, collisions: properties.collisions !== false });
   }
 
   // ---- 生物生成区（地图自带）----
@@ -239,6 +273,10 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
         extraSpawnDelay: Math.max(0, parseFloat(props.extra_spawn_delay) || 0),
         // 阵营：没写 = 0 = "不指定"，由生成逻辑落到 FACTION.WILD；写了就原样用。
         team: Math.max(0, Math.round(parseFloat(props.team) || 0)),
+        // 官方生成区扩展属性：max_rarity（稀有度上限，如 rare / unusual）、force_rarity（强制稀有度序号）
+        maxRarity: props.max_rarity ? String(props.max_rarity).trim().toLowerCase() : null,
+        forceRarity: (props.force_rarity !== undefined && props.force_rarity !== '' && isFinite(parseFloat(props.force_rarity)))
+          ? Math.round(parseFloat(props.force_rarity)) : null,
         // 保留 tmj 对象坐标，世界坐标换算放到 createGardenMap（那里才知道 half）
         raw: polygon.map((pt) => [obj.x + pt.x, obj.y + pt.y])
       });
@@ -325,6 +363,7 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
     tile: tmj.tilewidth,
     size: width * tmj.tilewidth,
     layers,
+    renderStack,
     collisionShapes,
     spawnZones,
     checkpoints,
@@ -836,6 +875,7 @@ function createGardenMap(data) {
     return {
       mobs: z.mobs, density: z.density, difficulty: z.difficulty,
       extraSpawnDelay: z.extraSpawnDelay || 0, team: z.team || 0,
+      maxRarity: z.maxRarity || null, forceRarity: (z.forceRarity == null ? null : z.forceRarity),
       pts, bbox: [x0, y0, x1, y1], area: polyArea(pts)
     };
   }).filter((z) => z.area > 1);
@@ -969,7 +1009,8 @@ function createGardenMap(data) {
   // 所以不能用"整格命中"判定 —— 否则人还没走进叶子就开始减速。
   // 这里按素材【实际不透明像素】判定：首次访问某瓦片时把它的 SVG 采样成 16×16 的
   // alpha 掩码并缓存，之后用亚格坐标（u,v）查表，精度 1/16 格。
-  const SLOW_TILE_PREFIXES = ['foliage', 'seaweed', 'vine'];
+  // 官方新瓦片库把密道贴图材质扩展到 root（蚁丘）/ tumbleweed（沙漠），与 foliage/seaweed/vine 一样会拖慢玩家
+  const SLOW_TILE_PREFIXES = ['foliage', 'seaweed', 'vine', 'root', 'tumbleweed'];
   const SLOW_MASK_N = 16;
   const _slowMaskCache = new Map();          // 瓦片名 -> Uint8Array(N*N) | null（素材未就绪）
   const _slowOffCanvas = document.createElement('canvas');
@@ -1115,9 +1156,9 @@ function createGardenMap(data) {
     };
     }
 
-    // 实时绘制花园瓦片：只画当前可见区域，避免一次性把超大地图渲染进一张画布
-    // （121×121 格 × 384px ≒ 4.6 万 px，远超单张画布上限，会失败/爆内存）。
-    // 背景先由 render() 铺一层草地绿，瓦片就绪后再逐格叠加（未加载的格子暂留绿底）。
+    // 实时绘制地图瓦片与装饰：只画当前可见区域（121×121 格 × 288px 太大，不能整图缓存）。
+    // 按 data.renderStack 的原始图层顺序：瓦片层画格子，装饰层（objectgroup 的 gid 瓦片对象）按
+    // Tiled 瓦片对象几何绘制——(x,y) 是左下角锚点、rotation 绕锚点顺时针、width/height 为缩放后尺寸。
     function drawGardenTiles(ctx, data, camX, camY, viewW, viewH) {
     const tile = GARDEN_TILE;
     const half = (data.width * tile) / 2;
@@ -1129,7 +1170,11 @@ function createGardenMap(data) {
     let ty1 = Math.floor((bottom + half) / tile);
     tx0 = clamp(tx0, 0, data.width - 1); tx1 = clamp(tx1, 0, data.width - 1);
     ty0 = clamp(ty0, 0, data.height - 1); ty1 = clamp(ty1, 0, data.height - 1);
-    for (const layer of data.layers) {
+    const stack = data.renderStack || (data.layers || []).map((layer) => ({ type: 'tile', layer }));
+    const decoScale = tile / (data.tile || 512);   // tmj 像素 -> 世界像素
+    for (const item of stack) {
+    if (item.type === 'tile') {
+    const layer = item.layer;
     const tiles = layer.tiles;
     for (let ty = ty0; ty <= ty1; ty++) {
     for (let tx = tx0; tx <= tx1; tx++) {
@@ -1150,6 +1195,35 @@ function createGardenMap(data) {
       ctx.drawImage(cv, tx * tile - half - 0.5, ty * tile - half - 0.5, tile + 1, tile + 1);  // 重叠 1px：消除相机浮点平移造成的瓦片缝隙
     }
     }
+    continue;
+    }
+    if (item.type === 'deco') {
+    const layerAlpha = item.opacity == null ? 1 : item.opacity;
+    for (const o of item.objects) {
+      const img = SpriteStore.get('tile' + o.name);
+      if (!img || !img.complete || !img.naturalWidth) continue;
+      const w = o.w * decoScale, h = o.h * decoScale;
+      const ax = o.x * decoScale - half, ay = o.y * decoScale - half;
+      // 视口剔除：锚点离视口超过对象外接圆半径就不画
+      const reach = Math.hypot(w, h) + 2;
+      if (ax < left - reach || ax > right + reach || ay < top - reach || ay > bottom + reach) continue;
+      ctx.save();
+      if (layerAlpha !== 1) ctx.globalAlpha *= layerAlpha;
+      ctx.translate(ax, ay);
+      if (o.rot) ctx.rotate(o.rot * Math.PI / 180);
+      ctx.translate(0, -h);                 // 瓦片左上角 = 锚点上方 h；底边与锚点对齐
+      const f = o.flags || 0;
+      if (f) {
+        // 与 transformTiledPoint 同序：先对角交换 D，再水平 H，再垂直 V
+        if (f & 4) ctx.transform(0, 1, 1, 0, 0, 0);
+        if (f & 1) ctx.transform(-1, 0, 0, 1, w, 0);
+        if (f & 2) ctx.transform(1, 0, 0, -1, 0, h);
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      ctx.restore();
     }
     }
+    }
+    }
+
 

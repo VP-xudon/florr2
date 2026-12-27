@@ -28,3 +28,4 @@
 
 ## 地图编辑器（已独立）
 - 独立仓库 `D:\VP-xudon\florr-map-editor` → https://github.com/VP-xudon/florr-map-editor ，在线版 https://vp-xudon.github.io/florr-map-editor/ （GitHub Pages 静态，浏览器内选 assets 文件夹、保存=下载 tmj）；本地 `node server.js --port 8091 --assets <assets>` 可直存磁盘。florr2 内 `map-editor/` 已删除，`AGENTS.md` 已更新指向；细节见 `2026-12-26.md`。沙箱内推送走 GitHub REST API（github.com 不可达，api.github.com 可用）。
+- 在线素材库（2026-12-26 晚）：启动页可选「在线素材库（florr 官方 CDN · 即取即用）」——从 `static.florr.io/<versionHash>/`（CORS *）拉全部 13 个 tsj + 29 张官方地图（多瓦片库），只读（徽章 + 保存=下载 tmj，服务端 save 拒绝在线库）；版本号静态模式读 `official.json`（脚本+Actions 定时刷新，被 Cloudflare 拦时保留旧快照）、本地服务走 `/api/editor/official` 实时抓。`test/online-test.js` / `online-static-test.js` 全过。

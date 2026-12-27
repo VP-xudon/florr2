@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(122 131)rotate(-25)scale(1.05)">
+		<path fill="#9b5b39" stroke="#814e34" stroke-width="7" d="M-42-63C-66-34-86 35-54 70c39 42 112 14 129-44Q49 25 51 9 19 3 33-25 19-37 44-55q-29-40-86-8Z"/>
+		<path fill="#b16d3b" stroke="#875032" stroke-width="5.4" d="M42-56q-13 14 4 26-9 17 14 26-6 20 15 29-28 11-45-8-18 0-11-28Q1-38 42-56Z"/>
+		<path fill="#8b693c" stroke="#7f5234" stroke-width="6" d="m-34-68-4-23 20 10 9-22L3-80l20-12-4 27q-24 8-53-3Z"/>
+		<path fill="none" stroke="#a66940" stroke-width="6" d="M-47-17q4-19 16-27"/>
+		<circle cy="-36" r="4.8" fill="#874f34"/>
+		<circle cx="29" cy="54" r="4.8" fill="#874f34"/>
+		<circle cx="-31" cy="36" r="4.8" fill="#874f34"/>
+		<circle cx="-1" cy="4" r="4.8" fill="#874f34"/>
+		<circle cx="-11" cy="60" r="4.8" fill="#874f34"/>
+		<circle cx="25" cy="-30" r="3.6" fill="#7e4a2d"/>
+		<circle cx="34" cy="1" r="4.3" fill="#7e4a2d"/>
+		<circle cx="31" cy="-14" r="3.2" fill="#7e4a2d"/>
+		<circle cx="48" cy="15" r="4.2" fill="#7e4a2d"/>
+	</g>
+	<g transform="translate(198 90)rotate(55)scale(.54)">
+		<path fill="#77502f" stroke="#755033" stroke-width="3" d="M0-14c12 9 10 24 1 24-10 0-11-14-1-24Z"/>
+		<path fill="none" stroke="#845b34" stroke-width="2.4" d="m-3-2 1 6"/>
+	</g>
+	<g transform="translate(220 100)rotate(-32)scale(.49)">
+		<path fill="#77502f" stroke="#755033" stroke-width="3" d="M0-14c12 9 10 24 1 24-10 0-11-14-1-24Z"/>
+		<path fill="none" stroke="#845b34" stroke-width="2.4" d="m-3-2 1 6"/>
+	</g>
+	<g transform="translate(211 132)rotate(100)scale(.41)">
+		<path fill="#77502f" stroke="#755033" stroke-width="3" d="M0-14c12 9 10 24 1 24-10 0-11-14-1-24Z"/>
+		<path fill="none" stroke="#845b34" stroke-width="2.4" d="m-3-2 1 6"/>
+	</g>
+	<g transform="translate(190 119)rotate(12)scale(.61)">
+		<path fill="#a26137" stroke="#8a5432" stroke-width="3" d="m-9 4 3-11 11-3 7 9-5 8-10 2Z"/>
+	</g>
+	<g transform="translate(219 81)rotate(-35)scale(.54)">
+		<path fill="#a26137" stroke="#8a5432" stroke-width="3" d="m-9 4 3-11 11-3 7 9-5 8-10 2Z"/>
+	</g>
+	<g transform="translate(233 114)rotate(-23)scale(.64)">
+		<path fill="#a26137" stroke="#8a5432" stroke-width="3" d="m-9 4 3-11 11-3 7 9-5 8-10 2Z"/>
+	</g>
+</svg>

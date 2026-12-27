@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#909394" stroke="#7e8082" stroke-width="10" d="M45 15h166l30 30v166l-30 30H45l-30-30V45Z"/>
+	<circle cx="51" cy="51" r="10" fill="#75797a"/>
+	<circle cx="51" cy="51" r="10" fill="#75797a" transform="rotate(90 128 128)"/>
+	<circle cx="51" cy="51" r="10" fill="#75797a" transform="rotate(180 128 128)"/>
+	<circle cx="51" cy="51" r="10" fill="#75797a" transform="rotate(270 128 128)"/>
+</svg>

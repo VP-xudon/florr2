@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(11.52 11.52)scale(.91)">
+		<path fill="#896a3b" stroke="#7d5734" stroke-width="2.95" d="M20 0q-6.3431 5.6569-5.8579 14.1421Q5.6569 13.6569 0 20q-5.6569-6.3431-14.1421-5.8579Q-13.6569 5.6569-20 0q6.3431-5.6569 5.8579-14.1421Q-5.6569-13.6569 0-20q5.6569 6.3431 14.1421 5.8579Q13.6569-5.6569 20 0Z" transform="translate(119 136)rotate(-18)scale(5.03)"/>
+		<circle cx="121" cy="135" r="35" fill="#936e40"/>
+		<circle cx="96" cy="70" r="4.8" fill="#825931"/>
+		<circle cx="65" cy="146" r="4.8" fill="#825931"/>
+		<circle cx="135" cy="179" r="4.8" fill="#825931"/>
+		<circle cx="99" cy="201" r="4.8" fill="#825931"/>
+		<circle cx="63" cy="115" r="4.8" fill="#825931"/>
+		<circle cx="178" cy="143" r="4.8" fill="#825931"/>
+		<circle cx="146" cy="85" r="4.8" fill="#825931"/>
+		<path fill="none" stroke="#7c5735" stroke-width="4.2" d="m61 104 8 13 8-11m63 66-8 9 14 2"/>
+		<path fill="#a15f37" stroke="#7d4e35" stroke-width="7" d="m-24 21-11-31 20 6 10-27 16 19 20-11-5 34L2 24Z" transform="translate(184 66)"/>
+	</g>
+</svg>

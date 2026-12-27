@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(14 30)rotate(-6)scale(.89)">
+		<path fill="none" stroke="#359448" stroke-width="10" d="M17 36c36 5 57 21 58 45 1 36 45 45 73 30s33 16 24 37c-15 40 47 43 58 10 15-45-29-41-30-19q-1 12 11 11"/>
+		<path fill="none" stroke="#3e9e4a" stroke-width="4" d="M17 36c36 5 57 21 58 45 1 36 45 45 73 30s33 16 24 37c-15 40 47 43 58 10 15-45-29-41-30-19q-1 12 11 11"/>
+		<g stroke="#399643" transform="translate(54 56)rotate(-22)scale(.49)">
+			<path fill="#4aa34a" stroke-width="7" d="M0-2c-53 21-67-42-12-91C49-54 63 16 0-2Z"/>
+			<path fill="none" stroke-width="6.8" d="M0 11V-2m-1-16q0-25-8-50"/>
+		</g>
+		<g stroke="#339448" transform="translate(70 64)rotate(45)scale(.53)">
+			<path fill="#319d4f" stroke-width="5.8" d="M0 0c-24-11-22-43 0-61C23-42 24-11 0 0Z"/>
+			<path fill="none" stroke-width="5.3" d="M0 7V0m0-12q3-16 0-33"/>
+		</g>
+		<g stroke="#389544" transform="translate(78 93)rotate(-121)scale(.64)">
+			<path fill="#328e42" stroke-width="7" d="M0-2c-53 21-67-42-12-91C49-54 63 16 0-2Z"/>
+			<path fill="none" stroke-width="6.8" d="M0 11V-2m-1-16q0-25-8-50"/>
+		</g>
+		<g stroke="#399643" transform="translate(108 117)rotate(160)scale(.86)">
+			<path fill="#4aa34a" stroke-width="5.8" d="M0 0c-24-11-22-43 0-61C23-42 24-11 0 0Z"/>
+			<path fill="none" stroke-width="5.3" d="M0 7V0m0-12q3-16 0-33"/>
+		</g>
+		<g stroke="#339448" transform="translate(136 116)rotate(33)scale(.87)">
+			<path fill="#319d4f" stroke-width="5.8" d="M0 0c-24-11-22-43 0-61C23-42 24-11 0 0Z"/>
+			<path fill="none" stroke-width="5.3" d="M0 7V0m0-12q3-16 0-33"/>
+		</g>
+		<g stroke="#389544" transform="translate(172 147)rotate(-124)scale(.52)">
+			<path fill="#328e42" stroke-width="5.8" d="M0 0c-24-11-22-43 0-61C23-42 24-11 0 0Z"/>
+			<path fill="none" stroke-width="5.3" d="M0 7V0m0-12q3-16 0-33"/>
+		</g>
+		<g stroke="#399643" transform="translate(191 179)rotate(150)scale(.64)">
+			<path fill="#4aa34a" stroke-width="5.8" d="M0 0c-24-11-22-43 0-61C23-42 24-11 0 0Z"/>
+			<path fill="none" stroke-width="5.3" d="M0 7V0m0-12q3-16 0-33"/>
+		</g>
+		<g stroke="#339348" transform="translate(80 94)scale(.64)">
+			<path fill="#319148" stroke-width="5.8" d="M0 0c-24-11-22-43 0-61C23-42 24-11 0 0Z"/>
+			<path fill="none" stroke-width="5.3" d="M0 7V0m0-12q3-16 0-33"/>
+		</g>
+	</g>
+</svg>

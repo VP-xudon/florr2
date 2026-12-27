@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#409957" stroke="#268f52" stroke-width="5" d="m15 208-7-17 6-14 35-15 24-19-9-29 5-27 9 6 2 20 11 18 36-22 17-22h26l30-18 28-8 13 7-15 7-17 3-27 20-27 4-16 22 17 4 23-8 31 6-4 8-27-2-26 11-35-2-31 19-23 20Z"/>
+	<path fill="#50aa5b" stroke="#268f52" stroke-width="4.5" d="m16 180 10 4 4 15-15 8-7-15Z"/>
+	<path fill="none" stroke="#50a85a" stroke-width="4" d="m35 184 26-14 12-11m28-22 21-14m37-29h9"/>
+	<path fill="none" stroke="#2c9451" stroke-width="4" d="m57 161 7 8m46-48 5 8m-18 22-6-5m63-14v5"/>
+	<path fill="#3ea359" d="m181 75-6-11 5-7 7 7 11-5 4 12-10 4-5-4Z"/>
+	<path fill="#40ac5d" stroke="#219955" stroke-width="3.5" d="M-1 2q-17-18-4-41 17 9 4 41Z" transform="translate(204 127)rotate(70)scale(.86)"/>
+	<path fill="#40ac5d" stroke="#219955" stroke-width="3.5" d="M-1 2q-17-18-4-41 17 9 4 41Z" transform="translate(205 126)rotate(123)scale(.68)"/>
+	<path fill="#40ac5d" stroke="#219955" stroke-width="3.5" d="M-1 2q-17-18-4-41 17 9 4 41Z" transform="translate(68 97)rotate(-24)scale(.72)"/>
+	<path fill="#219f5b" d="M-29 8q-2-12-17-19 19-3 30 4-10-19 2-34Q-3-36-1-9q8-16 24-16-10 5-13 20 17-10 28 0L15 11Z" transform="translate(57 178)rotate(-17)scale(.42)"/>
+	<path fill="#33ac5a" d="M-11 0q8-9 22 0Q0 9-11 0Z" transform="translate(75 182)rotate(-39)scale(.73)"/>
+	<path fill="#33ac5a" d="M-11 0q8-9 22 0Q0 9-11 0Z" transform="translate(175 155)rotate(-14)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(134 164)rotate(3)scale(.94)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(103 178)rotate(19)scale(.66)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(83 85)rotate(30)scale(.83)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(101 78)rotate(40)scale(.59)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(172 69)rotate(13)scale(.84)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(183 42)rotate(-9)scale(.74)"/>
+	<path fill="#2c9e55" d="m-6 2 2-6 6-2 4 6-3 5h-6Z" transform="translate(26 155)rotate(-16)scale(1.2)"/>
+</svg>

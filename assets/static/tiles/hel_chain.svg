@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(8 3)scale(.975)">
+		<g fill="none" transform="translate(29 160)rotate(-124)">
+			<path stroke="#6d2931" stroke-width="15" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+			<path stroke="#8a454a" stroke-width="8" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+		</g>
+		<g fill="none" transform="translate(79 125)rotate(-118)">
+			<path stroke="#6d2931" stroke-width="15" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+			<path stroke="#8a454a" stroke-width="8" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+		</g>
+		<g fill="none" transform="translate(137 109)rotate(-91)">
+			<path stroke="#6d2931" stroke-width="15" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+			<path stroke="#8a454a" stroke-width="8" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+		</g>
+		<g fill="none" transform="translate(196 117)rotate(-71)">
+			<path stroke="#6d2931" stroke-width="15" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+			<path stroke="#8a454a" stroke-width="8" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+		</g>
+		<g fill="none" transform="translate(54 142)rotate(55)">
+			<path stroke="#6f2b31" stroke-width="14" d="M0-17v34"/>
+			<path stroke="#853b40" stroke-width="7" d="M0-17v34"/>
+		</g>
+		<g fill="none" transform="translate(107 115)rotate(74)">
+			<path stroke="#6f2b31" stroke-width="14" d="M0-17v34"/>
+			<path stroke="#853b40" stroke-width="7" d="M0-17v34"/>
+		</g>
+		<g fill="none" transform="translate(166 111)rotate(-81)">
+			<path stroke="#6f2b31" stroke-width="14" d="M0-17v34"/>
+			<path stroke="#853b40" stroke-width="7" d="M0-17v34"/>
+		</g>
+		<g fill="none" transform="translate(221 130)rotate(-63)">
+			<path stroke="#6f2b31" stroke-width="14" d="M0-17v34"/>
+			<path stroke="#853b40" stroke-width="7" d="M0-17v34"/>
+		</g>
+		<path fill="#83353b" stroke="#722b31" stroke-width="5" d="m225 143 17-6 6 15-14 8Z"/>
+	</g>
+</svg>

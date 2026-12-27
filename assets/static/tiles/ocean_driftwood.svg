@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(161 113)rotate(9)scale(.94)">
+		<path fill="#c5c398" stroke="#b1b189" stroke-width="4" d="M-7 3q-7-27-34-35 23-8 36 12-5-22 4-48 11 30 5 45 10-24 36-28Q21-35 8 5Z"/>
+		<path fill="none" stroke="#acb289" stroke-width="3" d="m0-6-1-19M9-9l10-17"/>
+	</g>
+	<g transform="translate(157 117)rotate(39)scale(.79)">
+		<path fill="none" stroke="#aeaf89" stroke-width="7" d="M0 0q-18-32 14-89"/>
+		<path fill="#c7c597" stroke="#aeaf89" stroke-width="4" d="M-3-15q-27 5-41-28 28-3 41 28Zm-2-29q-23-5-19-34 23 8 19 34Zm2 21q2-30 34-28-5 28-34 28Zm8-34q9-31 35-26-1 21-35 26Zm9-23q-18-22 4-38 12 20-4 38Z"/>
+		<path fill="none" stroke="#b1b28b" stroke-width="3" d="m-3-17-23-16m22 7 18-14m-18-7-12-16m21 5 21-16"/>
+	</g>
+	<g transform="translate(128 139)rotate(-6)">
+		<path fill="#ceb695" stroke="#bca689" stroke-width="5" d="m-111 8 22-24 41 6 11-9-14-35 4-8 9 8 5-3 11 31 8 5q36-10 63 1l16-11 14 5L66-9l16 4 23-10 3 10-14 8 14 15-30-5-21 7L35 9Q4 2-14 21l-22 3 2 20-15 24-2-7-9 4 12-29-12-15-22-5Z"/>
+		<path fill="none" stroke="#bca689" stroke-width="4" d="m-94 1 35 2q23 3 30 9m-10-55 6 15M0-12q27-9 42 1M41 1l25 7M-41 22l-8-7"/>
+		<path fill="#b8a187" d="M-16-6C-2-12 4-5 2 2q-4 9-14 5-9 0-4-13Z"/>
+		<path fill="none" stroke="#dbc5a0" stroke-width="4" d="m-10-1 5-1m18-2q7-5 18-2M-79-8l16 2"/>
+	</g>
+	<g transform="translate(38 121)scale(.89)">
+		<circle cx="22" cy="-13" r="7" fill="#eee1c1"/>
+	</g>
+	<g stroke-width="3" transform="translate(93 152)rotate(-18)scale(.79)">
+		<g stroke="#cbaa90" transform="translate(0 6)rotate(-90)">
+			<path fill="#ecd5b1" stroke-width="5" d="M9.27-28.53a30 30 0 0 1 0 57.06Q0 20-15 8q-5-8 0-16Q0-20 9.27-28.53Z"/>
+			<path fill="none" stroke-width="4" d="M12 15Q0 8-8 5m25.4 1Q0 3.2-6.2 2m23.6-8Q0-3.2-6.2-2M12-15Q0-8-8-5"/>
+		</g>
+	</g>
+	<g transform="translate(174 167)rotate(31)scale(.75)">
+		<path fill="#cfb695" stroke="#bea78a" stroke-width="3" d="M-23 6-7-7l3 5 19-4 5 11-8-1-7 7-13-6Z"/>
+	</g>
+</svg>

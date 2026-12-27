@@ -1,4 +1,4 @@
-Maps/ant_hill/Name=蚁丘
+Maps/ant_hell/Name=蚁丘
 
 Maps/ant_hole1/Name=白蚁丘
 Maps/ant_hole2/Name=白蚁丘
@@ -7,7 +7,7 @@ Maps/ant_hole4/Name=白蚁丘
 Maps/ant_hole5/Name=白蚁丘
 
 Maps/br/main/Name=裂隙
-Maps/br/ant_hill/Name=裂隙
+Maps/br/ant_hell/Name=裂隙
 Maps/br/factory/Name=裂隙
 Maps/br/hel/Name=裂隙
 Maps/br/ocean/Name=裂隙
@@ -31,6 +31,10 @@ Maps/pyramid/Name=金字塔
 Maps/pyramid/Changing=你脚下的黄沙开始流动……
 
 Maps/sewers/Name=下水道
+
+Maps/shipwreck/Name=沉船
+
+Maps/spring/Name=泉源
 
 Maps/training_grounds/Name=训练场
 

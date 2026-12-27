@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#27495b" fill-opacity=".48" d="M0 1.53c85.33 16.98 170.67 30.29 256 42.24V68C170.67 56.05 85.33 42.98 0 26Z"/>
+	<path fill="#243d49" fill-opacity=".52" d="M0 14.78c85.33 16.99 170.67 30.17 256 42.11V68C170.67 56.05 85.33 42.98 0 26Z"/>
+	<path fill="none" stroke="#b0d6de" stroke-opacity=".66" stroke-width="4" d="M146 22.4q39.5 1.04 79 11.91M23 14.2q27-.02 54 9.9"/>
+	<path fill="#734629" d="M0 26c85.33 16.98 170.67 30.05 256 42v188H0Z"/>
+	<path fill="none" stroke="#633c24" stroke-width="4" d="M0 64q80 4 160 0M0 128q128-4 256 0M49 64v64M0 192q128 4 256 0m-147-64v64M0 256h256m-83-64v64M24 99q25-5 45 0M56 83l27 3M24 227q25-5 45 0m-13-16 27 3"/>
+	<path fill="#54341f" d="M0 23.96c85.33 16.98 170.67 30.07 256 42.02v36.35C170.67 90.38 85.33 77.65 0 60.67Z"/>
+	<path fill="#926033" d="M0 30.08c85.33 16.98 170.67 30.01 256 41.96v24.23C170.67 84.33 85.33 71.53 0 54.55Z"/>
+	<path fill="#ae7841" d="M0 30.08c85.33 16.98 170.67 30.01 256 41.96v5.05C170.67 65.14 85.33 52.16 0 35.18Z"/>
+	<circle cx="40" cy="49.96" r="8" fill="#62636a" stroke="#46464d" stroke-width="3"/>
+	<circle cx="216" cy="78.47" r="8" fill="#62636a" stroke="#46464d" stroke-width="3"/>
+</svg>

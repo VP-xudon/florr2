@@ -2192,7 +2192,7 @@ const SPAWN_GLOBAL_BONUS = {
 //   注意键必须是【正式 slug】(queen_ant)，不是生成表里的写法(ant_queen)：
 //   解析时会经 MOB_SPAWN_ALIASES 归一。
 const SPAWN_WEIGHT_SCALE = {
-  ant_hill: { queen_ant: 0.1 }
+  ant_hell: { queen_ant: 0.1 }
 };
 
 // 按地图的【存活上限】：某些区里蚁后是唯一【已实装】的物种（worm 还没做），

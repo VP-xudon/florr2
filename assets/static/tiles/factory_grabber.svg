@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 512 320">
+	<g transform="translate(90 116)">
+		<path fill="#8b8e90" stroke="#747578" stroke-width="12" d="M80 0 40 69.3h-80L-80 0l40-69.3h80Z"/>
+		<circle cx="65" r="6" fill="#747578"/>
+		<circle cx="65" r="6" fill="#747578" transform="rotate(60 0 0)"/>
+		<circle cx="65" r="6" fill="#747578" transform="rotate(120 0 0)"/>
+		<circle cx="65" r="6" fill="#747578" transform="rotate(180 0 0)"/>
+		<circle cx="65" r="6" fill="#747578" transform="rotate(240 0 0)"/>
+		<circle cx="65" r="6" fill="#747578" transform="rotate(300 0 0)"/>
+		<circle r="45" fill="#7e8386" stroke="#747578" stroke-width="9"/>
+	</g>
+	<path fill="none" stroke="#747578" stroke-width="27" d="M93 111q53-98 141-79 94 9 160 114"/>
+	<path fill="none" stroke="#a0877a" stroke-width="13" d="M93 111q53-98 141-79 94 9 160 114"/>
+	<path fill="none" stroke="#8e7d69" stroke-width="82" d="m90 116 145-54"/>
+	<path fill="none" stroke="#b49f77" stroke-width="60" d="m90 116 145-54"/>
+	<path fill="none" stroke="#8e7d69" stroke-width="67" d="m235 62 162 100"/>
+	<path fill="none" stroke="#b49f77" stroke-width="47" d="m235 62 162 100"/>
+	<circle cx="90" cy="116" r="44" fill="#919698" stroke="#747578" stroke-width="11"/>
+	<path fill="#a1a5a6" stroke="#747578" stroke-width="9" d="m109 116-9.5 16.5h-19L71 116l9.5-16.5h19Z"/>
+	<circle cx="235" cy="62" r="38" fill="#919698" stroke="#747578" stroke-width="11"/>
+	<path fill="#a1a5a6" stroke="#747578" stroke-width="8" d="m251 62-8 13.9h-16L219 62l8-13.9h16Z"/>
+	<path fill="none" stroke="#8e7d69" stroke-width="10" d="m297 98 17 27m7-27 17 27" transform="rotate(32 317 112)"/>
+	<path fill="none" stroke="#747578" stroke-width="42" d="m380 183-50 33v52l18 14m67-99 50 33v52l-18 14"/>
+	<path fill="none" stroke="#8b8f91" stroke-width="24" d="m380 183-50 33v52l18 14m67-99 50 33v52l-18 14"/>
+	<rect width="76" height="65" x="359" y="143" fill="#949899" stroke="#747578" stroke-width="10" rx="15"/>
+	<circle cx="397" cy="168" r="15" fill="#7e8184" stroke="#747578" stroke-width="7"/>
+</svg>

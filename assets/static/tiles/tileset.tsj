@@ -8,7 +8,7 @@
  "margin":0,
  "name":"tileset",
  "spacing":0,
- "tilecount":127,
+ "tilecount":133,
  "tiledversion":"1.11.2",
  "tileheight":256,
  "tilerendersize":"grid",
@@ -1457,7 +1457,7 @@
         }, 
         {
          "id":57,
-         "image":"grate_tli_0.svg",
+         "image":"grate_bri_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -1843,7 +1843,7 @@
         }, 
         {
          "id":74,
-         "image":"hut_bli_0.svg",
+         "image":"hut_tri_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -1910,7 +1910,7 @@
         }, 
         {
          "id":76,
-         "image":"hut_bri_0.svg",
+         "image":"hut_tli_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -2061,7 +2061,7 @@
         }, 
         {
          "id":81,
-         "image":"hut_tli_0.svg",
+         "image":"hut_bri_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -2128,7 +2128,7 @@
         }, 
         {
          "id":83,
-         "image":"hut_tri_0.svg",
+         "image":"hut_bli_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -2411,7 +2411,7 @@
         }, 
         {
          "id":92,
-         "image":"organic_wall_tli_0.svg",
+         "image":"organic_wall_bri_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -2713,7 +2713,7 @@
         }, 
         {
          "id":101,
-         "image":"factory_wall_tli.svg",
+         "image":"factory_wall_bri_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -3584,7 +3584,7 @@
         }, 
         {
          "id":114,
-         "image":"scliff_tli_0.svg",
+         "image":"scliff_tri_0.svg",
          "imageheight":256,
          "imagewidth":256,
          "objectgroup":
@@ -4079,6 +4079,42 @@
          "image":"vine_tl_0.svg",
          "imageheight":256,
          "imagewidth":256
+        }, 
+        {
+         "id":137,
+         "image":"root_bri_0.svg",
+         "imageheight":256,
+         "imagewidth":256
+        }, 
+        {
+         "id":138,
+         "image":"root_t_0.svg",
+         "imageheight":256,
+         "imagewidth":256
+        }, 
+        {
+         "id":139,
+         "image":"root_tl_0.svg",
+         "imageheight":256,
+         "imagewidth":256
+        }, 
+        {
+         "id":140,
+         "image":"tumbleweed_bri_0.svg",
+         "imageheight":256,
+         "imagewidth":256
+        }, 
+        {
+         "id":141,
+         "image":"tumbleweed_t_0.svg",
+         "imageheight":256,
+         "imagewidth":256
+        }, 
+        {
+         "id":142,
+         "image":"tumbleweed_tl_0.svg",
+         "imageheight":256,
+         "imagewidth":256
         }],
  "tilewidth":256,
  "transformations":
@@ -4174,6 +4210,18 @@
                 {
                  "color":"#5a5a5a",
                  "name":"Vine",
+                 "probability":1,
+                 "tile":-1
+                }, 
+                {
+                 "color":"#0e7a46",
+                 "name":"Root",
+                 "probability":1,
+                 "tile":-1
+                }, 
+                {
+                 "color":"#00000000",
+                 "name":"Tumbleweed",
                  "probability":1,
                  "tile":-1
                 }],
@@ -4424,6 +4472,30 @@
                 {
                  "tileid":136,
                  "wangid":[0, 0, 0, 0, 0, 0, 0, 14]
+                }, 
+                {
+                 "tileid":137,
+                 "wangid":[0, 15, 0, 0, 0, 15, 0, 15]
+                }, 
+                {
+                 "tileid":138,
+                 "wangid":[0, 15, 0, 0, 0, 0, 0, 15]
+                }, 
+                {
+                 "tileid":139,
+                 "wangid":[0, 0, 0, 0, 0, 0, 0, 15]
+                }, 
+                {
+                 "tileid":140,
+                 "wangid":[0, 16, 0, 0, 0, 16, 0, 16]
+                }, 
+                {
+                 "tileid":141,
+                 "wangid":[0, 16, 0, 0, 0, 0, 0, 16]
+                }, 
+                {
+                 "tileid":142,
+                 "wangid":[0, 0, 0, 0, 0, 0, 0, 16]
                 }]
         }, 
         {

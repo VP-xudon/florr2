@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(62 64)rotate(32)scale(.73)">
+		<path fill="#ba6680" stroke="#b0667c" stroke-width="4" d="M-51 3q-9-32 15-47 28-22 55 0 30-4 35 25 12 19-6 37C43 54 8 57-17 48q-40-4-34-45Z"/>
+		<path fill="none" stroke="#de8c8c" stroke-width="7" d="M-40-16q-4-25 23-24c31 1 14 21 38 17q16-6 18 9M-40 4c2 19 16 8 15 25m1-51q10-5 10 10c0 18-19 9-4 23 14 9-6 28 26 26q18 0 14-20Q18 4 5 8M1-11q2 4 17 3c30-1 9 26 24 17M1 6q-8 16 6 16"/>
+		<circle cx="34" cy="25" r="4" fill="#e49f97"/>
+		<circle cx="11" cy="-38" r="4" fill="#e49f97"/>
+		<circle cx="-36" cy="-5" r="4" fill="#e49f97"/>
+	</g>
+	<g transform="translate(61 147)rotate(-31)scale(.83)">
+		<g transform="translate(14 -14)rotate(4)scale(.69)">
+			<path fill="#de838a" stroke="#b0667c" stroke-width="3" d="m-18-11 7-8 17-2q10 3 14 17l-3 14-10 6-18-1q-10-3-7-26Z"/>
+			<path fill="#aa607a" d="M-10-11q7-7 19 0 7 7-4 16-14 5-15-16Z"/>
+			<path fill="none" stroke="#e49e91" stroke-width="3" d="M-8-15q5-4 13-1"/>
+		</g>
+		<g transform="translate(-1 7)rotate(-28)scale(.52)">
+			<path fill="#de838a" stroke="#b0667c" stroke-width="3" d="m-18-11 7-8 17-2q10 3 14 17l-3 14-10 6-18-1q-10-3-7-26Z"/>
+			<path fill="#aa607a" d="M-10-11q7-7 19 0 7 7-4 16-14 5-15-16Z"/>
+			<path fill="none" stroke="#e49e91" stroke-width="3" d="M-8-15q5-4 13-1"/>
+		</g>
+		<g transform="translate(-16 -5)rotate(28)scale(.45)">
+			<path fill="#de838a" stroke="#b0667c" stroke-width="3" d="m-18-11 7-8 17-2q10 3 14 17l-3 14-10 6-18-1q-10-3-7-26Z"/>
+			<path fill="#aa607a" d="M-10-11q7-7 19 0 7 7-4 16-14 5-15-16Z"/>
+			<path fill="none" stroke="#e49e91" stroke-width="3" d="M-8-15q5-4 13-1"/>
+		</g>
+	</g>
+	<g transform="translate(157 196)">
+		<circle cx="-21" cy="6" r="3" fill="#b0657d"/>
+		<circle cx="-18" cy="-8" r="4" fill="#b0657d"/>
+		<circle cx="-9" cy="-16" r="4" fill="#b0657d"/>
+		<circle cx="7" cy="-8" r="3" fill="#b0657d"/>
+		<circle cx="10" cy="2" r="5" fill="#b0657d"/>
+		<circle cx="19" cy="11" r="3" fill="#b0657d"/>
+		<circle cx="23" cy="-11" r="5" fill="#e49b8e"/>
+		<circle cx="-1" cy="10" r="4" fill="#e49b8e"/>
+	</g>
+</svg>

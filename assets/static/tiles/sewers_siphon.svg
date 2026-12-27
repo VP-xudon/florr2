@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="none" stroke="#5e6032" stroke-width="11" d="M17 110c197-25 203 113 146 94M121 28q128-3 114 127"/>
+	<path fill="none" stroke="#75753a" stroke-width="6" d="M222 56q24 20 18 53m-76 111 26-6"/>
+	<path fill="none" stroke="#505439" stroke-width="55" d="M30 128h29q44 0 44-40 0-37 46-37h18q45 0 45 46v48q0 37-38 37h-51"/>
+	<path fill="none" stroke="#766437" stroke-width="42" d="M30 128h29q44 0 44-40 0-37 46-37h18q45 0 45 46v48q0 37-38 37h-51"/>
+	<rect width="25" height="90" x="10" y="83" fill="#6b7251" stroke="#505439" stroke-width="7" rx="5"/>
+	<rect width="27" height="68" x="136" y="17" fill="#8c713c" stroke="#64542e" stroke-width="6" rx="4"/>
+	<rect width="57" height="25" x="184" y="102" fill="#8c713c" stroke="#64542e" stroke-width="6" rx="4"/>
+	<rect width="25" height="62" x="136" y="151" fill="#896e3c" stroke="#65562e" stroke-width="6" rx="4"/>
+	<path fill="#6d713a" d="M120 146q-9 25 8 37 15 17-9 33-49 17-50-20-16-36 51-50"/>
+	<path fill="none" stroke="#5c5f2f" stroke-width="6" d="M123 149q-9 17 7 38t-13 33m-46-67q-30 19-6 50"/>
+	<circle cx="101" cy="180" r="14" fill="#76753a" stroke="#5d5e32" stroke-width="3.9"/>
+	<circle cx="83" cy="192" r="6" fill="#76753a" stroke="#5d5e32" stroke-width="1.7"/>
+	<circle cx="103" cy="157" r="5" fill="#76753a" stroke="#5d5e32" stroke-width="1.7"/>
+	<circle cx="114" cy="202" r="7" fill="#76753a" stroke="#5d5e32" stroke-width="2"/>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<circle cx="128" cy="128" r="105" fill="none" stroke="#b9bbbb" stroke-width="8"/>
+	<circle cx="128" cy="128" r="85" fill="none" stroke="#cdcdca" stroke-width="9"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(45 128 128)"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(90 128 128)"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(135 128 128)"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(180 128 128)"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(225 128 128)"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(270 128 128)"/>
+	<rect width="20" height="26" x="118" y="9" fill="#bdb9af" rx="4" transform="rotate(315 128 128)"/>
+	<circle cx="128" cy="128" r="53" fill="none" stroke="#bebfbf" stroke-width="6"/>
+	<path fill="#b9bbbb" d="m154 128-13 22.5h-26L102 128l13-22.5h26Z"/>
+</svg>

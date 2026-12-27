@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#e0cea3" stroke="#d4bf95" stroke-width="4" d="m16 104 26-53 40-23 34 1 9 27 37-25 40 15 34 47-16 23 26 23-18 48-31 20-25-11-8 30-34 15-33-15-20-29-19 10-41-52Z"/>
+	<path fill="none" stroke="#e6d4ab" stroke-width="6" d="M34 143q-9-91 70-100m57 3q38 10 58 47m1 63q-9 22-24 34m-59 34 17-10m-81-21 10-13"/>
+	<g>
+		<path fill="#d7b68d" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(45 128 128)">
+		<path fill="#cac19a" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(90 128 128)">
+		<path fill="#d7b68d" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(135 128 128)">
+		<path fill="#cac19a" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(180 128 128)">
+		<path fill="#d7b68d" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(225 128 128)">
+		<path fill="#cac19a" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(270 128 128)">
+		<path fill="#d7b68d" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<g transform="rotate(315 128 128)">
+		<path fill="#cac19a" stroke="#cbb68d" stroke-width="3" d="M128 132q-24-25-23-46l23-29 23 29q1 23-23 46Z"/>
+		<path fill="#e6cf9f" d="m128 77 8 13-8 21-8-21Z"/>
+	</g>
+	<circle cx="128" cy="128" r="30" fill="#dec290" stroke="#ccb388" stroke-width="4"/>
+	<circle cx="128" cy="128" r="18" fill="#e1c593" stroke="#e6d0a0" stroke-width="4"/>
+	<path fill="#decca3" d="m36 66 62 25-53-8Zm93 161-17-38 20-8 14 47Zm32-95 66-10 12 20Z"/>
+	<path fill="none" stroke="#cdb98f" stroke-width="3" d="m33 159 36-5 34 20-17 37m31-175-3 35 16 12-23 32m89 86-23-46 12-18 52 1"/>
+</svg>
