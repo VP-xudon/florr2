@@ -29,7 +29,7 @@ const AccountUI = {
       btn.id = 'accBtn';
       btn.className = 'dockbtn';
       btn.tabIndex = -1;
-      btn.innerHTML = '<img src="assets/ui/btn-cog-red.svg?v=2" alt="">';
+      btn.innerHTML = '<img src="assets/custom/ui/btn-cog-red.svg?v=2" alt="">';
       btn.addEventListener('click', () => this.toggle());
       top.appendChild(btn);
       if (UI && UI._bindSimpleTip) UI._bindSimpleTip(btn, () => I18N.t('UI/Account/Title'));
@@ -43,7 +43,7 @@ const AccountUI = {
       <div class="win-head">
         <span class="win-title">${I18N.t('UI/Account/Title')}</span>
         <button class="win-close" id="accClose">
-          <img src="assets/ui/btn-close.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
         </button>
       </div>
       <div class="set-tabs" id="accTabs">
@@ -264,7 +264,7 @@ const AccountUI = {
       b.id = provider === 'github' ? 'accBindGh'
         : (provider === 'cpoauth' ? 'accBindCp' : (provider === 'luogu' ? 'accBindLg' : 'accBindMs'));
       const img = document.createElement('img');
-      img.src = 'assets/ui/' + logo + '?v=' + ASSET_VER;
+      img.src = 'assets/custom/ui/' + logo + '?v=' + ASSET_VER;
       img.alt = '';
       const span = document.createElement('span');
       span.textContent = label;

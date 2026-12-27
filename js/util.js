@@ -4,7 +4,7 @@ const TAU = Math.PI * 2;
 
 // 素材版本号：只要 assets/ 下的图片/SVG 内容变了（文件名不变），就把它 +1。
 // 浏览器会按 URL 缓存这些素材，不加版本号时改动可能不生效（表现为"还在用旧素材"）。
-const ASSET_VER = 22;  // 22: 同步官方新版瓦片/地图（i18n maps.txt 更新）；21: 岩石艺术重生成
+const ASSET_VER = 23;  // 22: 同步官方新版瓦片/地图（i18n maps.txt 更新）；21: 岩石艺术重生成
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
@@ -137,7 +137,7 @@ if (typeof document !== 'undefined') {
 window.Settings = (function () {
   const KEY = 'florr_settings';
   const DEFAULTS = {
-    lang: 'en_US',        // 语言包代码（= assets/i18n/<code>/ 目录名，直接读该目录下的 *.txt）
+    lang: 'en_US',        // 语言包代码（= assets/static/i18n/<code>/ 目录名，直接读该目录下的 *.txt）
     keyboardMove: false,  // false = 鼠标移动（默认），true = 键盘移动
     // 触控模式：一整套独立的输入（摇杆 + A/B），开启后键盘鼠标【完全退出】。
     // 默认 false —— 既有触屏又有键盘的新式设备按"经典键盘设备"对待，

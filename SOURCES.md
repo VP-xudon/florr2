@@ -79,10 +79,10 @@ Login buttons use the brands' own icons. They are used only to label the
 
 | Asset | Source | Notes |
 |-------|--------|-------|
-| `assets/ui/ms-logo.svg` | Microsoft brand mark | 4-square logo, flat colors |
-| `assets/ui/gh-logo.svg` | GitHub mark (Octocat silhouette) | flat single color |
-| `assets/ui/cp-logo.svg` | cpoauth.com | flat colors |
-| `assets/ui/lg-logo.png` | `https://fecdn.luogu.com.cn/favicon.ico` (Luogu official favicon), converted offline to 32x32 transparent PNG | white background keyed out; see `dev/_ico2png.js` |
+| `assets/custom/ui/ms-logo.svg` | Microsoft brand mark | 4-square logo, flat colors |
+| `assets/custom/ui/gh-logo.svg` | GitHub mark (Octocat silhouette) | flat single color |
+| `assets/custom/ui/cp-logo.svg` | cpoauth.com | flat colors |
+| `assets/custom/ui/lg-logo.png` | `https://fecdn.luogu.com.cn/favicon.ico` (Luogu official favicon), converted offline to 32x32 transparent PNG | white background keyed out; see `dev/_ico2png.js` |
 
 `dev/_ico2png.js` is the one-off converter used for `lg-logo.png`
 (ICO is a 32bpp BMP with an AND mask; the script decodes it, keys out the

@@ -92,7 +92,7 @@ def i18n_keys() -> set[str]:
     加上项目自建增量包 js/i18n-extra.js 的键。解析规则与 i18n-load.js 保持一致：
     key=value，跳过空行与 # 注释，key 里没有 '/' 的用文件名当命名空间。"""
     keys: set[str] = set()
-    for f in sorted((ROOT / "assets" / "i18n" / "en_US").glob("*.txt")):
+    for f in sorted((ROOT / "assets" / "static" / "i18n" / "en_US").glob("*.txt")):
         ns = f.stem
         if ns == "changelog":
             continue                       # 不是 key=value 格式，不属于语言包

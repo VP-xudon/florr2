@@ -16,11 +16,12 @@ const list = (() => {
 const sb = { console, Math, Date, JSON, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, fetch: () => Promise.reject(new Error('x')) };
 sb.window = sb; sb.globalThis = sb;
 const ctx = vm.createContext(sb);
+sb.window.GAME_DATA = require(path.join(ROOT, 'server.js')).loadGameData();
 for (const rel of list) {
   const p = path.join(ROOT, rel);
   if (fs.existsSync(p)) { try { vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: rel }); } catch (e) {} }
 }
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'assets/mob-shapes.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'assets/data/mob-shapes.js'), 'utf8'), ctx);
 vm.runInContext('function convexHull(pts){ return pts; }', ctx);
 vm.runInContext(`
   var SpriteStore = {

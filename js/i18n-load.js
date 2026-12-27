@@ -53,7 +53,7 @@
 
   // 破缓存：与素材共用 ASSET_VER（util.js 已先加载），避免改完 txt 还读旧缓存
   var ver = (typeof ASSET_VER !== 'undefined') ? ASSET_VER : 0;
-  var base = 'assets/i18n/';
+  var base = 'assets/static/i18n/';
   var qs = '?v=' + ver;
   for (var l = 0; l < LOCALES.length; l++) {
     var code = LOCALES[l][0], varName = LOCALES[l][1];

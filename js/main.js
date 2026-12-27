@@ -12,12 +12,12 @@ for (const m of MOB_TYPES) {
   if (RENDER_ASSET_MOBS.has(String(m.id))) continue;
   ASSET_LIST.push(['mob' + m.svg, 'assets/mobs/' + m.svg + '.svg?v=' + ASSET_VER]);
 }
-// 渲染专用生物素材统一放 assets/entities/（与 assets/mobs/ 的原始贴图分离）：
+// 渲染专用生物素材统一放 assets/custom/entities/（与 assets/mobs/ 的原始贴图分离）：
 //   瓢虫 = 本体(mobs/3.svg 已裁到图案、去掉了描边圈) + 描边圈独立图层，
 //   绘制顺序：本体 -> 随机圆点 -> 描边圈（圆点永远压在圈的下面）。
 //   描边圈的裁剪矩形见 sim/mob-shape.js 的 LADYBUG_RING_RECT。
-ASSET_LIST.push(['mob3', 'assets/entities/3_body.svg?v=' + ASSET_VER]);
-ASSET_LIST.push(['mob3ring', 'assets/entities/3_ring.svg?v=' + ASSET_VER]);
+ASSET_LIST.push(['mob3', 'assets/custom/entities/3_body.svg?v=' + ASSET_VER]);
+ASSET_LIST.push(['mob3ring', 'assets/custom/entities/3_ring.svg?v=' + ASSET_VER]);
 // 蜈蚣（多节生物）：头节带触角 / 身体节两套贴图（图鉴仍用 mobs/12.svg）
 ASSET_LIST.push(['mob12_h', 'assets/mobs/12_h.svg?v=' + ASSET_VER]);
 ASSET_LIST.push(['mob12_b', 'assets/mobs/12_b.svg?v=' + ASSET_VER]);

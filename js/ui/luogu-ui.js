@@ -108,7 +108,7 @@ const LuoguUI = {
     el.className = 'window hidden';
     el.innerHTML = `
       <div class="win-title">${I18N.t('UI/Luogu/Title')}</div>
-      <button class="win-close" id="lgClose" aria-label="Close"><img src="assets/ui/btn-close.svg?v=${ASSET_VER}" alt=""></button>
+      <button class="win-close" id="lgClose" aria-label="Close"><img src="assets/custom/ui/btn-close.svg?v=${ASSET_VER}" alt=""></button>
       <div class="win-body lg-body">
         <div class="lg-step"><span class="lg-num">1</span>${I18N.t('UI/Luogu/Step1')}</div>
         <div class="lg-code-row">

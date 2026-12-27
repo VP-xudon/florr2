@@ -1,4 +1,4 @@
-// 从 fandom 下载天赋图标 PNG -> tools/vectorize.py 转 SVG -> assets/ui/talents/
+// 从 fandom 下载天赋图标 PNG -> tools/vectorize.py 转 SVG -> assets/custom/ui/talents/
 // 用法：node dev/_fetch_talent_icons.js
 'use strict';
 const fs = require('fs');

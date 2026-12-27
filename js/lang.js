@@ -8,7 +8,7 @@
 //        <c val="...">..</c> -> 纯文本显示时去标签
 //   - 缺失时回退英文(en_US)，再缺失显示 <键名>（不偏袒任何语言：
 //     绝不静默显示英文 fallback —— 缺失的键必须在界面上显眼可见，便于补充译文）。
-//   - 官方语言包【直接读 assets/i18n/<code>/*.txt 原文件】（js/i18n-load.js 同步 XHR 解析），
+//   - 官方语言包【直接读 assets/static/i18n/<code>/*.txt 原文件】（js/i18n-load.js 同步 XHR 解析），
 //     不生成任何中间 json/js；项目自建文案走 js/i18n-extra.js 的 I18N.addPack 增量注册。
 'use strict';
 
@@ -90,13 +90,13 @@ window.I18N = (function () {
   return { packs, addPack, setLang, hasLang, lang, t, tf, opt };
 })();
 
-// 注册官方英文包（由 js/i18n-load.js 直接解析 assets/i18n/en_US/*.txt 得到 window.I18N_EN）并设为当前语言
+// 注册官方英文包（由 js/i18n-load.js 直接解析 assets/static/i18n/en_US/*.txt 得到 window.I18N_EN）并设为当前语言
 if (typeof window.I18N_EN !== 'undefined') {
   I18N.addPack('en_US', window.I18N_EN);
   I18N.setLang('en_US');
 }
 
-// 注册官方简体中文包（由 js/i18n-load.js 直接解析 assets/i18n/zh_CN/*.txt 得到 window.I18N_ZH_CN）。
+// 注册官方简体中文包（由 js/i18n-load.js 直接解析 assets/static/i18n/zh_CN/*.txt 得到 window.I18N_ZH_CN）。
 // 现在两个包都在 index.html 里【无条件同步加载】：设置窗口的语言下拉框需要在
 // 任意时刻都能切换/预览，不能再靠查询串决定加载哪个包。
 if (typeof window.I18N_ZH_CN !== 'undefined') {

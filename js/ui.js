@@ -20,7 +20,7 @@ function darken(color, amt) {
   return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
 
-// 加载动画的 Worker 源码：在独立线程用 OffscreenCanvas 重绘 assets/ui/spider_loading_sequenced.svg
+// 加载动画的 Worker 源码：在独立线程用 OffscreenCanvas 重绘 assets/custom/ui/spider_loading_sequenced.svg
 // 的同一套几何与 4.8s 关键帧。主线程同步预热时不会冻住它。
 const LOADING_SPIDER_WORKER = [
   "self.onmessage = function(e) {",
@@ -245,13 +245,13 @@ const UI = {
            所以背包始终在最上面一格，天赋插在两者中间） -->
       <div id="dockBtns">
         <button id="bagBtn" class="dockbtn">
-          <img src="assets/ui/btn-bag.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-bag.svg?v=2" alt="">
         </button>
         <button id="talentsBtn" class="dockbtn">
-          <img src="assets/ui/btn-spiral.svg?v=3" alt="">
+          <img src="assets/custom/ui/btn-spiral.svg?v=3" alt="">
         </button>
         <button id="craftBtn" class="dockbtn">
-          <img src="assets/ui/btn-party.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-party.svg?v=2" alt="">
         </button>
       </div>
       <!-- 左上角按钮组：设置（最左）+ 公会（齿轮右边）+ 生物图鉴 -->
@@ -270,15 +270,15 @@ const UI = {
         <!-- 公会按钮：青色底 + 白色国际象棋「车（rook）」图标，紧跟设置齿轮右边。
              点开的是贴右上角的青色公会浮层（见 js/ui/guild-ui.js）。 -->
         <button id="guildBtn" class="dockbtn" aria-label="Guild">
-          <img src="assets/ui/btn-castle.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-castle.svg?v=2" alt="">
         </button>
         <button id="dexBtn" class="dockbtn">
-          <img src="assets/ui/btn-bee.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-bee.svg?v=2" alt="">
         </button>
         <!-- 退出服务器：外观与窗口右上角的 ✕ 同款，但整颗按钮【一半大小】、排在最右。
              order:99 是必须的 —— 账户齿轮是 AccountUI 之后动态追加的，DOM 顺序保证不了位置。 -->
         <button id="quitBtn" class="dockbtn">
-          <img src="assets/ui/btn-close.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
         </button>
       </div>
 
@@ -300,7 +300,7 @@ const UI = {
           <span class="win-title">${I18N.t('UI/Inventory/Title')}</span>
           <div class="win-subtitle">${I18N.t('UI/Inventory/Instructions')}</div>
           <button class="win-close" data-close="bag">
-            <img src="assets/ui/btn-close.svg?v=2" alt="">
+            <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <div class="win-body">
@@ -313,7 +313,7 @@ const UI = {
         <div class="win-head">
           <span class="win-title">${I18N.t('UI/Craft/Title')}</span>
           <button class="win-close" data-close="craft">
-            <img src="assets/ui/btn-close.svg?v=2" alt="">
+            <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <div class="win-body craft-body">
@@ -335,7 +335,7 @@ const UI = {
           <span class="win-title">${I18N.t('UI/MobGallery/Title')}</span>
           <span id="dexCount" class="win-count"></span>
           <button class="win-close" data-close="dex">
-            <img src="assets/ui/btn-close.svg?v=2" alt="">
+            <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <div class="win-body"><div id="dexBody" class="dex-grid"></div></div>
@@ -346,7 +346,7 @@ const UI = {
         <div class="win-head">
           <span class="win-title">${I18N.t('UI/Settings/Title')}</span>
           <button class="win-close" data-close="settings">
-            <img src="assets/ui/btn-close.svg?v=2" alt="">
+            <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <!-- 分栏顺序：Game / Controls / Graphics / Credits（Credits 放最后一栏） -->
@@ -1358,10 +1358,10 @@ const UI = {
           <div id="connectText">${I18N.t('UI/Connect/Connecting')}</div>
           <div id="connectReady" class="hidden">
             <button id="connectBtn" class="connect-btn guest"><i></i><span>${I18N.t('UI/Connect/Guest')}</span></button>
-            <button id="connectGh" class="connect-btn gh hidden"><img src="assets/ui/gh-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Gh')}</span></button>
-            <button id="connectMs" class="connect-btn ms hidden"><img src="assets/ui/ms-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Ms')}</span></button>
-            <button id="connectCp" class="connect-btn cp hidden"><img src="assets/ui/cp-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Cp')}</span></button>
-            <button id="connectLg" class="connect-btn lg hidden"><img src="assets/ui/lg-logo.png?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Lg')}</span></button>
+            <button id="connectGh" class="connect-btn gh hidden"><img src="assets/custom/ui/gh-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Gh')}</span></button>
+            <button id="connectMs" class="connect-btn ms hidden"><img src="assets/custom/ui/ms-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Ms')}</span></button>
+            <button id="connectCp" class="connect-btn cp hidden"><img src="assets/custom/ui/cp-logo.svg?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Cp')}</span></button>
+            <button id="connectLg" class="connect-btn lg hidden"><img src="assets/custom/ui/lg-logo.png?v=${ASSET_VER}" alt=""><span>${I18N.t('UI/Connect/Lg')}</span></button>
             <div id="connectName" class="connect-note"></div>
           </div>
         </div>
@@ -1678,7 +1678,7 @@ const UI = {
   // studio logo 的 SVG 文本只取一次（init 时预取，hideLoading 直接用缓存）。
   _studioLogoSvg() {
     if (!this._studioLogoP) {
-      this._studioLogoP = fetch('assets/ui/studio-logo.svg?v=' + ASSET_VER)
+      this._studioLogoP = fetch('assets/custom/ui/studio-logo.svg?v=' + ASSET_VER)
         .then((r) => (r.ok ? r.text() : ''))
         .catch(() => '');
     }
@@ -1722,7 +1722,7 @@ const UI = {
     const el = this.refs.loadAnim;
     if (!el) return;
     const fallback = () => {
-      fetch('assets/ui/spider_loading_sequenced.svg?v=' + ASSET_VER)
+      fetch('assets/custom/ui/spider_loading_sequenced.svg?v=' + ASSET_VER)
         .then((r) => (r.ok ? r.text() : null))
         .then((txt) => { if (txt) { el.innerHTML = txt; el.style.filter = 'invert(1)'; } })
         .catch(() => { /* 动画失败不影响 Loading 文案 */ });

@@ -69,7 +69,7 @@ const MergeModal = {
         <div class="amodal-head">
           <b class="amodal-name">${this._t('UI/Merge/Title', 'Merge accounts')}</b>
           <button class="win-close amodal-x" type="button" data-act="cancel">
-            <img src="assets/ui/btn-close.svg?v=2" alt="">
+            <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <div class="merge-body"></div>

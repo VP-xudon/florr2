@@ -152,14 +152,14 @@ const SpriteStore = {
   //
   // 两条数据源，优先像素（最忠实），像素不可用时用向量几何：
   //   ① 像素网格：从实绘像素的 alpha 提取，连抗锯齿边缘都算进去；
-  //   ② 向量轮廓（assets/mob-shapes.js）：画布不可读取像素时（如 file:// 污染）
+  //   ② 向量轮廓（assets/data/mob-shapes.js）：画布不可读取像素时（如 file:// 污染）
   //      退回这份离线预计算外形，避免碰撞箱退化成外接圆。
   contour(key, size) {
     const ck = key + '@' + size;
     const hit = this.contourCache[ck];
     if (hit) return hit;                 // 只认成功结果：失败不缓存，素材就绪后下次就能建出来
     let out = null;
-    // 优先用【矢量几何】提取的精确轮廓（assets/mob-shapes.js，由
+    // 优先用【矢量几何】提取的精确轮廓（assets/data/mob-shapes.js，由
     // tools/gen_mob_shapes_vector.py 从 SVG 路径直接展平而来）——
     // 它比像素网格精确得多：像素网格受限于 CONTOUR_N 的分辨率，且"逐行左右极值"
     // 无法表达凹形，看起来就"很不对"。

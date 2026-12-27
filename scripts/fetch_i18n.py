@@ -1,7 +1,7 @@
 import urllib.request, os, json
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(ROOT, 'assets', 'i18n', 'en_US')
+OUT_DIR = os.path.join(ROOT, 'assets', 'static', 'i18n', 'en_US')
 os.makedirs(OUT_DIR, exist_ok=True)
 
 BASE = 'https://florr.io/static/i18n/en_US/'

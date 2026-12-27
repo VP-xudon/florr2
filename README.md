@@ -340,7 +340,7 @@ python dev/check_versions.py           # 引用 / 重名 / i18n / 版本号 / �
 ```
 
 - 改了 `js/**` 或 `css/**`：把 `index.html` 里对应文件的 `?v=N` +1。
-- 新增界面文案：中英文都要加（`assets/i18n/<code>/*.txt` 是官方包，  
+- 新增界面文案：中英文都要加（`assets/static/i18n/<code>/*.txt` 是官方包，  
   项目自建文案统一写进 `js/i18n-extra.js`）。
 - 改 `js/sim/*` 或 `js/net/server.js`：**两端会同时变**（Node 用 `vm` 加载同一份代码），  
   先想清楚对权威模拟的影响。

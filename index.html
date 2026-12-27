@@ -5,7 +5,7 @@
   <!-- viewport-fit=cover：刘海屏下 env(safe-area-inset-*) 才有值（摇杆/按钮不贴到横条上） -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#000" />
-  <link rel="icon" type="image/svg+xml" href="assets/ui/loading-icon.svg?v=21" />
+  <link rel="icon" type="image/svg+xml" href="assets/custom/ui/loading-icon.svg?v=21" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -24,9 +24,9 @@
   <canvas id="game"></canvas>
 
   <!-- 所有 HUD/面板均由 js/ui.js 动态生成，不在此写死固定元素 -->
-  <script src="js/util.js?v=57"></script>
+  <script src="js/util.js?v=58"></script>
   <script src="js/assets.js?v=55"></script>
-  <!-- 语言包：直接读官方 assets/i18n/<code>/*.txt（同步 XHR，见 js/i18n-load.js），
+  <!-- 语言包：直接读官方 assets/static/i18n/<code>/*.txt（同步 XHR，见 js/i18n-load.js），
        不生成任何中间 json/js。必须在 lang.js 之前，data.js 解析期就要用译文。 -->
   <script src="js/i18n-load.js?v=3"></script>
   <script src="js/lang.js?v=16"></script>
@@ -34,17 +34,19 @@
        晚于它加载会让 Moon Rock 之类的新增名称永远回落到 registry 英文全称。 -->
   <script src="js/i18n-extra.js?v=85"></script>
   <script src="js/account.js?v=21"></script>
-  <script src="assets/mob-shapes.js?v=13"></script>
-  <script src="assets/registry.js?v=18"></script>
+  <script src="assets/data/mob-shapes.js?v=13"></script>
+  <script src="assets/data/registry.js?v=18"></script>
   <script src="js/sim/constants.js?v=87"></script>
   <!-- 传送门的纯数学：player.js 的场力、map.js 的门表都读它 -->
   <script src="js/sim/portals.js?v=3"></script>
   <script src="js/sim/scheduler.js?v=3"></script>
-  <script src="js/data.js?v=148"></script>
-  <script src="js/talents-data.js?v=15"></script>
+  <!-- 数据表：直接读 assets/data/*.json（同步 XHR，见 js/data-load.js），必须在 data.js 之前 -->
+  <script src="js/data-load.js?v=1"></script>
+  <script src="js/data.js?v=149"></script>
+  <script src="js/talents-data.js?v=16"></script>
   <!-- 等级<->经验换算：依赖 data.js 的 LEVEL_XP / xpForLevel，必须在其后加载 -->
   <script src="js/sim/level.js?v=1"></script>
-  <script src="assets/petal-metrics.js?v=5"></script>
+  <script src="assets/data/petal-metrics.js?v=5"></script>
   <script src="js/cards.js?v=118"></script>
   <script src="js/ui.js?v=229"></script>
   <script src="js/ui/craft-ui.js?v=11"></script>
@@ -57,7 +59,7 @@
   <script src="js/ui/minimap.js?v=40"></script>
   <script src="js/map.js?v=42"></script>
   <script src="js/ai.js?v=48"></script>
-  <script src="js/petal-effects.js?v=95"></script>
+  <script src="js/petal-effects.js?v=96"></script>
   <!-- 实体层已按"纯模拟 / 渲染"分层：sim/* 无 DOM 依赖，可在 Node 中 require -->
   <!-- 实体生命周期引擎（EntityFX + 受控实体表）：必须早于任何创建/绘制实体的模块 -->
   <script src="js/sim/exit.js?v=14"></script>

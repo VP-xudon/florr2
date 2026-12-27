@@ -11,7 +11,7 @@ for i in range(N):
     a = i * 2 * math.pi / N
     pts.append([round(0.5 + math.cos(a) * 0.5, 5), round(0.5 + math.sin(a) * 0.5, 5)])
 
-p = pathlib.Path('e:/SynthOOPDeveloping/florr2/assets/mob-shapes.js')
+p = pathlib.Path('e:/SynthOOPDeveloping/florr2/assets/data/mob-shapes.js')
 src = p.read_text(encoding='utf-8')
 body = '[' + ','.join('[%.5f,%.5f]' % (x, y) for x, y in pts) + ']'
 

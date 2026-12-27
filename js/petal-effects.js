@@ -58,9 +58,11 @@ const PetalFX = {
     return def;
   },
 
-  // 按 card.type 查定义（slug 才是稳定英文名；key 是 'p'+id，永远对不上注册名）
+  // 按 card.type 查定义（slug 才是稳定英文名；key 是 'p'+id，永远对不上注册名）。
+  // type.fxKey 由数据表驱动（assets/data/behaviors-petals.json 的 local.fx，data.js 解析期写入），
+  // 没写就退回 slug —— 两处最终都指向同一个 PetalFX.register 注册键。
   defOf(type) {
-    const k = type && (type.slug || type.key);
+    const k = type && (type.fxKey || type.slug || type.key);
     return (k && this.defs[k]) || null;
   },
 
@@ -907,7 +909,7 @@ PetalFX.register('wax', {
     //   mobHitTest(wax, x, y, r) / physicsPushMob(ent, wax) / physicsPush(a, wax)
     // 全部【原样可用】—— 玩家碰蜡块和玩家碰生物走的是同一个函数，零特判。
     // 蜡块不旋转：facing/artRot 恒 0，_mobRot 的旋转矩阵就是单位阵。
-    // 从 assets/crbs/petals/96.crb 读【同一份硬编码轮廓】；
+    // 从 assets/custom/crbs/petals/96.crb 读【同一份硬编码轮廓】；
     // 物理判定、F3 调试箱、渲染尺寸都以此为准，不会再"大一圈"。
     const crb = (typeof CRB !== 'undefined' && CRB.getPetal)
       ? CRB.getPetal(String(ctx.type.svg)) : null;

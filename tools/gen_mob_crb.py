@@ -1,4 +1,4 @@
-"""从 SVG 矢量几何重新生成【硬编码碰撞箱】assets/crbs/mobs/*.crb。
+"""从 SVG 矢量几何重新生成【硬编码碰撞箱】assets/custom/crbs/mobs/*.crb。
 
 为什么需要单独一支工具（而不是复用 gen_mob_shapes_vector.py）：
   · 那个脚本按"包围盒最大的单条 path"选主体，会漏掉身体之外的黑色部件
@@ -209,10 +209,10 @@ def mob_pivot(mob_id, ratio):
 # 运行时【叠加图层】：不在这张 SVG 里，而是由 Mob.draw 按固定矩形盖在本体上。
 # 碰撞箱必须把它们算进去，否则"看得见的边缘"比"判定的边缘"大一圈。
 RING_LAYERS = {
-    # 瓢虫：红描边圈是独立素材 assets/entities/3_ring.svg，
+    # 瓢虫：红描边圈是独立素材 assets/custom/entities/3_ring.svg，
     # 由 Mob.draw 用 sim/mob-shape.js 的 LADYBUG_RING_RECT 拉伸后叠在本体上。
     '3': {
-        'svg': 'assets/entities/3_ring.svg',
+        'svg': 'assets/custom/entities/3_ring.svg',
         'rect': [-0.0582, -0.0590, 1.1172, 1.1181],   # = LADYBUG_RING_RECT（相对 drawSize，0.5 为中心）
     },
 }

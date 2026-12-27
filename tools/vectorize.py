@@ -30,7 +30,7 @@ vectorize.py — 本地通用栅格转矢量（raster-to-vector）工具。
   --preview              同时输出每个图形的 3x 渲染预览 PNG（_prev_*.png）
 
 示例:
-  python vectorize.py 截图.png --bg 30,167,97 -o assets/ui --preview
+  python vectorize.py 截图.png --bg 30,167,97 -o assets/custom/ui --preview
 """
 import zlib, struct, os, sys, argparse
 from collections import Counter

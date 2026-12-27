@@ -16,7 +16,7 @@
 //      素材里翅膀/小牙的 path 都是从贴着身体的那一点开始画的，那一点就是天然的铰链。
 //
 // 碰撞箱（Mob._ensureShape 的 bodyKey = mob<id>_body）用的是【只有身体】的那张图，
-// 矢量轮廓离线预计算在 assets/mob-shapes.js 的 '5_body' / '6_body' / '7_body'
+// 矢量轮廓离线预计算在 assets/data/mob-shapes.js 的 '5_body' / '6_body' / '7_body'
 // （tools/gen_ant_body_shape.py）。
 // ============================================================================
 const AntArt = {

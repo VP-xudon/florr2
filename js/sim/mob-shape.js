@@ -36,8 +36,8 @@ function mobArtRot(key) {
   const v = MOB_ART_ROT_EXCEPT[String(key)];
   return (v != null) ? v : MOB_ART_ROT_DEFAULT;
 }
-// 瓢虫描边圈独立图层（assets/entities/3_ring.svg，main.js 预加载）：
-// 渲染专用的生物素材统一放在 assets/entities/，assets/mobs/ 只存原始贴图。
+// 瓢虫描边圈独立图层（assets/custom/entities/3_ring.svg，main.js 预加载）：
+// 渲染专用的生物素材统一放在 assets/custom/entities/，assets/mobs/ 只存原始贴图。
 // 绘制顺序 = 本体(无圈) -> 随机圆点 -> 描边圈，圆点永远压在圈的下面。
 // RING_RECT = 圈在 base 贴图（3.svg）坐标系里的比例矩形（tools/_split_ring.py 算出）。
 const LADYBUG_RING_KEY = 'mob3ring';

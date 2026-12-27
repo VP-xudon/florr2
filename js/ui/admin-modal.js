@@ -112,7 +112,7 @@ const AdminModal = {
           <span class="acc-item-tag amodal-kind"></span>
           <span class="amodal-online"></span>
           <button class="win-close amodal-x" type="button">
-            <img src="assets/ui/btn-close.svg?v=2" alt="">
+            <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
           </button>
         </div>
         <div class="amodal-body">

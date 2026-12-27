@@ -410,7 +410,7 @@ function buildSandbox() {
 
 // 服务端不画图，只需要这些浏览器模块的接口存在、且“素材不可用”（走 .crb 预制碰撞箱）。
 const STUB_SRC = `
-// 服务端没有像素素材，但有【离线矢量外形表】assets/mob-shapes.js（WORLD_SCRIPTS 已加载）。
+// 服务端没有像素素材，但有【离线矢量外形表】assets/data/mob-shapes.js（WORLD_SCRIPTS 已加载）。
 // 用它按与浏览器端同一条公式算出碰撞轮廓 —— 否则所有没有 .crb 的物种（蚂蚁全家 5/6/7）
 // 在服务端 shape 恒为 null：花瓣打不到它们、它们也打不到玩家（"和玩家没有伤害"）。
 function _stubMobShape(key) {
@@ -488,7 +488,7 @@ function convexHull(points) {
 // 按 index.html 的脚本顺序取模拟需要的模块（跳过纯客户端模块）。
 // map.js 必须在 sim/constants.js 之前：constants 里的 MOB_WALK_LIMIT_R 读 GARDEN_TILE。
 const WORLD_SCRIPTS = [
-  'assets/registry.js',
+  'assets/data/registry.js',
   'js/util.js',
   // 语言包不在这里：官方 .txt 由 loadI18nPacks() 直接读盘注入（见 loadWorld），
   // 不再有生成出来的 en_US.js。
@@ -499,7 +499,7 @@ const WORLD_SCRIPTS = [
   // 少了这一行，服务端 I18N.t 全部返回 <键名>，玩家会直接看到 "<Status/Poison/Name>"。
   // 位置固定在 lang.js 之后：addPack 依赖 I18N 已经建好。
   'js/i18n-extra.js',
-  'assets/mob-shapes.js',
+  'assets/data/mob-shapes.js',
   'js/map.js',
   'js/sim/constants.js',
   // 传送门的纯数学：player.js 的场力与 map.js 的门表都要读它，必须在两者之前。
@@ -515,7 +515,7 @@ const WORLD_SCRIPTS = [
   // 卡面/实体几何的唯一来源：多体实体数量、阵型布局、直径换算全部在这里。
   // 服务端不画图，但【阵型多体的站位】必须与客户端同一份表 —— 以前用桩替掉它，
   // 结果 peas / orange / stinger 的所有子实体都堆在同一个点上（看起来只剩一个）。
-  'assets/petal-metrics.js',
+  'assets/data/petal-metrics.js',
   'js/cards.js',
   'js/ai.js',
   'js/petal-effects.js',
@@ -546,10 +546,31 @@ const WORLD_SCRIPTS = [
   'js/net/portals.js',
 ];
 
-// 语言包：直接读官方 assets/i18n/<code>/*.txt（与浏览器端 js/i18n-load.js 同一套规则）。
+// 语言包：直接读官方 assets/static/i18n/<code>/*.txt（与浏览器端 js/i18n-load.js 同一套规则）。
 // 服务端不生成任何中间 json/js —— 生成的包会和原始 txt 脱节。
 const I18N_FILES = ['achievements', 'attributes', 'chat', 'commands', 'drops', 'format',
   'maps', 'mobs', 'petals', 'rarities', 'talents', 'tutorial', 'ui'];
+
+// 游戏数据表：直接读 assets/data/*.json（与浏览器端 js/data-load.js 读的是同一批文件）。
+// 浏览器侧由 data-load.js 同步 XHR 拼成 window.GAME_DATA；服务端在这里读盘注入
+// sandbox.window.GAME_DATA（结构完全一致），data.js / talents-data.js 只认这一个全局。
+const GAME_DATA_FILES = ['rarities', 'levels', 'petals', 'mobs', 'talents', 'behaviors-mobs', 'behaviors-petals'];
+function loadGameData() {
+  const dir = path.join(ROOT, 'assets', 'data');
+  const raw = {};
+  for (const name of GAME_DATA_FILES) {
+    try { raw[name] = JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8').replace(/^\uFEFF/, '')); }
+    catch (e) { raw[name] = null; }
+  }
+  return {
+    rarities: raw.rarities,
+    levels: raw.levels,
+    petals: raw.petals,
+    mobs: raw.mobs,
+    talents: raw.talents,
+    behaviors: { mobs: raw['behaviors-mobs'], petals: raw['behaviors-petals'] },
+  };
+}
 
 function loadI18nPack(code) {
   const dict = {};
@@ -587,6 +608,8 @@ function loadWorld() {
   // 语言包必须在 data.js 之前就位（data.js 解析期就用 I18N.t 构建类型表）
   sandbox.window.I18N_EN = loadI18nPack('en_US');
   sandbox.window.I18N_ZH_CN = loadI18nPack('zh_CN');   // 与 js/lang.js 的变量名一致
+  // 数据表（assets/data/*.json）同理：data.js / talents-data.js 解析期就构建类型表
+  sandbox.window.GAME_DATA = loadGameData();
   let src = '';
   for (const f of WORLD_SCRIPTS) {
     src += '\n// ===== ' + f + ' =====\n' + fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n';
@@ -1909,7 +1932,7 @@ const api = new AccountApi({
     const myName = accName(accId) || (sess && sess.name) || 'Guest';
 
     // ---- 小队 ----
-    // 文案一律走官方 assets/i18n 里现成的键（Chat/Squad/* 与 Chat/Squad/Error/*），
+    // 文案一律走官方 assets/static/i18n 里现成的键（Chat/Squad/* 与 Chat/Squad/Error/*），
     // 只有官方确实没有的（公开/私密切换的结果）才用 i18n-extra 里的自建键。
     if (cmd === 'squad-invite') {
       const sq = squadOf(accId);
@@ -2551,7 +2574,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  loadWorld, buildSandbox, loadI18nPack, WORLD_SCRIPTS, I18N_FILES, ROOT,
+  loadWorld, buildSandbox, loadI18nPack, loadGameData, WORLD_SCRIPTS, I18N_FILES, GAME_DATA_FILES, ROOT,
   // dev/ 的基准与协议测试要跑【同一份】实现：
   //   _bench_net.js 量开销，_test_net_thin.js 验"省掉的字段能被客户端无损补回"。
   // 复制一份到 dev/ 里只会得到一个和线上无关的数（这条纪律见 dev/_test_portal.js 的注释）。
