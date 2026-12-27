@@ -121,6 +121,60 @@ function physicsPushMob(e, m) {
   physicsPush(e, m);
 }
 
+// 【花瓣 ↔ 生物：唯一的分离实现】—— 它是 physicsPush 的花瓣版，不是第二套碰撞：
+//   · 几何 = entityHitMob(m, b)：与伤害结算同一个判定入口（生物 SVG 轮廓 / 落位多边形 / 圆），
+//     调用方已经算过 hit 就直接传进来，不重算；
+//   · 位移 = 与 physicsPush 完全同一套反质量份额（weight 越大让得越少）、同一个法线约定；
+//   · 差异只有【数据声明的四个响应参数】，全部在 js/sim/constants.js：
+//     接触皮肤 PETAL_CONTACT_SKIN（只消掉皮肤之外的重叠）、位移比例 PETAL_SEP_K、
+//     单帧位移上限 PETAL_SEP_CAP、法向反弹 PETAL_BOUNCE。
+//   · 单帧上限只约束生物那一侧：一发把巨型生物顶开半张屏是错的，剩下的下一帧继续；
+//   · 花瓣那一侧被反弹法向速度（撞上去弹开、再被弹簧拉回，不会一直顶着生物白嫖伤害），
+//     切向速度保留（沿表面蹭过去）；
+//   · 【只动位置与速度，不动角速度】：公转/自转速率一点都不变；
+//   · 链节（m._chainLocked）不可推动：节的位置每步末由 _solveChains 按轨迹重摆，
+//     推了等于白推（还会"被推开又拉回"地高频抖动）；
+//   · 两个闸门（口径唯一处）：
+//       `PetalFX.canBeHit(b)` 为假 = Glass / Basil / Shovel（没有碰撞箱，直接穿过生物）；
+//       `type.polyBody` = 自带多边形碰撞箱的落位体（Wax），由 sysPush 的 4b 段用同一个
+//       physicsPush 处理 —— 一个实体只进一套体系，不重复推。
+//   side：'mob' = 只推生物（生物只有服务端能动）；'petal' = 只推花瓣（客户端与服务端同源，
+//   客户端不能去动快照里的生物视图）。两侧各自算一次，合起来才是完整的一对多体碰撞。
+// 返回 true = 这次调用真的改了位置。
+function petalMobPush(b, m, side, hit) {
+  if (!b || !m || m.dead) return false;
+  if (b.noCollide) return false;                    // 没有碰撞箱的场地实体（Web 落地那张网）
+  if (typeof PetalFX !== 'undefined' && !PetalFX.canBeHit(b)) return false;
+  const pt = b.card && b.card.type;
+  if (pt && pt.polyBody) return false;              // Wax：由 sysPush 4b 段统一处理
+  const h = hit || entityHitMob(m, b);
+  if (!h || !(h.depth > PETAL_CONTACT_SKIN)) return false;
+  // 皮肤之外剩下的那部分重叠才要消掉（皮肤本身留着当"判伤余量"，见常量注释）
+  const depth = (h.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K;
+  if (!(depth > 0)) return false;
+  // 花瓣与生物【都有物理碰撞】：Heavy 也一样（不许穿过 —— 用户 2026-12 口径：
+  // 「heavy 不会穿过去，有物理碰撞」）。Heavy 的区别只在击退冲量那一层（见 _contactHit
+  // 的 HEAVY_KB_K），物理分离对所有花瓣一视同仁。
+  const invP = 1 / (b.weight || 1);
+  const invM = m._chainLocked ? 0 : 1 / (m.weight || 1);
+  const sum = (invP + invM) || 1;
+  if (side === 'mob') {
+    const push = Math.min(depth * (invM / sum), PETAL_SEP_CAP);
+    if (!(push > 0)) return false;
+    m.x -= h.nx * push; m.y -= h.ny * push;
+    return true;
+  }
+  const push = depth * (invP / sum);
+  if (push > 0) { b.x += h.nx * push; b.y += h.ny * push; }
+  if (b.vx == null) { b.vx = 0; b.vy = 0; }
+  const vn = b.vx * h.nx + b.vy * h.ny;
+  if (vn < 0) {
+    b.vx -= h.nx * vn * (1 + PETAL_BOUNCE);
+    b.vy -= h.ny * vn * (1 + PETAL_BOUNCE);
+  }
+  return push > 0;
+}
+
 // 只把【玩家】推出生物轮廓，不反向推动生物（多节生物链节专用）。
 function physicsPushPlayerOnly(e, m) {
   if (!e || !m) return;

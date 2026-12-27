@@ -391,10 +391,11 @@ const PetalFX = {
   // 花瓣 vs 生物的【接触帧】（每 tick、每次接触调一次；伤害不在这里）。
   // contact = { dt, mob, hit:{nx,ny,depth}, approach, relN, jmass, jshare, wP, wM, shareP, shareM, kbBoost }
   // 这里只做两件事：
-  //   ① 命中脉冲（kbT 冷却）：给生物挂 slowed（唯一例外：Heavy 会把生物拍开）；
+  //   ① 命中脉冲（kbT 冷却）：给生物传一次击退冲量（见下方 _contactHit，不再挂 slowed）；
   //   ② 注册项自己的 onHit（PetalFX 注册表优先）。
-  // 【位置分离不在这里】：物理碰撞 = 生物一侧 LocalServer._separateMobFromPetal +
-  // 花瓣一侧 Player._separatePetalFromMobs（除了 Glass 与不可破坏花瓣，所有花瓣都与
+  // 【位置分离不在这里】：物理碰撞的唯一实现在 js/sim/physics.js 的 petalMobPush
+  // （生物一侧 side='mob' 在 LocalServer 的接触结算里调、花瓣一侧 side='petal' 在
+  // Player._separatePetalFromMobs 里调；除了 Glass 与不可破坏花瓣，所有花瓣都与
   // 生物有直接物理碰撞）；这里只负责传能。
   // 注册项的 onHit 仍拥有最高优先级。
   onHit(body, player, contact) {
@@ -408,28 +409,32 @@ const PetalFX = {
   _contactHit(ctx, c) {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
-    const nx = c.hit.nx, ny = c.hit.ny;
-    // 【回退 0b308d6：恢复花瓣击退（含切向揉搓）】
-    // ① 一次接触只传一次动能。接触强度取"花瓣撞过来"与"生物撞过来"两者中更大的那个，
-    //    否则"站着不动让怪撞"永远传不出力。
+    // ① 一次接触只结算一次命中脉冲（kbT 冷却）。
+    // 【击退】打中一下传一次冲量（位移），**不给生物挂减速**（用户 2026-12 口径：
+    // 「不该有打到后减速；低等级打同级有一点点击退，等级越高越不明显，低打高还要大减益」）。
+    //   total = PETAL_KB_BASE × 生物稀有度份额 × 撞击质量 × PETAL_KB_IMPACT
+    //           × 质量悬殊(kbBoost) × 等级衰减(lvlK) ×（Heavy 额外倍率 HEAVY_KB_K）
+    //   · 稀有度份额 KNOCKBACK_SHARE[生物稀有度][1]：common 0.85 → eternal 0.08；
+    //   · kbBoost 由 LocalServer 按 sqrt(wP/wM) 钳在 [KB_DISPARITY_MIN, KB_DISPARITY_MAX]；
+    //   · lvlK = 1/(1 + (生物等级-1)×KB_LEVEL_FALLOFF)。
+    // 方向 = 【碰撞箱接触点的法线方向】（用户 2026-12 口径：「方向应该是碰撞箱接触点切线的
+    // 垂线方向」）—— 也就是 contact.hit 的 (nx, ny) 取反：c.hit 的法线是「生物表面 → 花瓣」，
+    // 取反即「花瓣 → 生物表面」，生物被沿着接触面法线推出去（径向弹开，不会沿切线打滑）。
     if (!(b.kbT > 0)) {
-      // 【统一击退口径】所有花瓣完全相同：按"legendary 花瓣以标准移速撞上来"给冲量。
-      //   · 花瓣一侧：质量 c.jmass 已是 Legendary 常量（见 server 组装 contact），速度不参与；
-      //   · 生物一侧：稀有度份额 c.jshare × 质量悬殊 c.kbBoost × 等级衰减 lvlK ——
-      //     所以"不管什么花瓣，生物等级越高被撞得越轻"。
-      const impact = PETAL_KB_IMPACT;
-      const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * KB_LEVEL_FALLOFF);
-      applyKnockback(m, -nx, -ny, PETAL_KB_BASE * c.jshare * c.jmass * impact * c.kbBoost * lvlK);
+      if (typeof applyKnockback === 'function') {
+        const ux = -(c.hit.nx || 0), uy = -(c.hit.ny || 0);
+        const share = (typeof KNOCKBACK_SHARE !== 'undefined')
+          ? (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[1] : 1;
+        const lvlK = 1 / (1 + Math.max(0, ((m && m.level) || 1) - 1) * KB_LEVEL_FALLOFF);
+        const heavyK = this.trait(ctx.type, 'knockback') ? HEAVY_KB_K : 1;
+        applyKnockback(m, ux, uy, PETAL_KB_BASE * share * (c.jmass || 1)
+          * PETAL_KB_IMPACT * (c.kbBoost || 1) * lvlK * heavyK);
+      }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 切向摩擦（揉搓）：把生物往"花瓣相对生物"的切向速度上带
-    const tx = -ny, ty = nx;
-    const relV = ((b.vx || 0) - (m.vx || 0)) * tx + ((b.vy || 0) - (m.vy || 0)) * ty;
-    if (relV > 1 || relV < -1) {
-      const j = clamp(relV * 0.28, -PETAL_RUB_MAX, PETAL_RUB_MAX);
-      m.vx = (m.vx || 0) + tx * j;
-      m.vy = (m.vy || 0) + ty * j;
-    }
+    // ② 【没有切向揉搓】：远端 bebccca 恢复的那段「沿表面摩擦把生物带走」已删。
+    //    击退只有一条路：接触点法线的冲量（上面 ①），方向 = 切线的垂线；
+    //    再叠一份切向速度会让生物沿表面打滑，方向就"不是打击方向"了。
     return true;
   },
 

@@ -1,0 +1,27 @@
+{
+ "note": "官方 10 档稀有度（unique 排在最后；eternal 与 unique 数值相同）。health_scale_by_rarity 来自 xcx0902/florrio-world mob_stats.json，用于核对生物血量。",
+ "order": [
+  "common",
+  "unusual",
+  "rare",
+  "epic",
+  "legendary",
+  "mythic",
+  "ultra",
+  "super",
+  "eternal",
+  "unique"
+ ],
+ "health_scale": {
+  "common": 1,
+  "unusual": 3.75,
+  "rare": 13.5,
+  "epic": 54,
+  "legendary": 324,
+  "mythic": 3159,
+  "ultra": 196830,
+  "super": 4374000,
+  "unique": 26244000,
+  "eternal": 26244000
+ }
+}

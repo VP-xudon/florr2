@@ -343,15 +343,12 @@ Object.assign(UI, {
       this.renderInventory();
     }
     const t = g ? g.firstEmptyAny() : null;    // 空槽计算含副槽：主槽优先、从左到右
-    const bagPos = () => {
-      const b = this.refs.bagBtn.getBoundingClientRect();
-      return [b.left + b.width / 2, b.top + b.height / 2];
-    };
     if (!t) {
-      // 全部卡槽已满：恢复数量，原路飞回背包按钮（缩小 + 渐隐），不装备
+      // 全部卡槽已满（主槽 + 副槽都占满）：点击装备不了 —— 只把按下的那张数量还回去，
+      // 【不播任何"飞回背包按钮"的动画】（用户口径：点仓库的花瓣直接飞回仓库按钮 = bug：
+      // 卡飞出去、什么也没发生，看起来像吞卡）。拖拽路径的"原路飞回"保留，
+      // 那是"把卡拖出来又丢回去"的取消反馈，语义不同。
       if (from.type === 'gallery') { this._incGallery(card); this.renderInventory(); }
-      const [bx, by] = bagPos();
-      this._flyElFrom(sr, card, bx, by, 54 * 0.05, { dur: 0.5, fade: true });
       return;
     }
     const rowEl = (t.row === 'slot') ? this.refs.slotRow : this.refs.subRow;

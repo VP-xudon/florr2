@@ -50,31 +50,12 @@ sysCombat(dt) {
 },
 
 // 花瓣 vs 生物【实体分离】的"生物一侧"：生物被推出花瓣轮廓。
-//   · 【口径】除了 Glass 与不可破坏的花瓣（= `PetalFX.canBeHit(b)` 为假的那些：Basil /
-//     Glass / Shovel），所有花瓣都和生物有直接物理碰撞；它们自己不参与分离、不传击退。
-//   · 反质量份额：花瓣越重，生物让得越多（与实体推挤 physicsPush 同一套权重）；
-//   · 保留 PETAL_CONTACT_SKIN 的穿透量：推成"刚好相切"下一 tick 判不到接触，
-//     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
-//   · 单帧位移封顶 16px：一发把巨型生物"弹开半张屏"是错的，其余的下一帧继续；
-//   · 被刚性粘合的链节不动：它们的位置每步末尾由 _solveChains 按轨迹重摆，
-//     推了会被立刻覆盖，只会产生"被推开又拉回"的高频抖动。
-//   · 【只动位置、不动角速度】花瓣的公转角速度不受这次碰撞影响（用户口径：目前对
-//     花瓣角速度影响不大 —— 官方那边这条耦合要靠小扁豆 Lentil 的吸引力一起调）。
-_separateMobFromPetal(m, b, hit) {
-  if (!m || !hit || hit.depth <= PETAL_CONTACT_SKIN) return;
-  // 没有碰撞箱的花瓣（Glass / 不可破坏的那些）：生物不被它推开
-  //（花瓣一侧同一判据，见 Player._separatePetalFromMobs）
-  if (typeof PetalFX !== 'undefined' && !PetalFX.canBeHit(b)) return;
-  if (m._chainLocked) return;
-  const invP = 1 / (b.weight || 1);
-  const invM = 1 / (m.weight || 1);
-  const shareM = invM / ((invP + invM) || 1);
-  // 落位型实体（Wax）是不可推动的障碍：单帧分离上限提高到 40px，
-  // 低于生物单帧位移时会靠持续挤压穿过去。
-  const cap = b.anchor ? 40 : 16;
-  const push = Math.min((hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareM, cap);
-  if (push > 0) { m.x -= hit.nx * push; m.y -= hit.ny * push; }
-},
+// 【实现在 js/sim/physics.js 的 petalMobPush(b, m, 'mob', hit)】—— 与花瓣一侧、与
+// physicsPush 共用同一份几何（entityHitMob）与同一套反质量份额，这里只负责调用，
+// 不保留任何一份碰撞数学（以前这里有一份副本，是"第二套碰撞"的来源）。
+// 口径（闸门也在 petalMobPush 里，只此一处）：除了 Glass 与不可破坏的花瓣
+//（PetalFX.canBeHit 为假），所有花瓣都与生物有直接物理碰撞；Wax（type.polyBody）
+// 由 sysPush 的 4b 段统一推挤。
 
 // src = 伤害来源（缺省 = 玩家）。仇恨是按"谁打的"记账的：花瓣/花朵本体的伤害就是玩家，
 // 但召唤物打敌人时来源是那只召唤物、敌人打召唤物时来源是那只敌人 ——
@@ -671,7 +652,8 @@ _combatTickFor(p) {
       //（Leaf 的持续回血不在这里 —— 见下方独立循环，它不该依赖"是否命中生物"）
       // ---- 花瓣 vs 生物（nx/ny = 接触法线，由生物表面指向花瓣）----
       // 这里只算公共量（质量 / 反质量份额 / 接近速度），传能规则由 PetalFX.onHit 决定。
-      // 实体分离由本方法（生物一侧）+ Player._separatePetalFromMobs（花瓣一侧）共同完成。
+      // 实体分离由 petalMobPush（生物一侧 side='mob'）+ 同一个函数的 side='petal'
+      //（在 Player._separatePetalFromMobs 里调）共同完成 —— 一份实现，两侧各推一次。
       // 【所有花瓣一视同仁】：不再有"有的花瓣穿过生物、有的会被挡住"的分叉，
       // 那套 solid 分派正是"花瓣和生物根本不结算碰撞"的来源。
       const nx = hit.nx, ny = hit.ny;
@@ -694,13 +676,11 @@ _combatTickFor(p) {
       // 实体之间的推动 / 位移分离不走这里，按反质量自然分配，【不设上限】。
       const kbBoost = clamp(Math.sqrt(wP / wM), KB_DISPARITY_MIN, KB_DISPARITY_MAX);
       // ---- ① 物理分离（"生物一侧"）：生物被推出花瓣轮廓 ----
-      // 花瓣一侧的分离在 Player._separatePetalFromMobs 里做（两端同源），
-      // 这里只动生物（生物只有服务端能动）。两边加起来 = 完整的一对多体碰撞。
-      // 【除了 Glass 与不可破坏花瓣，所有花瓣都和生物有直接物理碰撞】（用户口径）——
-      // 判据走 PetalFX.canBeHit（= !noHealth），不各自拼 noPush/noHealth 的组合。
-      // 带 shape 的花瓣（Wax）的碰撞统一由 physicsTick 的物理段处理，
-      // 这里只分离普通花瓣 —— 一个实体只进一套体系，不重复推。
-      if (PetalFX.canBeHit(b) && !b.shape) this._separateMobFromPetal(m, b, hit);
+      // 实现在 js/sim/physics.js 的 petalMobPush —— 花瓣一侧（Player._separatePetalFromMobs）
+      // 调的是同一个函数、同一个口径闸门（Glass / 不可破坏花瓣穿过、Wax 由 sysPush 处理）。
+      // 这里只动生物（生物只有服务端能动），花瓣一侧在 Player 里动，两边加起来才是完整碰撞。
+      // 【除了 Glass 与不可破坏花瓣，所有花瓣都和生物有直接物理碰撞】（用户口径）。
+      petalMobPush(b, m, 'mob', hit);
       // ---- ② 接触传能（撞上去那一下的击退 / 揉搓），所有花瓣同一套 ----
       // 不传递击退的花瓣（Glass）：跳过传能
       if (!pt.noKnockback) {

@@ -38,7 +38,7 @@ const CHAT_NAME_COLOR = '#ffe763';
 // 管理员指令：普通玩家的指令提示里【根本不列出】，真发出去也只会收到"没有权限"。
 // 客户端这一层只负责体验，真正的闸门在服务端（js/net/chat-server.js 的 ADMIN_COMMANDS）。
 const ADMIN_CMDS = new Set(['init', 'resphere', 'rot-speed', 'speed', 'reload', 'give',
-  'tp', 'summon', 'kill', 'kill-mob', 'map', 'global', 'print-players', 'set-level']);
+  'tp', 'summon', 'kill', 'kill-mob', 'map', 'global', 'print-players', 'set-level', 'petal-hp']);
 
 const Chat = {
   channel: 'local',       // 当前发送范围：local / global / map / whisper
@@ -380,6 +380,7 @@ const Chat = {
       case 'resphere': this.send(text); break;   // 交服务端
       case 'set-level': this.send(text); break;  // 管理员指令：交服务端权威设置等级与经验
       case 'summon': this.send(text); break;      // 管理员指令，交服务端
+      case 'petal-hp': this.send(text); break;    // 管理员指令：改自己某主槽花瓣的耐久
       case 'kill': this.send(text); break;        // 交服务端（匹配玩家并杀死）
       case 'kill-mob': this.send(text); break;    // 交服务端
       default: this._sys('Chat/Command/Unknown');

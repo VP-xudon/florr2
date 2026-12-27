@@ -604,6 +604,43 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 而不是卡对象身份 —— 换排交换的是卡对象，按身份判会让整排装填清零、实体下架，
 而服务端 `syncLoadout` 是按 `(key, rarity)` 复用旧对象的（它判成"没变"、照旧生成花瓣），
 两边对不上就表现为"屏幕上那几格空着、世界里花瓣还在打人"。
+
+**装填（reload）口径：卡面写多少就是多少，绝不额外加缓冲**（用户 2026-12 口径：
+「reload 完全货不对板，Light 写 0.8s，计时 1s 多」）：
+- 时长唯一入口 `Player.reloadTimeOf(card)` = `petalReloadOf(card)`（按稀有度取）**×** Reload 天赋倍率
+  `talentReloadMul`（L1~L5 = 0.9 / 0.8 / 0.7 / 0.6 / 0.52）。断掉花瓣后重新生成实测 = 20 tick = 0.80s
+  （Light/common）、Reload L1 = 0.72s、L5 = 0.42s。
+- **没有"换卡缓冲"**：装上/换上一张卡的 `dur` 就是这张卡的 `reloadTimeOf`。曾经（远端 b4e217b）
+  额外加过 `talentSwapDelay` 2.5s（Reload L1~L5 缩到 2.0~0.0s）→ Light 要等 3.3s，
+  连 `dev/_test_light_stress.js` 的 B/C 都因此红（实测 83 tick vs 期望 20~30）。
+- 悬浮框（`js/ui.js` `_showTip` 的 `reload`）**也走 `reloadTimeOf`** —— 点了 Reload 天赋，
+  花瓣详情里的装填秒数立刻跟着变（以前读死 `petalReloadOf`，天赋点了数字不动 = "天赋没用"）。
+  `type.reloadText` 只保留「+ X.Xs」的后半段（Pollen/Web 的滞留阶段、Shovel 的遁地阶段），
+  前面的秒数一律由 `reloadTimeOf` 算，静态文案不再把稀有度/天赋盖掉。
+- 回归：`node dev/_test_reload_timing.js`（权威侧 tick 实测 5 组）、`dev/_test_light_stress.js`。
+
+**花瓣命中生物 = 击退，不是减速**（用户 2026-12 口径：「不该有打到后减速；低等级打同级有一点点击退，
+等级越高越不明显；低等级打高等级还要大减益」）：
+- `PetalFX._contactHit` 不再挂 `slowed`，改为给生物一次冲量
+  `total = PETAL_KB_BASE(26) × KNOCKBACK_SHARE[生物稀有度][1] × jmass(1.8) × PETAL_KB_IMPACT(1.5)
+  × kbBoost(√(wP/wM) 钳 0.2~1.5) × lvlK(1/(1+(level-1)×0.35)) ×（Heavy 再乘 HEAVY_KB_K 0.85）`，
+  生物侧硬上限 `MOB_KB_MAX = 22.4px`；方向 = 花瓣的飞行方向（不是接触法线）。
+- 实测量级（`node dev/_test_kb_table.js`）：common L1 22.4px(封顶) / L50 3.3 / L100 1.7；
+  rare L1 22.4 / L50 0.6；legendary L1 8.0 / L50 0.3；mythic L1 4.9。
+- `slowed` 状态仍登记在 `js/sim/status.js`（留给别的来源），但花瓣命中不再用它。
+- 之前的「命中只减速、位置不动」是 `0b308d6` 那一版设的，已按用户口径改回。
+
+**引力（花瓣吸附）范围 = `pullRange`，Magnetism 天赋【同时】加它**（用户 2026-12：「花瓣吸附没了
+指的是引力」）：`pullRange = PETAL_PULL_BASE_RANGE(11.25) + PetalFX.bonus.pullRange + Magnetism(1000)`，
+`pickupBonus` 照旧只加掉落拾取半径。合并（`b4e217b`）里把 Magnetism 改成只加拾取，
+导致带磁力的号吸附范围从 ~1011px 掉回 11.25px → 观感就是引力没了，已恢复成两边都加。
+实测：`node dev/_test_pullrange.js` → 无天赋 11.25 / Magnetism L1 1011.25（recompute 幂等）；
+`node dev/_test_orbit_grav.js` 轨道半径仍 44.0。
+
+**仓库（背包画廊）点击**：有空槽 → 飞 0.22s 进第一个空槽（主槽优先，满则副槽）。
+全部卡槽占满（主 5 + 副 5）时**什么都不做**（只把按下的那张数量还回去，不播任何动画）——
+以前会让卡"飞回背包按钮缩小渐隐"，用户口径「在仓库点花瓣直接飞回仓库按钮 = bug」。
+拖拽路径的"原路飞回"保留（那是把卡拖出来又丢回去的取消反馈，语义不同）。
 **一个账户在同一平台只留一个绑定**：`AccountStore.bindSubject()` 落库前先删掉这个账户在该 provider
 上的其它行（= 换绑），`_migrate()` 启动时也按 `last_used` 收敛历史数据。
 主键 `(provider, subject)` 只保证"一个第三方号不会被两个账户拿走"，反方向以前没人管。
@@ -806,17 +843,24 @@ EntityFX.hurt(ent, dur);
 - `Mob.walkR / walkSize / walkHull` 只用于墙体与禁行地形；伤害、推挤、花瓣命中用 `r / shape / collSize`。
 - **花瓣 ↔ 生物【有直接物理碰撞】**（用户 2026-12 口径：除了 Glass 与不可破坏花瓣，
   其它花瓣都该和生物直接发生物理碰撞；目前这条耦合【不动角速度】——公转/自转速率一点不变，
-  官方那边那层耦合要等小扁豆 Lentil 的吸引力一起做）。落地方式 = 两侧各推一半：
-  · 生物一侧：`LocalServer._separateMobFromPetal(m, b, hit)`（`js/net/combat.js`）
-    —— 反质量份额、保留 `PETAL_CONTACT_SKIN`(2.2px) 穿透、单帧位移封顶 16px（Wax 40px）、
-    `_chainLocked` 的链节不动（它的位置每步末由 `_solveChains` 按轨迹重摆）；
-  · 花瓣一侧：`Player._separatePetalFromMobs(b, mobs)`（`js/sim/player.js`）——
-    同一个份额公式 + 法线方向速度按 `PETAL_BOUNCE`(0.45) 反弹、切向速度保留。
-  · **判据只有一条**：`PetalFX.canBeHit(b)`（= `!type.noHealth`）。Glass / Basil / Shovel
-    （= Glass 与不可破坏花瓣）两侧都跳过 —— 它们穿过生物。不要各自拼 `noPush`/`noHealth`。
-  · 有 `shape` 的花瓣（Wax）不走这条：它是场地障碍，归 `sysPush` 的物理段（`physicsPush`），
-    一个实体只进一套体系。
+  官方那边那层耦合要等小扁豆 Lentil 的吸引力一起做）。**唯一实现 = `petalMobPush(b, m, side, hit)`
+  （`js/sim/physics.js`）**，它是 `physicsPush` 的花瓣版：同一个几何（`entityHitMob`，
+  与伤害结算同一入口）、同一套反质量份额、同一个法线约定；差异只有 `js/sim/constants.js`
+  里那四个响应常量，**不在别处保留任何碰撞数学**（曾在 `combat.js` / `player.js` 各写过一份
+  副本，已被否掉 —— 那就是"第二套碰撞"）。
+  · 两个调用点、同一个函数：生物一侧 `side='mob'`（`LocalServer` 的接触结算里调，生物只有
+    服务端能动）、花瓣一侧 `side='petal'`（`Player._separatePetalFromMobs` 只是遍历 nearMobs
+    的壳）。两侧各自算一次 = 完整的一对多体碰撞。
+  · 响应参数：保留 `PETAL_CONTACT_SKIN`(2.2px) 穿透、位移比例 `PETAL_SEP_K`(0.6)、
+    生物一侧单帧位移封顶 `PETAL_SEP_CAP`(16px)、`_chainLocked` 的链节份额 0（它的位置每步末
+    由 `_solveChains` 按轨迹重摆）、花瓣一侧法线速度按 `PETAL_BOUNCE`(0.45) 反弹、切向保留。
+  · **口径闸门只有一处**（同在 `petalMobPush` 里）：`PetalFX.canBeHit(b)`（= `!type.noHealth`）
+    为假 → Glass / Basil / Shovel 两侧都穿过；`type.polyBody`（= `PETAL_TRAITS[slug].wax`）
+    → Wax 由 `sysPush` 4b 段的 `physicsPush` 做硬阻挡，一个实体只进一套体系；
+    `b.noCollide`（落地后的网）是场地不算实体。不要各自拼 `noPush`/`noHealth`、也不要再判断
+    "有没有 `shape`"。
   · 击退/揉搓仍不在这里：命中只挂 `slowed`（Heavy 唯一例外，会把生物拍开）。
+  · 回归：`node dev/_test_petal_collide.js`（24 项，含"combat.js 不再自带分离函数"）。
 - `PETAL_TRAITS[slug].solid` 那套"有的花瓣挡得住、有的穿过去"的分派已彻底删除：
   所有花瓣同一口径（除了上面那三个穿透型）。
 - **脱轨 / 滞留中的花瓣同样走物理 + 引力**（`b.stationary` 分支：Peas / Missile / Web / Pollen）——

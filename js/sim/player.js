@@ -162,11 +162,11 @@ class Player {
     // 花瓣吸引范围（px）：花瓣【到生物轮廓边缘】的距离 ≤ 这个值就被强吸引过去。
     // 默认 PETAL_PULL_BASE_RANGE，数据/能力可加成（PetalFX.bonus 的 pullRange）。
     this.pullRange = Math.max(0, PETAL_PULL_BASE_RANGE + pullBonus);
-    // 掉落物拾取半径加成（Magnetism 天赋，px；与花瓣引力范围 pullRange 无关）
+    // 掉落物拾取半径加成（Magnetism 天赋，px）；天赋块里同时会加到 pullRange（见下）
     this.pickupBonus = 0;
-    // 换卡缓冲时间（秒）：换卡动画开始那一刻计时，等这么久之后才开始该卡自身的装填；
-    // 默认 2.5s，Reload L1~L5 依次缩到 2.0 / 1.5 / 1.0 / 0.5 / 0.0s（L5 时立刻开始装填）。
-    this.talentSwapDelay = 2.5;
+    // 【没有"换卡缓冲"】：装上 / 换上一张卡的装填时间 = 这张卡自己的 reload（reloadTimeOf，
+    // 已含 Reload 天赋倍率）。曾经额外加过 2.5s 缓冲（Reload L1~L5 缩到 2.0~0.0s），
+    // 结果卡面写着 Light 0.8s、实际要等 3.3s —— 用户口径"reload 完全货不对板"，已删除。
 
     // ---------------- 天赋加成（唯一入口）----------------
     // 天赋是"账户级永久加成"，和装备加成一样在 recompute 里【叠加到同一个字段】，
@@ -215,17 +215,19 @@ class Player {
       // 花瓣转速（Petal Rotation，rad/s 绝对值：天赋直接定死上限）
       const rotAbs = effOf('petalRotation');
       if (rotAbs) this.rotMax = Math.max(this.rotMax, rotAbs);
-      // 装填时间缩减（Reload，比例）：存成倍率，petalReloadOf 消费；
-      // 同时按等级缩短换卡缓冲（2.5 -> 2.0/1.5/1.0/0.5/0.0s，L5 起为 0）
+      // 装填时间缩减（Reload，比例）：存成倍率，reloadTimeOf 消费（L1~L5 = -10%~-40%）
       const rl = effOf('reload');
       this.talentReloadMul = rl ? Math.max(0.05, 1 - rl) : 1;
-      this.talentSwapDelay = Math.max(0, 2.5 - 0.5 * Math.min(5, lvOf('reload') | 0));
       // 治疗倍率（Medic）：healBonus 是"加成量"，天赋给的是"倍率"（1.15 = +15%），与 Basil 相加
       const medMul = effOf('medic');
       if (medMul) this.healBonus = (this.healBonus || 0) + (medMul - 1);
-      // 掉落物拾取半径（Magnetism，px 加算；只加在掉落拾取上，不影响花瓣引力范围）
+      // Magnetism（磁力，px 加算）：**两个**范围都加 —— 掉落物拾取半径 pickupBonus
+      // **以及**花瓣吸引范围 pullRange（引力那套：花瓣表面到生物轮廓 ≤ pullRange 就被拉）。
+      // 合并里曾把它改成只加拾取（pullRange 掉回基线 11.25px），玩家侧的直接观感就是
+      // 「花瓣吸附（引力）没了」（用户 2026-12 口径）—— 所以这里恢复成两边都加。
       const magAdd = effOf('magnetism');
       this.pickupBonus = magAdd || 0;
+      if (magAdd) this.pullRange = (this.pullRange || 0) + magAdd;
       // 额外主槽（Loadout）：由槽位数量入口消费（见 Game._resizeSlots / 服务端 slotsOf）
       const slotAdd = effOf('loadout');
       this.talentExtraSlots = slotAdd || 0;
@@ -257,7 +259,6 @@ class Player {
       this.noKnockback = false;
       this.luck = 0;
       this.pickupBonus = 0;
-      this.talentSwapDelay = 2.5;
     }
   }
 
@@ -376,7 +377,7 @@ class Player {
     return f;
   }
 
-  // 按当前 slots 重建装填状态（不带换卡缓冲）：出生 / 重生 / 传送 / 载入存档时用。
+  // 按当前 slots 重建装填状态：出生 / 重生 / 传送 / 载入存档时用。
   _initReloads() {
     this.reload = this.slots.map((c) => c ? {
       card: c, age: 0,
@@ -1174,12 +1175,10 @@ class Player {
       const sameCard = r && r.card && c.type && r.card.type === c.type && r.card.rarity === c.rarity;
       if (sameCard) r.card = c;                 // 沿用进度，只把对象换成新的
       if (!r || (!sameCard && r.card !== c)) {
-        // 【换卡缓冲】换卡动画开始那一刻开始计时：先等 talentSwapDelay 秒（默认 2.5s，
-        // Reload L1~L5 依次 2.0/1.5/1.0/0.5/0.0s），之后才开始这张卡自身的装填。
-        // 与卡片原 reload 无关；缓冲为 0 时动画还没播完就开始装填。
-        // noHold：计时从动画开始就连续走，不被换卡动画的 reloadHold 暂停。
-        const swap = (this.talentSwapDelay == null) ? 2.5 : this.talentSwapDelay;
-        this.reload[i] = { card: c, age: 0, dur: this.reloadTimeOf(c) + swap, swap, noHold: true };
+        // 换上一张卡：装填时长 = 这张卡自己的 reload（reloadTimeOf 已含 Reload 天赋倍率）。
+        // 【不再额外加"换卡缓冲"】：卡面写 0.8s 就要 0.8s 出来，加 2.5s 缓冲就是货不对板。
+        // reloadHold（换卡动画 0.22s 期间暂停）照旧由 _reloadHeld 兜住。
+        this.reload[i] = { card: c, age: 0, dur: this.reloadTimeOf(c) };
       } else if (this.burrowT > 0) {
         // 遁地（Shovel）：所有花瓣强制禁用 —— 装填进度清零并冻结，
         // 恢复（_endBurrow）后全部从 0 重新装填。
@@ -1194,9 +1193,8 @@ class Player {
         // 所有"待加载 -> 正常"的转换都遵循这条规则（不保留、不继承旧进度）。
         r.frozen = false;
         r.age = 0;
-      } else if ((r.noHold || !this._reloadHeld(i, r, dt)) && !r.hold && !r.paused) {
+      } else if (!this._reloadHeld(i, r, dt) && !r.hold && !r.paused) {
         // r.paused：/reload pause 冻结该槽的装填计时（再执行一次 resume）
-        // noHold：换卡缓冲从动画开始连续计时（不被 reloadHold 暂停）
         r.age += dt;
       }
       // r.hold：Honey 卡在"放在地上的实体"存活期间暂停冷却，实体全部消失后才开始冷却。
@@ -1397,46 +1395,80 @@ class Player {
     b.x += mx; b.y += my;
   }
 
-  // 花瓣 vs 生物【实体分离】（碰撞的"花瓣一侧"）：重叠时把花瓣推出生物轮廓。
-  //   · 【口径】除了 Glass 与不可破坏的花瓣（`PetalFX.canBeHit(b)` 为假），所有花瓣
-  //     都和生物有直接物理碰撞 —— 与生物一侧（LocalServer._separateMobFromPetal）同一判据；
-  //   · 反质量份额：花瓣越重，生物让得越多；被刚性粘合的链节永不让位（份额 0）；
-  //   · 保留 PETAL_CONTACT_SKIN 的穿透量 —— 推成"刚好相切"会让下一 tick 判不到接触，
-  //     表现就是"卡在轮廓外沿、既打不到也不再受伤"；
-  //   · 法线方向的速度按 PETAL_BOUNCE 反弹：撞上去弹开再绕回来，不会被弹簧一直顶在
-  //     生物表面白嫖伤害；切向速度保留，于是沿表面"蹭"过去（揉搓感）。
-  //   · 【只改位置与速度，不改角速度】公转/自转速率一点没动（用户口径：目前对花瓣
-  //     角速度影响不大 —— 这条耦合要等小扁豆 Lentil 的吸引力一起做）。
-  // 客户端与服务端跑同一段代码（服务端 mobs 权威、客户端是视图，位置差 1~2px），
-  // 位移只有几像素且随即被弹簧拉回，两端不会累积偏差。
-  // 生物一侧的分离在 LocalServer._separateMobFromPetal 里做（生物只有服务端能动）。
+  // ---- 生物对花瓣的引力：加速度（唯一实现）----
+  // 轨道上的花瓣、脱轨飞行的花瓣（Missile / Peas / Web）、滞留滑行的花瓣（Pollen / Honey）
+  // 全都走这一份：**有物理碰撞不等于没有引力**（用户口径）。
+  // a = G·M·r/(r²+s²)^1.5，方向【从花瓣指向源点】；源点 = 生物碰撞轮廓上离花瓣最近的那一点
+  //（不是圆心：大怪圆心隔着上百像素）。触发 = 花瓣【表面】到轮廓的距离 ≤ pullRange。
+  // 结果写进复用的 this._gravOut（每片花瓣每帧不 new 对象）。
+  _petalGravAccel(b, mobs) {
+    const out = this._gravOut || (this._gravOut = { x: 0, y: 0 });
+    out.x = 0; out.y = 0;
+    if (!mobs || !mobs.length) return out;
+    // 落位实体（Wax）与阵型子体不参与：位置被布局锁死，拉了会散架
+    if (b.anchor || this._isFormBody(b)) return out;
+    if (typeof mobShapeNearest !== 'function') return out;
+    const pr = b.cr || PETAL_R;
+    const gRange = (this.pullRange > 0) ? this.pullRange : PETAL_PULL_BASE_RANGE;
+    for (let mi = 0; mi < mobs.length; mi++) {
+      const m = mobs[mi];
+      if (!m || m.dead) continue;
+      const mR = (m.rMean > 0 ? m.rMean : (m.r || 0));
+      // 粗筛用【最大半径估计】（外接圆）：真实碰撞箱一定在它里面，所以先按它排掉
+      // 那些连外接圆都够不着的生物，省下轮廓最近点这一趟（O(顶点数)）。
+      const boundR = Math.max((m.shape && m.shape.r > 0 && m.collSize > 0) ? m.shape.r * m.collSize : 0, mR);
+      const cdx0 = m.x - b.x, cdy0 = m.y - b.y;
+      const cd0 = Math.hypot(cdx0, cdy0);
+      if (cd0 - boundR - pr > gRange) continue;
+      // 源点 = 碰撞箱（外形多边形）上离这片花瓣最近的那一点；dist = 花瓣中心到轮廓
+      //（在轮廓内为负）。轮廓是懒建的，mobShapeNearest 内部会补一次 _ensureShape。
+      const near = mobShapeNearest(m, b.x, b.y);
+      if (!near) continue;               // 没有矢量外形 = 没有碰撞箱，也就没有源点
+      if (near.dist - pr > gRange) continue;
+      const dx = near.x - b.x, dy = near.y - b.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 1) continue;              // 花瓣中心已经贴在轮廓上：方向不定，不给力
+      const soft = Math.max(mR, PETAL_GRAV_SOFT);
+      const mwRaw = (m.weight > 0) ? m.weight : 1;
+      const mass = Number.isFinite(mwRaw) ? Math.min(mwRaw, PETAL_GRAV_MAX_MASS) : PETAL_GRAV_MAX_MASS;
+      const k0 = PETAL_GRAV_G * mass / Math.pow(d2 + soft * soft, 1.5);
+      const dd = Math.sqrt(d2);
+      // 加速度封顶（通用上限，不按物种分档）：大怪的质量是 common 的 100 多倍，
+      // 不封顶的话一进范围就把花瓣整根拽走（用户抱怨过"到一定位置再拉"）。
+      const k = (k0 * dd > PETAL_GRAV_MAX_ACC) ? (PETAL_GRAV_MAX_ACC / dd) : k0;
+      out.x += dx * k;
+      out.y += dy * k;
+    }
+    return out;
+  }
+
+  // 给"没有轨道弹簧"的花瓣（脱轨飞行 / 滞留滑行）加一帧引力 + 限速。
+  // 质量口径与轨道花瓣完全一致（PETAL_SPRING_MASS：弹簧、阻尼、引力一起除）。
+  _addPetalGravity(b, mobs, dtc) {
+    const g = this._petalGravAccel(b, mobs);
+    if (!g.x && !g.y) return false;
+    const invM = PETAL_SPRING_MASS > 0 ? (1 / PETAL_SPRING_MASS) : 1;
+    b.vx = (b.vx || 0) + g.x * invM * dtc;
+    b.vy = (b.vy || 0) + g.y * invM * dtc;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > PETAL_MAX_SPEED) { const k = PETAL_MAX_SPEED / sp; b.vx *= k; b.vy *= k; }
+    return true;
+  }
+
+  // 花瓣 vs 生物【实体分离】（碰撞的"花瓣一侧"）：把花瓣推出生物轮廓。
+  // 【判定与位移只有一份实现】= js/sim/physics.js 的 petalMobPush(b, m, 'petal')：
+  // 几何用 entityHitMob（与伤害结算同一个入口）、位移用与 physicsPush 同一套反质量份额，
+  // 花瓣独有的响应差异（接触皮肤 PETAL_CONTACT_SKIN / 位移比例 PETAL_SEP_K / 法向反弹
+  // PETAL_BOUNCE）全在那边；口径闸门（Glass 与不可破坏花瓣穿透、Wax 交给 sysPush、
+  // 没有碰撞箱的场地实体不参与）也在那边。这里只剩"这一帧要检查哪些生物"的循环。
+  // 客户端与服务端跑同一段代码（服务端 mobs 权威、客户端是视图），位移只有几像素
+  // 且随即被弹簧拉回，两端不会累积偏差。生物那一侧在 LocalServer 的接触结算里调
+  // 同一个函数（side='mob'）—— 生物只有服务端能动。
   _separatePetalFromMobs(b, mobs) {
     if (!mobs || !mobs.length) return;
-    // 没有碰撞箱的实体（Web 落地后的那张网）：只是"一块场地"，不参与任何分离
-    if (b.noCollide) return;
-    // Glass / 不可破坏的花瓣：没有碰撞箱，直接穿过生物
-    if (typeof PetalFX !== 'undefined' && !PetalFX.canBeHit(b)) return;
     for (const m of mobs) {
       if (!m || m.dead) continue;
-      // 先用【轮廓外接圆】做一次廉价排除：nearMobs 是按"吸附范围"筛的，比真实接触范围大一圈，
-      // 逐片花瓣 × 每只近邻都跑轮廓求交是纯浪费（轮廓有近百条边）。
-      // 半径取法与 circleVsMobPoly 内部完全一致（poly.r × collSize），不会漏判。
-      const dx = m.x - b.x, dy = m.y - b.y;
-      const bound = ((m.shape && m.shape.r) ? m.shape.r * m.collSize : (m.r || 0)) + (b.cr || PETAL_R);
-      if (dx * dx + dy * dy > bound * bound) continue;
-      const hit = entityHitMob(m, b);
-      if (!hit || hit.depth <= PETAL_CONTACT_SKIN) continue;
-      const invP = 1 / (b.weight || 1);
-      const invM = m._chainLocked ? 0 : 1 / (m.weight || 1);
-      const shareP = invP / ((invP + invM) || 1);
-      const push = (hit.depth - PETAL_CONTACT_SKIN) * PETAL_SEP_K * shareP;
-      if (push > 0) { b.x += hit.nx * push; b.y += hit.ny * push; }
-      if (b.vx == null) { b.vx = 0; b.vy = 0; }
-      const vn = b.vx * hit.nx + b.vy * hit.ny;
-      if (vn < 0) {
-        b.vx -= hit.nx * vn * (1 + PETAL_BOUNCE);
-        b.vy -= hit.ny * vn * (1 + PETAL_BOUNCE);
-      }
+      petalMobPush(b, m, 'petal');
     }
   }
 

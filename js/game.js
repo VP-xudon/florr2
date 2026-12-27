@@ -769,7 +769,7 @@ class Game {
       // 表现就是"账户不保存 5 槽之后的槽位"。数据全留着，UI 只渲染前 slotCount() 格。
       while (arr.length < pl.slots.length) arr.push(null);
       pl.slots = arr;
-      // 存档载入不是"换卡"：重建装填状态（不带换卡缓冲），否则每张卡都会白等 2.5s
+      // 存档载入不是"换卡"：按存档槽位重建装填状态（每张卡按自己的 reload 计时）
       if (typeof pl._initReloads === 'function') pl._initReloads();
     }
     if (Array.isArray(st.subSlots) && st.subSlots.length > 0) {

@@ -125,10 +125,13 @@ function rarityWeight(rarity) {
   return Math.pow(d / MOB_DIAM.common, 2);
 }
 // ---- 花瓣在【击退引擎】里的物理重量 ----
-// 所有稀有度的花瓣统一采用 Legendary 档的击退质量；生物仍按 rarityWeight 分档。
+// 按花瓣【自己的稀有度】取（rarityWeight），再乘一个归一常数（"legendary 档份额"），
+// 使 legendary 花瓣的重量与旧口径完全一致。
+// 【曾经的错误】这里写死 rarityWeight('legendary') 并丢掉参数 —— 于是 common 花瓣与
+// eternal 花瓣的击退**完全一样**（用户 2026-12：「我说的是同级花瓣打生物」）。
 const PETAL_KB_WEIGHT_SHARE_LEGENDARY = 0.5 * Math.pow(0.05 / 0.5, 4 / 8);
-function petalKnockbackWeight() {
-  return rarityWeight('legendary') * PETAL_KB_WEIGHT_SHARE_LEGENDARY;
+function petalKnockbackWeight(rarity) {
+  return rarityWeight(rarity || 'common') * PETAL_KB_WEIGHT_SHARE_LEGENDARY;
 }
 // ---- 装备型饰品（accessory）的版面 ----
 // 统一在"本体半径 R"上取比例：尺寸 / 上浮距离（头顶）/ 再往下压的距离（占自身尺寸）。
@@ -284,11 +287,12 @@ const CHAIN_KB_SHARE = 0.45;        // 冲量转给段首的比例（其余留�
 const CHAIN_PUSH_MAX = 1.2;         // 单节局部偏移上限（× 节半径，防止穿进邻节）
 const CHAIN_PUSH_RECOVER = 6;       // 局部偏移的弹性回位速率（1/s）
 
-// 生物被击退的总位移硬上限（px）：固定为当前花瓣对 common 生物单次击退的 1/4，
-// 不随稀有度 / 等级 / 装备变化 —— 否则低等级生物被一撞就飞出好几个身位。
-// 基准 = PETAL_KB_BASE(26) × common 生物份额(0.85) × PETAL_KB_MASS_LEGENDARY(1.8)
-//      × PETAL_KB_IMPACT(1.5) × common 档 kbBoost 上限(1.5) ≈ 89.5px，取其 1/4。
-const MOB_KB_MAX = 22.4;
+// 生物被击退的总位移硬上限（px）：不随稀有度 / 等级 / 装备变化。
+// 曾经是 22.4（理论上限的 1/4）—— 那条上限把 low 档全压平了，用户嫌同级击退太少；
+// 放到 50 之后 Heavy（×3）又被削平，所以现在提 80：普通花瓣同级 common→common 仍是 30.1px，
+// Heavy 同级（rare→rare）69px、Heavy 打高一级（rare→epic）41.4px，都留得出量级差。
+// 上限只用来挡极端叠乘（epic/heavy 打 common 这种 = 250px，会飞出去半个屏幕）。
+const MOB_KB_MAX = 80;
 
 // 施加反弹冲量：ux/uy 为单位方向，total 为希望的总位移（世界像素）
 function applyKnockback(ent, ux, uy, total) {
@@ -448,21 +452,18 @@ const PETAL_DETACH_TTL = 20;      // Pollen 实体最长存在时间（秒）；
 // 滞留实体跟随服务端权威位置的插值时长 = 快照间隔（SNAP_DT）：
 // 直接采信快照坐标会让它在 60fps 下按 25Hz 台阶跳 -> 被推挤时"一卡一卡/发粘"。
 
-// 【回退 0b308d6：恢复花瓣击退】
-// 花瓣对生物只做【动能传递】，不是硬碰撞：接触瞬间传一次，之后就贴着揉搓。
-//   · 大小 = 基础位移 × 稀有度份额(重量) × 花瓣质量 × 接近速度系数
-//   · 停在表面摩擦时接近速度≈0 -> 完全不推（不会像硬碰撞那样被顶着走）
-const PETAL_KB_BASE = 26;          // px：单次接触传递的位移（系数 1.0 时）
-// 揉搓：沿生物表面的切向摩擦上限(px/s)，让生物"蹭着"花瓣滑走，而不是被钉死在一个点上。
-const PETAL_RUB_MAX = 120;
-// 击退强度与速度无关：统一按"正常转速下动能的 1.5 倍"给固定冲量。
-// 速度只用于判断接触，不参与强度，否则 reach 伸得远、转得快时击退会翻倍。
-const PETAL_KB_IMPACT = 1.5;
-// 生物【等级】对击退的衰减：total × 1 / (1 + (level-1) × 该系数)。
-// 等级 1（当前所有自然生成个体）= 不衰减；等级越高，挨同样一下被撞得越轻。
-const KB_LEVEL_FALLOFF = 0.35;
-// Heavy（重）的击退倍率（旧 Heavy 例外用；现在统一击退，保留常量不删）。
-const HEAVY_KB_K = 0.85;
+// 花瓣打中生物的击退基准（px，系数 1.0 时）：所有花瓣都传一次冲量，见下方 PETAL_KB_IMPACT。
+// 26 -> 50 -> 33 -> 18：33 那档 common→common 实测 30.1px，用户仍嫌大；现在 18 → ≈16.4px
+//（约 0.75 个 common 生物半径，看得见但不夸张）。
+const PETAL_KB_BASE = 18;          // px：单次接触传递的位移（系数 1.0 时）
+// Heavy（重）的击退倍率：官方卡面「这东西太重了，什么都挡不住它 / nothing gets in the way」。
+// 【Heavy 和其他花瓣一样有物理碰撞，不会穿过去】；它的区别只在击退冲量这一层 ——
+// 用它打【同级】和【高一级】生物时，击退量都要比其它花瓣打同级生物大得多
+// （用户 2026-12：「heavy 不会穿过去，有物理碰撞，而且击退同级和高一级比同级其他花瓣大得多」）。
+// 0.85 -> 2.0 -> 3.0：0.85 是"只有 Heavy 有击退"那版的旧值，现在是所有花瓣都推、
+// Heavy 再乘 3 倍（BASE 18 下：同级 rare→rare 其它花瓣 ≈12.5px、Heavy ≈37.6px；
+//   Heavy rare→epic ≈22.6px，比同级其它花瓣打 epic 的 7.5px 大 3 倍）。
+const HEAVY_KB_K = 3.0;
 
 // ---- 花瓣 ↔ 生物：接触（所有花瓣一视同仁，不再按 solid 分支）----
 // 接触时必须【保留】的穿透量(px)：落位型实体（Wax）的分离用它，
@@ -481,6 +482,9 @@ const PETAL_PULL_DAMP = 2 * Math.sqrt(PETAL_SPRING_K);
 const MOB_CONTACT_SKIN = 1.5;
 // 单次接触分离的重叠比例：一次推不完，剩下的下一帧继续（避免分离时"弹一下"和数值跳变）。
 const PETAL_SEP_K = 0.6;
+// 生物那一侧单帧最多被推开多少像素：一发把巨型生物顶开半张屏是错的，剩下的下一帧继续。
+// （落位型实体 Wax 不走这条：它由 sysPush 4b 段用 physicsPush 做硬阻挡，见 physics.js）
+const PETAL_SEP_CAP = 16;
 // 接触后沿法线的反弹比例（0 = 不反弹，只吸收内向速度）。
 const PETAL_BOUNCE = 0.45;
 // ---- 接触伤害的结算口径（全实体统一）----
@@ -508,12 +512,20 @@ const PETAL_KB_CD = 0.28;          // 同一片花瓣两次传能的最小间隔
 // 之前是"一加载就贴脸回血"，等于看不到花瓣在转，观感像凭空消失。
 const ROSE_ATTACH_DELAY_TICKS = 19;   // 0.75s = 19 tick（25Hz）
 
-// ---- 花瓣命中生物 = 【减速】，不是击退（官方口径）----
-// 打中一下：生物被减速一小段时间，位置【不产生位移】（旧实现在这里传一次冲量，已废弃）。
-// 所有花瓣同一口径，与稀有度/等级/花瓣血量全部无关。
-// 数值官方没有文档（英文 wiki 没有 Slowness / Centipede 页，中文 wiki 只有文字描述），
-// 这里按手感调过一轮：0.8x 太弱（几乎看不出来），改成 0.5x / 0.6s。
-// 结算走 StatusFX.speedMul（生物侧本来就乘它，见 sim/mob.js），没有第二条路径。
+// ---- 花瓣命中生物 = 【击退】，不是减速（用户 2026-12 口径）----
+// 「低等级打同级有一点点击退，随着等级变高击退效果变得很不明显；低等级打高等级击退也会有很大减益；
+//   而且不该有"打到后减速"」
+// 一次接触传一次冲量（位移），量级 = PETAL_KB_BASE × 生物稀有度份额 × 撞击质量 × PETAL_KB_IMPACT
+//   × 质量悬殊(kbBoost) × 等级衰减(KB_LEVEL_FALLOFF) × (Heavy 额外倍率 HEAVY_KB_K)。
+//   · jshare = KNOCKBACK_SHARE[生物稀有度][1]：common 0.85 → eternal 0.08（怪越高级被撞得越轻）；
+//   · kbBoost = clamp(sqrt(wP/wM), KB_DISPARITY_MIN, KB_DISPARITY_MAX)：低等级打高等级的大减益；
+//   · lvlK = 1/(1 + (level-1)×KB_LEVEL_FALLOFF)：等级越高越不明显。
+// 方向 = 花瓣这一刻的飞行方向（不是接触法线，见 petal-effects.js 的 _contactHit）。
+// 【减速不再由花瓣触发】：`slowed` 状态本身仍登记在 sim/status.js（保留给别的来源用），
+//   但花瓣命中不再挂它 —— 以前"命中只减速、位置不动"那一版是错的。
+const PETAL_KB_IMPACT = 1.5;        // 撞击强度基准（乘在 PETAL_KB_BASE 上）
+const KB_LEVEL_FALLOFF = 0.35;      // 每高一级击退的衰减系数
+// 旧"命中减速"口径的数值：已不再被花瓣使用，保留常量是为了别的来源要挂 slowed 时有个出处。
 const MOB_SLOW_ON_HIT_MUL = 0.5;    // 移速乘数（0.5 = 只剩一半速度）
 const MOB_SLOW_ON_HIT_TICKS = 15;   // 持续 0.6s = 15 tick
 

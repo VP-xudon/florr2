@@ -1969,6 +1969,16 @@ const UI = {
         const now = performance.now();
         this._tipSlide = !!(this._tipOn || (now - (this._tipHideAt || 0) < 120));
         if (this._tipSlide) this._tipAlpha = 1;
+        // 【悬浮框里的装填秒数 = 玩家实际要等的时间】：走 reloadTimeOf（= 该稀有度的
+        // petalReloadOf × Reload 天赋倍率），与实体计时同一个入口。没有玩家（未入服 /
+        // 纯数据展示）时退回 petalReloadOf 的基础值。
+        const gTip = (typeof window !== 'undefined') ? window.__game : null;
+        const plTip = gTip && gTip.player;
+        const reloadShown = (plTip && typeof plTip.reloadTimeOf === 'function')
+          ? plTip.reloadTimeOf({ type, rarity })
+          : ((typeof petalReloadOf === 'function')
+            ? petalReloadOf({ type, rarity })
+            : ((type.reload != null) ? type.reload : Math.max(0, type.spd || 0)));
         this._tip = {
           // 悬浮框标题用【全名】（官方 i18n 的 FullName 键，如 Ant Egg），
           // 卡面上画的才是短名（Name = Egg）。没有 FullName 的花瓣回落 Name。
@@ -1983,15 +1993,21 @@ const UI = {
           // 持续回血的花瓣（healOverTime）治疗量是【每秒】计数单位，显示成 "3/s"；
           // Rose 等一次性治疗不显示 /s。
           healPerSec: !!type.healOverTime,
-          // 装填秒数按【该稀有度】取（Shovel：15.0s -> 2.0s），与实体计时同源
-          reload: (typeof petalReloadOf === 'function')
-            ? petalReloadOf({ type, rarity })
-            : ((type.reload != null) ? type.reload : Math.max(0, type.spd || 0)),
-          reloadText: type.reloadText
-            || (type.burrow
-              ? ((typeof petalReloadOf === 'function' ? petalReloadOf({ type, rarity }) : type.reload) || 0).toFixed(1)
-                + 's + ' + (type.burrow.dur || 2).toFixed(1) + 's'
-              : null),
+          // 装填秒数：按【该稀有度】取（Shovel：15.0s -> 2.0s）并乘上 Reload 天赋倍率 ——
+          // 走 reloadTimeOf（与实体计时同一个入口），所以"卡面写多少就是多少"，
+          // 点了 Reload 天赋这里的数字也立刻跟着变（以前这里读死 petalReloadOf，
+          // 天赋点了数字不动 = 用户报的"reload 天赋没用"）。
+          reload: reloadShown,
+          // reloadText 只保留「+ X.Xs」的后半段（Pollen/Web 的滞留阶段、Shovel 的遁地阶段）：
+          // 前面的装填秒数一律由 reloadShown 算，静态文案不会再把稀有度/天赋盖掉。
+          reloadText: (function () {
+            if (!(reloadShown > 0)) return null;
+            const raw = type.reloadText ? String(type.reloadText) : '';
+            const plus = raw.indexOf('+');
+            if (plus >= 0) return reloadShown.toFixed(1) + 's ' + raw.slice(plus).trim();
+            if (type.burrow) return reloadShown.toFixed(1) + 's + ' + (type.burrow.dur || 2).toFixed(1) + 's';
+            return null;
+          })(),
           // 装备加成类属性（0 = 没有这一项，整行不显示）：
           //   转速加成（Faster）、reach 额外伸距（Third Eye）—— 标签色同 Max Mob Rarity
           rotSpeed: st.rotSpeed || 0,

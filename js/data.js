@@ -1,4 +1,4 @@
-﻿// data.js — 游戏数据：稀有度、花瓣、生物、掉落
+// data.js — 游戏数据：稀有度、花瓣、生物、掉落
 // 单一数据源 = assets/registry.js（由 scripts/build_manifest.py 从 wikimod.html / wikipetal.html 生成）。
 // 原则（按用户要求）：
 //   1) 完全忽略“二创”内容（registry 注明 花瓣 1..94 为真实，95..116 为二创；生物 1..83 为真实）。
@@ -803,6 +803,10 @@ function buildPetalTypes() {
       noPush: !!tr.noPush,
       noKnockback: !!tr.noKnockback,
       noHealth: !!tr.noHealth || !!tr.accessory,
+      // 自带多边形碰撞箱的落位实体（Wax）：它的碰撞只有一条路 —— sysPush 的 4b 段用
+      // physicsPush（玩家推得动、生物被硬阻挡）。花瓣↔生物那条通用分离因此按字段跳过它，
+      // 行为层只看这个字段，不再判断"有没有 shape"。
+      polyBody: !!tr.wax,
       // 图层高于生物（Glass）：Player.draw 跳过，由 game.render 在生物之后补画
       overMobs: !!tr.overMobs,
       // 场地型（Web）：{ duration } —— 落地那张网的存在时长（半径按稀有度，在 rarityStats 里）
