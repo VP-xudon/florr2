@@ -432,15 +432,14 @@ const PetalFX = {
       }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 【生物吸引花瓣】不在这里做 —— 唯一实现在 Player._syncPetals 的万有引力段
-    //    （a = PETAL_GRAV_G·M/r²，每 tick 都在算，与是否接触无关）。
-    // 【为什么不能在这里做】：① 这里改坐标 / 加速度会被 `_syncPetals` 的轨道弹簧 K=300
-    //    下一帧抹平（实测 4 tick 中心距只动 3px = 屏幕上看不见）；
-    //    ② 这里只在【接触】那几 tick 调得到，而普通花瓣打一下就碎（common basic hp 10
-    //    vs mob dmg 10），接触帧数 = 1 -> 引力永远来不及表现。
-    // ② 切向揉搓：官方没有 —— 花瓣不推生物，删掉（旧实现给生物加切向速度，
-    //    表现是"贴着就被蹭着走 / 一卡一卡"）。生物的移速只由 AI + StatusFX.speedMul 决定。
-
+    // ② 切向摩擦（揉搓）：把生物往"花瓣相对生物"的切向速度上带
+    const tx = -ny, ty = nx;
+    const relV = ((b.vx || 0) - (m.vx || 0)) * tx + ((b.vy || 0) - (m.vy || 0)) * ty;
+    if (relV > 1 || relV < -1) {
+      const j = clamp(relV * 0.28, -PETAL_RUB_MAX, PETAL_RUB_MAX);
+      m.vx = (m.vx || 0) + tx * j;
+      m.vy = (m.vy || 0) + ty * j;
+    }
     return true;
   },
 

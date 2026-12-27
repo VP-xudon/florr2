@@ -34,10 +34,12 @@ zoneTargets() {
   const raw = [];
   let sum = 0;
   for (const z of zones) {
-    // 生成表里写的全是我们还没实现的物种（rock / ant_hole / ant_soldier …）：
-    // 这个区不参与人口分配，也不会退回默认物种（否则石头区里会长出瓢虫）。
+    const list = parseSpawnMobs(z.mobs);
+    const impl = list.filter((it) => it && it.type);
+    // 生成表里写的全是我们还没实现的物种/组（如 desert / cactus / termite_mound）：
+    // 这个区不参与人口分配，也不会退回默认物种（否则空区里会长出瓢虫）。
     if (z._noSpawn === undefined) {
-      z._noSpawn = !!String(z.mobs || '').trim() && parseSpawnMobs(z.mobs).length === 0;
+      z._noSpawn = !!String(z.mobs || '').trim() && impl.length === 0;
     }
     if (z._noSpawn) continue;
     const tiles = z.area / (GARDEN_TILE * GARDEN_TILE);
@@ -47,14 +49,25 @@ zoneTargets() {
     // 不在这里压下来的话，bootFill 会永远判"还没铺满"（have 永远 < want），
     // 于是这张图永远交不回常规维持逻辑，表现就是"新图人口卡在半路"。
     // 只在该区【全是】唯一物种时才压；还有普通物种的区照常按密度铺。
-    const list = parseSpawnMobs(z.mobs);
-    let uniq = 0, plain = 0;
+    let uniq = 0, plain = 0, wAll = 0, wImpl = 0;
     for (const it of list) {
-      if (it.type && it.type.uniquePerZone) uniq++;
-      else plain++;
+      const w = it.weight || 0;
+      wAll += w;
+      if (it.type) {
+        wImpl += w;
+        if (it.type.uniquePerZone) uniq++;
+        else plain++;
+      }
     }
-    if (uniq > 0 && plain === 0) want = Math.min(want, uniq);
+    if (uniq > 0 && plain === 0) {
+      want = Math.min(want, uniq);
+    } else if (wAll > 0 && wImpl < wAll) {
+      // 未实装物种在轮盘里占着空槽（该有的时候没有）：本区实际能生成的数量
+      // = 原目标 × 已实装权重占比 —— 保持官方期望密度，不让剩下的物种填满空位。
+      want = Math.round(want * (wImpl / wAll));
+    }
     want = clamp(want, 0, PER_ZONE_MAX);
+    if (want <= 0) continue;
     raw.push([z, want]);
     sum += want;
   }
@@ -98,10 +111,12 @@ _pickSpawnType(zone) {
   let r = Math.random() * total;
   let picked = list[list.length - 1];
   for (const it of list) { if ((r -= it.weight) <= 0) { picked = it; break; } }
+  // 命中"未实装"空槽（type=null）：保留原权重与概率 —— 本次什么都不生成（该有的时候没有）
+  if (!picked || !picked.type) return picked || null;
   // 存活上限：这张图上这个物种已经够多了 —— 本轮不补。
   // 返回 null 的调用方（_spawnInZone）会给这个区记一个冷却，否则它会以
   // "缺口最大"的身份一直霸占生成预算，把别的区饿死。
-  if (picked && picked.type && this._spawnCapped(picked.type.slug)) return null;
+  if (this._spawnCapped(picked.type.slug)) return null;
   return picked;
 },
 
@@ -199,10 +214,11 @@ _canSpawnAt(x, y, r) {
 _spawnInZone(zone, forcedType) {
   const pick = forcedType ? { type: forcedType, weight: 1 } : this._pickSpawnType(zone);
   if (!pick || !pick.type) {
-    // 抽不出物种 = 这个区全是没实装的物种，或者命中的物种已经到存活上限。
-    // 两种都给它一个冷却：zoneTargets 的 want 不会因为上限而变小，不给冷却的话
+    // 抽不出物种 = 命中了"未实装"空槽（该有的时候没有），或者命中的物种已经到存活上限。
+    // 上限给 3s 冷却：zoneTargets 的 want 不会因为上限而变小，不给冷却的话
     // 它会一直以"缺口最大"的身份被 spawnOne 选中，白吃生成预算、把别的区饿死。
-    if (zone && !forcedType) zone.nextTry = (this.t || 0) + 3;
+    // 空槽只给很短的冷却：这是正常的概率结果，不该把整区的生成节奏拖慢。
+    if (zone && !forcedType) zone.nextTry = (this.t || 0) + ((pick && pick.missing) ? 0.2 : 3);
     return false;
   }
   // 保底路径（forcedType）绕过了轮盘，所以"每区唯一"要在这里再判一次，

@@ -19,6 +19,7 @@ const GameMapSystem = {
     this._loading = new Map();  // name -> Promise：同一张图的并发加载只跑一次
     this._knownMaps = null;     // 服务端已实装的地图名（快照头带下来）
     this._bindPortalGate(this.map);
+    this._preloadAllTargets();  // 本地单机：后台把当前地图所有门的目标图都加载登记
   },
 
   // 把"这道门通不通"的谓词装到地图上（portalNearest 会读它，见 sim/portals.js）。
@@ -32,12 +33,34 @@ const GameMapSystem = {
   },
 
   _portalOpen(pt) {
-    if (!pt || !pt.to) return false;
+    if (!pt || !pt.to || pt.enabled === false || pt.destOnly) return false;
     const srv = (this.net && this.net.debugServer) || null;
-    if (srv && srv.worlds) return srv.worlds.has(pt.to);
+    if (srv && srv.worlds) {
+      if (srv.worlds.has(pt.to)) return true;
+      // 本地单机：没有 fs，地图靠客户端懒加载后 provideMap 注册。
+      // 正在后台预取（或已缓存）就算通 —— 门会照常画出来、吸人；走到门心前预取已完成并登记。
+      // 真正不存在的地图（如 desert 的 to_pyramid，assets 里没有 pyramid.tmj）预取失败 → 保持关闭。
+      if (this.net && this.net.isLocal) return this.mapCache.has(pt.to) || this._loading.has(pt.to);
+      return false;
+    }
     const known = this._knownMaps;
     if (known && known.length) return known.indexOf(pt.to) >= 0;
     return true;                 // 还没收到任何名单：先当作通（本地单机第一帧）
+  },
+
+  // 本地单机：进入一张图后，把它所有传送门的目标地图在后台逐张加载并登记进进程内服务端。
+  // 这样所有已实装的门一进场就是"通"的（可见、可吸人、可穿过），不必先摸到门附近才知道它存在。
+  // 联机模式不需要：服务端启动时已经加载了所有地图世界，名单随快照头下发。
+  _preloadAllTargets() {
+    if (!(this.net && this.net.isLocal)) return;
+    const list = (this.map && this.map.portals) || [];
+    for (const pt of list) {
+      if (!pt || !pt.to || pt.enabled === false || pt.destOnly) continue;
+      if (this.mapCache.has(pt.to) || this._loading.has(pt.to)) continue;
+      this.loadMapAssets(pt.to).then((rec) => {
+        if (this.net && typeof this.net.provideMap === 'function') this.net.provideMap(pt.to, rec.map);
+      }).catch(() => {});
+    }
   },
 
   // 快照头带来的"服务端已实装的地图"（变了才重建，避免每帧分配）
@@ -50,6 +73,8 @@ const GameMapSystem = {
       if (same) return;
     }
     this._knownMaps = list.slice();
+    // 本地单机：首份快照到达时 net 已就位，这时把当前地图所有门的目标图后台加载登记
+    this._preloadAllTargets();
   },
 
   // 把一张地图的 tmj 解析成 { data, map }。素材（瓦片 SVG）一并加载并预热位图，
@@ -142,6 +167,7 @@ const GameMapSystem = {
     this._mmKey = null;
     // 本地单机：把新地图交给进程内服务端（它没有 fs，只能由客户端喂）
     if (this.net && typeof this.net.provideMap === 'function') this.net.provideMap(name, rec.map);
+    this._preloadAllTargets();
   },
 
   // 靠近某道门时才预取它的目标地图（不 await：失败也无所谓，真要用时还会再拉一次）。
@@ -153,7 +179,8 @@ const GameMapSystem = {
     const p = this.player;
     if (!p || !list.length) return;
     for (const pt of list) {
-      if (!pt.to || this.mapCache.has(pt.to)) continue;
+      if (!pt.to || pt.enabled === false || pt.destOnly) continue;
+      if (this.mapCache.has(pt.to)) continue;
       const dx = p.x - pt.x, dy = p.y - pt.y;
       if (dx * dx + dy * dy > (pt.pullR * 3) * (pt.pullR * 3)) continue;
       // 预取完顺手交给进程内服务端登记：本地单机的"世界"就是这么一张张长出来的，
@@ -213,6 +240,7 @@ const GameMapSystem = {
     if (!list.length) return;
     const p = this.player;
     for (const pt of list) {
+      if (pt.enabled === false || pt.destOnly) continue;            // 只作落点的门（enabled=false / warp_destination）不画
       if (this.map.portalOff && this.map.portalOff(pt)) continue;   // 目标图还没实装：不画
       const rOut = portalRingR(pt, t);
       ctx.save();
@@ -259,6 +287,7 @@ const GameMapSystem = {
     if (p.portalFreeT > 0) { this._portalT = 0; return; }   // 落地冷却：不读条
     let k = 0;
     for (const pt of list) {
+      if (pt.enabled === false || pt.destOnly) continue;
       if (this.map.portalOff && this.map.portalOff(pt)) continue;
       const d = Math.hypot(p.x - pt.x, p.y - pt.y);
       if (d > pt.pullR) continue;

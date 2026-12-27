@@ -22,6 +22,7 @@ function portalNearest(map, x, y) {
   let best = null, bestD = Infinity;
   for (let i = 0; i < list.length; i++) {
     const pt = list[i];
+    if (pt.enabled === false || pt.destOnly) continue;   // 只作落点的门（enabled=false / warp_destination）不触发
     if (off && off(pt)) continue;
     const dx = x - pt.x, dy = y - pt.y;
     const d = Math.sqrt(dx * dx + dy * dy);

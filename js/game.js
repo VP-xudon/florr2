@@ -22,15 +22,10 @@ const DEATH_SHAKE = HURT_SHAKE * 1.6;   // 死亡瞬间额外一次更明显的�
 const VIEW_WHEEL_IMPULSE = 2.2;    // 速度冲量（档位/秒，每 100px 滚轮；一格约走 49% 视野范围）
 const VIEW_WHEEL_FRICTION = 4.5;   // 指数摩擦（1/s）
 const VIEW_WHEEL_MAX_VEL = 5.0;    // 最大调整速度（档位/秒）
-// 【UI 缩放基准】只认浏览器窗口视口（window.innerWidth/innerHeight），与物理屏幕尺寸无关。
-// 基准 1920×1080（16:9）为 1.0，取 min(宽比, 高比)：带鱼屏不会因为"宽"就整体放大。
-// 【只放大、不缩小】下限 1 —— 以前下限 0.8 会让 1366×768 / 1600×900 这类窗口把按钮、
-// 卡槽、窗口整体缩一圈（用户原话"UI 还是太小了"）；上限 1.6，再大只是浪费屏幕。
-// 参考值：1920×970 -> 1.00；1366×660 -> 1.00；2560×1330 -> 1.23；3840×2050 -> 1.60（封顶）。
-// 准备页 / HUD / 窗口 / 卡槽 / 卡面画布 / 天赋窗口 / 小地图全部共用同一个 --ui-k。
-const UI_BASE_W = 1920;
-const UI_BASE_H = 1080;
-const UI_ZOOM_MIN = 1.0;
+// 【UI 缩放口径】回到原始设计尺寸：以 1920×1080 为 1.0，取 min(宽比, 高比)，
+// 只放大不缩小（夹在 1~1.6）：1080p 及以下 = 1.0（卡槽 54px、左上 HUD 184×55 等原始尺寸），
+// 2560×1440 = 1.33，4K = 1.6。之前按 1280×720 做基准会把 1080p 放大到 1.5 倍
+// （卡槽/左上 HUD 都大一圈），已回退。准备页 / HUD / 窗口 / 卡槽 / 卡面画布共用 --ui-k。
 const UI_ZOOM_MAX = 1.6;
 
 // 客户端预测位置向服务端权威位置收敛的速率（每秒）与硬吸附阈值（像素）。
@@ -287,7 +282,14 @@ class Game {
 
   init() {
     this._resize();
-    window.addEventListener('resize', () => this._resize());
+    // 【实时监测视口】窗口缩放 / 浏览器缩放(Ctrl+/-) / 手机横竖屏 / 全屏切换 /
+    // 移动端地址栏显隐(visualViewport) 都要重算 UI 缩放与画布尺寸。
+    window.addEventListener('resize', () => this._syncViewport());
+    window.addEventListener('orientationchange', () => this._syncViewport());
+    document.addEventListener('fullscreenchange', () => this._syncViewport());
+    if (window.visualViewport && window.visualViewport.addEventListener) {
+      window.visualViewport.addEventListener('resize', () => this._syncViewport());
+    }
 
     // 输入：把当前按住的物理键位记进 _down 集合，方向直接由集合推导（见 _readDir）。
     // 用集合而不是逻辑动作布尔值：多个方向键可同时按住且互不覆盖，
@@ -993,15 +995,11 @@ class Game {
         SpriteStore.artRedCache = {};
       }
     }
-    // 【UI 等比缩放】只按【浏览器窗口视口】算，不看物理屏幕尺寸：
-    //   · 1920×970 -> 1.00；1366×660 -> 1.00（下限 1，不缩小）
-    //   · 2560×1330 -> 1.23；3840×2050 -> 1.60（封顶）
-    // 取 min(宽比, 高比)：带鱼屏不会因为"宽"就整体放大；基准 1920×1080。
-    // 注意不能改用几何平均 + 1280×720 基准：那会让 1920×1080 全屏从 1.00 涨到 1.42，
-    // 整个 #ui 树（窗口/卡槽/图鉴/准备页/玩家框）一起胖 40%（合并时踩过）。
-    const ratioW = this.W / UI_BASE_W;
-    const ratioH = this.H / UI_BASE_H;
-    const uiK = Math.max(UI_ZOOM_MIN, Math.min(UI_ZOOM_MAX, Math.min(ratioW, ratioH)));
+    // 【UI 等比缩放】恢复原始口径：以 1920×1080 为 1.0，取 min(宽比, 高比)，只放大不缩小：
+    //   · 1920×1080 及以下 -> 1.0（卡槽 54px、左上 HUD 184×55 等全部回到原始大小）
+    //   · 2560×1440 -> 1.33，3840×2160 -> 1.60（夹住）
+    // 之前按 1280×720 做基准的几何平均会把 1080p 放大到 1.5 倍（卡牌 UI / 左上 HUD 过大），已回退。
+    const uiK = Math.max(1, Math.min(UI_ZOOM_MAX, Math.min(this.W / 1920, this.H / 1080)));
     this._uiK = uiK;
     try {
       const root = document.documentElement;
@@ -1123,15 +1121,23 @@ class Game {
     }
   }
 
+  // 视口变化统一入口：只有 innerWidth/innerHeight 或 devicePixelRatio 真的变了才重跑 _resize。
+  // （resize / visualViewport / orientationchange / fullscreenchange / 每帧兜底都走这里。）
+  _syncViewport() {
+    if (typeof window === 'undefined') return;
+    const w = window.innerWidth, h = window.innerHeight;
+    const d = Math.min(window.devicePixelRatio || 1, 3);
+    if (this.W === w && this.H === h && this.dpr === d) return;
+    this._resize();
+  }
+
   // 单次推进：rAF 与后台兜底共用同一条路径（固定步长累加器，实现见 sim/scheduler.js）。
   // bg=true 时放宽单次补步上限（后台一次只被叫醒一次，必须把欠的时间补回来）。
   _pump(nowMs, bg) {
     // 【尺寸自愈】：窗口尺寸变了但 resize 事件丢了（浏览器缩放、全屏切换、某些窗口管理器的
     // 最大化）时，画布会停在旧尺寸 —— 表现就是"画面只占屏幕左上角一块、其余是底色"。
-    // 这里每帧比一次 innerWidth/Height，变了就重跑 _resize（它内部只做必要的事）。
-    if (typeof window !== 'undefined' && (this.W !== window.innerWidth || this.H !== window.innerHeight)) {
-      this._resize();
-    }
+    // 这里每帧比一次 innerWidth/Height/dpr，变了就重跑 _resize（它内部只做必要的事）。
+    this._syncViewport();
     return this.sched.advance(nowMs / 1000, bg ? { maxSteps: 90, maxDt: 1.5 } : null);
   }
 

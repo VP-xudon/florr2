@@ -13,7 +13,7 @@
 - 可买高亮：`_buyCost(key,lv,levels)` 与服务端 `talentsBuy` 的 `raise()` 同口径；`_apply` 用 `need<=available` 点亮 `next`。Luck 天赋已移除（17 天赋/88 节点）；Duplicator 标 `disabled` 强制灰锁（UI+服务端拒绝）；Magnetism→掉落拾取半径 `pickupBonus`；Reload 换卡缓冲 `talentSwapDelay`(2.5→0)；Second Chance 走 `InvulnFX.add('secondChance')`+HUD 金色血条+重生清冷却。
 - 左下 Body 数值：`_apply` 里 recompute 后立即 `_syncBody()`；Health 天赋 `talentHpMul` 在 `Player.recompute()` 里按倍率差立刻缩放 maxHp/hp（`_tickSoil` 目标与 `server.js` 入服血量也乘它）。
 - Canvas 2D 上下文丢失自愈：`js/util.js` 的 `CanvasGuard`（contextlost/contextrestored + 哨兵画布自检）；各模块 `onRecover` 清缓存重画（SpriteStore/CardRenderer/map `_mmCache`/drops/UI/天赋粒子）。
-- UI 缩放：`UI_BASE_W/H = 1280×720`，几何平均 sqrt((W/1280)*(H/720))，夹 0.65~1.6；`#ui` 挂 zoom，playerHud/minimap/死亡面板/talents 都吃 `--ui-k`。
+- UI 缩放：回到原始口径 `uiK = max(1, min(1.6, min(W/1920, H/1080)))`（1080p 及以下 = 1.0，卡槽 54px×0.9=48.6px、左上 HUD 184×55 原始尺寸；2K=1.33、4K=1.6）；`#ui` 挂 zoom，playerHud/minimap/死亡面板/talents 都吃 `--ui-k`。1280×720 几何平均基准会把 1080p 放大到 1.5 倍（用户反馈过大），已废弃。
 
 ## 官方天赋盘参考模型（2026-12-25 已实现：轮盘/展开器，见 2026-12-25.md）
 - 数据：`dev/_test/_official_talents_blobs2.json`（255 帧全量节点）、`_official_theta.json`；官方窗口 698×666，根 (345.3,593.3)，节点直径≈76（我们按比例 64）。
@@ -25,3 +25,6 @@
 - 布局：10 根分支各占独立扇区（2° 间隔），区间内松弛（MIN_D=73/EDGE_MAX=140/PUSH=0.4/1200 轮），链式节点左右交替；实测连线交叉 0、最小可见圆心距 71.3、顶部不溢出、同屏可见 23~27（平均 24.8）、布局≈100~170ms 缓存。
 - 有限行程（2026-12-26）：`_tl.rotMin=FAN-phiMax`、`rotMax=-FAN-phiMin`（≈[-220.7°,-140.2°]）；`_place` 的 s 不回绕；端点橡皮筋 `OVER_MAX=0.16rad`、阻力 `0.05/(1+over/0.03)`、松手 140ms 后弹簧(k=260,c=22)弹回；`open()` 初始 `_rot=lim.min`。
 - 死亡/濒死晕影（2026-12-26）：`UI._newVignette/_paintVignette` 径向 canvas 暗角（椭圆距离 alpha，死亡 0.18→0.94、濒死 0.08→0.82），不再用 inset box-shadow（会呈方框）。
+
+## 地图编辑器（已独立）
+- 独立仓库 `D:\VP-xudon\florr-map-editor` → https://github.com/VP-xudon/florr-map-editor ，在线版 https://vp-xudon.github.io/florr-map-editor/ （GitHub Pages 静态，浏览器内选 assets 文件夹、保存=下载 tmj）；本地 `node server.js --port 8091 --assets <assets>` 可直存磁盘。florr2 内 `map-editor/` 已删除，`AGENTS.md` 已更新指向；细节见 `2026-12-26.md`。沙箱内推送走 GitHub REST API（github.com 不可达，api.github.com 可用）。

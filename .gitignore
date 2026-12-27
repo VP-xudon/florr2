@@ -36,3 +36,6 @@ dev/_*
 data/
 # 截图脚本的产物（同样含浏览器 profile，体积大且随时可重生成）
 dev/_shots/
+
+# 地图编辑器保存前的旧文件备份（assets/static/maps/*.tmj.bak）
+*.tmj.bak

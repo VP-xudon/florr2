@@ -535,7 +535,7 @@ Object.assign(UI, {
     this._snapPos = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     this._snapScale = r.width / ghostSize();
   },
-  // 离开卡槽：还原为跟随指针的标准幽灵（ghostSize() = 60.65px × --ui-k + translate(-50%,-50%)）
+  // 离开卡槽：还原为跟随指针的标准幽灵（ghostSize() = 50.54px × --ui-k + translate(-50%,-50%)）
   _unlockGhostBox(g) {
     if (!g || !g._boxLocked) return;
     g._boxLocked = false;
