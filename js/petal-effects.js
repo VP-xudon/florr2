@@ -432,14 +432,9 @@ const PetalFX = {
       }
       b.kbT = PETAL_KB_CD;
     }
-    // ② 切向摩擦（揉搓）：把生物往"花瓣相对生物"的切向速度上带
-    const tx = -ny, ty = nx;
-    const relV = ((b.vx || 0) - (m.vx || 0)) * tx + ((b.vy || 0) - (m.vy || 0)) * ty;
-    if (relV > 1 || relV < -1) {
-      const j = clamp(relV * 0.28, -PETAL_RUB_MAX, PETAL_RUB_MAX);
-      m.vx = (m.vx || 0) + tx * j;
-      m.vy = (m.vy || 0) + ty * j;
-    }
+    // ② 【没有切向揉搓】：远端 bebccca 恢复的那段「沿表面摩擦把生物带走」已删。
+    //    击退只有一条路：接触点法线的冲量（上面 ①），方向 = 切线的垂线；
+    //    再叠一份切向速度会让生物沿表面打滑，方向就"不是打击方向"了。
     return true;
   },
 
