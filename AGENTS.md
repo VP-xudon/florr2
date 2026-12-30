@@ -69,7 +69,7 @@
     （判断"多久没收到网络包"），必须用毫秒 —— 它们不在模拟时间轴上。
 - 【硬规则：不预处理素材】运行时**直接读原始格式**，禁止再生成任何中间 `.json` / `.js`：  · 地图 = `assets/static/maps/garden.tmj`（`loadGardenData` 在浏览器/服务端各自解析，
     瓦片层 gzip/zlib 解压在运行时做）；**没有** `garden.json` / `garden.js`。
-  · 语言包 = `assets/i18n/<code>/*.txt` 原文件（`js/i18n-load.js` 同步 XHR 解析，
+  · 语言包 = `assets/static/i18n/<code>/*.txt` 原文件（`js/i18n-load.js` 同步 XHR 解析，
     服务端 `loadI18nPack()` 读盘解析）；**没有** `en_US.js` / `zh_CN.js`。
   · 碰撞箱 `.crb` 是**手写/工具生成的独立数据**（不是素材的替代品），仍由
     `tools/gen_mob_crb.py` 从 SVG 矢量提取，属于"从原素材算出来的一次性数据"，允许保留。
@@ -178,7 +178,8 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/util.js` | `TAU`/`clamp`/`rand`/`damp` 等工具、`Settings`、`fmtNum`、`emptySlots`、`ASSET_VER` |
 | `js/assets.js` | `SpriteStore`：SVG 加载、裁剪缓存、红色剪影、图案包围盒、碰撞轮廓（`CONTOUR_N=96`） |
 | `js/lang.js` | `I18N`：语言包注册、`t/tf/opt`、`{#A#B}` 格式、缺失键回退并显示 `<key>` |
-| `js/data.js` | `RARITIES`、由 `REGISTRY` 构建 `PETAL_TYPES`/`MOB_TYPES`、掉落、难度稀有度、初始装备 |
+| `js/data-load.js` | 同步 XHR 读 `assets/data/*.json` → `window.GAME_DATA`（服务端由 `loadWorld()` 读盘注入同一结构） |
+| `js/data.js` | 读 `GAME_DATA` 构建 `PETAL_TYPES`/`MOB_TYPES`、掉落/生成/幸运/初始装备的派生与查询函数（数值表都在 `assets/data/`） |
 | `js/cards.js` | `CardRenderer`：稀有度卡面、花瓣图形与 i18n 名称、多体布局、装填与血量阴影、画布池 |
 | `js/ui.js` | UI 门面：窗口骨架、设置、背包/图鉴、卡槽与装填驱动 |
 | `js/ui/tooltip.js` | 卡牌详情 canvas 与按钮提示 |
@@ -196,7 +197,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/sim/exit.js` | 实体生命周期引擎 `EntityFX`、`KINDS`、`createEntitySet` |
 | `js/sim/physics.js` | `physicsPush`、`moveEntity`、击退与衰减 |
 | `js/sim/status.js` | `StatusFX`：`ent.status = [{id,dur,value}]`，移速统一走 `speedMul` |
-| `js/sim/crb.js` | `CRB`：读取 `assets/crbs/` 的预制碰撞箱，唯一入口 |
+| `js/sim/crb.js` | `CRB`：读取 `assets/custom/crbs/` 的预制碰撞箱，唯一入口 |
 | `js/sim/mob-shape.js` | 生物视觉尺寸表与 SVG 轮廓碰撞数学 |
 | `js/render/spider-gait.js` | 蜘蛛八足步态（纯表现） |
 | `js/sim/player.js` | `Player`：移动、装填、花瓣轨道、无敌、死亡与 `resetForSpawn` |
@@ -223,11 +224,12 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/chat.js` | 聊天频道、漂浮消息、指令解析与本地实现 |
 | `js/game.js` | `Game`：主循环、输入、相机、渲染、快照镜像、事件、拾取、小地图 |
 | `dev/check_versions.py` | 静态检查：引用、重名、i18n、版本号、跨文件契约 |
-| `assets/registry.js` | 数据单一来源，由 `scripts/build_manifest.py` 生成，可手改 |
-| `assets/i18n/<code>/*.txt` | 官方语言包【原文件】；运行时由 `js/i18n-load.js` 同步 XHR 直接解析 |
+| `assets/data/*.json` | 游戏数据表（花瓣/生物/天赋/稀有度/等级/维基行为描述）——唯一数据源，详见下方「素材库目录结构」 |
+| `assets/data/registry.js` | 名称/ID 登记表，由 `scripts/build_manifest.py` 生成，可手改 |
+| `assets/static/i18n/<code>/*.txt` | 官方语言包【原文件】；运行时由 `js/i18n-load.js` 同步 XHR 直接解析 |
 | `js/i18n-extra.js` | 项目新增文案的唯一落点（F3、触控按钮等） |
-| `assets/mob-shapes.js` | 离线预计算的生物轮廓与旋转轴心 |
-| `assets/petal-metrics.js` | 卡面布局参数（`vb/t/sw`） |
+| `assets/data/mob-shapes.js` | 离线预计算的生物轮廓与旋转轴心 |
+| `assets/data/petal-metrics.js` | 卡面布局参数（`vb/t/sw`） |
 | `assets/static/maps/*.tmj` | 官方地图；服务端启动时自动加载目录下全部 `.tmj`（每图一个世界），客户端按传送门懒加载目标图 |
 | `scripts/` | 资源抓取、注册表生成、地图烘焙、i18n 抓取、校验、`deploy.sh`（拉代码不碰库） |
 | `tools/` | 离线图像处理：SVG 裁剪、碰撞轮廓、位图转矢量 |
@@ -237,13 +239,44 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `README.md` | 项目介绍 + 开服 / 更新 / 维护指南（面向拿到项目的人） |
 | `.codebuddy/` | AI 助手的历史计划与临时脚本，不属于运行代码 |
 
+### 素材库（`assets/`）目录结构（与官方 CDN 对齐，2026-12-27）
+
+官方 `https://static.florr.io/<versionHash>/` 的目录是：`mobs/<id>.svg`、`petals/<id>.svg`、
+`static/tiles/*.tsj|*.svg`、`static/maps/*.tmj`（含 `br/*`）、`static/i18n/<code>/*.txt`。
+本仓库 `assets/` 就是官方 CDN 的镜像 + 两块自建目录：
+
+| 路径 | 内容 |
+|---|---|
+| `assets/mobs/*.svg`、`assets/petals/*.svg` | 官方生物/花瓣原始 SVG（与官方路径一致） |
+| `assets/static/tiles/`、`assets/static/maps/` | 官方瓦片库与地图（与官方路径一致） |
+| `assets/static/i18n/<code>/*.txt` | 官方语言包原文件（官方路径 `static/i18n/`；由 `js/i18n-load.js` 同步 XHR 解析） |
+| `assets/data/*.json` | **游戏数据表（唯一数据源，不在 js 里硬编码）**：`rarities.json`（稀有度顺序/配色/权重/护甲/合成率/幸运/飘字色）、`levels.json`（1~300 级 XP 表）、`petals.json`（白名单/逐档校正/多体数量/阵型/数值显示/`traits` 行为字段）、`mobs.json`（仇恨/逐档校正/`traits`/掉落表/生成组与权重/别名/上限）、`talents.json`（天赋树）、`behaviors-mobs.json` / `behaviors-petals.json`（官方维基行为描述 + `local` 本地实现关联） |
+| `assets/data/registry.js`、`mob-shapes.js`、`petal-metrics.js` | 名称登记表 / 离线碰撞轮廓 / 卡面布局（生成数据 JS，仍由 `<script>` 直接加载） |
+| `assets/custom/{ui,entities,crbs}/` | 本仓库自制素材：UI 图标（维基/自绘）、渲染专用实体贴图、预制碰撞箱 `.crb` |
+| `assets/manifest.json`、`SOURCES.md` | 素材清单与来源说明 |
+
+**数据表加载链（两端同一份结构）**：浏览器 `js/data-load.js` 在 `data.js` 之前同步 XHR 读
+`assets/data/*.json` 拼成 `window.GAME_DATA = { rarities, levels, petals, mobs, talents, behaviors:{mobs,petals} }`；
+服务端 `server.js` 的 `loadGameData()` 读盘注入 `sandbox.window.GAME_DATA`（`WORLD_SCRIPTS` 不加载 data-load.js）。
+`data.js` / `talents-data.js` 在解析期直接读它构建 `PETAL_TYPES`/`MOB_TYPES`/`TALENTS`，缺失会立刻抛错。
+改数值/加花瓣/加生物/加天赋 = 改 `assets/data/*.json`（改完把 `index.html` 对应 `?v=` 或 `ASSET_VER` 递增）。
+
+**维基行为描述 ↔ 本地实现关联**：`assets/data/behaviors-mobs.json` / `behaviors-petals.json` 来自
+`docs/official-data/behaviors-*.json`（远端 2026-12-27 引入），保留官方字段（`status/move/attack/summary/notes/rarityGates/aggro/idle/pursuit/speedClass/attackKinds/defenseKinds/...`；
+花瓣为 `ability/activation/params/buff/stackable/firstRarity/reloadSeconds/...`），并给每条加 `local`：
+- 生物：`{ implemented, spawnable, aiKey, aiSource, aiFields, mobFx, mobFxUltimate, mobFxFields, traits, wikiAggro, localHostility }`
+  —— `aiKey` 是本地 `MobAI.defs` 的实现键（已注册物种 = 自己的 slug，未注册 = 通用 `wander`）；
+  `data.js` 把 `type.aiKey = local.aiKey`（AI 实现选择由数据驱动），并把整条记录挂到 `type.behavior`。
+- 花瓣：`{ implemented, enabled, fx, fxSource, fxFields, traits }` —— `fx` 是 `PetalFX.defs` 的注册键（`accessory`/`default` 为未注册），
+  整条记录挂到 `type.behavior`。
+
 ## 4. 加载顺序
 
 `index.html` 中脚本顺序有硬依赖：
 
 ```
 util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
-→ mob-shapes.js → registry.js → data.js → petal-metrics.js → cards.js
+→ data-load.js → mob-shapes.js → registry.js → data.js → talents-data.js → petal-metrics.js → cards.js
 → ui.js → ui/tooltip.js → ui/drag.js → ui/minimap.js
 → map.js → ai.js → petal-effects.js
 → sim/constants.js → sim/exit.js → mob-fx.js → render/render-util.js
@@ -255,6 +288,7 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 ```
 
 - `lang.js` 先于 `data.js`：`RARITIES` 与花瓣名在加载时取译文。
+- `data-load.js` 先于 `data.js` / `talents-data.js`：数据表在解析期就构建类型表。
 - `registry.js` 先于 `data.js`。
 - `sim/constants.js` 先于所有读取 `SNAP_DT` 的模块。
 - `net/protocol.js` 先于 `server.js` / `client.js` / `game.js`：`FX_FIELDS` 与 `petalNetKey` 的唯一声明。
@@ -274,12 +308,12 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 - 字体回调（`cards.js` / `ui/tooltip.js` 的 `document.fonts.load().then(repaintAll)`）用 `window.__uiBooted`
   拦住 Loading 期间的重复全量重绘；迟到字体才在撤蒙版后补一次。
 - 加载蒙版：纯黑底，上方 120px 蜘蛛动画由 Worker + OffscreenCanvas 在【独立线程】绘制
-  （`UI.js` 的 `LOADING_SPIDER_WORKER` 复刻 `assets/ui/spider_loading_sequenced.svg` 的 8 条腿与 4.8s 关键帧，
+  （`UI.js` 的 `LOADING_SPIDER_WORKER` 复刻 `assets/custom/ui/spider_loading_sequenced.svg` 的 8 条腿与 4.8s 关键帧，
   直接画白蛛；主线程同步预热不再冻住它）。不支持 `transferControlToOffscreen` 时退回内联 SVG + `invert(1)`。
   动画与文字间距 40px，下方 36px Ubuntu 白字「Loading...」。蒙版【至少展示 5s】（不足则补等）。
 - 加载完成的退场序列（`UI.hideLoading()`，蒙版【先不撤】）：
   ① `#loading.fade-out`：蜘蛛动画与 Loading 文案整体渐隐（450ms）；
-  ② 内联 `assets/ui/studio-logo.svg`（已翻成白色，居中 220px 适当缩放）播放一次，
+  ② 内联 `assets/custom/ui/studio-logo.svg`（已翻成白色，居中 220px 适当缩放）播放一次，
      等内部最长关键帧 `sunrise` 结束（animationend，8.5s 定时器兜底，reduced-motion 也不挂死）；
   ③ 停留 2s；
   ④ `#loading.gone` 整块蒙版渐隐 450ms 后才 `display:none`，露出已在跑的游戏画面。
@@ -423,7 +457,7 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   继续留在装载槽（与客户端 `st.count` 一致），卸下时才返还。
   `pendingResult = {key, count}` 是**服务端存储的待领取成品**：`craft` 只挂起、不写 inventory，
   所以背包和合成列表都不会提前显示结果；点结果卡（`takeResult`）或被下一拨/卸下"替下"时
-  才真正计入 inventory。目标由 `craftTargetOf` 从材料稀有度推导，概率取 `data.js` 的 `CRAFT_CHANCE`。
+  才真正计入 inventory。目标由 `craftTargetOf` 从材料稀有度推导，概率取 `assets/data/rarities.json` 的 `craftChance`（`data.js` 的 `CRAFT_CHANCE`）。
   入服（`Game.joinServer`）后拉一次背包镜像；Loading 与准备页阶段不建会话。
 - 快照频率 `SNAP_HZ = 12.5`（`SNAP_EVERY_TICKS = 2`，见 `js/sim/constants.js`），`LocalNet.step` 按 `SNAP_DT` 累加并保留余量后下发。
 - 快照内容（按会话 `snapshot(dt, sessId)`）：`player`、`petals`（本会话，按 `petalNetKey` 定位）、
@@ -756,7 +790,7 @@ EntityFX.hurt(ent, dur);
   把 0 当显式速率直接返回，会让所有没声明 selfSpin 的花瓣自转恒为 0（"有些花瓣根本不转"）。
 - 【服务端碰撞轮廓的来源】`Mob._ensureShape` 优先读 `.crb`；没有 `.crb` 的物种走
   `SpriteStore.contour`。**Node 服务端的 SpriteStore 是桩，但必须能从
-  `assets/mob-shapes.js`（离线矢量外形，WORLD_SCRIPTS 已加载）算出轮廓** ——
+  `assets/data/mob-shapes.js`（离线矢量外形，WORLD_SCRIPTS 已加载）算出轮廓** ——
   桩里 `contour()` 直接 return null 的话，所有没有 `.crb` 的物种（蚂蚁全家 5/6/7）
   在服务端 `shape` 恒为 null：花瓣打不到它们、它们也打不到玩家
   （"Soldier Ant 和玩家没有伤害"）。桩的 `ready(key)` 也要对 MOB_SHAPES 里的键返回 true，
@@ -807,14 +841,14 @@ EntityFX.hurt(ent, dur);
   · 召唤物 ↔ 生物：`_pairHit(s, m, MOB_CONTACT_SKIN)`（1.5px）
   物理推挤本身仍然 `pad = 0`（推到相切为止），不要顺手也加上皮肤。
 - `Mob._ensureShape()` 是碰撞轮廓唯一建立入口，键为 `'mob' + (artSvg || svg)`。
-- 生物的硬编码碰撞箱在 `assets/crbs/mobs/*.crb`，由 `tools/gen_mob_crb.py` 从 SVG 矢量几何生成：
+- 生物的硬编码碰撞箱在 `assets/custom/crbs/mobs/*.crb`，由 `tools/gen_mob_crb.py` 从 SVG 矢量几何生成：
   参与碰撞的是 `BODY_PARTS[id]` 列出的【填充路径颜色】，
   外加"与身体同 `d` 的 `fill="none"` 描边"（按 `stroke-width/2` 向外扩），
   触角 / 腿 / 尾针（不与身体同 d 的细线）不参与。
   坐标口径 = 运行时固定裁剪框（`_cropRatio` 以瓢虫图案包围盒标定）+ `MOB_PIVOT` 轴心位移，
   所以"画多大就判多大"。
   · 瓢虫 `3`：红壳 `#eb4034` + **黑色头部 `#0e0e0e`/`#111`**（旧版只取红壳，头部凹进一块）
-  + **红描边圈**（独立素材 `assets/entities/3_ring.svg`，运行时按 `LADYBUG_RING_RECT`
+  + **红描边圈**（独立素材 `assets/custom/entities/3_ring.svg`，运行时按 `LADYBUG_RING_RECT`
   拉伸叠在本体上；工具里用 `RING_LAYERS` 把它并入凸包，否则可见红圈比判定大一圈）；
   · 蜜蜂 `4` / 大黄蜂 `27`：黄色身体 + **身体自己的 4.167 描边**（旧版把描边当成触角删掉，碰撞箱小一圈）。
 - 【路径解析的坑】`tools/fit_mob_viewbox.py` 的 `path_points` 必须实现 **T/S 平滑曲线**：
@@ -902,7 +936,7 @@ EntityFX.hurt(ent, dur);
   · 阵营：Hostile → 看见玩家就追（与蜘蛛同一条 hostile 判定）；野生个体没有 `followEnt`，
     所以 `_util.follow` 天然不生效。跟随是属性，不需要第二个物种、也不需要第二套 AI。
   · 碰撞箱：只算【两个圆形体节】，翅膀与两只小牙不算。与蜘蛛同一条管线：
-    `Mob._ensureShape` 的 bodyKey = `mob7_body`，矢量轮廓离线预计算在 `assets/mob-shapes.js`
+    `Mob._ensureShape` 的 bodyKey = `mob7_body`，矢量轮廓离线预计算在 `assets/data/mob-shapes.js`
     的 `'7_body'`（`tools/gen_ant_body_shape.py`：fill="#eee" = 翅膀、fill="none" = 小牙，
     一并排除，其余身体 path 的点一起取凸包）。
   · 外观分层（`js/render/ant-art.js` + `MobFX.register(slug)`）：按【原文档顺序】切成
@@ -914,7 +948,7 @@ EntityFX.hurt(ent, dur);
   `MOB_RARITY_OVERRIDES[6]`（60/10/1/1 … 1574640000/65610/583/9345409）、
   `MOB_TRAITS.worker_ant = { speed:'player' }`（与兵蚁同一移速口径）、
   registry 的 `type = Neutral` → 中立：不主动追人、挨打才反击（与稀有瓢虫同一档）；
-  掉落 `['leaf','magic_leaf','corn']`；碰撞箱 = 两个体节（`assets/mob-shapes.js` 的 `'6_body'`）；
+  掉落 `['leaf','magic_leaf','corn']`；碰撞箱 = 两个体节（`assets/data/mob-shapes.js` 的 `'6_body'`）；
   小牙摆动与兵蚁同频同幅（`AntArt.SPECIES.worker_ant` 只是换了一份素材）。
 - Baby Ant 幼蚁（id 5）= 同上，但 `type = Passive`（永不主动生成仇恨）、
   `MOB_RARITY_OVERRIDES[5]`（25/10/1/1 … 656100000/65610/583/19893553）、
@@ -956,7 +990,7 @@ EntityFX.hurt(ent, dur);
   生成/孵化全在服务端：`_queenAntTick` → `_spawnQueenEgg`（低一级、无敌、走通用实体接口）
   → 1s 后 `_hatchQueenEgg`（`despawn` 蚁卵原地放同级 Soldier Ant，存活数不变）。
   外观/碰撞：也进 `AntArt.SPECIES`（`queen_ant: '8'`）→ 翅膀与小牙和兵蚁一样摆动；
-  碰撞箱 `assets/crbs/mobs/8.crb` 只含 3 个体节（`BODY_PARTS['8'] = ['#454545','#555']`），
+  碰撞箱 `assets/custom/crbs/mobs/8.crb` 只含 3 个体节（`BODY_PARTS['8'] = ['#454545','#555']`），
   **翅膀与小牙不参与**。体型 `sizeScale = 1.369`：以"头部第一节圆"对齐兵蚁同级头部
   （素材头径 40.83/84.361 vs 兵蚁 29.17/44.027），否则整只蚁后比兵蚁还小。
 - Ant Hole 蚁穴（id 9）：障碍型（`speed:0` + `immovable`）固定不动；数值走
@@ -989,7 +1023,7 @@ EntityFX.hurt(ent, dur);
 - **花瓣**的红闪按用户口径是【贴图自己的形状】（不是一个圆）：`_drawPetalEntity` 用
   `CardRenderer.redArtCanvas(svg)`（素材整张 `source-in` 染红、按 svg 缓存）叠在同一个变换上
   （含 `spinOrigin` 轴心偏移），素材未就绪才退回 `PETAL_R` 圆。
-- **Hornet 尾针 / Missile 花瓣**：素材是花瓣 9，CRB 为 `assets/crbs/mobs/11_missile.crb`，
+- **Hornet 尾针 / Missile 花瓣**：素材是花瓣 9，CRB 为 `assets/custom/crbs/mobs/11_missile.crb`，
   由 `tools/gen_stinger_crb.py` 生成 —— **必须按 `stroke-width/2` 做圆角外扩**
   （素材是 `stroke-linejoin="round"`，描边才是画面最外沿；只取中心线会小一圈）。
   画红闪时必须套用与贴图相同的变换（平移到实体 → 旋转 `facing - MISSILE_TIP_ANGLE` → 缩放），
@@ -1041,7 +1075,7 @@ EntityFX.hurt(ent, dur);
 - `RARITIES` 九档：`common → unusual → rare → epic → legendary → mythic → ultra → super → eternal`。
 - Dandelion（蒲公英，生物 id 36）：障碍型（`speed: 0` + `immovable`），数值整表在
   `MOB_RARITY_OVERRIDES[36]`（本体 hp/dmg/armor/exp + 小绒球的 `missileHp/missileDmg/missileDur: 5`）。
-  · 碰撞箱 = `assets/crbs/mobs/36.crb`，由 `tools/gen_mob_crb.py 36` 从素材矢量提取
+  · 碰撞箱 = `assets/custom/crbs/mobs/36.crb`，由 `tools/gen_mob_crb.py 36` 从素材矢量提取
     （`PART_MAX_R['36'] = 20` 把周边 10 个小绒球排除掉，只留中心本体那个圆，R=17.7/73.462）。
   · 外形**程序化绘制**（`MobFX.register('dandelion').drawBody`）：本体两个圆 + 剩余绒球 + 辐条，
     几何全部来自 `MOB_TRAITS.dandelion.puffSalvo`（素材实测：绒球 R=7、中心距 30、辐条内端 16.6、
@@ -1114,7 +1148,7 @@ EntityFX.hurt(ent, dur);
 - **合成窗口（Craft）**：**服务端权威** —— 客户端只发合成请求 + 播动画；`_gc` 只是服务端
   库存的**只读镜像**（`type.key|rar -> 数量`）。库存增减、成功率、结果计算全在服务端，
   插件改本地镜像改不到权威状态。
-  · 入口：左下角 `craftBtn`（`assets/ui/btn-party.svg`，与背包同尺寸，位于其下方）或 `C` 键；
+  · 入口：左下角 `craftBtn`（`assets/custom/ui/btn-party.svg`，与背包同尺寸，位于其下方）或 `C` 键；
     动效与背包一致（主色 #db9d5a，描边 #b17f49）。**窗口宽 432px（背包 1.5×）、
     高 1.3×（max-height 530px），增加的高度全给下方卡片列表**，舞台固定 178px。
   · 舞台 `.craft-stage` 用 `flex: 1 1 auto` 吃满主行剩余宽度（按钮侧栏固定 112px 靠右），
@@ -1145,7 +1179,7 @@ EntityFX.hurt(ent, dur);
     **仍需自己点 Craft** —— Shift 不再自动合成，全 UI 没有任何自动合成入口。
   · Craft 按钮描边深灰 `#242424`（不再是纯黑）；不足 5 张时 `:disabled` 灰底
     `#5a5a5a` + 略深描边 `#3a3a3a` —— JS 只给可用态写 inline 目标色，不可用态清空 inline 让 CSS 生效。
-  · 成功率表在 `data.js` 的 `CRAFT_CHANCE`（64/38/19/9/4/2/1/0.1%，按目标稀有度），
+  · 成功率表在 `assets/data/rarities.json` 的 `craftChance`（`data.js` 的 `CRAFT_CHANCE`；64/38/19/9/4/2/1/0.1%，按目标稀有度），
     **服务端据此计算，目标由 `craftTargetOf` 从材料稀有度推导，不采信客户端上报**；
     失败损失 1~4 张四档均分（`1 + floor(random*4)`），剩余必定 1~4 张留在装载槽里，
     损耗在合成窗里以"尾部槽炸卡 + 剩余张数变少"体现；调试模式下库存是 ∞，但 `left` 仍按
@@ -1213,7 +1247,7 @@ EntityFX.hurt(ent, dur);
 - 花瓣实体的绘制直径 = `CardRenderer.entityArtSize(svg, PETAL_ENT_SIZE)`：
   素材窗口相对 Basic 参考窗口的比例。卡面与世界用的是同一套比例，所以素材本身大的花瓣
   （Basil）在世界里也大，不再一律塞进同一个方框。
-- 属性【标签】颜色只有一个来源：`data.js` 的 `STAT_LABEL_COLORS`（health/damage/heal/armor/
+- 属性【标签】颜色只有一个来源：`assets/data/rarities.json` 的 `colors.statLabel`（`data.js` 的 `STAT_LABEL_COLORS`；health/damage/heal/armor/
   poison/bonus/duration），每行构建时写进 `row.labelColor`。绝不按行序取色——
   卡上缺一项或新增一项属性时，其它属性的颜色会串位。数值列固定白色，
   只有需要强调的数值（Max Mob Rarity 的稀有度名）才用 `row.valueColor`。
@@ -1306,7 +1340,7 @@ EntityFX.hurt(ent, dur);
 - 主动形态在 reload 完成并弹出到轨道后跑 `detect`，命中后由 `update` 驱动。
 - 被动形态每帧 `tick`，不接管位置、不跳过战斗。
 - 物理能力：`trait`、`canDetach/detach`、`flightOf/ttlOf`、`onHit`、`canAttract`。
-- 能力字段声明在 `data.js` 的 `PETAL_TRAITS`，注册项 `traits` 只是可选覆盖。
+- 能力字段声明在 `assets/data/petals.json` 的 `traits`（`data.js` 的 `PETAL_TRAITS`），注册项 `traits` 只是可选覆盖。
 - `bonus(type, rarity)` 返回 `{ rotSpeed, reach, sight }`，`Player.recompute()` 只求和。
 - 装备型饰品（`accessory`）不进轨道、无装填、不参与战斗；`drawAccessory` 可接管绘制。
   - `drawAccessory(ctx2d, acc, player, R, geom)` 的 **geom = { x, y } 是绘制圆心**：
@@ -1449,7 +1483,7 @@ EntityFX.hurt(ent, dur);
 
 ## 经验 / 等级 / 左上角状态框
 
-- 等级表在 `js/data.js`：`LEVEL_XP`（官方 1~300 级，`LEVEL_XP[i]` = 从 i+1 级升下一级所需 XP，
+- 等级表在 `assets/data/levels.json` 的 `xp`（`js/data.js` 的 `LEVEL_XP`；官方 1~300 级，`LEVEL_XP[i]` = 从 i+1 级升下一级所需 XP，
   紧凑字符串 split 而来）+ `xpForLevel(level)` + `XP_MAX_LEVEL`。累计值 = 前缀和，不单独存。
 - 加经验**只在服务端**：`LocalServer._grantXp(p, m)`，由 `_hitMob` 的击杀分支调用。
   经验值取 `m.type.rarityStats[m.rarity].exp`；玩家阵营的召唤物（`faction === 'player'`）不给。

@@ -33,7 +33,8 @@ dev/_*
 *.db-shm
 
 # 账户数据库与备份（服务端本地数据，绝不入库）
-data/
+# 只忽略仓库根目录的 data/（不能写裸 data/：那会把 assets/data/ 数据表也一起忽略掉）
+/data/
 # 截图脚本的产物（同样含浏览器 profile，体积大且随时可重生成）
 dev/_shots/
 

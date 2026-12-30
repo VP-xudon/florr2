@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(139 129)rotate(90)scale(4.87)">
+		<rect width="40" height="22" x="-20" y="-11" fill="#813338" stroke="#712f38" stroke-width="3" rx="4"/>
+		<path fill="none" stroke="#b6553b" stroke-width="2.2" d="M0-6V6"/>
+		<g fill="#b6553b" transform="translate(-10)">
+			<circle cx="-4" cy="-4" r="2.2"/>
+			<circle cx="-4" cy="4" r="2.2"/>
+			<circle cx="4" cy="-4" r="2.2"/>
+			<circle cx="4" cy="4" r="2.2"/>
+			<circle cy="-4" r="2.2"/>
+			<circle cy="4" r="2.2"/>
+		</g>
+		<g fill="#b6553b" transform="translate(10)">
+			<circle cx="-4" cy="-4" r="2.2"/>
+			<circle cx="-4" cy="4" r="2.2"/>
+			<circle cx="4" cy="-4" r="2.2"/>
+			<circle cx="4" cy="4" r="2.2"/>
+			<circle cy="-4" r="2.2"/>
+			<circle cy="4" r="2.2"/>
+		</g>
+	</g>
+	<g transform="translate(65 61)rotate(-23)scale(2.05)">
+		<circle r="13" fill="#a84b38" stroke="#7a2e36" stroke-width="3"/>
+		<path fill="#ba6542" d="M10 3v-6h3v6Z"/>
+		<path fill="#ba6542" d="M10 3v-6h3v6Z" transform="rotate(60)"/>
+		<path fill="#ba6542" d="M10 3v-6h3v6Z" transform="rotate(120)"/>
+		<path fill="#ba6542" d="M10 3v-6h3v6Z" transform="rotate(180)"/>
+		<path fill="#ba6542" d="M10 3v-6h3v6Z" transform="rotate(240)"/>
+		<path fill="#ba6542" d="M10 3v-6h3v6Z" transform="rotate(300)"/>
+		<path fill="none" stroke="#ba6542" stroke-dasharray="2.4 1.8" d="M8 0A8 8 0 1 0-8 0 8 8 0 1 0 8 0"/>
+	</g>
+</svg>

@@ -245,10 +245,36 @@ const GameMapSystem = {
       const rOut = portalRingR(pt, t);
       ctx.save();
       // 外环：呼吸 + 明暗脉动（提示可通行，不参与任何判定）
-      ctx.globalAlpha = 0.5 + 0.16 * Math.sin(t * 0.9 + pt.phase);
+      // 向内加粗：原 3px → ×2 = 6px，再 ×3 = 18px；外沿仍停在 rOut，整条环向内长（半径 rOut-9）。
+      ctx.globalAlpha = 0.72 + 0.16 * Math.sin(t * 0.9 + pt.phase);
       ctx.strokeStyle = '#f7ecc9';
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, rOut, 0, TAU); ctx.stroke();
+      ctx.lineWidth = 18;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, rOut - 9, 0, TAU); ctx.stroke();
+
+      // 两个同心等边三角形：不同角速度、相反方向慢慢自转；尺寸固定（不随相对转角缩放）。
+      // 外接圆半径取 √2·rOut（≈ 中位大小：原来按"外侧交点落在环上"算时在 rOut ~ √3·rOut 之间变化，
+      // 这里固定在中间值，三角形自身大小恒定，只是原地旋转）。
+      // 线宽 2px ×5 = 10px。
+      const THIRD = Math.PI * 2 / 3;
+      const rotA = t * 0.42 + pt.phase * 1.3;
+      const rotB = -t * 0.27 + pt.phase * 2.1 + 0.9;
+      const rTri = Math.SQRT2 * rOut;
+      ctx.strokeStyle = '#f7ecc9';
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      for (let ti = 0; ti < 2; ti++) {
+        const rot = ti ? rotB : rotA;
+        ctx.globalAlpha = ti ? 0.32 : 0.44;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const a = rot + k * THIRD;
+          const x = pt.x + Math.cos(a) * rTri;
+          const y = pt.y + Math.sin(a) * rTri;
+          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
       // 内环：固定半径，亮白粗线（这才是"站进去开始读条"的圈）
       ctx.globalAlpha = 0.92;
       ctx.strokeStyle = '#ffffff';

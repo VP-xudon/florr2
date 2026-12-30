@@ -36,7 +36,7 @@ const GuildUI = {
         <span class="win-title"></span>
         <div class="win-subtitle" id="gdSubtitle"></div>
         <button class="win-close" id="gdClose" data-close="guild">
-          <img src="assets/ui/btn-close.svg?v=2" alt="">
+          <img src="assets/custom/ui/btn-close.svg?v=2" alt="">
         </button>
       </div>
       <div class="gd-body">

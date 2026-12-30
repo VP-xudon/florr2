@@ -247,7 +247,7 @@
 ### 15.2 新发现与下一轮优先级
 
 1. **P0 / P1：让撤权真正进入每个世界（B3）**。`server.js` 将 `adminCheck` 挂在 `WorldSet`；`js/net/worlds.js` 的 `addWorld()` 仅转发 `accountsEnabled`、`loadAccountState`、`flushDirty`；`js/net/account.js` 因找不到 `adminCheck` 而退回 `p.isAdmin`。隔离测试得到 `worldHasAdminCheck=false`，撤权前后都允许。应沿用统一鉴权入口，传递实时回调并在缺失时安全拒绝；覆盖游戏内 `/give`、`/summon`、传送、全局频道、不同地图和重新授权。HTTP 撤权并不能替代游戏侧测试。
-2. **P1：修复白名单导致的 `.crb` 不可访问，并防止自定义配置落入公开目录（A1）**。`server.js` 的 `PUBLIC_EXT` 缺 `.crb`，而 `js/sim/crb.js` 运行时需要读取它；隔离过滤测试中 `assets/crbs/mobs/11.crb` 和 `assets/crbs/petals/96.crb` 均被拒，客户端会走兜底轮廓，可能与服务端碰撞箱不一致。公开目录下的 `assets/private-config.json` 则被判为允许；如果它恰是运行时自定义配置，可能泄密。应对实际配置文件真实路径做不可公开校验或拒绝危险部署，并在保留白名单的同时明确开放所需 `.crb`。验收同时检查敏感配置拒绝、所有必要素材可读、链接及编码路径安全。
+2. **P1：修复白名单导致的 `.crb` 不可访问，并防止自定义配置落入公开目录（A1）**。`server.js` 的 `PUBLIC_EXT` 缺 `.crb`，而 `js/sim/crb.js` 运行时需要读取它；隔离过滤测试中 `assets/custom/crbs/mobs/11.crb` 和 `assets/custom/crbs/petals/96.crb` 均被拒，客户端会走兜底轮廓，可能与服务端碰撞箱不一致。公开目录下的 `assets/private-config.json` 则被判为允许；如果它恰是运行时自定义配置，可能泄密。应对实际配置文件真实路径做不可公开校验或拒绝危险部署，并在保留白名单的同时明确开放所需 `.crb`。验收同时检查敏感配置拒绝、所有必要素材可读、链接及编码路径安全。
 3. **P1：OAuth 浏览器绑定使用独立随机秘密（A2）**。`server/api.js` 用 state 里的 `tx` 同时作为 Cookie 值；收到授权 URL 的人能解码 state 得到 Cookie 值。隔离 mock 测试：不带 Cookie 回调为 400；从 state 构造同值 Cookie 后为 302。**这不等于已复现正常浏览器中自动劫持**：真实攻击还需获得有效授权码或回调数据等条件，真实 provider 未测。应将浏览器专属随机秘密与公开 state 分离，仅在服务端保留其哈希或绑定记录；覆盖跨浏览器、伪造 Cookie、重放、过期、并发、三家 provider 和 HTTPS 反代。
 4. **P1：完成 B2 身份迁移与 C1 资源限流**。B2 先做只读冲突预览、备份和管理员确认，再迁移不可复用身份与关联；C1 限制累计分片、帧数、耗时、未入服连接和发送队列，并覆盖合法客户端。迁移或生产操作不在本次复核范围。
 5. **P1 / P2：收紧 C2 并补真实回归**。任何玩家都能上报 12,000，`_snapView()` 返回半径 12,700，不参考玩家装备；这不等于所有地图均可全图覆盖，但可获取超过自身正常视野的生物信息。按权威装备、合理屏幕参数确定上限，并加快照和背压预算；同时回归多种触角、屏幕尺寸和 Boss 规则。
@@ -318,8 +318,8 @@
 
 **验证**（独立进程 + curl）：
 - 应 403 且确实 403：`/assets/private-config.json`（用 `--config` 指向它启动，内容是假 secret）、
-  `/config.json`、`/assets/crbs/mobs/11.crb.bak`；
-- 应 200 且确实 200：`/assets/crbs/mobs/11.crb`、`/assets/crbs/petals/96.crb`、
+  `/config.json`、`/assets/custom/crbs/mobs/11.crb.bak`；
+- 应 200 且确实 200：`/assets/custom/crbs/mobs/11.crb`、`/assets/custom/crbs/petals/96.crb`、
   `/assets/static/maps/garden.tmj`；
 - 直接 `curl` 那个配置文件拿到的是 `403 Forbidden`，假 secret 没有出现在响应里。
 - 软链接与编码路径：`/js/../config.json`、`/%2e%2e%2fconfig.json` 仍 403（上一轮已覆盖，本轮未回归改动）。

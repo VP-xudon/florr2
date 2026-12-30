@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="scale(0.8)">
+		<g transform="translate(160 160)">
+			<path fill="#2caf60" d="M51-48q46-7 75 33-24-26-75-33"/>
+			<path fill="#1d9a58" d="M81-99q56 31 59 95-33 27-20-17 1-37-39-78"/>
+			<circle cx="130" r="10" fill="#32ad5e" stroke="#1e9957" stroke-width="3"/>
+			<path fill="#1f9455" d="m138-66 7 17 3-2Z"/>
+		</g>
+		<g transform="translate(160 160) rotate(72)">
+			<path fill="#2caf60" d="M51-47q52 0 78 37-30-28-60-29Z"/>
+			<path fill="#1d9a58" d="M104-79q32 22 35 67-12 29-20 4 4-38-15-71"/>
+			<circle cx="130" r="10" fill="#32ad5e" stroke="#1e9957" stroke-width="3"/>
+			<path fill="none" stroke="#36b262" stroke-width="6" d="m144-41 3 16"/>
+		</g>
+		<g transform="translate(160 160) rotate(144)">
+			<path fill="#2caf60" d="M58-42q58-1 70 34-26-27-70-34"/>
+			<path fill="#1d9a58" d="M94-86q32 14 45 76-8 26-20 6 0-48-25-82"/>
+			<circle cx="130" r="10" fill="#32ad5e" stroke="#1e9957" stroke-width="3"/>
+			<path fill="#1f9455" d="m138-66 7 17 3-2Z"/>
+		</g>
+		<g transform="translate(160 160) rotate(216)">
+			<path fill="#2caf60" d="M58-49q62 2 71 39-31-30-63-29Z"/>
+			<path fill="#1d9a58" d="M70-103q71 36 69 97-4 23-20 0 3-57-49-97"/>
+			<circle cx="130" r="10" fill="#32ad5e" stroke="#1e9957" stroke-width="3"/>
+			<path fill="none" stroke="#36b262" stroke-width="6" d="m144-41 3 16"/>
+		</g>
+		<g transform="translate(160 160) rotate(288)">
+			<path fill="#2caf60" d="M52-44q51-15 78 33-36-28-78-33"/>
+			<path fill="#1d9a58" d="M93-80q35 18 46 76-12 21-19 1-4-53-27-77"/>
+			<circle cx="130" r="10" fill="#32ad5e" stroke="#1e9957" stroke-width="3"/>
+			<path fill="#1f9455" d="m138-66 7 17 3-2Z"/>
+		</g>
+		<path fill="none" stroke="#209b57" stroke-width="12" d="M112 201a65 65 0 0 1 23-101m44-2q45 8 46 61m-10 31q-21 37-65 34"/>
+		<path fill="none" stroke="#32b064" stroke-width="9" d="M121 164q0 31 28 34m19-77q32 7 31 43"/>
+		<path fill="#34af64" d="m63 57 26-20-12 16Zm181 191 34-30-17 23Zm-60 15 31-18-14 18Z"/>
+	</g>
+</svg>

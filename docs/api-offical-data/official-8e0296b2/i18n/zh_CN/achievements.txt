@@ -1,0 +1,589 @@
+Achievements/0/Name=教程
+Achievements/0/Description=稍微移动一下。
+Achievements/0/ExtraDescription={#Achievements/0/ExtraDescription/{!input}}
+Achievements/0/ExtraDescription/Mouse=用你的鼠标来移动，你的花朵会自动跟随你的光标。<n/>你也可以在设置中将其调整为键盘移动。<n/><n/>稍微移动一下以继续。
+Achievements/0/ExtraDescription/Touch=在屏幕任意位置按住并拖动来移动，你的花朵会朝你拖动的方向移动。<n/><n/>稍微移动一下以继续。
+Achievements/0/Py=jiao cheng
+
+Achievements/1/Name=教程
+Achievements/1/Description=消灭一个生物。
+Achievements/1/ExtraDescription={#Achievements/1/ExtraDescription/{!input}}
+Achievements/1/ExtraDescription/Mouse=这些昆虫是你的敌人，消灭它们有概率掉落新的花瓣。<n/><n/>请找到一只并消灭。<n/>你可能会发现，按住鼠标左键来延伸你的花瓣很有用。
+Achievements/1/ExtraDescription/Touch=这些昆虫是你的敌人，消灭它们有概率掉落新的花瓣。<n/><n/>请找到一只并消灭。<n/>你可能会发现，按住A按钮来延伸你的花瓣很有用，按住B按钮则可以收回花瓣。
+Achievements/1/Py=jiao cheng
+
+Achievements/2/Name=教程
+Achievements/2/Description=收集一个花瓣。
+Achievements/2/ExtraDescription=不断攻击敌人，直到它们掉落花瓣，然后靠近花瓣以收集。
+Achievements/2/Py=jiao cheng
+
+Achievements/3/Name=教程
+Achievements/3/Description=装备一个花瓣。
+Achievements/3/ExtraDescription=收集花瓣时，如果有空的花瓣槽，花瓣就会出现在那里，否则就会进入背包。<n/>点击你刚刚收集到的花瓣（或使用数字快捷键）以装备它。
+Achievements/3/Py=jiao cheng
+
+# Disabled
+Achievements/4/Name=教程
+Achievements/4/Description=收集更多花瓣。
+Achievements/4/ExtraDescription=下一步，我们需要很多花瓣。<n/>继续消灭敌人并收集花瓣。
+Achievements/4/Py=jiao cheng
+
+Achievements/5/Name=教程
+Achievements/5/Description=达到{0}级。
+Achievements/5/ExtraDescription=想要升级，请不断消灭昆虫。
+Achievements/5/Py=jiao cheng
+
+Achievements/6/Name=教程
+Achievements/6/Description=使用你的天赋点。
+Achievements/6/ExtraDescription=使用你获得的新天赋点来解锁任意天赋。<n/><n/>请记住，你需要点击并<c val="{#Colors/generic}">长按</c>来升级天赋。
+Achievements/6/Py=jiao cheng
+
+Achievements/7/Name=教程
+Achievements/7/Description=收集一些花瓣。
+Achievements/7/ExtraDescription=现在我们需要收集{0}个相同的{#Rarities/{1}/NameColored}花瓣来合成{#Rarities/{2}/Article}{#Rarities/{2}/NameColored}花瓣。<n/>继续消灭昆虫，收集更多花瓣。
+Achievements/7/Py=jiao cheng
+
+Achievements/8/Name=教程
+Achievements/8/Description=合成一个花瓣。
+Achievements/8/ExtraDescription=现在试着合成你的第一个花瓣。<n/>注意，你可能需要卸下一些花瓣才能有足够的花瓣用来合成。<n/>你需要五个相同的花瓣。<n/><n/>别担心，我们给骰子灌了铅，这次一定会成功。
+Achievements/8/Py=jiao cheng
+
+Achievements/9/Name=教程
+Achievements/9/Description=完成新手教程。
+Achievements/9/Py=jiao cheng
+
+Achievements/10/Name=合成师
+Achievements/10/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/10/Py=he cheng shi
+
+Achievements/11/Name=合成师
+Achievements/11/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/11/Py=he cheng shi
+
+Achievements/12/Name=合成师
+Achievements/12/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/12/Py=he cheng shi
+
+Achievements/13/Name=合成师
+Achievements/13/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/13/Py=he cheng shi
+
+Achievements/14/Name=合成师
+Achievements/14/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/14/Py=he cheng shi
+
+Achievements/15/Name=合成师
+Achievements/15/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/15/Py=he cheng shi
+
+Achievements/16/Name=合成师
+Achievements/16/Description=合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}花瓣。
+Achievements/16/Py=he cheng shi
+
+Achievements/17/Name=安慰奖
+Achievements/17/Description=合成花瓣失败，并损失{0}个花瓣。
+Achievements/17/Py=an wei jiang
+
+Achievements/18/Name=安慰奖
+Achievements/18/Description=合成{#Rarities/{1}/Article}{#Rarities/{1}/Name}品质的花瓣失败，并损失{0}个花瓣。
+Achievements/18/Py=an wei jiang
+
+Achievements/19/Name=安慰奖
+Achievements/19/Description=合成{#Rarities/{1}/Article}{#Rarities/{1}/Name}品质的花瓣失败，并损失{0}个花瓣。
+Achievements/19/Py=an wei jiang
+
+Achievements/20/Name=挖掘者
+Achievements/20/Description=装备{#Petals/{0}/Name}。
+Achievements/20/Py=wa jue zhe
+
+Achievements/21/Name=茁壮成长
+Achievements/21/Description=达到{0}级。
+Achievements/21/Py=zhuo zhuang cheng zhang
+
+Achievements/22/Name=茁壮成长
+Achievements/22/Description=达到{0}级。
+Achievements/22/Py=zhuo zhuang cheng zhang
+
+Achievements/23/Name=茁壮成长
+Achievements/23/Description=达到{0}级。
+Achievements/23/Py=zhuo zhuang cheng zhang
+
+Achievements/24/Name=茁壮成长
+Achievements/24/Description=达到{0}级。
+Achievements/24/Py=zhuo zhuang cheng zhang
+
+Achievements/25/Name=茁壮成长
+Achievements/25/Description=达到{0}级。
+Achievements/25/Py=zhuo zhuang cheng zhang
+
+Achievements/26/Name=茁壮成长
+Achievements/26/Description=达到{0}级。
+Achievements/26/Py=zhuo zhuang cheng zhang
+
+Achievements/27/Name=茁壮成长
+Achievements/27/Description=达到{0}级。
+Achievements/27/Py=zhuo zhuang cheng zhang
+
+Achievements/28/Name=挥霍无度
+Achievements/28/Description=累计在合成过程中消耗{0:short}个花瓣。
+Achievements/28/Py=hui huo wu du
+
+Achievements/29/Name=资深合成师
+Achievements/29/Description=合成出{0:short}个花瓣。
+Achievements/29/Py=zi shen he cheng shi
+
+Achievements/30/Name=沙漠
+Achievements/30/Description=访问沙漠。
+Achievements/30/Py=sha mo
+
+Achievements/31/Name=海洋
+Achievements/31/Description=访问海洋。
+Achievements/31/Py=hai yang
+
+Achievements/32/Name=欢迎来到丛林
+Achievements/32/Description=访问丛林。
+Achievements/32/Py=huan ying lai dao cong lin
+
+Achievements/33/Name=蚂蚁地狱
+Achievements/33/Description=查明这些讨厌的蚂蚁都来自哪里。
+Achievements/33/Py=ma yi di yu
+
+Achievements/34/Name=下水道
+Achievements/34/Description=查明那根管道通向哪里。
+Achievements/34/Py=xia shui dao
+
+Achievements/35/Name=征服者
+Achievements/35/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/35/Py=zheng fu zhe
+
+Achievements/36/Name=征服者
+Achievements/36/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/36/Py=zheng fu zhe
+
+Achievements/37/Name=征服者
+Achievements/37/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/37/Py=zheng fu zhe
+
+Achievements/38/Name=征服者
+Achievements/38/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/38/Py=zheng fu zhe
+
+Achievements/39/Name=征服者
+Achievements/39/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/39/Py=zheng fu zhe
+
+Achievements/40/Name=征服者
+Achievements/40/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/40/Py=zheng fu zhe
+
+Achievements/41/Name=征服者
+Achievements/41/Description=消灭你的首个{#Rarities/{0}/Name}生物。
+Achievements/41/Py=zheng fu zhe
+
+Achievements/42/Name=去往何方？！
+Achievements/42/Description=访问另一个维度里的不同世界。
+Achievements/42/Py=qu wang he fang
+
+Achievements/43/Name=挑战者
+Achievements/43/Description=完成一个挑战。
+Achievements/43/Py=tiao zhan zhe
+
+Achievements/44/Name=挑战者
+Achievements/44/Description=完成{0}个挑战。
+Achievements/44/Py=tiao zhan zhe
+
+Achievements/45/Name=挑战者
+Achievements/45/Description=完成{0}个挑战。
+Achievements/45/Py=tiao zhan zhe
+
+Achievements/46/Name=挑战者
+Achievements/46/Description=完成{0}个挑战。
+Achievements/46/Py=tiao zhan zhe
+
+Achievements/47/Name=整装上阵
+Achievements/47/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/47/Py=zheng zhuang shang zhen
+
+Achievements/48/Name=整装上阵
+Achievements/48/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/48/Py=zheng zhuang shang zhen
+
+Achievements/49/Name=整装上阵
+Achievements/49/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/49/Py=zheng zhuang shang zhen
+
+Achievements/50/Name=整装上阵
+Achievements/50/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/50/Py=zheng zhuang shang zhen
+
+Achievements/51/Name=整装上阵
+Achievements/51/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/51/Py=zheng zhuang shang zhen
+
+Achievements/52/Name=整装上阵
+Achievements/52/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/52/Py=zheng zhuang shang zhen
+
+Achievements/53/Name=整装上阵
+Achievements/53/Description=装备{1}个{#Rarities/{0}/Name}花瓣。
+Achievements/53/Py=zheng zhuang shang zhen
+
+Achievements/54/Name=召唤师
+Achievements/54/Description=召唤一个友方生物。
+Achievements/54/Py=zhao huan shi
+
+Achievements/55/Name=召唤师
+Achievements/55/Description=召唤{0}个友方生物。
+Achievements/55/Py=zhao huan shi
+
+Achievements/56/Name=召唤师
+Achievements/56/Description=召唤{0}个友方生物。
+Achievements/56/Py=zhao huan shi
+
+Achievements/57/Name=召唤师
+Achievements/57/Description=召唤{0}个友方生物。
+Achievements/57/Py=zhao huan shi
+
+Achievements/58/Name=闪闪发光！
+Achievements/58/Description=消灭一个闪亮瓢虫。
+Achievements/58/Py=shan shan fa guang
+
+Achievements/59/Name=走错游戏
+Achievements/59/Description=消灭一个正方形。
+Achievements/59/Py=zou cuo you xi
+
+Achievements/60/Name=痛魁祸首
+Achievements/60/Description=造成{0:short}点伤害。
+Achievements/60/Py=tong kui huo shou
+
+Achievements/61/Name=痛魁祸首
+Achievements/61/Description=造成{0:short}点伤害。
+Achievements/61/Py=tong kui huo shou
+
+Achievements/62/Name=痛魁祸首
+Achievements/62/Description=造成{0:short}点伤害。
+Achievements/62/Py=tong kui huo shou
+
+Achievements/63/Name=一击致命
+Achievements/63/Description=一击消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/63/Py=yi ji zhi ming
+
+Achievements/64/Name=一击致命
+Achievements/64/Description=一击消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/64/Py=yi ji zhi ming
+
+Achievements/65/Name=一击致命
+Achievements/65/Description=一击消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/65/Py=yi ji zhi ming
+
+Achievements/66/Name=一击致命
+Achievements/66/Description=一击消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/66/Py=yi ji zhi ming
+
+Achievements/67/Name=一击致命
+Achievements/67/Description=一击消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/67/Py=yi ji zhi ming
+
+Achievements/68/Name=被烧焦了
+Achievements/68/Description=在冥界生存{0:time}。
+Achievements/68/Py=bei shao jiao le
+
+Achievements/69/Name=技术问题
+Achievements/69/Description=找到死去的开发者花朵。
+Achievements/69/Py=ji shu wen ti
+
+Achievements/70/Name=白蚁……？
+Achievements/70/Description=召唤一个友方白蚁。
+Achievements/70/Py=bai yi
+
+Achievements/71/Name=和平主义者
+Achievements/71/Description=花{0:time}欣赏大自然，同时不攻击任何东西。
+Achievements/71/Py=he ping zhu yi zhe
+
+Achievements/72/Name=该上路了
+Achievements/72/Description=把一朵花送进冥界。
+Achievements/72/Py=gai shang lu le
+
+Achievements/73/Name=该上路了
+Achievements/73/Description=把{0}朵花送进冥界。
+Achievements/73/Py=gai shang lu le
+
+Achievements/74/Name=起死回生
+Achievements/74/Description=被复活。
+Achievements/74/Py=qi si hui sheng
+
+Achievements/75/Name=救死扶伤
+Achievements/75/Description=复活一朵花。
+Achievements/75/Py=jiu si fu shang
+
+Achievements/76/Name=救死扶伤
+Achievements/76/Description=复活{0}朵花。
+Achievements/76/Py=jiu si fu shang
+
+Achievements/77/Name=上帝视角
+Achievements/77/Description=装备{#Petals/{0}/Name}。
+Achievements/77/Py=shang di shi jiao
+
+Achievements/78/Name=弹治彼身
+Achievements/78/Description=用{#Petals/{0}/Name}击退一个生物。
+Achievements/78/Py=tan zhi bi shen
+
+Achievements/79/Name=满门抄斩
+Achievements/79/Description=消灭一个{#Mobs/{1}/Name}、{#Mobs/{2}/Name}或{#Mobs/{3}/Name}。
+Achievements/79/Py=man men chao zhan
+
+Achievements/80/Name=满门抄斩
+Achievements/80/Description=消灭{0}个{#Mobs/{1}/Name}、{#Mobs/{2}/Name}或{#Mobs/{3}/Name}。
+Achievements/80/Py=man men chao zhan
+
+Achievements/81/Name=糟糕
+Achievements/81/Description=死亡。
+Achievements/81/Py=zao gao
+
+Achievements/82/Name=糟糕
+Achievements/82/Description=死亡{0}次。
+Achievements/82/Py=zao gao
+
+Achievements/83/Name=糟糕
+Achievements/83/Description=死亡{0}次。
+Achievements/83/Py=zao gao
+
+Achievements/84/Name=连环杀手
+Achievements/84/Description=在彼此间隔不超过{1:time}的情况下，连续消灭{0}个生物。
+Achievements/84/Py=lian huan sha shou
+
+Achievements/85/Name=锐不可当
+Achievements/85/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/85/Py=rui bu ke dang
+
+Achievements/86/Name=锐不可当
+Achievements/86/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/86/Py=rui bu ke dang
+
+Achievements/87/Name=锐不可当
+Achievements/87/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/87/Py=rui bu ke dang
+
+Achievements/88/Name=锐不可当
+Achievements/88/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/88/Py=rui bu ke dang
+
+Achievements/89/Name=锐不可当
+Achievements/89/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/89/Py=rui bu ke dang
+
+Achievements/90/Name=锐不可当
+Achievements/90/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/90/Py=rui bu ke dang
+
+Achievements/91/Name=锐不可当
+Achievements/91/Description=在不死亡的情况下，消灭{0}个{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/91/Py=rui bu ke dang
+
+Achievements/92/Name=谁才是假花？
+Achievements/92/Description=死于{#Mobs/{0}/Name}。
+Achievements/92/Py=shei cai shi jia hua
+
+Achievements/93/Name=赶尽杀绝
+Achievements/93/Description=在{1:time}内消灭{0}个生物。
+Achievements/93/Py=gan jin sha jue
+
+Achievements/94/Name=腰缠万贯
+Achievements/94/Description=在{1:time}内拾取{0}个掉落物。
+Achievements/94/Py=yao chan wan guan
+
+Achievements/95/Name=黄金猎人
+Achievements/95/Description=在{1:time}内消灭{0}个闪亮瓢虫。
+Achievements/95/Py=huang jin lie ren
+
+Achievements/96/Name=超级猎人
+Achievements/96/Description=消灭{0}个{#Rarities/{1}/Name}稀有度的生物。
+Achievements/96/Py=chao ji lie ren
+
+Achievements/97/Name=舍己为人
+Achievements/97/Description=死于复活某人后的{0:time}内。
+Achievements/97/Py=she ji wei ren
+
+Achievements/98/Name=不劳而获
+Achievements/98/Description=在不对一个生物造成任何伤害的情况下获得其击杀经验。
+Achievements/98/Py=bu lao er huo
+
+Achievements/99/Name=不劳而获
+Achievements/99/Description=在不对{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物造成任何伤害的情况下获得其击杀经验。
+Achievements/99/Py=bu lao er huo
+
+Achievements/100/Name=幸运之子
+Achievements/100/Description=连续成功合成花瓣{0}次。
+Achievements/100/Py=xing yun zhi zi
+
+Achievements/101/Name=厄运之子
+Achievements/101/Description=连续失败合成花瓣{0}次。
+Achievements/101/Py=e yun zhi zi
+
+Achievements/102/Name=薄如纸片
+Achievements/102/Description=死于超过花朵最大生命值的单次伤害。
+Achievements/102/Py=bao ru zhi pian
+
+Achievements/103/Name=纹丝不动
+Achievements/103/Description=出生后在不移动的情况下消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/103/Py=wen si bu dong
+
+Achievements/104/Name=纹丝不动
+Achievements/104/Description=出生后在不移动的情况下消灭{#Rarities/{0}/Article}{#Rarities/{0}/Name}生物。
+Achievements/104/Py=wen si bu dong
+
+Achievements/105/Name=吸气、呼气
+Achievements/105/Description=多次装卸{#Petals/{0}/Name}。
+Achievements/105/Py=xi qi hu qi
+
+Achievements/106/Name=超音速
+Achievements/106/Description=移动得很快。
+Achievements/106/Py=chao yin su
+
+Achievements/107/Name=超音速
+Achievements/107/Description=移动得飞快。
+Achievements/107/Py=chao yin su
+
+Achievements/108/Name=生物学家
+Achievements/108/Description=在不死亡的情况下，消灭{0}种不同类型的生物。
+Achievements/108/Py=sheng wu xue jia
+
+Achievements/109/Name=收藏家
+Achievements/109/Description=在不死亡的情况下，收集{0}种不同类型的花瓣。
+Achievements/109/Py=shou cang jia
+
+Achievements/110/Name=回归生活
+Achievements/110/Description=不玩游戏{0:time}。
+Achievements/110/Py=hui gui sheng huo
+
+Achievements/111/Name=风驰电掣
+Achievements/111/Description=在{0:time}内，依次访问花园、沙漠、丛林、海洋并回到花园。
+Achievements/111/Py=feng chi dian che
+
+Achievements/112/Name=风驰电掣
+Achievements/112/Description=在{0:time}内，依次访问花园、沙漠、丛林、海洋并回到花园。
+Achievements/112/Py=feng chi dian che
+
+Achievements/113/Name=风驰电掣
+Achievements/113/Description=在{0:time}内，依次访问花园、沙漠、丛林、海洋并回到花园。
+Achievements/113/Py=feng chi dian che
+
+Achievements/114/Name=风驰电掣
+Achievements/114/Description=在{0:time}内，依次访问花园、沙漠、丛林、海洋并回到花园。
+Achievements/114/Py=feng chi dian che
+
+Achievements/115/Name=生物学家
+Achievements/115/Description=在不死亡的情况下，消灭{0}种不同类型的{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/115/Py=sheng wu xue jia
+
+Achievements/116/Name=一无是处
+Achievements/116/Description=死于{0}种不同类型的生物。
+Achievements/116/Py=yi wu shi chu
+
+Achievements/117/Name=一无是处
+Achievements/117/Description=死于{0}种不同类型的生物。
+Achievements/117/Py=yi wu shi chu
+
+Achievements/118/Name=一无是处
+Achievements/118/Description=死于{0}种不同类型的生物。
+Achievements/118/Py=yi wu shi chu
+
+Achievements/119/Name=触碰
+Achievements/119/Description=触碰开发者。
+Achievements/119/Py=chu peng
+
+Achievements/120/Name=凌波微步
+Achievements/120/Description=闪避{0:short}点伤害。
+Achievements/120/Py=ling bo wei bu
+
+Achievements/121/Name=凌波微步
+Achievements/121/Description=闪避{0:short}点伤害。
+Achievements/121/Py=ling bo wei bu
+
+Achievements/122/Name=凌波微步
+Achievements/122/Description=闪避{0:short}点伤害。
+Achievements/122/Py=ling bo wei bu
+
+Achievements/123/Name=魔鬼代言人
+Achievements/123/Description=在不死亡的情况下，在冥界里消灭{0}朵花。
+Achievements/123/Py=mo gui dai yan ren
+
+Achievements/124/Name=深仇大恨
+Achievements/124/Description=在不死亡的情况下，连续消灭{0}个同种类型的生物。
+Achievements/124/Py=shen chou da hen
+
+Achievements/125/Name=深仇大恨
+Achievements/125/Description=在不死亡的情况下，连续消灭{0}个同种类型的{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/125/Py=shen chou da hen
+
+Achievements/126/Name=深仇大恨
+Achievements/126/Description=在不死亡的情况下，连续消灭{0}个同种类型的{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/126/Py=shen chou da hen
+
+Achievements/127/Name=深仇大恨
+Achievements/127/Description=在不死亡的情况下，连续消灭{0}个同种类型的{#Rarities/{1}/Name}或更高稀有度的生物。
+Achievements/127/Py=shen chou da hen
+
+Achievements/128/Name=报仇雪恨
+Achievements/128/Description=消灭击杀了你的生物。
+Achievements/128/Py=bao chou xue hen
+
+Achievements/129/Name=同归于尽
+Achievements/129/Description=在你死亡后的{0:time}内消灭击杀了你的生物。
+Achievements/129/Py=tong gui yu jin
+
+Achievements/130/Name=成交
+Achievements/130/Description=通过交易获得一个{#Petals/{0:base}/Name}。
+Achievements/130/Py=cheng jiao
+
+Achievements/131/Name=成交
+Achievements/131/Description=通过交易获得{#Rarities/{0:rarity}/Article}{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/Name}。
+Achievements/131/Py=cheng jiao
+
+Achievements/132/Name=成交
+Achievements/132/Description=通过交易获得{#Rarities/{0:rarity}/Article}{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/Name}。
+Achievements/132/Py=cheng jiao
+
+Achievements/133/Name=赌徒
+Achievements/133/Description=在弹珠游戏中投入{0}个筹码。
+Achievements/133/Py=du tu
+
+Achievements/134/Name=头奖！
+Achievements/134/Description=在弹珠游戏里中大奖。
+Achievements/134/Py=tou jiang
+
+Achievements/135/Name=豪客
+Achievements/135/Description=在弹珠游戏中投入{#Rarities/{0:rarity}/Article}{#Rarities/{0:rarity}/Name}或更高品质的{#Petals/{0:base}/Name}。
+Achievements/135/Py=hao ke
+
+Achievements/136/Name=全知者
+Achievements/136/Description=通过神谕合成一个花瓣。
+Achievements/136/Py=quan zhi zhe
+
+Achievements/137/Name=此乃天命
+Achievements/137/Description=通过神谕合成{#Rarities/{0}/Article}{#Rarities/{0}/Name}或更高品质的花瓣。
+Achievements/137/Py=ci nai tian ming
+
+Achievements/138/Name=魔法师
+Achievements/138/Description=装备{#Petals/{0}/Name}。
+Achievements/138/Py=mo fa shi
+
+Achievements/139/Name=鸿运当头
+Achievements/139/Description=通过装备{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/Name}获得额外的掉落物。
+Achievements/139/Py=hong yun dang tou
+
+Achievements/140/Name=血祭
+Achievements/140/Description=进行一次血祭。
+Achievements/140/Py=xue ji
+
+Achievements/141/Name=安慰奖
+Achievements/141/Description=合成{#Rarities/{1}/Article}{#Rarities/{1}/Name}品质的花瓣失败，并损失{0}个花瓣。
+Achievements/141/Py=an wei jiang
+
+Achievements/142/Name=力挽狂澜
+Achievements/142/Description=在海怪释放漩涡时，用伸展的触手击中它。
+Achievements/142/Py=li wan kuang lan
+
+Achievements/143/Name=即在X标记处
+Achievements/143/Description=参与击破沉船中X标记处的宝箱。
+Achievements/143/Py=ji zai x biao ji chu

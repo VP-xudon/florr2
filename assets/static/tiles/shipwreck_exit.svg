@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<circle cx="128" cy="128" r="101" fill="#906033" stroke="#5d3b1d" stroke-width="9"/>
+	<circle cx="128" cy="128" r="80" fill="#101a1e" stroke="#472c17" stroke-width="7"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(22.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(67.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(112.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(157.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(202.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(247.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(292.5 128 128)"/>
+	<circle cx="128" cy="37" r="4.5" fill="#472c17" transform="rotate(337.5 128 128)"/>
+	<path fill="none" stroke="#472c17" stroke-width="15" d="M24 106h64m-64 24h64m-64 24h64m-48-48v48m21-48v48m21-48v48"/>
+	<path fill="none" stroke="#af7641" stroke-width="8" d="M24 106h64m-64 24h64m-64 24h64m-48-48v48m21-48v48m21-48v48"/>
+</svg>

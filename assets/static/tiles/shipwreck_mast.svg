@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<circle cx="128" cy="128" r="112" fill="#906033" stroke="#5d3b1d" stroke-width="7"/>
+	<circle cx="128" cy="128" r="95" fill="#5d3b1d" stroke="#af7641" stroke-width="4"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(45 128 128)"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(90 128 128)"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(135 128 128)"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(180 128 128)"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(225 128 128)"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(270 128 128)"/>
+	<circle cx="128" cy="24" r="5" fill="#472c17" transform="rotate(315 128 128)"/>
+	<circle cx="128" cy="128" r="86" fill="#606269" stroke="#48474d" stroke-width="7"/>
+	<circle cx="128" cy="128" r="72" fill="#af7641" stroke="#5d3b1d" stroke-width="7"/>
+	<circle cx="128" cy="128" r="52" fill="none" stroke="#955b31" stroke-width="5"/>
+	<circle cx="128" cy="128" r="31" fill="none" stroke="#955b31" stroke-width="5"/>
+	<circle cx="128" cy="128" r="12" fill="none" stroke="#955b31" stroke-width="5"/>
+	<path fill="#5d3b1d" d="m157 63-13 41h7l-28 30 15-37-4 1 7-39ZM77 178l18-45 2 18 18-9-30 43Zm103-1-18-31 28 19Z"/>
+</svg>

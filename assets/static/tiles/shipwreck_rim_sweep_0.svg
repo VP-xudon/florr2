@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#27495b" fill-opacity=".48" d="M0 104c85.33 0 170.67 5.35 256 13.88V142c-85.33-8.53-170.67-14-256-14Z"/>
+	<path fill="#243d49" fill-opacity=".52" d="M0 117c85.33 0 170.67 5.41 256 13.95V142c-85.33-8.53-170.67-14-256-14Z"/>
+	<path fill="none" stroke="#b0d6de" stroke-opacity=".66" stroke-width="4" d="M38 100.35q37.5-4.01 75 2.6m20-.91q14-4.16 28 1.78m5 15.38q26-3.05 52 4.15"/>
+	<path fill="#734629" d="M0 128c85.33 0 170.67 5.47 256 14v114H0Z"/>
+	<path fill="none" stroke="#633c24" stroke-width="4" d="M0 192q128 4 256 0M0 256h256m-83-64v64M24 227q25-5 45 0m-13-16 27 3"/>
+	<path fill="#54341f" d="M0 126c85.33 0 170.67 5.46 256 13.99v36.18C170.67 167.64 85.33 162 0 162Z"/>
+	<path fill="#926033" d="M0 132c85.33 0 170.67 5.49 256 14.02v24.12C170.67 161.61 85.33 156 0 156Z"/>
+	<path fill="#ae7841" d="M0 132c85.33 0 170.67 5.49 256 14.02v5.02C170.67 142.51 85.33 137 0 137Z"/>
+	<circle cx="40" cy="144.39" r="8" fill="#62636a" stroke="#46464d" stroke-width="3"/>
+	<circle cx="216" cy="154.3" r="8" fill="#62636a" stroke="#46464d" stroke-width="3"/>
+</svg>

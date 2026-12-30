@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#38a45a" d="m6 93 13 3 22-28-5-15 20 7 24-21-12 25-24 24-20 12Zm97-63 37-3-21 7 49 1 30 13-10-20 30 29-37-8-44-7-30 5Zm126 56-9-17 21 8-15 20 16 16Zm-26 97 26-20-8 23-50 31-6 21-10-22 34-21ZM55 214l25 1-17 9 31 7 14-12-14-9 29 5-21 22-32-6Zm-34-75 7 22 20 25-23-11-8-11-7 6Z"/>
+	<circle cx="35" cy="105" r="4" fill="#44a45c"/>
+	<circle cx="68" cy="39" r="3" fill="#44a45c"/>
+	<circle cx="168" cy="22" r="4" fill="#44a45c"/>
+	<circle cx="211" cy="71" r="5" fill="#44a45c"/>
+	<circle cx="227" cy="146" r="3" fill="#44a45c"/>
+	<circle cx="195" cy="186" r="4" fill="#44a45c"/>
+	<circle cx="149" cy="224" r="3" fill="#44a45c"/>
+	<circle cx="40" cy="197" r="4" fill="#44a45c"/>
+	<circle cx="206" cy="201" r="2" fill="#44a45c"/>
+	<circle cx="17" cy="116" r="4" fill="#229854"/>
+	<circle cx="55" cy="73" r="4" fill="#229854"/>
+	<circle cx="136" cy="29" r="3" fill="#229854"/>
+	<circle cx="193" cy="58" r="4" fill="#229854"/>
+	<circle cx="225" cy="123" r="4" fill="#229854"/>
+	<circle cx="121" cy="221" r="4" fill="#229854"/>
+	<circle cx="51" cy="178" r="4" fill="#229854"/>
+</svg>

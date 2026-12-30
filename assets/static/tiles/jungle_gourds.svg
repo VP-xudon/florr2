@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(107 119)rotate(40)scale(1.25)">
+		<circle r="56" fill="#b88541" stroke="#a77539" stroke-width="6"/>
+		<path fill="none" stroke="#a77539" stroke-width="7" d="M-44-63q-36-2-18 37l13 3m93-40q36-2 18 37l-13 3"/>
+		<circle r="43" fill="#b88541" stroke="#c5924a" stroke-width="4"/>
+		<circle r="33" fill="#c5924a" stroke="#a77539" stroke-width="5"/>
+		<circle r="21" fill="#a77539"/>
+	</g>
+	<g transform="translate(163 180)rotate(-21)scale(.86)">
+		<circle r="56" fill="#ba8e41" stroke="#a77b3d" stroke-width="6"/>
+		<path fill="none" stroke="#a77b3d" stroke-width="7" d="M-44-63q-36-2-18 37l13 3m93-40q36-2 18 37l-13 3"/>
+		<circle r="43" fill="#ba8e41" stroke="#c59949" stroke-width="4"/>
+		<circle r="33" fill="#c59949" stroke="#a77b3d" stroke-width="5"/>
+		<circle r="21" fill="#a77b3d"/>
+	</g>
+	<g transform="translate(209 91)rotate(12)scale(.53)">
+		<circle r="56" fill="#b47d3b" stroke="#a77639" stroke-width="6"/>
+		<path fill="none" stroke="#a77639" stroke-width="7" d="M-44-63q-36-2-18 37l13 3m93-40q36-2 18 37l-13 3"/>
+		<circle r="43" fill="#b47d3b" stroke="#c18a44" stroke-width="4"/>
+		<circle r="33" fill="#c18a44" stroke="#a77639" stroke-width="5"/>
+		<circle r="21" fill="#a77639"/>
+	</g>
+</svg>

@@ -1,0 +1,109 @@
+{
+  "_note": "稀有度顺序/配色/权重、生物护甲、合成成功率、等级尺寸、幸运与飘字配色。name 由 I18N Rarities/<key>/Name 提供。",
+  "order": [
+    "common",
+    "unusual",
+    "rare",
+    "epic",
+    "legendary",
+    "mythic",
+    "ultra",
+    "super",
+    "eternal"
+  ],
+  "meta": {
+    "common": {
+      "color": "#7EEF6D",
+      "weight": 64
+    },
+    "unusual": {
+      "color": "#FFE65D",
+      "weight": 24
+    },
+    "rare": {
+      "color": "#4D52E3",
+      "weight": 9
+    },
+    "epic": {
+      "color": "#861FDE",
+      "weight": 3.2
+    },
+    "legendary": {
+      "color": "#DE1F1F",
+      "weight": 1.1
+    },
+    "mythic": {
+      "color": "#1FDBDE",
+      "weight": 0.32
+    },
+    "ultra": {
+      "color": "#FF2B75",
+      "weight": 0.07
+    },
+    "super": {
+      "color": "#2BFFA3",
+      "weight": 0.02
+    },
+    "eternal": {
+      "color": "#EEEEEE",
+      "weight": 0.004
+    }
+  },
+  "mobArmor": {
+    "common": 0,
+    "unusual": 0,
+    "rare": 1,
+    "epic": 2,
+    "legendary": 3,
+    "mythic": 5,
+    "ultra": 8,
+    "super": 12,
+    "eternal": 16
+  },
+  "craftChance": {
+    "unusual": 0.64,
+    "rare": 0.38,
+    "epic": 0.19,
+    "legendary": 0.09,
+    "mythic": 0.04,
+    "ultra": 0.02,
+    "super": 0.01,
+    "eternal": 0.001
+  },
+  "mobLevelScale": {
+    "1": 1,
+    "2": 1.5,
+    "3": 1.75,
+    "4": 1.8225
+  },
+  "colors": {
+    "healText": "#ff94c9",
+    "damageText": "#ff4040",
+    "poison": "#c58cff",
+    "maxMobRarity": "#d2eb34",
+    "statLabel": {
+      "health": "#7fe08a",
+      "damage": "#ff6b6b",
+      "heal": "#ff94c9",
+      "armor": "#b8c6d1",
+      "poison": "#c58cff",
+      "bonus": "#d2eb34",
+      "duration": "#4D52E3"
+    }
+  },
+  "rarityDiffThreshold": [
+    0,
+    6,
+    14,
+    24,
+    38,
+    55,
+    75
+  ],
+  "luck": {
+    "base": -0.6,
+    "max": 4,
+    "maxRarity": "super",
+    "cloverR": 1000
+  }
+}

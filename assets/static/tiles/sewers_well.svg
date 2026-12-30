@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<rect width="240" height="240" x="8" y="8" fill="#744523" stroke="#5a341e" stroke-width="5" rx="20"/>
+	<circle cx="21" cy="21" r="4" fill="#59361d"/>
+	<circle cx="235" cy="21" r="4" fill="#59361d"/>
+	<circle cx="21" cy="235" r="4" fill="#59361d"/>
+	<circle cx="235" cy="235" r="4" fill="#59361d"/>
+	<circle cx="128" cy="128" r="103" fill="#774d2d" stroke="#53331e" stroke-width="5"/>
+	<circle cx="128" cy="128" r="80" fill="#664221" stroke="#553720" stroke-width="4"/>
+	<circle cx="220" cy="128" r="4.4" fill="#56371d"/>
+	<circle cx="207.7" cy="174" r="4.4" fill="#56371d"/>
+	<circle cx="174" cy="207.7" r="4.4" fill="#56371d"/>
+	<circle cx="128" cy="220" r="4.4" fill="#56371d"/>
+	<circle cx="82" cy="207.7" r="4.4" fill="#56371d"/>
+	<circle cx="48.3" cy="174" r="4.4" fill="#56371d"/>
+	<circle cx="36" cy="128" r="4.4" fill="#56371d"/>
+	<circle cx="48.3" cy="82" r="4.4" fill="#56371d"/>
+	<circle cx="82" cy="48.3" r="4.4" fill="#56371d"/>
+	<circle cx="128" cy="36" r="4.4" fill="#56371d"/>
+	<circle cx="174" cy="48.3" r="4.4" fill="#56371d"/>
+	<circle cx="207.7" cy="82" r="4.4" fill="#56371d"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M85 68h86"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M85 68h86"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M66 88h124"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M66 88h124"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M57 108h142"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M57 108h142"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M54 128h148"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M54 128h148"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M57 148h142"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M57 148h142"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M66 168h124"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M66 168h124"/>
+	<path fill="none" stroke="#57371f" stroke-width="13" d="M85 188h86"/>
+	<path fill="none" stroke="#785031" stroke-width="6" d="M85 188h86"/>
+	<path fill="none" stroke="#56371f" stroke-width="15" d="M99 59v138m58-138v138"/>
+	<path fill="none" stroke="#81512d" stroke-width="8" d="M99 59v138m58-138v138"/>
+</svg>

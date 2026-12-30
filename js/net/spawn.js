@@ -192,8 +192,21 @@ _zoneSpawnPoint(zone) {
 },
 
 // 自然生成的稀有度：难度掷骰 -> 按环境幸运值升/降级 -> 封顶 super（Eternal 永不自然生成）
-_rollSpawnRarity(x, y, diff) {
-  return applyLuckToRarity(rollMobRarityByDifficulty(diff), this._ambientLuck(x, y));
+_rollSpawnRarity(x, y, diff, zone) {
+  let rarity;
+  if (zone && Number.isFinite(zone.forceRarity)) {
+    // 官方生成区属性 force_rarity：直接指定稀有度序号（0=common … 8=eternal）
+    rarity = RARITY_ORDER[Math.max(0, Math.min(RARITY_ORDER.length - 1, zone.forceRarity | 0))];
+  } else {
+    rarity = applyLuckToRarity(rollMobRarityByDifficulty(diff), this._ambientLuck(x, y));
+  }
+  if (zone && zone.maxRarity) {
+    // 官方生成区属性 max_rarity：稀有度上限（如 rare / unusual）
+    const cap = RARITY_ORDER.indexOf(String(zone.maxRarity).toLowerCase());
+    const cur = RARITY_ORDER.indexOf(rarity);
+    if (cap >= 0 && cur > cap) rarity = RARITY_ORDER[cap];
+  }
+  return rarity;
 },
 
 // "这个点放得下这只生物吗" —— 【自然生成贴墙判定的唯一入口】（与移动同一口径）：
@@ -231,7 +244,7 @@ _spawnInZone(zone, forcedType) {
     const pos = this._zoneSpawnPoint(zone);
     if (!pos) break;                       // 真的取不到可站立的点
     gotPoint = true;
-    const rarity = this._rollSpawnRarity(pos[0], pos[1], zone ? zone.difficulty : 0);
+    const rarity = this._rollSpawnRarity(pos[0], pos[1], zone ? zone.difficulty : 0, zone);
     // 多节生物（蜈蚣）：一次生成【一整条】，而不是一只（尾部压墙会就地截断）
     if (isSegmentMob(pick.type)) {
       if (this._spawnChain(pick.type, pos[0], pos[1], rarity, zone) > 0) {

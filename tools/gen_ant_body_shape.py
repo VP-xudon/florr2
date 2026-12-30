@@ -6,7 +6,7 @@
 #   ① 按 fill 分类，只保留身体 path（翅膀 = #eee，小牙 = fill="none"）；
 #   ② 全部身体 path 的点一起取凸包 -> 两个体节合成一个外轮廓；
 #   ③ 归一化到 viewBox [0,1]（与 SpriteStore.vectorContour 的读取口径一致），
-#      以 '7_body' 为键追加进 assets/mob-shapes.js。
+#      以 '7_body' 为键追加进 assets/data/mob-shapes.js。
 import io
 import re
 import sys
@@ -61,7 +61,7 @@ def main(svg_id):
     entry = ("  '%s': { vb: [%s], pts: [%s] }," %
              (KEY, ', '.join(str(round(v, 3)) for v in vb), body_js))
 
-    path = 'assets/mob-shapes.js'
+    path = 'assets/data/mob-shapes.js'
     js = io.open(path, encoding='utf-8').read()
     if ("'%s':" % KEY) in js:
         js = re.sub(r"  '%s': \{ vb: \[[^\]]*\], pts: \[.*?\] \},\n" % re.escape(KEY), entry + '\n', js, flags=re.S)

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg"  viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
 	<path d="M42.667 42.667V86h170.666V42.667Z"/>
 	<path fill="#999" d="M42.667 85.5v95h170.666v-95Z"/>
 	<path fill="none" stroke="#7a7a7a" stroke-linejoin="round" stroke-width="1.667" d="M42.667 171.458h170.666m-170.666-68.5h170.666M42.667 120.083h170.666M42.667 137.208h170.666M42.667 154.333h170.666M42.667 86.167h170.666"/>

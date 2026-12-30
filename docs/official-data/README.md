@@ -32,7 +32,7 @@
 
 ## 与本仓库的差异（2026-12 记录）
 
-用 `dev/_balance_cmp.js` 对照 `assets/registry.js` / `js/data.js`：
+用 `dev/_balance_cmp.js` 对照 `assets/data/registry.js` / `js/data.js`：
 
 - 我们已做的 27 张花瓣里 **15 张** common 档与官方不一致；49 只已做生物里 **40 只**不一致。
 - 官方给花瓣也有 `armor`（bone 10/30/90…），我们目前**没有花瓣护甲**这一套（引擎读 `petalStatsFor` 时没有 armor 字段）。

@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def load_shapes():
-    s = io.open(ROOT / 'assets/mob-shapes.js', encoding='utf-8').read()
+    s = io.open(ROOT / 'assets/data/mob-shapes.js', encoding='utf-8').read()
     shapes, pivots = {}, {}
     for m in re.finditer(r"'([^']+)':\s*\{[^}]*?pts:\s*\[(.*?)\]\s*\}", s, re.S):
         key, body = m.group(1), m.group(2)

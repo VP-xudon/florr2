@@ -943,6 +943,24 @@ class Game {
 
 
 
+  // 相机最小缩放倍率（= 视野上限）：视口刚好不超出当前地图边界所需的最小 camZoom。
+  // 可见世界宽 = W / camZoom ≤ 2*mw、高 = H / camZoom ≤ 2*mh ⇒ camZoom ≥ max(W/(2mw), H/(2mh))。
+  // 地图很大时这个值远小于 1（不生效）；小地图拉远时用它兜底，保证屏幕里永远不出现地图外。
+  // 再扣掉抖屏余量（render 的 shx = ±shake*z 屏幕像素 ⇒ 世界位移 = ±shake，最大 DEATH_SHAKE）：
+  // 贴边时抖屏也不能把地图外露出来。
+  _mapMinZoom() {
+    const m = this.map;
+    if (!m || !(this.W > 0) || !(this.H > 0)) return 0;
+    const mw = (m.width && m.tile) ? (m.width * m.tile) / 2 : (m.R || 0);
+    const mh = (m.height && m.tile) ? (m.height * m.tile) / 2 : (m.R || 0);
+    if (!(mw > 0) || !(mh > 0)) return 0;
+    const sm = DEATH_SHAKE;
+    const dw = 2 * (mw - sm), dh = 2 * (mh - sm);   // 留出左右/上下各 sm 的抖屏余量
+    const zw = dw > 1 ? this.W / dw : this.W / (2 * mw);
+    const zh = dh > 1 ? this.H / dh : this.H / (2 * mh);
+    return Math.max(zw, zh);
+  }
+
   // 客户端【实际可见范围】的世界半径（px）：视口半对角线 + 相机相对玩家的偏移。
   // 这是服务端醒/睡半径的唯一来源（随 input.viewR 上行）：
   // 镜头拉远（Antennae 视野加成）之后，屏幕里的生物必须继续跑 AI，
@@ -1560,14 +1578,17 @@ class Game {
     // 相机：默认锁定玩家（主角固定在屏幕中心）。
     // 但走到地图边缘时【不再让视角越界】，而是把相机夹住 —— 环境停住、人物继续走动，
     // 这样屏幕上永远不会出现地图之外的部分（与一档小地图贴边时的行为一致）。
-    // 视图比整张地图还大时（窗口很大 / 地图很小）夹紧区间退化为一个点，相机停在地图中心。
-    const half = this.map.R || (this.map.width * (this.map.tile || 1)) / 2;
+    // 边界按地图真实宽高取（非正方形地图 x/y 各自夹紧）；圆形兜底地图没有 width/tile 时退回 R。
+    const mw = (this.map.width && this.map.tile) ? (this.map.width * this.map.tile) / 2 : (this.map.R || 0);
+    const mh = (this.map.height && this.map.tile) ? (this.map.height * this.map.tile) / 2 : (this.map.R || 0);
     // 相机缩放：可见的世界范围随 z 变大（z < 1 = 看得更远），夹紧范围跟着放大，
     // 否则拉远后相机会被死死夹在地图中间、边缘反而看不到。
     const _cz = this.camZoom || 1;
-    const hw = Math.min(this.W / (2 * _cz), half), hh = Math.min(this.H / (2 * _cz), half);
-    this.camera.x = clamp(p.x, -half + hw, half - hw);
-    this.camera.y = clamp(p.y, -half + hh, half - hh);
+    // 夹紧余量同样留出最大抖屏位移 DEATH_SHAKE（世界单位），贴边抖动也不会露出地图外
+    const hw = Math.min(this.W / (2 * _cz) + DEATH_SHAKE, mw);
+    const hh = Math.min(this.H / (2 * _cz) + DEATH_SHAKE, mh);
+    this.camera.x = clamp(p.x, -mw + hw, mw - hw);
+    this.camera.y = clamp(p.y, -mh + hh, mh - hh);
     // 【相机缩放】目标 = 1/(1+视野加成)；装备/卸下触角改变视野上限时平滑过渡。
     // 滚轮调节的 _viewT 直接映射到 camZoom（不再额外阻尼）：惯性来自 _viewT 自身，
     // 接近边界不会提前减速/被吸附，积分超出 0/1 时直接截停在边界。
@@ -1581,8 +1602,12 @@ class Game {
     // 相机就是纯 1/(1+sight)，与准备页一致 —— 不会再有"变宽阔、元素变小"。
     const baseZoom = Math.max(1, this.screenK || 1) * VIEW_BASE;
     const viewT = (this._viewT == null) ? 0 : this._viewT;
-    this.camZoomTarget = baseZoom / (1 + sightMax * viewT);
-    this.camZoom = baseZoom / (1 + this._sightShown * viewT);
+    // 【视野上限随地图尺寸收缩】：小地图（如 a / b / ant_hole / crystal_room）拉远后
+    // 视口会比整张地图还大 → 露出地图外的空白。把 camZoom 下限夹到"视口刚好装下整张地图"
+    // 的倍率（可见宽 ≤ 地图宽、可见高 ≤ 地图高），无论怎么拉远都不会露出地图外。
+    const zMin = this._mapMinZoom();
+    this.camZoomTarget = Math.max(zMin, baseZoom / (1 + sightMax * viewT));
+    this.camZoom = Math.max(zMin, baseZoom / (1 + this._sightShown * viewT));
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);
     // F3 调试屏幕：只在打开时更新（内部再限频 5Hz）

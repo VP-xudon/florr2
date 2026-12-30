@@ -1,3 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg"  xml:space="preserve" viewBox="0 0 256 256">
-	<rect width="14" height="256" fill="#333"/>
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#493824" d="M0 0h14v256H0Z"/>
+	<path fill="#8d6035" d="M3 0h7v256H3Z"/>
+	<rect width="14" height="18" y="19" fill="#493824" rx="3"/>
+	<circle cx="6.5" cy="28" r="3.6" fill="#8d6035"/>
+	<rect width="14" height="18" y="219" fill="#493824" rx="3"/>
+	<circle cx="6.5" cy="228" r="3.6" fill="#8d6035"/>
 </svg>

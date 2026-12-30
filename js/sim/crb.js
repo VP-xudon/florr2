@@ -1,7 +1,7 @@
 // sim/crb.js — 硬编码碰撞箱（.crb）读取器
 // 'use strict';
 //
-// 数据文件：assets/crbs/mobs/*.crb 与 assets/crbs/petals/*.crb
+// 数据文件：assets/custom/crbs/mobs/*.crb 与 assets/custom/crbs/petals/*.crb
 // 格式（JSON，全部硬编码，运行时不解析 SVG）：
 //   { "id": "11", "kind": "...", "source": "...", "pts": [[x,y],...], "r": 0.5 }
 //   pts = 归一化多边形，× collSize = 世界半径；r = 外接半径（同单位），供粗判
@@ -21,10 +21,10 @@ const CRB = {
   async loadAll() {
     const jobs = [];
     for (const id of this.MOB_FILES) {
-      jobs.push(this._fetch('assets/crbs/mobs/' + id + '.crb').then((d) => { if (d) this.mobs[id] = d; }));
+      jobs.push(this._fetch('assets/custom/crbs/mobs/' + id + '.crb').then((d) => { if (d) this.mobs[id] = d; }));
     }
     for (const id of this.PETAL_FILES) {
-      jobs.push(this._fetch('assets/crbs/petals/' + id + '.crb').then((d) => { if (d) this.petals[id] = d; }));
+      jobs.push(this._fetch('assets/custom/crbs/petals/' + id + '.crb').then((d) => { if (d) this.petals[id] = d; }));
     }
     await Promise.allSettled(jobs);
     this.ready = true;

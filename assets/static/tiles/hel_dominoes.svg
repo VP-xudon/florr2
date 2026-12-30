@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(70 111)rotate(97)scale(3.1)">
+		<rect width="40" height="22" x="-20" y="-11" fill="#a34739" stroke="#712f38" stroke-width="3" rx="4"/>
+		<path fill="none" stroke="#712e37" stroke-width="2.2" d="M0-6V6"/>
+		<g fill="#712e37" transform="translate(-10)">
+			<circle cx="-4" cy="-4" r="2.2"/>
+			<circle cx="-4" cy="4" r="2.2"/>
+			<circle cx="4" cy="-4" r="2.2"/>
+			<circle cx="4" cy="4" r="2.2"/>
+		</g>
+		<circle r="2.2" fill="#712e37" transform="translate(10)"/>
+	</g>
+	<g transform="translate(166 150)rotate(-17)scale(3.12)">
+		<rect width="40" height="22" x="-20" y="-11" fill="#813338" stroke="#712f38" stroke-width="3" rx="4"/>
+		<path fill="none" stroke="#b6553b" stroke-width="2.2" d="M0-6V6"/>
+		<g fill="#b6553b" transform="translate(-10)">
+			<circle cx="-4" cy="-4" r="2.2"/>
+			<circle cx="4" cy="4" r="2.2"/>
+			<circle r="2.2"/>
+		</g>
+		<g fill="#b6553b" transform="translate(10)">
+			<circle cx="-4" cy="-4" r="2.2"/>
+			<circle cx="-4" cy="4" r="2.2"/>
+			<circle cx="4" cy="-4" r="2.2"/>
+			<circle cx="4" cy="4" r="2.2"/>
+			<circle cy="-4" r="2.2"/>
+			<circle cy="4" r="2.2"/>
+		</g>
+	</g>
+</svg>

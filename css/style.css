@@ -62,7 +62,7 @@ body {
 #phBars { left: -2px; top: -2px; width: 188px; height: 59px; z-index: 2; pointer-events: none; }
 #phFace { left: 0; top: 0; width: 46px; height: 46px; z-index: 3; pointer-events: none; }
 
-/* 左下角图标列：使用 assets/ui 真实矢量化按钮贴图（层级高于窗口） */
+/* 左下角图标列：使用 assets/custom/ui 真实矢量化按钮贴图（层级高于窗口） */
 #dockBtns {
   position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 3px;
   pointer-events: auto; z-index: 45;

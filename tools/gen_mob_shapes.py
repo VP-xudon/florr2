@@ -4,7 +4,7 @@
 为什么离线：浏览器在 file:// 下画布会被标记为污染，getImageData 抛异常，
 运行时无法从像素里提取轮廓；而 SVG 文本在 file:// 下也读不到。
 所以这里直接解析 SVG 的路径几何，算出与运行时 contourFromGrid 完全相同语义的
-"逐行左右极值"多边形，作为 assets/mob-shapes.js 随包发布。
+"逐行左右极值"多边形，作为 assets/data/mob-shapes.js 随包发布。
 
 坐标系：贴图 viewBox 归一化到 [0,1]（x、y 各自独立映射，与 preserveAspectRatio=none 一致）。
 """
@@ -408,8 +408,8 @@ def main():
         lines.append("  '%s': { vb: [%s], pts: [%s] }," %
                      (key, ', '.join(str(round(v, 3)) for v in vb), body))
     lines.append('};')
-    io.open('assets/mob-shapes.js', 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-    print('written assets/mob-shapes.js')
+    io.open('assets/data/mob-shapes.js', 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+    print('written assets/data/mob-shapes.js')
 
 
 main()

@@ -179,7 +179,7 @@ registry = {
     'links': links,
 }
 
-out = os.path.join(ASSETS, 'registry.js')
+out = os.path.join(ASSETS, 'data', 'registry.js')
 with open(out, 'w', encoding='utf-8') as f:
     f.write('// registry.js — 资源登记表（由 scripts/build_manifest.py 生成，可手改）\n')
     f.write('// 花瓣按 wikipetal.html 真实ID升序登记；生物按 wikimod.html 真实ID序登记。\n')

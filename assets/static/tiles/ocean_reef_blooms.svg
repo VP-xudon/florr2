@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<g transform="translate(87 99)rotate(17)scale(1.8)">
+		<path fill="none" stroke="#ac617c" stroke-width="10" d="M30 0Q1.96 1.43 9.27 28.53-.75 2.31-24.27 17.63q21.84-17.63 0-35.26Q-.75-2.31 9.27-28.53 1.96-1.43 30 0Z"/>
+		<path fill="#e78882" stroke="#e78882" stroke-width="5" d="M30 0Q1.96 1.43 9.27 28.53-.75 2.31-24.27 17.63q21.84-17.63 0-35.26Q-.75-2.31 9.27-28.53 1.96-1.43 30 0Z"/>
+		<g fill="#ed9d94">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(72)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(144)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(216)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(288)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+	</g>
+	<g transform="translate(185 159)rotate(-15)scale(1.13)">
+		<path fill="none" stroke="#ac617c" stroke-width="10" d="M30 0Q1.96 1.43 9.27 28.53-.75 2.31-24.27 17.63q21.84-17.63 0-35.26Q-.75-2.31 9.27-28.53 1.96-1.43 30 0Z"/>
+		<path fill="#e78882" stroke="#e78882" stroke-width="5" d="M30 0Q1.96 1.43 9.27 28.53-.75 2.31-24.27 17.63q21.84-17.63 0-35.26Q-.75-2.31 9.27-28.53 1.96-1.43 30 0Z"/>
+		<g fill="#ed9d94">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(72)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(144)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(216)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+		<g fill="#ed9d94" transform="rotate(288)">
+			<circle cx="9" r="4"/>
+			<circle cx="18" r="3"/>
+			<circle cx="25" r="2"/>
+		</g>
+	</g>
+	<circle cx="95" cy="179" r="10" fill="#dd8b91"/>
+	<circle cx="182" cy="82" r="7" fill="#ac6576"/>
+</svg>

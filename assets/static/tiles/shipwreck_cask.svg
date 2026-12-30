@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<circle cx="128" cy="128" r="116" fill="#606269" stroke="#48474d" stroke-width="10"/>
+	<circle cx="128" cy="128" r="93" fill="#906033" stroke="#5d3b1d" stroke-width="8"/>
+	<path fill="none" stroke="#744524" stroke-width="8" d="M53 76q70 5 150 0M37 128q93-7 182 0M52 179q78 6 152 0"/>
+	<circle cx="157" cy="100" r="12" fill="#af7641" stroke="#5d3b1d" stroke-width="7"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(22.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(67.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(112.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(157.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(202.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(247.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(292.5 128 128)"/>
+	<circle cx="128" cy="23" r="5" fill="#48474d" transform="rotate(337.5 128 128)"/>
+</svg>

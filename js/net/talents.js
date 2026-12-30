@@ -32,6 +32,12 @@ function talentPointsForLevel(level) {
   return tp;
 }
 
+// 【本地静态测试模式默认赠送 TP】：纯静态托管（python -m http.server，连不上联机服时
+// 回退 LocalNet）没有账户库，accountsEnabled 恒为 false —— 这种沙盒默认白送 1000 TP，
+// 方便直接测试全部天赋；联机服（server.js 把 accountsEnabled 设为 true）不享受，
+// 仍严格按等级发放（tpGainAtLevel / talentPointsForLevel）。
+const LOCAL_TEST_TALENT_POINTS = 1000;
+
 const TalentSystem = {
   // 当前已买的等级表（缺省 = 全 0）。返回新对象，调用方随便改。
   talentLevels(sessId) {
@@ -46,11 +52,13 @@ const TalentSystem = {
     return out;
   },
 
-  // 累计获得的 TP（按当前等级实时算 —— 管理端给等级、掉级都会立刻反映）
+  // 累计获得的 TP（按当前等级实时算 —— 管理端给等级、掉级都会立刻反映）。
+  // 本地静态测试模式（!accountsEnabled = LocalNet 沙盒）额外赠送 1000 TP。
   talentPoints(sessId) {
     const sess = this.session(sessId);
     const lv = (sess && sess.player && sess.player.level) || 1;
-    return talentPointsForLevel(lv);
+    const base = talentPointsForLevel(lv);
+    return this.accountsEnabled ? base : base + LOCAL_TEST_TALENT_POINTS;
   },
 
   // 已经花掉的 TP（= 每个已买天赋的逐级花费之和）

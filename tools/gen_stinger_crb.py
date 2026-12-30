@@ -1,4 +1,4 @@
-# gen_stinger_crb.py — Hornet 尾针碰撞箱（assets/crbs/mobs/11_missile.crb）
+# gen_stinger_crb.py — Hornet 尾针碰撞箱（assets/custom/crbs/mobs/11_missile.crb）
 #
 # 尾针画的是【花瓣 9（Missile）的素材】，所以碰撞箱也必须从这张 SVG 提取：
 #   1) 取三角形路径（填充路径与描边路径同 d）；

@@ -1,0 +1,33 @@
+{
+  "source": "https://florr.io/ (official)",
+  "versionHash": "8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1",
+  "base": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/",
+  "fetchedAt": "2026-12-27T12:29:41.623Z",
+  "officialLastModified": {
+    "client.wasm": "Sat, 26 Dec 2026 11:47:28 GMT",
+    "client.js": "Sat, 26 Dec 2026 05:46:32 GMT"
+  },
+  "artifacts": {
+    "client.wasm": {
+      "url": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/client.wasm",
+      "bytes": 24784840,
+      "stored": false,
+      "note": "官方客户端本体（数值表/逻辑都在里面），未存入本仓库（体积大）；需要时按 URL 下载。"
+    },
+    "client.js": {
+      "url": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/client.js",
+      "bytes": 79100,
+      "sha256": "03b8a023bc04e3c2a06052509656103bb3fe729553a6b2de02a0c0b8842028c1",
+      "stored": false
+    }
+  },
+  "i18n": {
+    "dir": "i18n/",
+    "languages": [
+      "en_US",
+      "zh_CN"
+    ],
+    "files": 14,
+    "note": "官方 CDN 原样文件：名称/描述/属性文案/更新日志等；不含数值（数值在 client.wasm）。"
+  }
+}

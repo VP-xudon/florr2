@@ -200,8 +200,8 @@ def main():
     shapes.append('window.MOB_PIVOT = {')
     shapes.extend(pivots)
     shapes.append('};')
-    io.open('assets/mob-shapes.js', 'w', encoding='utf-8').write('\n'.join(head + shapes) + '\n')
-    print('written assets/mob-shapes.js')
+    io.open('assets/data/mob-shapes.js', 'w', encoding='utf-8').write('\n'.join(head + shapes) + '\n')
+    print('written assets/data/mob-shapes.js')
 
 
 main()

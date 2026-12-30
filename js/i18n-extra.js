@@ -1,5 +1,5 @@
 // i18n-extra.js — 本项目自己新增文案的唯一落点。
-// 官方语言包直接读 assets/i18n/<code>/*.txt 原文件（js/i18n-load.js），不要往里加键；
+// 官方语言包直接读 assets/static/i18n/<code>/*.txt 原文件（js/i18n-load.js），不要往里加键；
 // 需要新文案时在这里 addPack 增量注册（en_US / zh_CN 必须成对）。
 'use strict';
 
@@ -478,7 +478,7 @@
     // （UI/Squad/Title、Invited1/2、Invited/Join、Invited/Ignore 都在官方 ui.txt 里）
     'Chat/Guild/KickedSelf': 'You have been kicked from the guild.',
     'Chat/Guild/None': 'Not in a guild.',
-    // 小队：官方 assets/i18n 里已经有全套（Chat/Squad/*、Chat/Squad/Error/*、
+    // 小队：官方 assets/static/i18n 里已经有全套（Chat/Squad/*、Chat/Squad/Error/*、
     // Chat/SquadChannelNotInSquad、UI/Squad/Invited*），这里只留官方没有的两条 ——
     // 公开/私密切换（/squad-public / /squad-private）的回执。
     'Chat/Squad/Invited': "You've been invited to join a squad.",
@@ -954,7 +954,7 @@
   I18N.addPack('en_US', EN);
   I18N.addPack('zh_CN', ZH);
 
-  // ---- 原先生成包 assets/i18n/<code>/<code>.js 里独有的【项目自建文案】 ----
+  // ---- 原先生成包 assets/static/i18n/<code>/<code>.js 里独有的【项目自建文案】 ----
   // 语言包改为直接读官方 .txt 之后，这些官方 txt 里没有的键必须落在这里（唯一落点）。
   // 由脚本从旧生成包一次性迁移而来；之后新增文案请直接写在上面的 EN / ZH 里。
   const EN_MOVED = {

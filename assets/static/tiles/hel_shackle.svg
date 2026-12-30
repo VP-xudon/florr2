@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#703b35" stroke="#5f322e" stroke-width="8" d="m14 83 47-30 58 23 14 55-38 46-54-5-27-34Z"/>
+	<circle cx="73" cy="113" r="40" fill="#794539" stroke="#5c322e" stroke-width="8"/>
+	<circle cx="73" cy="113" r="15" fill="#8e5538" stroke="#62342d" stroke-width="6"/>
+	<circle cx="28" cy="129" r="5" fill="#915638"/>
+	<circle cx="61" cy="71" r="5" fill="#915638"/>
+	<circle cx="92" cy="159" r="5" fill="#915638"/>
+	<circle cx="112" cy="90" r="5" fill="#915638"/>
+	<g fill="none" transform="translate(146 117)rotate(-80)">
+		<path stroke="#5b3130" stroke-width="15" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+		<path stroke="#794d49" stroke-width="8" d="M15 3v-15c0-21-30-21-30 0v24c0 20 30 21 30 0Z"/>
+	</g>
+	<g fill="none" transform="translate(115 111)rotate(-80)">
+		<path stroke="#5d3330" stroke-width="14" d="M0-17v34"/>
+		<path stroke="#73433e" stroke-width="7" d="M0-17v34"/>
+	</g>
+	<g fill="none" transform="translate(204 143)rotate(-44)">
+		<path stroke="#5b3130" stroke-width="15" d="M15-6v-6c0-21-30-21-30 0v24c0 20 30 21 30 0"/>
+		<path stroke="#794d49" stroke-width="8" d="M15-6v-6c0-21-30-21-30 0v24c0 20 30 21 30 0"/>
+	</g>
+	<g fill="none" transform="translate(176 127)rotate(-58)">
+		<path stroke="#5d3330" stroke-width="14" d="M0-17v34"/>
+		<path stroke="#73433e" stroke-width="7" d="M0-17v34"/>
+	</g>
+	<path fill="#73403c" stroke="#5d3230" stroke-width="5" d="m200 184 18-7 7 10-10 12Z"/>
+</svg>
