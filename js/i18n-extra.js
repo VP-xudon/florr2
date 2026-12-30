@@ -181,7 +181,7 @@
     'UI/Luogu/Saved': 'The code is saved to the clipboard.',
     'UI/Luogu/NeedPaste': 'Paste the clipboard link first.',
     'UI/Luogu/Ok': 'Done. Reloading...',
-    'UI/Luogu/CodeLoading': 'Getting a code...',
+    'UI/Luogu/CodeLoading': 'Loading...',
     'UI/Account/Lg/Bind': 'Log in with Luogu',
     'UI/Account/Lg/Add': 'Add Luogu',
     // 洛谷登录的错误文案（Account.errorText 按 UI/Account/Error/<code> 查）
@@ -655,7 +655,7 @@
     'UI/Luogu/Valid': '验证码 {0} 分钟内有效。',
     'UI/Luogu/NeedPaste': '先把剪贴板链接粘进来。',
     'UI/Luogu/Ok': '验证通过，正在重新载入……',
-    'UI/Luogu/CodeLoading': '正在取代码……',
+    'UI/Luogu/CodeLoading': '正在加载……',
     'UI/Account/Lg/Bind': '用洛谷登录',
     'UI/Account/Lg/Add': '绑定洛谷',
     'UI/Account/Error/lg_code_expired': '代码已失效，重新点一次洛谷登录。',

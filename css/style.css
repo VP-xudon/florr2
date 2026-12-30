@@ -1727,6 +1727,13 @@ body.touch-ui .chat-float { max-width: 46vw; }
   background: #2b2b33; color: #ffe14d; border-radius: 6px; padding: 8px 6px;
   font: 900 21px/1.1 'Ubuntu', sans-serif; letter-spacing: 3px; user-select: all;
 }
+#lgModal .lg-code.loading { color: #b9bec8; font-size: 15px; letter-spacing: 1px; }
+#lgModal .lg-code.loading::before {
+  content: ''; flex: 0 0 auto; width: 16px; height: 16px; margin-right: 8px;
+  border: 3px solid #4a4a55; border-top-color: #ffe14d; border-radius: 50%;
+  animation: lgSpin 0.9s linear infinite;
+}
+@keyframes lgSpin { to { transform: rotate(360deg); } }
 #lgModal .lg-copy { flex: 0 0 auto; padding: 0 12px; }
 #lgModal .lg-link {
   font: 700 12px/1.4 'Ubuntu', sans-serif; color: #1f3f7a; text-decoration: underline;

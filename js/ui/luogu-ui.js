@@ -19,7 +19,8 @@ const LuoguUI = {
     this._show(true);
     this._msg('');
     this._code = '';
-    this._setCode(I18N.t('UI/Luogu/CodeLoading'));
+    // 取码期间：显示「正在加载…」+ 转圈动画（以前直接写「正在取代码…」，太白话/太唐）
+    this._setCode(I18N.t('UI/Luogu/CodeLoading'), true);
     this._setBusy(true);
     const r = await Account.lgStart();
     this._setBusy(false);
@@ -43,9 +44,12 @@ const LuoguUI = {
     if (el) el.classList.toggle('hidden', !v);
   },
 
-  _setCode(txt) {
+  _setCode(txt, loading) {
     const el = document.getElementById('lgCode');
-    if (el) el.textContent = txt;
+    if (!el) return;
+    el.textContent = txt;
+    // loading = 取码中：加 .loading（CSS 里画转圈动画，并压暗文字）
+    el.classList.toggle('loading', !!loading);
   },
 
   _msg(txt, kind) {

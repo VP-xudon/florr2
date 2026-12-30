@@ -161,6 +161,18 @@ const MIME = {
 // 每个人的背包存档）原样下载走 —— 这是最严重的一类事故，必须挡在路径解析这一层。
 const DENY_DIRS = new Set(['data', 'dev', 'docs', 'server', 'scripts', 'tools', 'node_modules']);
 const DENY_EXT = new Set(['.db', '.sqlite', '.sqlite3', '.log', '.pem', '.key', '.env', '.bak']);
+// 【`data` 只在顶层拒绝】：顶层 `data/` 是账户库目录（data/online.db），必须挡；
+// 但 `assets/data/` 是【官方数值表 + 素材表】（petals.json / mobs.json / registry.js /
+// mob-shapes.js / petal-metrics.js …），客户端必须能取 ——
+// 以前按段名一刀切（任何深度出现 data 都拒），于是线上 `assets/data/*` 全 403：
+// player 进不去、registry/RARITIES 未定义、整站黑屏（2026-12-27 flocn.cn 事故）。
+// 运行时由 --db 指定的数据库目录用 DENY_REL_PREFIXES 精确登记，不再往 DENY_DIRS 里塞段名。
+const DENY_REL_PREFIXES = new Set();
+function isDenySeg(seg, idx) {
+  const s = String(seg).toLowerCase();
+  if (s === 'data') return idx === 0;            // 只挡顶层 data/
+  return DENY_DIRS.has(s);
+}
 
 // ---- 公开资源【白名单】----
 // 为什么不是继续加黑名单：黑名单永远漏掉"下一个新文件"。`config.json` 就是这么漏的 ——
@@ -199,10 +211,15 @@ function isPublicPath(rel) {
   // 精确拒绝优先于一切白名单（见 DENY_EXACT 的注释）
   if (DENY_EXACT.has(rel.toLowerCase())) return false;
   const segs = rel.split('/');
-  for (const seg of segs) {
+  const relLower = rel.toLowerCase();
+  for (const p of DENY_REL_PREFIXES) {
+    if (relLower === p || relLower.startsWith(p + '/')) return false;   // 运行时登记的库目录
+  }
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
     if (!seg) return false;                          // 空段（// 或结尾斜杠）直接拒
     if (seg[0] === '.') return false;                // .git / .workbuddy-ai / .env / ..
-    if (DENY_DIRS.has(seg.toLowerCase())) return false;
+    if (isDenySeg(seg, i)) return false;
   }
   const ext = path.extname(rel).toLowerCase();
   if (!ext || !PUBLIC_EXT.has(ext)) return false;
@@ -215,10 +232,16 @@ function isPublicPath(rel) {
 // 旧的黑名单判定：保留给"动态挡掉数据库所在目录"这类补丁用，
 // 真正的放行判断已经改成上面的白名单。
 function denyRelPath(rel) {
-  for (const seg of rel.split('/')) {
+  const relLower = String(rel).toLowerCase();
+  for (const p of DENY_REL_PREFIXES) {
+    if (relLower === p || relLower.startsWith(p + '/')) return true;
+  }
+  const segs = rel.split('/');
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
     if (!seg) continue;
     if (seg[0] === '.') return true;                 // .git / .workbuddy-ai / .codebuddy / .env
-    if (DENY_DIRS.has(seg.toLowerCase())) return true;
+    if (isDenySeg(seg, i)) return true;
   }
   if (DENY_EXT.has(path.extname(rel).toLowerCase())) return true;
   // SQLite 旁路文件：online.db-wal / online.db-shm（extname 只看最后一个点，挡不住）
@@ -929,8 +952,10 @@ setTrustProxy(args.trustProxy || config.trustProxy === true);
   {
     const rel = path.relative(ROOT, path.dirname(dbFile));
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      const seg = rel.split(path.sep)[0];
-      if (seg) DENY_DIRS.add(seg.toLowerCase());
+      // 精确登记【这个目录】（相对仓库根的 POSIX 小写路径）：
+      // 不能往 DENY_DIRS 塞首段名 —— 比如库放在 assets/data 时，塞 'assets' 会把整个
+      // assets/ 一起封死。DENY_REL_PREFIXES 只封这一个子树。
+      DENY_REL_PREFIXES.add(rel.split(path.sep).join('/').toLowerCase());
     }
   }
   // 账号体系没有密码（官方口径：绑定第三方账号），open() 不再需要任何凭据
