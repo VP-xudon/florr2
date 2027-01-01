@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="none" stroke="#7a3a22" stroke-width="9" d="M34 212C76 192 102 160 128 130C152 102 178 86 214 70"/>
+	<path fill="none" stroke="#7a3a22" stroke-width="7" d="M104 156C118 140 130 120 142 96"/>
+	<path fill="none" stroke="#7a3a22" stroke-width="6" d="M150 110C168 116 184 124 198 138"/>
+	<path fill="none" stroke="#7a3a22" stroke-width="5" d="M76 190C92 184 106 180 120 180"/>
+	<path fill="#f2e2b8" d="M65.82 197.14L54.99 184.62L58.18 200.86Z"/>
+	<path fill="#f2e2b8" d="M58.18 200.86L69.01 213.38L65.82 197.14Z"/>
+	<path fill="#f2e2b8" d="M92.21 180.41L85.77 165.16L83.79 181.59Z"/>
+	<path fill="#f2e2b8" d="M92.01 169.45L101.47 183.04L99.99 166.55Z"/>
+	<path fill="#f2e2b8" d="M117.35 145.38L104.15 135.39L110.65 150.62Z"/>
+	<path fill="#f2e2b8" d="M118.84 142.84L132.71 151.89L125.16 137.16Z"/>
+	<path fill="#f2e2b8" d="M148.23 108.44L145.67 92.09L139.77 107.56Z"/>
+	<path fill="#f2e2b8" d="M151.88 101.68L166.99 105.5L156.12 94.32Z"/>
+	<path fill="#f2e2b8" d="M181.94 82.41L172.38 70.09L174.06 85.59Z"/>
+	<path fill="#f2e2b8" d="M186.4 78.25L197.95 88.72L193.6 73.75Z"/>
+	<path fill="#f2e2b8" d="M131.59 131.94L144.83 122.01L128.41 124.06Z"/>
+	<path fill="#f2e2b8" d="M166.55 127.99L182.1 129.13L169.45 120.01Z"/>
+	<g transform="translate(104 152) rotate(-66)"><path fill="#9db552" d="M0 0C21 -8.8 19.32 -30.8 0 -44C-19.32 -30.8 -21 -8.8 0 0Z"/><path fill="none" stroke="#5d782f" stroke-width="2.2" d="M0 -2.64L0 -39.6"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -13.2q8.82 -2.2 13.02 -7.04"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -22q8.82 -2.2 13.02 -7.04"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -30.8q8.82 -2.2 13.02 -7.04"/></g>
+	<g transform="translate(136 118) rotate(34)"><path fill="#8c9a46" d="M0 0C19 -8 17.48 -28 0 -40C-17.48 -28 -19 -8 0 0Z"/><path fill="none" stroke="#5d782f" stroke-width="2.2" d="M0 -2.4L0 -36"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -12q7.98 -2 11.78 -6.4"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -20q7.98 -2 11.78 -6.4"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -28q7.98 -2 11.78 -6.4"/></g>
+	<g transform="translate(174 98) rotate(-42)"><path fill="#7e9a3d" d="M0 0C20 -8.4 18.4 -29.4 0 -42C-18.4 -29.4 -20 -8.4 0 0Z"/><path fill="none" stroke="#5d782f" stroke-width="2.2" d="M0 -2.52L0 -37.8"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -12.6q8.4 -2.1 12.4 -6.72"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -21q8.4 -2.1 12.4 -6.72"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -29.4q8.4 -2.1 12.4 -6.72"/></g>
+	<g transform="translate(194 132) rotate(104)"><path fill="#9db552" d="M0 0C18 -7.6 16.56 -26.6 0 -38C-16.56 -26.6 -18 -7.6 0 0Z"/><path fill="none" stroke="#5d782f" stroke-width="2.2" d="M0 -2.28L0 -34.2"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -11.4q7.56 -1.9 11.16 -6.08"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -19q7.56 -1.9 11.16 -6.08"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -26.6q7.56 -1.9 11.16 -6.08"/></g>
+	<g transform="translate(82 186) rotate(62)"><path fill="#8c9a46" d="M0 0C19 -8 17.48 -28 0 -40C-17.48 -28 -19 -8 0 0Z"/><path fill="none" stroke="#5d782f" stroke-width="2.2" d="M0 -2.4L0 -36"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -12q7.98 -2 11.78 -6.4"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -20q7.98 -2 11.78 -6.4"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -28q7.98 -2 11.78 -6.4"/></g>
+	<g transform="translate(204 76) rotate(28)"><path fill="#9db552" d="M0 0C17 -7.2 15.64 -25.2 0 -36C-15.64 -25.2 -17 -7.2 0 0Z"/><path fill="none" stroke="#5d782f" stroke-width="2.2" d="M0 -2.16L0 -32.4"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -10.8q7.14 -1.8 10.54 -5.76"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -18q7.14 -1.8 10.54 -5.76"/><path fill="none" stroke="#5d782f" stroke-width="1.8" d="M0 -25.2q7.14 -1.8 10.54 -5.76"/></g>
+</svg>

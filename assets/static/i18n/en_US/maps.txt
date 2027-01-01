@@ -34,8 +34,9 @@ Maps/sewers/Name=Sewers
 
 Maps/shipwreck/Name=Shipwreck
 
-Maps/spring/Name=Spring
-
 Maps/training_grounds/Name=Training Grounds
 
 Maps/worm/Name=Worm
+
+Maps/spring/Name=Spring
+

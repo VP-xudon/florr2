@@ -262,8 +262,24 @@ const CardRenderer = (function () {
   //   现在单球径缩到 23.001（0.7×rose），但菱形间距沿用原始绝对值 12.143
   //   -> r = 12.143 / 23.001 = 0.5279（相邻球心距 = 0.747 球径，仍部分重合，与原图观感一致）
   const PEAS_LAYOUTS = { 4: formDiamond(0.5279, 1) };
+  // Sand：N 个粒子紧贴排成正 N 边形（相邻中心距 = 1D），4→方形 / 5→五边形 / 6→六边形 / 7→七边形。
+  // Duplicator 每级 +1 粒子（4+级数，封顶 7）→ 实体与卡面都按实际粒子数取布局。
+  const SAND_LAYOUTS = {};
+  for (const n of [4, 5, 6, 7]) {
+    const r = 0.5 / Math.sin(Math.PI / n);
+    SAND_LAYOUTS[n] = formRing(n, r, 1, -Math.PI / 2, false);
+  }
   const ORANGE_LAYOUTS = {
     3: evenlyRotated(formRing(3, 0.58 / Math.sqrt(3), 0.72 * 1.3, -Math.PI / 2, false))
+  };
+  // Broccoli：一卡 3 个完整西兰花实体【叠在一起】（官方卡面就是 3 颗叠放）。
+  // 单位同 LIGHT_LAYOUTS：x/y 以单体直径 D 计，k = 相对单体缩放，rot = 各自倾斜。
+  const BROCCOLI_LAYOUTS = {
+    3: [
+      { x: -0.20, y: 0.12, k: 0.86, rot: -0.22 },
+      { x: 0.20, y: 0.08, k: 0.86, rot: 0.20 },
+      { x: 0.0, y: -0.14, k: 0.92, rot: 0 }
+    ]
   };
   // Dandelion：实体是【Light 型】（每体各占一个轨道位，不锁阵型），卡面走【官方口径】。
   // 下面每个数都是从官方卡面逐像素量出来的（wiki 的神话/究极/超级/永恒四张 180px 卡）：
@@ -332,7 +348,7 @@ const CardRenderer = (function () {
   // 值可以是布局数组，也可以是 () => 布局 的函数（绘制时现算，可读素材实测尺寸）。
   const FORMATION_LAYOUTS = {
     stinger: STINGER_LAYOUTS, peas: PEAS_LAYOUTS, orange: ORANGE_LAYOUTS,
-    dandelion: DANDELION_LAYOUTS
+    dandelion: DANDELION_LAYOUTS, sand: SAND_LAYOUTS, broccoli: BROCCOLI_LAYOUTS
   };
   // 素材"头部"方位（有方向的花瓣才有，如蒲公英的绒球）：只问 PetalFX，不在这里写数值。
   function cardArtTip(t) {
@@ -380,16 +396,19 @@ const CardRenderer = (function () {
     return e[n] || null;
   }
 
-  function entityFormationLayout(svgId, rarity) {
+  function entityFormationLayout(svgId, rarity, nOverride) {
     const type = (typeof getPetal === 'function') ? getPetal(svgId) : null;
-    const n = lightSubCount(type, rarity);
+    const n = (nOverride > 0) ? nOverride : lightSubCount(type, rarity);
     const tab = type && type.formation ? FORMATION_LAYOUTS[type.slug] : null;
     const entLay = entityLayoutOf(tab, n);
     if (type && type.formationAutoRotate) {
       const layout = entLay || multiLayout(svgId, rarity);
       return layout ? evenlyRotated(layout.map((part) => ({ ...part, k: 1 }))) : null;
     }
-    return entLay || multiLayout(svgId, rarity);
+    if (entLay) return entLay;
+    // 按【实际实例数】取阵型（Sand 5/6/7 粒子：Duplicator 后数量 > subCount）
+    if (tab && tab[n]) return tab[n];
+    return multiLayout(svgId, rarity);
   }
 
   // 单个 Light 的直径占素材绘制矩形【宽】的比例：用实测 bbox / 统一窗口宽反推，
@@ -918,34 +937,44 @@ const CardRenderer = (function () {
   // 几十上百个 rAF 回调、每个都读 clientWidth（强制重排）-> 一次操作就能卡住一整帧。
   // 这里改成：【一个】共享 ResizeObserver + 【一个】rAF，并且先统一读尺寸、再统一下笔，
   // 把 N 次强制重排压成 1 次。
+  // 【每帧限量】一次把几十张卡全画完（开背包 / 滚动 / 重建）会把主线程整帧占死（几百 ms 卡顿）；
+  // 现在每帧最多画 PAINT_BATCH 张，剩下的下一帧继续，卡片在几帧内陆续出现，界面保持可交互。
   const _paintQueue = new Set();
   let _paintRaf = 0;
+  const PAINT_BATCH = 6;
+  function _flushPaint() {
+    _paintRaf = 0;
+    if (!_paintQueue.size) return;
+    const list = [];
+    let n = 0;
+    for (const c of _paintQueue) {
+      _paintQueue.delete(c);
+      list.push(c);
+      if (++n >= PAINT_BATCH) break;
+    }
+    // ① 统一读（只触发一次布局）
+    const dpr = canvasPix(4);
+    const size = new Array(list.length);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c.isConnected) { size[i] = null; continue; }
+      const w = c.clientWidth, h = c.clientHeight;
+      size[i] = (w && h) ? [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))] : null;
+    }
+    // ② 再统一写 + 绘制（写 canvas.width 不影响布局：CSS 已定死显示尺寸）
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], sz = size[i];
+      if (!sz) continue;
+      if (c.width !== sz[0] || c.height !== sz[1]) { c.width = sz[0]; c.height = sz[1]; }
+      drawCard(c, c._card);
+    }
+    if (_paintQueue.size) _paintRaf = requestAnimationFrame(_flushPaint);
+  }
   function schedulePaint(cv) {
     if (!cv) return;
     _paintQueue.add(cv);
     if (_paintRaf) return;
-    _paintRaf = requestAnimationFrame(() => {
-      _paintRaf = 0;
-      const list = [];
-      for (const c of _paintQueue) list.push(c);
-      _paintQueue.clear();
-      // ① 统一读（只触发一次布局）
-      const dpr = canvasPix(4);
-      const size = new Array(list.length);
-      for (let i = 0; i < list.length; i++) {
-        const c = list[i];
-        if (!c.isConnected) { size[i] = null; continue; }
-        const w = c.clientWidth, h = c.clientHeight;
-        size[i] = (w && h) ? [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))] : null;
-      }
-      // ② 再统一写 + 绘制（写 canvas.width 不影响布局：CSS 已定死显示尺寸）
-      for (let i = 0; i < list.length; i++) {
-        const c = list[i], sz = size[i];
-        if (!sz) continue;
-        if (c.width !== sz[0] || c.height !== sz[1]) { c.width = sz[0]; c.height = sz[1]; }
-        drawCard(c, c._card);
-      }
-    });
+    _paintRaf = requestAnimationFrame(_flushPaint);
   }
   let _cardRO = null;
   function observeCard(cv) {
@@ -979,6 +1008,8 @@ const CardRenderer = (function () {
     cv._card = {
       rarity: o.rarity || 'common',
       svg: o.svg || null,                 // 用于反查名称与布局参数
+      name: o.name ? String(o.name) : null,   // 外部指定名称（碎裂态素材不在花瓣表里时保留文字）
+      slot: (o.slot != null) ? o.slot : null, // 装备槽序号（live 卡面据此读取实时状态，如 Tomato 成长）
       count: (o.count != null) ? o.count : null,
       pad: o.pad, radius: o.radius,
       // live = 这张卡"正在装备中"（主卡槽）：可动部件才跟随玩家状态；
@@ -989,7 +1020,7 @@ const CardRenderer = (function () {
     // 名称与布局参数在「绘制时」解析：语言包若后加载/切换，卡面文字会随之更新
     if (o.svg) {
       const t = (typeof getPetal === 'function') ? getPetal(o.svg) : null;
-      if (t && t.name) cv._card.name = t.name;
+      if (!cv._card.name && t && t.name) cv._card.name = t.name;
       const mt = metrics(o.svg);
       if (mt) cv._card.metrics = mt;
     }

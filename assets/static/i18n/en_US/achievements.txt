@@ -1,10 +1,14 @@
 Achievements/0/Name=Tutorial
 Achievements/0/Description=Move a little bit.
-Achievements/0/ExtraDescription=Use your mouse to move. Your flower will automatically follow your cursor.<n/>You can change to keyboard movement in the settings menu.<n/><n/>Move a little bit to proceed.
+Achievements/0/ExtraDescription={#Achievements/0/ExtraDescription/{!input}}
+Achievements/0/ExtraDescription/Mouse=Use your mouse to move. Your flower will automatically follow your cursor.<n/>You can change to keyboard movement in the settings menu.<n/><n/>Move a little bit to proceed.
+Achievements/0/ExtraDescription/Touch=Tap and drag anywhere on the screen to move. Your flower will move in the direction you drag.<n/><n/>Move a little bit to proceed.
 
 Achievements/1/Name=Tutorial
-Achievements/1/Description=Kill a mob.
-Achievements/1/ExtraDescription=Those insects are your enemies. Destroying them has a chance of dropping new petals.<n/><n/>Find one and destroy it.<n/>You might find helpful to hold down your left mouse button to extend your petals.
+Achievements/1/Description=Destroy a mob.
+Achievements/1/ExtraDescription={#Achievements/1/ExtraDescription/{!input}}
+Achievements/1/ExtraDescription/Mouse=Those insects are your enemies. Destroying them has a chance of dropping new petals.<n/><n/>Find one and destroy it.<n/>You might find it helpful to hold down your left mouse button to extend your petals.
+Achievements/1/ExtraDescription/Touch=Those insects are your enemies. Destroying them has a chance of dropping new petals.<n/><n/>Find one and destroy it.<n/>You might find it helpful to hold down the A button to extend your petals, or the B button to retract them.
 
 Achievements/2/Name=Tutorial
 Achievements/2/Description=Collect a petal.
@@ -69,70 +73,70 @@ Achievements/19/Name=Consolation prize
 Achievements/19/Description=Fail to craft {#Rarities/{1}/Article} {#Rarities/{1}/Name} petal and lose {0} petals.
 
 Achievements/20/Name=Digger
-Achievements/20/Description=Equip a {#Petals/cutter/Name}.
+Achievements/20/Description=Equip a {#Petals/{0}/Name}.
 
 Achievements/21/Name=Growing up
-Achievements/21/Description=Reach Level {0}.
+Achievements/21/Description=Reach level {0}.
 
 Achievements/22/Name=Growing up
-Achievements/22/Description=Reach Level {0}.
+Achievements/22/Description=Reach level {0}.
 
 Achievements/23/Name=Growing up
-Achievements/23/Description=Reach Level {0}.
+Achievements/23/Description=Reach level {0}.
 
 Achievements/24/Name=Growing up
-Achievements/24/Description=Reach Level {0}.
+Achievements/24/Description=Reach level {0}.
 
 Achievements/25/Name=Growing up
-Achievements/25/Description=Reach Level {0}.
+Achievements/25/Description=Reach level {0}.
 
 Achievements/26/Name=Growing up
-Achievements/26/Description=Reach Level {0}.
+Achievements/26/Description=Reach level {0}.
 
 Achievements/27/Name=Growing up
-Achievements/27/Description=Reach Level {0}.
+Achievements/27/Description=Reach level {0}.
 
-Achievements/28/Name=Wasteful Crafting
+Achievements/28/Name=Wasteful crafting
 Achievements/28/Description=Destroy {0:short} petals in crafting attempts.
 
 Achievements/29/Name=High volume crafter
 Achievements/29/Description=Craft {0:short} petals.
 
 Achievements/30/Name=Desert
-Achievements/30/Description=Visit the desert.
+Achievements/30/Description=Visit the Desert.
 
 Achievements/31/Name=Ocean
-Achievements/31/Description=Visit the ocean.
+Achievements/31/Description=Visit the Ocean.
 
 Achievements/32/Name=Welcome to the Jungle
-Achievements/32/Description=Visit the jungle.
+Achievements/32/Description=Visit the Jungle.
 
-Achievements/33/Name=Ant Hill
+Achievements/33/Name=Ant Hell
 Achievements/33/Description=Find out where all these pesky ants keep coming from.
 
 Achievements/34/Name=Sewers
 Achievements/34/Description=Find out where that pipe goes.
 
 Achievements/35/Name=Conqueror
-Achievements/35/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/35/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/36/Name=Conqueror
-Achievements/36/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/36/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/37/Name=Conqueror
-Achievements/37/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/37/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/38/Name=Conqueror
-Achievements/38/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/38/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/39/Name=Conqueror
-Achievements/39/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/39/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/40/Name=Conqueror
-Achievements/40/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/40/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/41/Name=Conqueror
-Achievements/41/Description=Defeat your first {#Rarities/{0}/Name} mob.
+Achievements/41/Description=Destroy your first {#Rarities/{0}/Name} mob.
 
 Achievements/42/Name=Go to WHERE?!
 Achievements/42/Description=Visit the other plane.
@@ -149,25 +153,25 @@ Achievements/45/Description=Complete {0} challenges.
 Achievements/46/Name=Challenger
 Achievements/46/Description=Complete {0} challenges.
 
-Achievements/47/Name=Gear Up
+Achievements/47/Name=Gear up
 Achievements/47/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
-Achievements/48/Name=Gear Up
+Achievements/48/Name=Gear up
 Achievements/48/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
-Achievements/49/Name=Gear Up
+Achievements/49/Name=Gear up
 Achievements/49/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
-Achievements/50/Name=Gear Up
+Achievements/50/Name=Gear up
 Achievements/50/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
-Achievements/51/Name=Gear Up
+Achievements/51/Name=Gear up
 Achievements/51/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
-Achievements/52/Name=Gear Up
+Achievements/52/Name=Gear up
 Achievements/52/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
-Achievements/53/Name=Gear Up
+Achievements/53/Name=Gear up
 Achievements/53/Description=Equip {1} {#Rarities/{0}/Name} petals.
 
 Achievements/54/Name=Summoner
@@ -183,10 +187,10 @@ Achievements/57/Name=Summoner
 Achievements/57/Description=Spawn {0} friendly mobs.
 
 Achievements/58/Name=Shiny!
-Achievements/58/Description=Destroy a shiny Ladybug
+Achievements/58/Description=Destroy a shiny Ladybug.
 
 Achievements/59/Name=Wrong game
-Achievements/59/Description=Destroy a Square
+Achievements/59/Description=Destroy a Square.
 
 Achievements/60/Name=Pain dealer
 Achievements/60/Description=Deal {0:short} damage.
@@ -293,10 +297,10 @@ Achievements/93/Description=Destroy {0} mobs within {1:time}.
 Achievements/94/Name=Rolling in dough
 Achievements/94/Description=Acquire {0} drops within {1:time}.
 
-Achievements/95/Name=Shiny Hunter
+Achievements/95/Name=Shiny hunter
 Achievements/95/Description=Destroy {0} shiny Ladybugs within {1:time}.
 
-Achievements/96/Name=Super Hunter
+Achievements/96/Name=Super hunter
 Achievements/96/Description=Destroy {0} {#Rarities/{1}/Name} mobs.
 
 Achievements/97/Name=Sacrifice
@@ -315,16 +319,16 @@ Achievements/101/Name=The unlucky one
 Achievements/101/Description=Fail to craft {0} petals in a row.
 
 Achievements/102/Name=Paper
-Achievements/102/Description=Die to a damage instance higher than your max hp.
+Achievements/102/Description=Die to a damage instance higher than your max health.
 
 Achievements/103/Name=Statue
-Achievements/103/Description=Spawn then kill {#Rarities/{0}/Article} {#Rarities/{0}/Name} mob without moving.
+Achievements/103/Description=Spawn then destroy {#Rarities/{0}/Article} {#Rarities/{0}/Name} mob without moving.
 
 Achievements/104/Name=Statue
-Achievements/104/Description=Spawn then kill {#Rarities/{0}/Article} {#Rarities/{0}/Name} mob without moving.
+Achievements/104/Description=Spawn then destroy {#Rarities/{0}/Article} {#Rarities/{0}/Name} mob without moving.
 
 Achievements/105/Name=Breathe in, breathe out
-Achievements/105/Description=Equip and unequip {#Petals/{0}/Name} many times
+Achievements/105/Description=Equip and unequip {#Petals/{0}/Name} many times.
 
 Achievements/106/Name=Sound barrier
 Achievements/106/Description=Move really fast.
@@ -342,16 +346,16 @@ Achievements/110/Name=Touch grass
 Achievements/110/Description=Don't play the game for {0:time}.
 
 Achievements/111/Name=Racecar
-Achievements/111/Description=Visit Garden, Desert, Jungle, Ocean, then get back to Garden in less than {0:time}.
+Achievements/111/Description=Visit the Garden, Desert, Jungle, Ocean, then get back to the Garden in less than {0:time}.
 
 Achievements/112/Name=Racecar
-Achievements/112/Description=Visit Garden, Desert, Jungle, Ocean, then get back to Garden in less than {0:time}.
+Achievements/112/Description=Visit the Garden, Desert, Jungle, Ocean, then get back to the Garden in less than {0:time}.
 
 Achievements/113/Name=Racecar
-Achievements/113/Description=Visit Garden, Desert, Jungle, Ocean, then get back to Garden in less than {0:time}.
+Achievements/113/Description=Visit the Garden, Desert, Jungle, Ocean, then get back to the Garden in less than {0:time}.
 
 Achievements/114/Name=Racecar
-Achievements/114/Description=Visit Garden, Desert, Jungle, Ocean, then get back to Garden in less than {0:time}.
+Achievements/114/Description=Visit the Garden, Desert, Jungle, Ocean, then get back to the Garden in less than {0:time}.
 
 Achievements/115/Name=Biologist
 Achievements/115/Description=Destroy {0} different types of {#Rarities/{1}/Name}+ mobs without dying.
@@ -411,10 +415,10 @@ Achievements/133/Name=Gambler
 Achievements/133/Description=Insert {0} Chips into Plinko.
 
 Achievements/134/Name=JACKPOT!
-Achievements/134/Description=Hit the Jackpot in Plinko.
+Achievements/134/Description=Hit the jackpot in Plinko.
 
 Achievements/135/Name=High roller
-Achievements/135/Description=Insert {#Rarities/{0:rarity}/Article} {#Rarities/{0:rarity}/Name}+ {#Petals/{0:base}/Name} in Plinko.
+Achievements/135/Description=Insert {#Rarities/{0:rarity}/Article} {#Rarities/{0:rarity}/Name}+ {#Petals/{0:base}/Name} into Plinko.
 
 Achievements/136/Name=The all-seeing one
 Achievements/136/Description=Craft a petal using the Oracle.
@@ -433,3 +437,9 @@ Achievements/140/Description=Perform a Blood Sacrifice.
 
 Achievements/141/Name=Consolation prize
 Achievements/141/Description=Fail to craft {#Rarities/{1}/Article} {#Rarities/{1}/Name} petal and lose {0} petals.
+
+Achievements/142/Name=Turn the Tide
+Achievements/142/Description=Hit a Kraken with an extended Tentacle during its whirlpool.
+
+Achievements/143/Name=X marks the spot
+Achievements/143/Description=Help break open the Treasure Chest on the X in Shipwreck.

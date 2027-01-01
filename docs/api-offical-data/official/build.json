@@ -1,0 +1,76 @@
+{
+  "schema": "florr2.official-build/1",
+  "source": "https://florr.io/",
+  "versionHash": "8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1",
+  "base": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/",
+  "fetchedAt": "2026-12-27T12:38:15.649Z",
+  "previousHash": null,
+  "artifacts": {
+    "client.js": {
+      "url": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/client.js",
+      "bytes": 79100,
+      "sha256": "03b8a023bc04e3c2a06052509656103bb3fe729553a6b2de02a0c0b8842028c1",
+      "stored": false
+    },
+    "client.wasm": {
+      "url": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/client.wasm",
+      "bytes": 24784840,
+      "sha256": "882535832e4a2665bdccb52f61280db02ed7e2d71c272ce10a762d3af0fa3863",
+      "stored": false
+    }
+  },
+  "i18n": {
+    "dir": "i18n/",
+    "languages": [
+      "en_US",
+      "zh_CN"
+    ],
+    "filesPerLanguage": 14,
+    "files": 28
+  },
+  "extractor": {
+    "script": "extract-wasm.mjs",
+    "method": "独立 Node 实例化未修改的原版 client.wasm（不跑浏览器/游戏），从 client.js 反查导出名，调用构造函数与 _Util_GetPetals / _Util_GetMobs / _Util_GetTalents / _Util_GetAssemblerMatrix，读取 NUL 结尾 UTF-8 字符串；跑两遍要求逐字节一致。",
+    "exports": {
+      "ctor": "Ra",
+      "getPetals": "$a",
+      "getMobs": "_a",
+      "getTalents": "ab",
+      "getAssemblerMatrix": "cb",
+      "calculateDropChance": "bb"
+    },
+    "memoryExport": "Qa",
+    "importsTotal": 96,
+    "importsCalled": {
+      "U": 1,
+      "T": 1,
+      "a": 7,
+      "b": 85,
+      "M": 1
+    }
+  },
+  "counts": {
+    "petals": 127,
+    "mobs": 81,
+    "mobsMissingIds": [
+      13,
+      15,
+      17,
+      35,
+      57,
+      60,
+      62,
+      64,
+      66,
+      69,
+      84
+    ],
+    "talentsTiers": 96,
+    "rarities": 10,
+    "i18n": {
+      "petals": 127,
+      "mobs": 92,
+      "talents": 117
+    }
+  }
+}

@@ -19,7 +19,9 @@ const GameMapSystem = {
     this._loading = new Map();  // name -> Promise：同一张图的并发加载只跑一次
     this._knownMaps = null;     // 服务端已实装的地图名（快照头带下来）
     this._bindPortalGate(this.map);
-    this._preloadAllTargets();  // 本地单机：后台把当前地图所有门的目标图都加载登记
+    // 不在这里预加载目标图：构造期 net 还没建立，而且后台加载会卡主线程。
+    // 目标图统一在传送门黑屏期间加载（warpTo -> _preloadAllTargets）；本地单机靠近门时
+    // 由 _preloadNear 预取登记（门是否可通依赖服务端世界表）。
   },
 
   // 把"这道门通不通"的谓词装到地图上（portalNearest 会读它，见 sim/portals.js）。
@@ -48,19 +50,22 @@ const GameMapSystem = {
     return true;                 // 还没收到任何名单：先当作通（本地单机第一帧）
   },
 
-  // 本地单机：进入一张图后，把它所有传送门的目标地图在后台逐张加载并登记进进程内服务端。
-  // 这样所有已实装的门一进场就是"通"的（可见、可吸人、可穿过），不必先摸到门附近才知道它存在。
-  // 联机模式不需要：服务端启动时已经加载了所有地图世界，名单随快照头下发。
+  // 把当前地图所有传送门的目标地图加载完（并登记进进程内服务端，本地单机用）。
+  // 【只在传送门黑屏期间调用】（见 warpTo）：这些是 tmj 解析 + 碰撞构建 + 瓦片预热的同步重活，
+  // 以前在进图后后台跑，表现为"刚进新地图很卡"；现在全部挪到黑屏里等完再散开。
+  // 返回 Promise：全部加载结束（或失败）后 resolve。
   _preloadAllTargets() {
-    if (!(this.net && this.net.isLocal)) return;
     const list = (this.map && this.map.portals) || [];
+    const jobs = [];
     for (const pt of list) {
       if (!pt || !pt.to || pt.enabled === false || pt.destOnly) continue;
-      if (this.mapCache.has(pt.to) || this._loading.has(pt.to)) continue;
-      this.loadMapAssets(pt.to).then((rec) => {
+      if (this.mapCache.has(pt.to)) continue;
+      const job = this.loadMapAssets(pt.to).then((rec) => {
         if (this.net && typeof this.net.provideMap === 'function') this.net.provideMap(pt.to, rec.map);
       }).catch(() => {});
+      jobs.push(job);
     }
+    return Promise.all(jobs);
   },
 
   // 快照头带来的"服务端已实装的地图"（变了才重建，避免每帧分配）
@@ -73,8 +78,8 @@ const GameMapSystem = {
       if (same) return;
     }
     this._knownMaps = list.slice();
-    // 本地单机：首份快照到达时 net 已就位，这时把当前地图所有门的目标图后台加载登记
-    this._preloadAllTargets();
+    // 【不再在这里预加载】后台逐张加载所有目标地图会在正常游戏里长时间卡主线程；
+    // 现在统一放在传送门黑屏期间（warpTo -> _preloadAllTargets）。
   },
 
   // 把一张地图的 tmj 解析成 { data, map }。素材（瓦片 SVG）一并加载并预热位图，
@@ -167,14 +172,16 @@ const GameMapSystem = {
     this._mmKey = null;
     // 本地单机：把新地图交给进程内服务端（它没有 fs，只能由客户端喂）
     if (this.net && typeof this.net.provideMap === 'function') this.net.provideMap(name, rec.map);
-    this._preloadAllTargets();
+    // 目标图预加载不在这里做：统一挪到传送门黑屏期间（warpTo -> _preloadAllTargets），
+    // 否则进图后后台跑解析/碰撞/预热会把主线程卡住（"刚进新地图很卡"）。
   },
 
   // 靠近某道门时才预取它的目标地图（不 await：失败也无所谓，真要用时还会再拉一次）。
-  // 【为什么不是开局把所有门的目标都拉一遍】地图只会越来越多，全量预取的代价
-  // 随门数线性增长；而玩家真正需要"零等待"的只有他正走向的那一道门。
-  // 触发距离取 3×pullR：从那里走到核心圈还要 1 秒以上，够加载完（≈300ms）。
+  // 【只用于本地单机（LocalNet）】：进程内服务端的世界表靠客户端 provideMap 登记，
+  // 不预取门就打不开（见 _portalOpen）。联机模式门是否可通由服务端名单决定，
+  // 地图加载统一放到传送门黑屏期间（warpTo），不在正常游玩时后台做重活。
   _preloadNear() {
+    if (!(this.net && this.net.isLocal)) return;
     const list = (this.map && this.map.portals) || [];
     const p = this.player;
     if (!p || !list.length) return;
@@ -208,6 +215,9 @@ const GameMapSystem = {
       const rec = await this.loadMapAssets(name);
       // ③ 换图
       this.setMap(name, rec, x, y);
+      // ③.5 黑屏期间把新地图所有门的目标图也预加载完：tmj 解析 / 碰撞构建 / 瓦片预热
+      //      都是同步重活，放在这里做完再散开，进新地图后就不会再卡。
+      try { await this._preloadAllTargets(); } catch (e) { /* 预加载失败不影响本次换图 */ }
       // ④ 散开：从主角在新地图里的位置把黑幕推开
       const c1 = this._playerScreen();
       if (typeof Transition !== 'undefined') await Transition.endWarp(c1.x, c1.y);
@@ -228,6 +238,8 @@ const GameMapSystem = {
     if (!name || name === this.mapName || this._warping) return;
     if (typeof this.closeAllWindows === 'function') this.closeAllWindows();
     this.loadMapAssets(name).then((rec) => {
+      // 加载期间可能已经开始了一次真正的 warp（或已经换到该图）：不要覆盖转场
+      if (this._warping || name === this.mapName) return;
       this.setMap(name, rec, x, y);
     }).catch((e) => console.error('[syncMap]', e));
   },

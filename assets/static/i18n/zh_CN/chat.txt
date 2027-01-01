@@ -3,13 +3,17 @@ Petals/AnnouncementPrefix={#Rarities/{0:rarity}/ArticleUpper}{#Rarities/{0:rarit
 
 Chat/PetalCraftedUnnamed={#Chat/PetalCraftedUnnamed/{0:rarity}#Chat/PetalCraftedUnnamed/default}
 Chat/PetalCraftedNamed={#Chat/PetalCraftedNamed/{0:rarity}#Chat/PetalCraftedNamed/default}
+Chat/PetalCraftedUnnamed/unique=有人锻造了{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/FullName}！
+Chat/PetalCraftedNamed/unique={1}锻造了{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/FullName}！
 Chat/PetalCraftedUnnamed/default=有人合成了{#Petals/AnnouncementPrefix:0}！
 Chat/PetalCraftedNamed/default={1}合成了{#Petals/AnnouncementPrefix:0}！
 
-Chat/PetalFoundUnnamed={#Chat/PetalFoundUnnamed/{0:base}#Chat/PetalFoundUnnamed/generic}
-Chat/PetalFoundNamed={#Chat/PetalFoundNamed/{0:base}#Chat/PetalFoundNamed/generic}
+Chat/PetalFoundUnnamed={#Chat/PetalFoundUnnamed/{0:base}#Chat/PetalFoundUnnamed/{0:rarity}#Chat/PetalFoundUnnamed/generic}
+Chat/PetalFoundNamed={#Chat/PetalFoundNamed/{0:base}#Chat/PetalFoundNamed/{0:rarity}#Chat/PetalFoundNamed/generic}
 Chat/PetalFoundUnnamed/generic=有人发现了{#Petals/AnnouncementPrefix:0}！
 Chat/PetalFoundNamed/generic={1}发现了{#Petals/AnnouncementPrefix:0}！
+Chat/PetalFoundUnnamed/unique=有人发现了{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/FullName}！
+Chat/PetalFoundNamed/unique={1}发现了{#Rarities/{0:rarity}/Name}品质的{#Petals/{0:base}/FullName}！
 
 Chat/PetalFoundUnnamed/pharaoh_crown=有人夺走了{#Petals/{0:base}/FullName}！
 Chat/PetalFoundNamed/pharaoh_crown={1}夺走了{#Petals/{0:base}/FullName}！
@@ -91,6 +95,8 @@ Chat/Channel/Global=全服
 Chat/Guild/PlayerJoined={0}加入了公会。
 Chat/Guild/PlayerLeft={0}离开了公会。
 Chat/Guild/NewLeader={0}成为了新的公会会长！
+Chat/Guild/NewOfficer={0}成为了公会管理员。
+Chat/Guild/OfficerRemoved={0}不再是公会管理员。
 Chat/Guild/Invited=你已被邀请加入公会“{0}”。打开公会菜单以处理邀请。
 Chat/Guild/Created=已创建公会。
 Chat/Guild/Left=你离开了公会。
@@ -134,7 +140,7 @@ Chat/CommandError/WhisperSelf=你可以把那些想法记在你的脑子里。
 Chat/CommandError/GuestsCannotSendWhispers=游客账号不能发送密语。
 Chat/CommandError/GuestsCannotReceiveWhispers=游客账号无法收到密语。
 Chat/CommandError/WhispersDisabled=你不能发送密语，因为你已在设置中禁用密语。
-Chat/CommandError/NotInGuild=你不在一个公会里。
+Chat/CommandError/NotInGuild=你还不在一个公会里。
 Chat/CommandError/MustHaveNameToJoinGuild=你必须有一个名称才能加入公会。
 Chat/CommandError/SquadsNotAllowedInThisMode=此模式中无法组队。
 Chat/CommandError/SquadFull=你的小队已满。
@@ -147,12 +153,14 @@ Chat/CommandError/GuildTagAlreadyInUse=公会标签已被使用。
 Chat/CommandError/GuildCreateFailed=创建公会失败。
 Chat/CommandError/CannotLeaveGuildAsLeader=会长无法离开公会，请先转让公会。
 Chat/CommandError/MustBeLeaderToDoThat=你必须是会长才能那样做。
-Chat/CommandError/MustBeLeaderToInvite=你必须是会长才能邀请别人。
+Chat/CommandError/MustBeOfficerToDoThat=你必须是会长或管理员才能那样做。
+Chat/CommandError/MustBeOfficerToInvite=你必须是会长或管理员才能邀请别人。
 Chat/CommandError/GuildFull=公会已满。
 Chat/CommandError/PlayerAlreadyInGuild=此玩家已有公会。
 Chat/CommandError/PlayerHasPendingGuildInvite=此玩家已有一个待处理的公会邀请。
 Chat/CommandError/GuildInviteExpired=邀请已过期。
 Chat/CommandError/GuildCannotKickSelf=不能踢出自己。
+Chat/CommandError/GuildOfficerCannotKickRank=管理员只能踢出普通成员。
 Chat/CommandError/BothInSquadsAlready=你和那名玩家已在小队中。
 Chat/CommandError/OtherPlayerSquadFull=那名玩家的小队已满。
 Chat/CommandError/SquadIncompatibleLevels=你们的等级不够接近，无法组成小队。
@@ -200,6 +208,7 @@ Chat/Oracle/Idle/38=复之，复之，亦复如是
 Chat/Oracle/Idle/39=诚然如此预言
 Chat/Oracle/Idle/40=诸般后果，吾难负其责
 
+# When a Super/Unique petal is about to be crafted
 Chat/Oracle/Prediction={#Chat/Oracle/Prediction/{!math:{0}:%:3}}
 Chat/Oracle/Prediction/0=诚然如此预言……料不久便会应验……
 Chat/Oracle/Prediction/1=早有预言，应验之刻……
@@ -232,7 +241,7 @@ Chat/Gambler/Idle/9=场场飘红！
 
 Chat/Titan/Idle={#Chat/Titan/Idle/{!math:{0}:%:8}}
 Chat/Titan/Idle/0=唯有其一
-Chat/Titan/Idle/1=初创之时，吾为执锤者 
+Chat/Titan/Idle/1=初创之时，吾为执锤者
 Chat/Titan/Idle/2=论何为弱，必为所破
 Chat/Titan/Idle/3=造物之炉，燃之愈烈
 Chat/Titan/Idle/4=创世之匠，徘徊于此
@@ -244,3 +253,5 @@ Chat/Trader/Idle={#Chat/Trader/Idle/{!math:{0}:%:3}}
 Chat/Trader/Idle/0=您有意跟我做点小生意吗？
 Chat/Trader/Idle/1=我正在扩充我的存货品类……
 Chat/Trader/Idle/2=如果您有货物，我可以用硬币来交易。
+
+Chat/CommandError/MustBeLeaderToInvite=你必须是会长才能邀请别人。

@@ -2,6 +2,9 @@ UI/Time/Days={#UI/Time/Days/{0:1orN}}
 UI/Time/Hours={#UI/Time/Hours/{0:1orN}}
 UI/Time/Minutes={#UI/Time/Minutes/{0:1orN}}
 UI/Time/Seconds={#UI/Time/Seconds/{0:1orN}}
+UI/Time/DaysHours={#UI/Time/Days:0:2} and {#UI/Time/Hours:1:2}
+UI/Time/HoursMinutes={#UI/Time/Hours:0:2} and {#UI/Time/Minutes:1:2}
+UI/Time/MinutesSeconds={#UI/Time/Minutes:0:2} and {#UI/Time/Seconds:1:2}
 UI/Time/Now=immediately
 
 UI/TooltipTime/Days={#UI/TooltipTime/Days/{0:1orN}}

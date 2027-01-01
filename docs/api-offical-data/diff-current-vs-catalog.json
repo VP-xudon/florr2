@@ -1,135 +1,133 @@
 {
-  "generatedAt": "2026-12-27T12:29:41.623Z",
+  "generatedAt": "2026-12-27T12:38:15.649Z",
   "officialBuild": "8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1",
-  "catalogBuild": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
-  "note": "当前官方 build（i18n）与已提取数值目录（catalog，基于 2026-12-07 build 52618cae）的条目差异。新增条目在 catalog 里还没有数值，需要等 florrio-world 适配新 build 或重新提取。",
+  "oldCatalogBuild": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "note": "当前官方 build（official/catalog.json）相对 2026-12-07 旧快照（catalog-52618cae）的条目差异；exported=false 表示只有 i18n 名称、wasm 未导出数值。",
   "counts": {
     "officialPetals": 127,
-    "catalogPetals": 118,
-    "officialMobs": 92,
-    "catalogMobs": 83,
-    "officialTalents": 117,
-    "catalogTalentTiers": 96
+    "oldPetals": 118,
+    "officialMobs": 81,
+    "oldMobs": 83
   },
   "newPetals": [
     {
       "key": "fossil",
+      "id": 119,
       "name": "Fossil",
       "description": "A sturdy rare find."
     },
     {
       "key": "crystal",
+      "id": 120,
       "name": "Crystal",
       "description": "Very fragile. It might have a good use somewhere..."
     },
     {
       "key": "thorn",
+      "id": 121,
       "name": "Thorn",
       "description": "A thorn bursts from the ground, aiming for nearby enemies."
     },
     {
       "key": "conch",
+      "id": 122,
       "name": "Conch",
       "description": "Gives you a shield when broken by an enemy."
     },
     {
       "key": "ink",
+      "id": 123,
       "name": "Ink",
       "description": "Reduces the damage dealt by enemies it touches."
     },
     {
       "key": "anchor",
+      "id": 124,
       "name": "Anchor",
       "description": "Defend to drop it. Enemies that touch it are briefly slowed."
     },
     {
       "key": "tentacle",
+      "id": 125,
       "name": "Tentacle",
       "description": "Attack to unfurl it and sweep through enemies."
     },
     {
       "key": "pistol",
+      "id": 126,
       "name": "Pistol",
       "description": "While attacking, it snaps when an enemy lines up.<n/>The shock wave hits every enemy in its path."
     },
     {
       "key": "cannon",
+      "id": 127,
       "name": "Cannon",
       "description": "Deploys a stationary Cannon that fires at nearby enemies."
     }
   ],
   "newMobs": [
     {
-      "key": "dummy",
-      "name": "Target Dummy",
-      "description": "How do you have this in your gallery?"
-    },
-    {
       "key": "scarab",
+      "id": 85,
       "name": "Scarab",
-      "description": "There's never just one."
+      "description": "There's never just one.",
+      "exported": true
     },
     {
       "key": "scarab_golden",
+      "id": 86,
       "name": "Scarab",
-      "description": "Worth its weight in crystals."
+      "description": "Worth its weight in crystals.",
+      "exported": true
     },
     {
       "key": "hermit_crab",
+      "id": 87,
       "name": "Hermit Crab",
-      "description": "Mr. Crab works from home."
+      "description": "Mr. Crab works from home.",
+      "exported": true
     },
     {
       "key": "squid",
+      "id": 88,
       "name": "Squid",
-      "description": "Ward"
+      "description": "Ward",
+      "exported": true
     },
     {
       "key": "treasure_chest",
+      "id": 89,
       "name": "Treasure Chest",
-      "description": "If it rattles, there's more than treasure inside."
+      "description": "If it rattles, there's more than treasure inside.",
+      "exported": true
     },
     {
       "key": "kraken",
+      "id": 90,
       "name": "Kraken",
-      "description": "Well, that explains the shipwreck."
+      "description": "Well, that explains the shipwreck.",
+      "exported": true
     },
     {
       "key": "cannon",
+      "id": 91,
       "name": "Cannon",
-      "description": "Who keeps reloading this thing?"
+      "description": "Who keeps reloading this thing?",
+      "exported": true
     },
     {
       "key": "pistol_shrimp",
+      "id": 92,
       "name": "Pistol Shrimp",
-      "description": "I could've sworn that was a cannon."
+      "description": "I could've sworn that was a cannon.",
+      "exported": true
+    },
+    {
+      "key": "dummy",
+      "id": null,
+      "name": "Target Dummy",
+      "description": "How do you have this in your gallery?",
+      "exported": false
     }
-  ],
-  "talents": {
-    "note": "talents.jsonl 按等级条目（health1/health2…）存储，i18n 按基础名（health）存储；96 个 jsonl 等级条目全部能在 i18n 找到，仅 i18n 有的 21 个是基础天赋名。",
-    "i18nOnlyBaseKeys": [
-      "crafting",
-      "crafting_unusual",
-      "crafting_rare",
-      "crafting_epic",
-      "crafting_legendary",
-      "crafting_mythic",
-      "crafting_ultra",
-      "crafting_super",
-      "inventory",
-      "health",
-      "luck",
-      "medic",
-      "summoner",
-      "reload",
-      "body_damage",
-      "petal_rotation",
-      "reach",
-      "second_chance",
-      "poison",
-      "antennae",
-      "petal_health"
-    ],
-    "jsonlOnlyKeys": []
-  }
+  ]
 }

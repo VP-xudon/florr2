@@ -982,6 +982,7 @@ const UI = {
     if (fast) {
       el.classList.add('gone');
       setTimeout(() => { el.style.display = 'none'; }, 20);
+      this._stopLoadAnim();
       this._loadingHiding = true;
       return;
     }
@@ -1000,6 +1001,7 @@ const UI = {
     el.classList.add('gone');               // 撤蒙版 = 整块渐隐后移出布局
     await wait(450);
     el.style.display = 'none';
+    this._stopLoadAnim();                   // 终止后台 60fps 的加载动画 Worker（见 _stopLoadAnim）
   },
 
   // ---------------- 断线悬浮框 ----------------
@@ -1148,6 +1150,7 @@ const UI = {
     const maxHp = p.maxHp > 0 ? p.maxHp : 1;
     const hpR = Math.max(0, Math.min(1, (p.dispHp == null ? p.hp : p.dispHp) / maxHp));
     const ghR = Math.max(0, Math.min(1, (p.ghostHp == null ? p.hp : p.ghostHp) / maxHp));
+    const shR = Math.max(0, Math.min(1, (p.shield || 0) / maxHp));
     const need = p.xpNext > 0 ? p.xpNext : 0;
     const xpTarget = need > 0 ? Math.max(0, Math.min(1, (p.xp || 0) / need)) : 1;
     // 经验条长度【平滑变化】：用阻尼追随目标值（dispHp 那套口径）。
@@ -1159,7 +1162,7 @@ const UI = {
     // 签名：只在视觉真的变化时重画
     // 无敌视觉（Second Chance 等）：血条插值到金色；invulnA 是平滑量，纳入签名才会逐帧重画
     const invA = Math.max(0, Math.min(1, p.invulnA || 0));
-    const sig = [hpR.toFixed(3), ghR.toFixed(3), xpR.toFixed(3), invA.toFixed(2), lv, name, hover].join('|');
+    const sig = [hpR.toFixed(3), ghR.toFixed(3), shR.toFixed(3), xpR.toFixed(3), invA.toFixed(2), lv, name, hover].join('|');
     if (this._phBarsSig === sig) return;
     this._phBarsSig = sig;
 
@@ -1178,6 +1181,20 @@ const UI = {
       x: P.hpX, y: hpY, w: hpW, h: P.hpH,
       ratio: hpR, ghost: ghR, invulnA: invA, pad: 2.5, fillX: P.hpFillX, stroke: 1.5, radius: P.hpH / 2
     });
+    // 护盾条（Amulet）：白色、独立、更窄，覆盖在血条填充区之上 —— 上下露出后方真实血量
+    if (shR > 0) {
+      const sPad = 2.5, fhS = P.hpH - sPad * 2;
+      const sH = Math.max(4, fhS * 0.78);          // 加粗（原 0.56）
+      const sY = hpY + (P.hpH - sH) / 2;
+      const sX = P.hpFillX;
+      const sW = Math.max(0, P.W - sPad - sX);
+      if (sW > 0) {
+        ctx.save();
+        roundRectPath(ctx, sX, sY, Math.max(sH, sW * shR), sH, sH / 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill();     // 纯白、无黑描边
+        ctx.restore();
+      }
+    }
     // 名字（压在血条上）：Ubuntu 800 + 纯黑描边（与生物名牌/卡面同款漫画字）
     ctx.save();
     ctx.font = '800 14.4px Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif';
@@ -1740,7 +1757,27 @@ const UI = {
       const off = cv.transferControlToOffscreen();
       worker.postMessage({ canvas: off, dpr: window.devicePixelRatio || 1 }, [off]);
       worker.addEventListener('error', () => { el.innerHTML = ''; fallback(); });
+      this._loadAnimWorker = worker;
+      this._loadAnimUrl = url;
     } catch (e) { el.innerHTML = ''; fallback(); }
+  },
+
+  // 停止加载动画 Worker。
+  // 【必须显式终止】：Worker 里的 rAF 永远不会自己停，即使 #loading 已 display:none，
+  // 它仍以 60fps 持续向合成器提交 OffscreenCanvas 帧（CanvasResourceDispatcher::DispatchFrame），
+  // 把光栅/合成管线占满，游戏主画布反而被挤到几帧/秒 —— 这就是"进游戏后极卡"的底层原因之一。
+  _stopLoadAnim() {
+    const w = this._loadAnimWorker;
+    if (w) {
+      this._loadAnimWorker = null;
+      try { w.terminate(); } catch (e) { /* ignore */ }
+    }
+    if (this._loadAnimUrl) {
+      try { URL.revokeObjectURL(this._loadAnimUrl); } catch (e) { /* ignore */ }
+      this._loadAnimUrl = null;
+    }
+    const el = this.refs.loadAnim;
+    if (el) el.innerHTML = '';
   },
 
   // Loading 阶段一次性建好背包/合成窗口的 DOM、canvas 与事件绑定。
@@ -1990,9 +2027,11 @@ const UI = {
           hp: Math.round(hp * 10) / 10,
           heal: Math.round(heal * 10) / 10,
           maxDamage: st.maxDamage || 0,
+          // 伤害/体质类型（官方 Attribute 类型标注；只有 ultra 及以上才生效/显示）
+          types: ((typeof combatTypeActive === 'function' && combatTypeActive(rarity)) ? (st.types || {}) : {}),
           // 持续回血的花瓣（healOverTime）治疗量是【每秒】计数单位，显示成 "3/s"；
           // Rose 等一次性治疗不显示 /s。
-          healPerSec: !!type.healOverTime,
+          healPerSec: !!type.healOverTime || !!type.healStance || (type.healBelow > 0),
           // 装填秒数：按【该稀有度】取（Shovel：15.0s -> 2.0s）并乘上 Reload 天赋倍率 ——
           // 走 reloadTimeOf（与实体计时同一个入口），所以"卡面写多少就是多少"，
           // 点了 Reload 天赋这里的数字也立刻跟着变（以前这里读死 petalReloadOf，
@@ -2017,6 +2056,31 @@ const UI = {
           // 环境幸运加成（Clover）/ 两次伤害的间隔（Glass）：0 = 没有这一项
           luck: st.luck || 0,
           interval: st.interval || 0,
+          // ---- 新属性（ant_hell 花瓣）：0 / false = 没有这一项 ----
+          armor: st.armor || 0,
+          damageRange: st.damageRange || 0,
+          damageRangeMax: st.damageRangeMax || 0,
+          damagePlusPerPetal: st.damagePlusPerPetal || 0,
+          damagePerTriangle: st.damagePerTriangle || 0,
+          missiles: st.missiles || 0,
+          missileHp: st.missileHp || 0,
+          missileDmg: st.missileDmg || 0,
+          overhealConversion: st.overhealConversion || 0,
+          flowerHealthPerc: st.flowerHealthPerc || 0,
+          broken: !!st.broken,
+          // ---- ocean 扩展属性 ----
+          extraDamage: st.extraDamage || 0,
+          knockback: st.knockback || 0,
+          lightning: st.lightning || 0,
+          bounces: st.bounces || 0,
+          period: st.period || 0,
+          flowerHealthPercNeg: st.flowerHealthPercNeg || 0,
+          damageHealed: st.damageHealed || 0,
+          shield: st.shield || 0,
+          pickUpRange: st.pickUpRange || 0,
+          damageReflection: st.damageReflection || 0,
+          petalHealthBonus: st.petalHealthBonus || 0,
+          reloadPercInc: st.reloadPercInc || 0,
           // 附注行（官方 Petal/Attribute/ExtraDropChance）：目前只有【传奇】幸运草有这一项。
           // 文案与格式都取自官方语言包（含 <c> 颜色标签，I18N.t 会剥掉标签，颜色由 tooltip 定）。
           perkText: (st.extraDrop > 0)
@@ -2026,7 +2090,7 @@ const UI = {
           healBonus: st.healBonus || 0,
           // Soil（泥土）：花朵生命上限（颜色同 Health）+ 额外半径（颜色同 Max Mob Rarity）
           flowerHp: st.flowerHp || 0,
-          extraRadius: (type.soil && type.soil.radius) || 0,
+          extraRadius: st.extraRadius || (type.soil && type.soil.radius) || 0,
           // 场地型（Web）：网半径 + 存在时长
           radius: st.radius || 0,
           duration: st.duration || 0,
@@ -2092,6 +2156,7 @@ const UI = {
         hp: rs.hp || 0,
         dmg: rs.dmg || 0,
         armor: rs.armor || 0,
+        types: ((typeof combatTypeActive === 'function' && combatTypeActive(rarity)) ? (rs.types || {}) : {}),
         // 中毒（蜘蛛等）：poison = 总量，poisonRate = 每秒伤害（0 = 没有这一项）
         poison: rs.poison || 0,
         poisonRate: rs.poisonRate || 0,

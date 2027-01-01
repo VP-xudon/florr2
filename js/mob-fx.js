@@ -310,6 +310,7 @@ const MobFX = {
 
   createMissile(mob) {
     const stats = (mob.type.rarityStats && mob.type.rarityStats[mob.rarity]) || {};
+    const mTypes = ((typeof combatTypeActive === 'function' && combatTypeActive(mob.rarity)) && stats.types) ? stats.types : {};
     // 尾针也是实体：碰撞箱同样来自硬编码 .crb（11_missile），
     // 走与生物/花瓣完全相同的 shape/collSize 接口，F3 才能画出一致的轮廓。
     const crb = (typeof CRB !== 'undefined' && CRB.get) ? CRB.get('11_missile') : null;
@@ -321,6 +322,8 @@ const MobFX = {
       parentId: mob.netId, x: mob.x, y: mob.y, facing: mob.facing + Math.PI,
       vx: 0, vy: 0, hp: stats.missileHp || 1, maxHp: stats.missileHp || 1,
       dmg: stats.missileDmg || 0, armor: mob.armor, life: stats.missileDur || 2,
+      dmgType: mTypes.missileDmg || mTypes.dmg || 'normal',
+      hpType: mTypes.missileHp || 'normal',
       flight: false, dead: false,
       radius: mob.drawSize * 0.12,
       // 视觉尺寸随【母体稀有度】固定：发射前挂在尾巴上、发射后在飞，都是同一个实体。
@@ -881,7 +884,9 @@ MobFX.register('hornet', {
 //   野生的没有 followEnt → 跟随逻辑自动不生效；阵营交给 registry 的 type 决定
 //   （Soldier = Hostile 追人，Worker = Neutral、Baby = Passive 不主动追）。
 // ============================================================================
-for (const antSlug of ['soldier_ant', 'worker_ant', 'baby_ant', 'queen_ant']) {
+for (const antSlug of ['soldier_ant', 'worker_ant', 'baby_ant', 'queen_ant',
+  'fire_ant_baby', 'fire_ant_worker', 'fire_ant_soldier', 'fire_ant_queen',
+  'termite_baby', 'termite_worker', 'termite_soldier', 'termite_overmind']) {
   MobFX.register(antSlug, {
     // 底层身体（翅膀之下）；素材没就绪时返回 null -> 退回整张贴图（静止的小牙，先说能看）
     // 【顺带在这里启动解析】：artSvgOf 每只生物构造时调一次，是唯一不依赖 AI/绘制时机的入口，
@@ -1056,6 +1061,7 @@ MobFX.ensurePuffs = function (mob) {
   if (st.ents) return st.ents;
   const S = g.S;
   const rs = (mob.type.rarityStats && mob.type.rarityStats[mob.rarity]) || {};
+  const rTypes = ((typeof combatTypeActive === 'function' && combatTypeActive(mob.rarity)) && rs.types) ? rs.types : {};
   const size = g.puffR * 2;
   const ents = [];
   const out = mob.pendingProjectiles || (mob.pendingProjectiles = []);
@@ -1073,8 +1079,11 @@ MobFX.ensurePuffs = function (mob) {
       y: mob.y + Math.sin(a) * g.dist,
       facing: a, artRot: 0,
       vx: 0, vy: 0,
-      hp: rs.missileHp || 1, maxHp: rs.missileHp || 1,
-      dmg: rs.missileDmg || 0, armor: mob.armor || 0,
+      hp: (rs.dandelionHp != null ? rs.dandelionHp : (rs.missileHp || 1)),
+      maxHp: (rs.dandelionHp != null ? rs.dandelionHp : (rs.missileHp || 1)),
+      dmg: (rs.dandelionDmg != null ? rs.dandelionDmg : (rs.missileDmg || 0)), armor: mob.armor || 0,
+      dmgType: (rTypes.dandelionDmg || rTypes.dmg) || 'normal',
+      hpType: (rTypes.dandelionHp || rTypes.hp) || 'normal',
       life: (S.life || 5),
       radius: size * 0.5,
       drawSize: size,
@@ -1256,4 +1265,311 @@ MobFX.register('dandelion', {
     ctx.restore();
     return true;
   },
+});
+
+// ============================================================================
+// 物种声明：ocean 生物（程序化绘制，纯色无渐变）
+//   · Jellyfish：伞盖 + 8 条触手，触手缓慢摆动
+//   · Crab：椭圆身体 + 两侧 4 对摆动的腿 + 一对螯（朝向由 AI 控制：环绕时头朝玩家）
+//   · Starfish：5 条腕，平时缓慢自转、追击时 1s 一圈；腕随血量依次变短（回血依次变长）
+//   · Leech：整条由链头一次画成平滑弯曲的黑色条（相邻体节中心连成粗线），
+//            头部两根突起与兵蚁小牙同频同幅开合；非链头体节不画（血条也只在链头显示）
+// ============================================================================
+function _mobAnimTime(mob) {
+  const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+  const prev = (mob._fxT != null) ? mob._fxT : now;
+  mob._fxT = now;
+  return { now, dt: Math.min(0.1, Math.max(0, now - prev)) };
+}
+
+// ---- 生物素材【分件动画】通用工具 ----
+// 只把原素材（assets/mobs/<id>.svg）按 <path> 拆成独立图层，让每个部件绕自己的铰链
+// 旋转；画出来的仍是原素材，不重画外形。层图按 key 缓存进 SpriteStore，与蚂蚁分件同一管线。
+const _MOB_PARTS = {};
+function _partRec(svgId) {
+  let r = _MOB_PARTS[svgId];
+  if (r) return r;
+  r = { svgId, vb: null, head: '', tail: '', tags: [], pivots: [], ready: false, loading: false, promise: null };
+  _MOB_PARTS[svgId] = r;
+  r.loading = true;
+  r.promise = fetch('assets/mobs/' + svgId + '.svg?v=' + (typeof ASSET_VER !== 'undefined' ? ASSET_VER : 1))
+    .then((res) => (res.ok ? res.text() : null))
+    .then((t) => { if (t && _partParse(r, t)) return _partBuild(r); return null; })
+    .catch(() => { /* 本地直接打开等场景：退回整张贴图 */ })
+    .then(() => { r.loading = false; });
+  return r;
+}
+function _partParse(r, txt) {
+  const vb = /viewBox="([^"]*)"/.exec(txt);
+  if (!vb) return false;
+  r.vb = vb[1].split(/[\s,]+/).map(Number);
+  if (r.vb.length < 4) return false;
+  const tags = txt.match(/<path\b[^>]*?\/>/g) || [];
+  if (!tags.length) return false;
+  r.head = txt.slice(0, txt.indexOf(tags[0]));
+  r.tail = txt.slice(txt.lastIndexOf(tags[tags.length - 1]) + tags[tags.length - 1].length);
+  r.tags = tags;
+  r.pivots = tags.map((el) => {
+    const d = (/\sd="([^"]*)"/.exec(el) || [])[1] || '';
+    const m = /^\s*[Mm]\s*(-?[\d.]+)[\s,]*(-?[\d.]+)/.exec(d);
+    return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
+  });
+  return true;
+}
+function _partHtml(r, els) { return r.head + els.join('') + r.tail; }
+function _partUrl(txt) { return 'data:image/svg+xml,' + encodeURIComponent(txt); }
+function _partBuild(r) {
+  if (typeof SpriteStore === 'undefined' || !SpriteStore.load) return Promise.resolve();
+  const waits = [];
+  for (let i = 0; i < r.tags.length; i++) {
+    waits.push(SpriteStore.load('mobpart' + r.svgId + '_' + i, _partUrl(_partHtml(r, [r.tags[i]]))));
+  }
+  return Promise.all(waits).then(() => { r.ready = true; });
+}
+function _partCanvas(r, i, size) {
+  if (!r || !r.ready) return null;
+  return SpriteStore.artCanvas('mobpart' + r.svgId + '_' + i, size);
+}
+// SVG 坐标 -> 素材画布（0..size）坐标：与 AntArt._map / SpriteStore 裁剪口径一致
+function _partPoint(r, vx, vy, size) {
+  const ratio = (typeof SpriteStore !== 'undefined' && SpriteStore._cropRatio) ? SpriteStore._cropRatio() : null;
+  if (!ratio || !r.vb) return [vx / 110 * size, vy / 110 * size];
+  const u = (vx - r.vb[0]) / r.vb[2];
+  const v = (vy - r.vb[1]) / r.vb[3];
+  const half = (1 - ratio) / 2;
+  return [(u - half) / ratio * size, (v - half) / ratio * size];
+}
+// 与 drawMob 同一套变换：先按朝向旋转，再按主体轴心平移到画布左上角
+function _partFrame(ctx, mob, size, drawFn, rotOverride) {
+  const key = 'mob' + (mob.artSvg || mob.svg);
+  const pv = (typeof SpriteStore !== 'undefined' && SpriteStore.mobPivot) ? SpriteStore.mobPivot(key) : { x: 0, y: 0 };
+  const rot = (rotOverride != null) ? rotOverride : ((mob.facing || 0) + (mob.artRot || 0));
+  ctx.save();
+  if (rot) ctx.rotate(rot);
+  ctx.translate(-size / 2 - pv.x * size, -size / 2 - pv.y * size);
+  drawFn(size);
+  ctx.restore();
+}
+
+// Jellyfish（31.svg）：伞盖（path 8,9）+ 8 条触手（path 0..7）各自绕根部缓慢摆动
+MobFX.register('jellyfish', {
+  init(mob) { _partRec('31'); },
+  drawBody(ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec('31');
+    if (!r.ready) return false;
+    const cvs = [];
+    for (let i = 0; i < r.tags.length; i++) { const cv = _partCanvas(r, i, size); if (!cv) return false; cvs.push(cv); }
+    _partFrame(ctx, mob, size, (S) => {
+      const t = _mobAnimTime(mob).now;
+      const seed = ((mob.seed || 0) % 1000) / 1000 * TAU;
+      // 8 条触手绕各自根部缓慢左右摆动（频率 1.35×1.8 = 2.43 rad/s，周期 ≈ 2.6s）
+      for (let i = 0; i < 8; i++) {
+        const p = r.pivots[i];
+        if (!p) { ctx.drawImage(cvs[i], 0, 0, S, S); continue; }
+        const q = _partPoint(r, p[0], p[1], S);
+        const ang = Math.sin(t * 2.43 + i * 0.85 + seed) * 0.16;
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (ang) ctx.rotate(ang);
+        ctx.drawImage(cvs[i], -q[0], -q[1], S, S);
+        ctx.restore();
+      }
+      // 伞盖画在触手之上（与原素材路径顺序一致）
+      for (let i = 8; i < cvs.length; i++) ctx.drawImage(cvs[i], 0, 0, S, S);
+    });
+    return true;
+  }
+});
+
+// Crab（30.svg）：8 条腿（path 0..7）交替摆动、一对螯（8,9 / 10,11）轻微开合、
+// 身体与眼睛（12..15）保持原样；朝向由 AI 控制（环绕时头朝玩家）
+MobFX.register('crab', {
+  init(mob) { _partRec('30'); },
+  facingLocked() { return true; },
+  drawBody(ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec('30');
+    if (!r.ready) return false;
+    const cvs = [];
+    for (let i = 0; i < r.tags.length; i++) { const cv = _partCanvas(r, i, size); if (!cv) return false; cvs.push(cv); }
+    const anim = _mobAnimTime(mob);
+    // 腿摆动相位按速率累积（速率随状态变化时不会跳相位）：
+    //   · 追击（chasing）= 常规摆速 5.2rad/s × 3；
+    //   · 停止 / 游荡 = 与移动速度成正比（参考速度 = 环绕步速 0.85×玩家移速，停住则为 0）。
+    if (mob._crabPhase == null) mob._crabPhase = Math.random() * TAU;
+    const sp = Math.hypot(mob.vx || 0, mob.vy || 0);
+    const refSp = 0.85 * ((typeof PLAYER_BASE_SPEED === 'number') ? PLAYER_BASE_SPEED : 240);
+    const rate = mob.chasing ? 5.2 * 3 : 5.2 * Math.min(1.5, sp / Math.max(1, refSp));
+    mob._crabPhase = (mob._crabPhase + rate * anim.dt) % 1000;
+    const phase = mob._crabPhase;
+    _partFrame(ctx, mob, size, (S) => {
+      const seed = ((mob.seed || 0) % 1000) / 1000 * TAU;
+      const drawRot = (idx, pivotIdx, ang) => {
+        const p = r.pivots[pivotIdx] || [55, 55];
+        const q = _partPoint(r, p[0], p[1], S);
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (ang) ctx.rotate(ang);
+        ctx.drawImage(cvs[idx], -q[0], -q[1], S, S);
+        ctx.restore();
+      };
+      // 8 条腿：每侧 4 条，两侧相位相反、同侧依次错开，前后摆动
+      for (let i = 0; i < 8; i++) {
+        const side = i < 4 ? 0 : 1;
+        const ang = Math.sin(phase + (i % 4) * 1.6 + side * Math.PI + seed) * 0.32;
+        drawRot(i, i, ang);
+      }
+      // 一对螯绕根部轻微开合
+      const aL = Math.sin(anim.now * 3.1 + seed) * 0.08;
+      const aR = Math.sin(anim.now * 3.1 + seed + 1.4) * 0.08;
+      drawRot(8, 8, aL); drawRot(9, 8, aL);
+      drawRot(10, 10, aR); drawRot(11, 10, aR);
+      // 身体 + 眼睛
+      for (let i = 12; i < cvs.length; i++) ctx.drawImage(cvs[i], 0, 0, S, S);
+    });
+    return true;
+  }
+});
+
+// Starfish（29.svg）：仍用原贴图（保留斑点/描边），用「5 条腕胶囊」裁剪来表现
+// 腕随血量依次变短（回血依次变长）；平时缓慢自转、追击（chasing）时 1s 一圈。
+MobFX.register('starfish', {
+  init(mob) { _partRec('29'); },
+  facingLocked() { return true; },
+  drawBody(ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec('29');
+    if (!r.ready) return false;
+    const img = (typeof SpriteStore !== 'undefined' && SpriteStore.artCanvas)
+      ? SpriteStore.artCanvas('mob29', size) : null;
+    if (!img) return false;
+    const a = _mobAnimTime(mob);
+    if (mob._spinA == null) mob._spinA = ((mob.seed || 0) % 1000) / 1000 * TAU;
+    mob._spinA = (mob._spinA + (mob.chasing ? TAU : TAU / 16) * a.dt) % TAU;
+    const ratio = (mob.maxHp > 0)
+      ? Math.max(0, Math.min(1, (mob.hp != null ? mob.hp : mob.maxHp) / mob.maxHp)) : 1;
+    // 原素材 5 条腕：中心 svg(55,55)，尖端半径 30，角度 i*72°-135°，臂半宽（含描边）≈ 5
+    const C = _partPoint(r, 55, 55, size);
+    const a0 = -Math.PI * 3 / 4;
+    const TIP = _partPoint(r, 55 + 30 * Math.cos(a0), 55 + 30 * Math.sin(a0), size);
+    const R0 = Math.hypot(TIP[0] - C[0], TIP[1] - C[1]);
+    const rArm = 0.085 * size;
+    const armLen = (i) => {
+      const hi = 1 - i * 0.2;
+      const lo = Math.max(0, hi - 0.2);
+      const f = Math.max(0.12, Math.min(1, (ratio - lo) / Math.max(1e-6, hi - lo)));
+      return { L: R0 * f, f };
+    };
+    _partFrame(ctx, mob, size, (S) => {
+      // 裁剪遮罩：中心圆 + 5 条腕的胶囊（长度按血量缩短）→ 只保留这些区域的原始贴图
+      ctx.save();
+      ctx.translate(C[0], C[1]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rArm, 0, TAU);
+      for (let i = 0; i < 5; i++) {
+        const ang = a0 + i * TAU / 5;
+        const L = armLen(i).L;
+        const c = Math.cos(ang), s = Math.sin(ang);
+        ctx.moveTo(c * L + s * rArm, s * L - c * rArm);
+        ctx.lineTo(c * L - s * rArm, s * L + c * rArm);
+        ctx.lineTo(-s * rArm, c * rArm);
+        ctx.lineTo(s * rArm, -c * rArm);
+        ctx.closePath();
+        ctx.moveTo(c * L + rArm, s * L);
+        ctx.arc(c * L, s * L, rArm, 0, TAU);
+      }
+      ctx.clip();
+      ctx.translate(-C[0], -C[1]);
+      ctx.drawImage(img, 0, 0, S, S);
+      ctx.restore();
+      // 被剪短的腕补回圆头（外圈 #a9403e + 内芯 #d14f4d，与原素材描边同色）
+      for (let i = 0; i < 5; i++) {
+        const al = armLen(i);
+        if (al.f >= 0.995) continue;
+        const ang = a0 + i * TAU / 5;
+        const tx = C[0] + Math.cos(ang) * al.L, ty = C[1] + Math.sin(ang) * al.L;
+        ctx.beginPath(); ctx.arc(tx, ty, rArm, 0, TAU); ctx.fillStyle = '#a9403e'; ctx.fill();
+        ctx.beginPath(); ctx.arc(tx, ty, rArm * 0.5, 0, TAU); ctx.fillStyle = '#d14f4d'; ctx.fill();
+      }
+    }, mob._spinA);
+    return true;
+  }
+});
+
+MobFX.register('leech', {
+  drawBody(ctx, mob) {
+    // 非链头体节：整条由链头一次画完（平滑一体），这里不画任何东西
+    if (mob.leadId) return true;
+    const game = (typeof window !== 'undefined') ? window.__game : null;
+    const map = game && game._mobMap;
+    const S = mob.drawSize || 24;
+    const pts = [{ x: 0, y: 0 }];
+    let cur = mob, guard = 0;
+    while (cur && cur.chainNextId && guard++ < 200) {
+      const nx = map && map.get(cur.chainNextId);
+      if (!nx || nx.dead || nx.gone) break;
+      pts.push({ x: nx.x - mob.x, y: nx.y - mob.y });
+      cur = nx;
+    }
+    const wOut = Math.max(3, S * 0.66);
+    const wIn = wOut * 0.62;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const stroke = (w, col) => {
+      ctx.lineWidth = w; ctx.strokeStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      if (pts.length === 1) {
+        const f = mob.facing || 0;
+        ctx.lineTo(Math.cos(f) * S * 0.5, Math.sin(f) * S * 0.5);
+      } else {
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+    };
+    stroke(wOut, '#292929');
+    stroke(wIn, '#333');
+    // 头部两根突起：与兵蚁小牙同频（1.5Hz）同幅（0.05rad）开合
+    const nowS = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    if (mob._leechPhase == null) { mob._leechPhase = Math.random(); mob._leechT = nowS; }
+    const dtA = Math.min(0.1, Math.max(0, nowS - (mob._leechT || nowS)));
+    mob._leechT = nowS;
+    const HZ = (typeof AntArt !== 'undefined' && AntArt.HZ) || 1.5;
+    const amp = (typeof AntArt !== 'undefined' && AntArt.MANDIBLE_AMP) || 0.05;
+    mob._leechPhase += dtA * HZ * (mob.chasing ? 2 : 1);
+    if (mob._leechPhase > 1e6) mob._leechPhase -= 1e6;
+    const swing = Math.sin(mob._leechPhase * TAU);
+    let ha = mob.facing || 0;
+    if (pts.length > 1) ha = Math.atan2(-pts[1].y, -pts[1].x);
+    const fx = Math.cos(ha), fy = Math.sin(ha);
+    const px = -fy, py = fx;
+    const baseX = fx * wOut * 0.30, baseY = fy * wOut * 0.30;
+    const spread = wOut * 0.20;
+    ctx.strokeStyle = '#292929';
+    ctx.lineWidth = Math.max(1.4, wOut * 0.17);
+    for (const side of [-1, 1]) {
+      const bx = baseX + px * spread * side, by = baseY + py * spread * side;
+      const ang = ha + side * (0.24 + swing * amp);
+      const len = wOut * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(
+        bx + Math.cos(ang) * len * 0.55 + px * side * wOut * 0.05,
+        by + Math.sin(ang) * len * 0.55 + py * side * wOut * 0.05,
+        bx + Math.cos(ang) * len, by + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return true;
+  }
+});
+
+// Shell：吐珍珠的转头动作期间锁定朝向（不让引擎按移动方向覆盖 AI 设定的朝向）
+MobFX.register('shell', {
+  facingLocked(mob) { return !!(mob && mob.pearlWind); },
 });

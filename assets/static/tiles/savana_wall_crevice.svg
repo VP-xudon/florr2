@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#55231a" d="M49.4 28.6L64.52 48.9L76.17 67.83L94.62 82.19L101.69 105.61L122.28 122.19L132.07 144.34L154.76 161.04L165.36 184.83L188.73 203.19L199.41 222.65L205.16 221.21L201.35 194.18L178.38 175.36L175.28 145.4L147.63 131.9L139.96 107.3L116.27 92.65L107.21 72.39L83.74 60.26L72.46 42.28L50.92 27.08Z"/>
+	<path fill="none" stroke="#cf8665" stroke-width="5.5" opacity="0.95" stroke-linejoin="miter" stroke-linecap="round" d="M49.4 28.6L64.52 48.9L76.17 67.83L94.62 82.19L101.69 105.61L122.28 122.19L132.07 144.34L154.76 161.04L165.36 184.83L188.73 203.19L199.41 222.65"/>
+	<path fill="#3d1711" d="M49.44 28.56L67.21 46.66L77.46 66.54L95.52 81.49L105.04 102.63L126.65 118.51L138.02 139.58L158.32 158.33L169.28 181.98L192.56 200.46L199.61 222.6L202.59 221.85L197.52 196.91L176.78 176.53L168.92 150.25L144.4 134.48L137.87 109.06L110.46 97.81L104.08 74.83L82.42 61.58L68.81 45.32L52.39 25.61Z"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M204.5 224L214.5 238L210.5 252"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="round" d="M202 222L212 236L208 250"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M52.5 30L42.5 20L46.5 8"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="round" d="M50 28L40 18L44 6"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M142.5 140L126.5 154L118.5 174"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="round" d="M140 138L124 152L116 172"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M174.5 182L190.5 172L202.5 158"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="round" d="M172 180L188 170L200 156"/>
+	<path fill="#c47556" d="M115 66l5 -4.0 4.5 2.5 -2.0 5Z"/>
+	<path fill="#c47556" d="M161.6 112l4.4 -3.5200000000000005 3.9600000000000004 2.2 -1.7600000000000002 4.4Z"/>
+	<path fill="#c47556" d="M87.8 138l4.2 -3.3600000000000003 3.7800000000000002 2.1 -1.6800000000000002 4.2Z"/>
+	<path fill="#c47556" d="M196 152l4 -3.2 3.6 2.0 -1.6 4Z"/>
+	<path fill="#c47556" d="M146.4 208l3.6 -2.8800000000000003 3.24 1.8 -1.4400000000000002 3.6Z"/>
+</svg>

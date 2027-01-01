@@ -53,6 +53,7 @@ addSession(id, playerTemplate) {
   // 这样战斗判定用的是与服务端完全一致的物理，不需要另写一套。
   const p = new Player();
   p.sess = sess;
+  p._srv = this;                 // 让 Player 侧的特效（Shell 友方护盾等）能访问同图其他玩家
   sess.player = p;
   p.slots = (tpl && tpl.slots) ? tpl.slots : this._starterSlots();
   p.name = sess.name;

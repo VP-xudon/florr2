@@ -54,20 +54,36 @@ activeR() {
 //   · 【召唤物永远醒着】：它是玩家拥有的实体，追出视野后若跟着睡，就会僵在半路
 //     —— 观感是"召唤物追着追着就不动了"。它数量极少（每张卡一只），不构成负载问题。
 //   · 【被召唤物盯上的敌人也醒着】见 _summonNear()。
+// 每步预计算一次各会话的唤醒半径（sysMobs 开头调；_isAwake 在步内只读缓存）。
+// 旧实现每次判唤醒都遍历会话 + 调 activeRFor + Number.isFinite：
+// 醒着的个体每步判一次、休眠的每 0.2s 判一次，实测占 step 6%。
+_refreshWakeCtx() {
+  const ctx = this._wakeCtx || (this._wakeCtx = []);
+  ctx.length = 0;
+  for (const s of this.sessions.values()) {
+    const p = s.player;
+    if (!p || s.detachedAt) continue;          // 掉线中的人不再唤醒远处的生物
+    const v = Number.isFinite(s.viewR) ? s.viewR : MOB_ACTIVE_R;
+    ctx.push({ p, R: activeRFor(v) });
+  }
+  this._wakeT = this.t;
+  this._wakeN = this.sessions.size;
+  return ctx;
+},
 _isAwake(m) {
   if (m.dead) return true;
   if (m.isSummon) return true;
   const head = (m._head && !m._head.dead) ? m._head : m;
   const chain = head._chainLen || 0;
   if (this._summonNear(head)) return true;
-  for (const s of this.sessions.values()) {
-    const p = s.player;
-    if (!p) continue;
-    if (s.detachedAt) continue;          // 掉线中的人不再唤醒远处的生物
-    const v = Number.isFinite(s.viewR) ? s.viewR : MOB_ACTIVE_R;
-    const R = activeRFor(v);
-    const lim = R + chain;
-    if (dist2(head.x, head.y, p.x, p.y) <= lim * lim) return true;
+  const ctx = (this._wakeT === this.t && this._wakeN === this.sessions.size && this._wakeCtx)
+    ? this._wakeCtx : this._refreshWakeCtx();
+  for (let i = 0; i < ctx.length; i++) {
+    const w = ctx[i];
+    const p = w.p;
+    const lim = w.R + chain;
+    const dx = head.x - p.x, dy = head.y - p.y;
+    if (dx * dx + dy * dy <= lim * lim) return true;
   }
   return false;
 },
@@ -167,7 +183,7 @@ snapshot(dt, sessId) {
     // 同一份数组引用，序列化出来就是几个字符串，12.5Hz 的代价可忽略。
     maps: (this.bus && this.bus.worldNames) ? this.bus.worldNames() : null,
     player: p ? {
-      x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, dead: p.dead,
+      x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, shield: p.shield || 0, dead: p.dead,
       invuln: p.invuln, killedBy: p.killedBy, bodyDmg: p.bodyDmg,
       // 经验 / 等级（服务端权威）：左上角状态框的等级条直接读这三个字段。
       xp: p.xp || 0, level: p.level || 1, xpNext: p.xpNext || 0,
@@ -214,7 +230,7 @@ _snapOtherPlayers(sess) {
     o.name = p.name;
     o.level = p.level || 1;      // 别人名牌下方显示 "Lv. n"（等级只由服务端权威给）
     o.x = p.x; o.y = p.y;
-    o.hp = p.hp; o.maxHp = p.maxHp;
+    o.hp = p.hp; o.maxHp = p.maxHp; o.shield = p.shield || 0;
     o.dead = !!p.dead;
     o.facing = p.facing || 0;
     o.hurtT = p.hurtT || 0;
@@ -267,6 +283,7 @@ _snapPetals(p, buf, has) {
     // 客户端靠这几个字段把【别人的花瓣】画成和本地一模一样 ——
     // 少了它们，远端的月石只有默认花瓣大小、导弹飞出去也不转向（就是"乱飞"）。
     // 对象是复用的，所以每个键都必须显式赋值，不能只在为真时写（会残留上一帧的值）。
+    o.cst = b.coralStage || 0;   // Coral 碎裂阶段（0/1/2 → 1/2/4 块；客户端据此同步槽状态与卡面碎裂）
     o.st = b.stationary ? 1 : 0;
     o.sm = b.selfMove ? 1 : 0;
     o.an = b.anchor ? 1 : 0;
@@ -359,6 +376,9 @@ _fillEnts(view) {
     o.puff = (m.type && m.type.puffSalvo && m.puffState) ? (m.puffState.mask | 0) : 0;
     // 多节生物的节序号：客户端据此不做逐节插值（见 game.js），保证整条刚性对齐、顺序不错
     o.segIdx = (m.segIdx != null) ? m.segIdx : null;
+    // 链节连接：前/后一节的 netId（0 = 无）。Leech 客户端据此在链头处把整条一次画成平滑弯曲的黑条
+    o.lead = (m._lead && !m._lead.dead) ? m._lead.netId : 0;
+    o.chainNext = (m._next && !m._next.dead) ? m._next.netId : 0;
     // 名牌显示模式（'classic' 经典 / 'player' 主角血条式），见 sim/mob.js Mob.draw
     o.plateStyle = m.plateStyle || null;
     // 血条下方额外标签（召唤物 = 'Summon'）与阵营：客户端只负责画/选目标，不做玩法判断
@@ -408,6 +428,7 @@ _fillHornetProjectiles(view) {
     o.dead = !!p.dead; o.radius = p.radius || 0; o.drawSize = p.drawSize || 0;
     // 投射物种类：'puff' = Dandelion 绒球（圆形绘制），null = Hornet 尾针（贴图）
     o.kind = p.kind || null;
+    o.art = p.art || null;
     // 挂载态（还长在蒲公英上）：客户端不把它当飞行体画，本体自己画
     o.flight = (p.flight === false) ? 0 : 1;
     // 绒球飞行时拖在身后的黑柄（长度/线宽）：客户端没有母体对象，必须随实体下发

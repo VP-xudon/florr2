@@ -123,6 +123,12 @@ const TalentsUI = {
         this._place();
       }
     });
+    // 预热天赋盘布局：_treeLayout 首次计算要跑 1200 轮排斥松弛（几十 ms），
+    // 放在 Loading 期间后台算完，第一次点开天赋窗口不再卡一下。
+    // 必须先 _localize()：标题文字撑开 .win-head 后视口高度才是打开时的真实值，
+    // 否则预热算出的 key（552x540）和打开时（552x512）对不上，白算一遍。
+    this._localize();
+    setTimeout(() => { try { if (!this._tl) this._place(); } catch (e) { /* ignore */ } }, 150);
   },
 
   _localize() {
@@ -204,7 +210,9 @@ const TalentsUI = {
         el.addEventListener('pointerup', (e) => { e.stopPropagation(); this._endHold(); });
         el.addEventListener('pointercancel', () => this._endHold());
         el.addEventListener('pointerleave', () => { this._endHold(); this._hideTip(); });
-        el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this._onRefund(t); });
+        // 已获得的天赋不能通过右键/点按取消（只能用右下角 RESET 全部重置）：
+        // 右键只吞掉浏览器菜单，不触发任何退款。
+        el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
         el.addEventListener('pointerenter', () => this._showTip(t, lv, el));
         vp.appendChild(el);
         this._nodes[t.key + ':' + lv] = el;
@@ -518,18 +526,31 @@ const TalentsUI = {
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const x1 = a.x + dx / len * ra, y1 = a.y + dy / len * ra;
       const x2 = b.x - dx / len * b.r, y2 = b.y - dy / len * b.r;
-      segs.push(`<line class="tal-link${e.kind === 'root' ? ' tal-link-root' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" data-d="${e.d}"/>`);
+      segs.push([x1, y1, x2, y2]);
     }
-    this.refs.links.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    this.refs.links.setAttribute('width', W);
-    this.refs.links.setAttribute('height', H);
-    this.refs.links.innerHTML = segs.join('');
+    const linksEl = this.refs.links;
+    linksEl.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    linksEl.setAttribute('width', W);
+    linksEl.setAttribute('height', H);
+    // 连线只建一次 DOM，之后每次 _place 只改坐标属性（以前每次 innerHTML 重建 88 条线，
+    // 开窗口时连调 4 次 _place = 4 次 SVG 重建 + 重排重绘）。
+    if (!this._linkEls || this._linkEls.length !== lay.edges.length) {
+      const html = [];
+      for (const e of lay.edges) html.push(`<line class="tal-link${e.kind === 'root' ? ' tal-link-root' : ''}" data-d="${e.d}"/>`);
+      linksEl.innerHTML = html.join('');
+      this._linkEls = Array.from(linksEl.querySelectorAll('line'));
+    }
+    for (let i = 0; i < lay.edges.length; i++) {
+      const ln = this._linkEls[i], s = segs[i];
+      ln.setAttribute('x1', s[0]); ln.setAttribute('y1', s[1]);
+      ln.setAttribute('x2', s[2]); ln.setAttribute('y2', s[3]);
+    }
     this._applyLinkState();
   },
 
   _applyLinkState() {
     const levels = (this.info && this.info.levels) || {};
-    const links = this.refs.links.querySelectorAll('[data-d]');
+    const links = this._linkEls || this.refs.links.querySelectorAll('[data-d]');
     for (const ln of links) {
       const parts = String(ln.getAttribute('data-d')).split(':');
       const need = parseInt(parts[1], 10) || 1;
@@ -543,16 +564,27 @@ const TalentsUI = {
     if (!vp) return;
     vp.classList.remove('spawning');
     void vp.offsetWidth;
-    const lay = this._treeLayout(vp.clientWidth || 552, vp.clientHeight || 512);
+    const W = vp.clientWidth || 552, H = vp.clientHeight || 512;
+    const lay = this._treeLayout(W, H);
+    // 只让【视口内】的节点播出生动画：窗外被 overflow 裁剪的节点动画根本看不见，
+    // 却会各自提升成合成层（88 个 vs 视口内 ~25 个），开窗口那一下白卡一帧。
     for (const n of lay.nodes) {
       const el = this._nodes[n.key + ':' + n.lv];
       if (!el) continue;
-      const dist = n.r || 0;
-      el.style.setProperty('--spawn-delay', Math.min(500, Math.round(dist * 0.5)) + 'ms');
+      const x = parseFloat(el.style.left), y = parseFloat(el.style.top);
+      const vis = x > -48 && x < W + 48 && y > -48 && y < H + 48;
+      el.classList.toggle('tal-spawn', vis);
+      if (vis) el.style.setProperty('--spawn-delay', Math.min(500, Math.round((n.r || 0) * 0.5)) + 'ms');
     }
     vp.classList.add('spawning');
     clearTimeout(this._spawnT);
-    this._spawnT = setTimeout(() => vp.classList.remove('spawning'), 1200);
+    this._spawnT = setTimeout(() => {
+      vp.classList.remove('spawning');
+      for (const n of lay.nodes) {
+        const el = this._nodes[n.key + ':' + n.lv];
+        if (el) el.classList.remove('tal-spawn');
+      }
+    }, 1200);
   },
 
   // 展开器行程（rad）：布局没算出来前视为无限制（只会发生在首帧 _place 之前）。
@@ -795,20 +827,21 @@ const TalentsUI = {
   // ---------------- 长按 1.5 秒解锁 ----------------
   _beginHold(t, lv, el) {
     this._endHold();
-    if (t && t.disabled) return;                 // 暂未实装：不可长按购买/退款
+    if (t && t.disabled) return;                 // 暂未实装：不可长按购买
     const cur = (this.info && this.info.levels && this.info.levels[t.key]) | 0;
-    const action = (lv <= cur) ? 'refund' : 'buy';
+    // 已获得的天赋不能再点按取消（用户口径：只能用右下角 RESET 重置），
+    // 长按/右键都不再触发退款。
+    if (lv <= cur) return;
     el.classList.add('holding');
     el.style.setProperty('--hold-ms', this.HOLD_MS + 'ms');
-    this._hold = { t, lv, el, action };
+    this._hold = { t, lv, el };
     this._holdT = setTimeout(() => {
       const h = this._hold;
       this._hold = null;
       this._holdT = null;
       if (!h) return;
       h.el.classList.remove('holding');
-      if (h.action === 'refund') this._onRefund(h.t);
-      else this._buy(h.t, h.lv, h.el);
+      this._buy(h.t, h.lv, h.el);
     }, this.HOLD_MS);
   },
 
@@ -830,6 +863,7 @@ const TalentsUI = {
       if (r && !r.error) {
         this._apply(r);
         this._burst(el, this._rarityColor(t.tiers[lv - 1].rarity));
+        this._shake();
       } else this._flashHint(this._errText(r && r.error));
     } catch (e) { this._flashHint(I18N.t('UI/Talents/Err/Generic')); } finally {
       this._busy = false;
@@ -853,7 +887,10 @@ const TalentsUI = {
     this._busy = true;
     try {
       const r = await this.game.net.request('talents', { op: 'reset' });
-      if (r && !r.error) this._apply(r);
+      if (r && !r.error) {
+        this._apply(r);
+        this._shake();                 // 重置生效同样让窗口震动一下
+      }
     } catch (e) { /* ignore */ } finally { this._busy = false; }
   },
 
@@ -872,6 +909,18 @@ const TalentsUI = {
   },
 
   // ---------------- 解锁反馈：粒子 + 窗口震动 ----------------
+  // 视口震动一下（CSS .tal-viewport.shaking，0.3s）。重复触发时先移除再加、
+  // 强制重排重启动画，连续点天赋每次都能震。
+  _shake() {
+    const vp = this.refs && this.refs.viewport;
+    if (!vp) return;
+    vp.classList.remove('shaking');
+    void vp.offsetWidth;
+    vp.classList.add('shaking');
+    clearTimeout(this._shakeT);
+    this._shakeT = setTimeout(() => vp.classList.remove('shaking'), 320);
+  },
+
   _burst(el, color) {
     const cv = this.refs.fx;
     const vp = this.refs.viewport;
@@ -990,10 +1039,11 @@ const TalentsUI = {
     this._stopSpin();
     this._rot = 0;
     this._place();
-    // 初始位置在行程起点：此时第一条分支完整可见；滚轮向下（rot 增大）后续分支依次从左侧进场，
-    // 直到最后一条分支也完整可见（终点）。
+    // 初始位置放在行程【中点】：打开时整棵树左右平衡、Health 等中间分支正对顶部；
+    // 以前从 rotMin 打开，窗口只有左半边有内容，Health / Medic / Reload / Loadout 等
+    // 分支全在视口外，看起来像"分支不见了"。滚轮向两端滚动仍可依次看到所有分支。
     const lim = this._limits();
-    this._rot = lim.min;
+    this._rot = (Number.isFinite(lim.min) && Number.isFinite(lim.max)) ? (lim.min + lim.max) / 2 : 0;
     this._place();
     this._playSpawn();
     this._startFace();

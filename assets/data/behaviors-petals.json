@@ -142,7 +142,6 @@
       "fxSource": "registered",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky"
       ]
@@ -205,7 +204,7 @@
       "wikiSid": "square",
       "slug": "square",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -252,11 +251,7 @@
       "enabled": true,
       "fx": "rose",
       "fxSource": "registered",
-      "fxFields": [
-        "detect",
-        "start",
-        "update"
-      ],
+      "fxFields": [],
       "traits": [
         "sticky"
       ]
@@ -359,7 +354,7 @@
       "wikiSid": "iris",
       "slug": "iris",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -403,7 +398,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "reachWave",
@@ -451,11 +445,8 @@
       "enabled": true,
       "fx": "missile",
       "fxSource": "registered",
-      "fxFields": [
-        "artTip"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "launchMode",
         "launch",
         "launchRadial",
@@ -504,7 +495,7 @@
       "wikiSid": "grapes",
       "slug": "grapes",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -548,7 +539,7 @@
       "wikiSid": "cactus",
       "slug": "cactus",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -603,12 +594,8 @@
       "enabled": true,
       "fx": "faster",
       "fxSource": "registered",
-      "fxFields": [
-        "bonus",
-        "orbitOffset"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "sticky"
       ]
     }
@@ -694,12 +681,16 @@
       "wikiSid": "bubble",
       "slug": "bubble",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "bubble",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "propel"
+      ]
     }
   },
   {
@@ -760,7 +751,6 @@
       "fxSource": "registered",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "detachAfter",
         "sticky"
@@ -821,11 +811,8 @@
       "enabled": true,
       "fx": "dandelion",
       "fxSource": "registered",
-      "fxFields": [
-        "artTip"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "orientOutward",
@@ -873,7 +860,7 @@
       "wikiSid": "beetle_egg",
       "slug": "beetle_egg",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -943,10 +930,7 @@
       "enabled": true,
       "fx": "antennae",
       "fxSource": "registered",
-      "fxFields": [
-        "bonus",
-        "drawAccessory"
-      ],
+      "fxFields": [],
       "traits": [
         "accessory",
         "stackable",
@@ -998,7 +982,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "knockback"
@@ -1038,7 +1021,7 @@
       "wikiSid": "yin_yang",
       "slug": "yin_yang",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -1111,14 +1094,8 @@
       "enabled": true,
       "fx": "web",
       "fxSource": "registered",
-      "fxFields": [
-        "detach",
-        "flight",
-        "expire",
-        "pop"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "detachAfter",
         "sticky",
@@ -1171,11 +1148,8 @@
       "enabled": true,
       "fx": "honey",
       "fxSource": "registered",
-      "fxFields": [
-        "canAttract"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "detachAfter",
         "sticky",
@@ -1233,12 +1207,8 @@
       "enabled": true,
       "fx": "leaf",
       "fxSource": "registered",
-      "fxFields": [
-        "passive",
-        "tick"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "healOverTime",
         "sticky"
       ]
@@ -1282,12 +1252,16 @@
       "wikiSid": "salt",
       "slug": "salt",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "salt",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "reflect"
+      ]
     }
   },
   {
@@ -1327,7 +1301,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky"
       ]
@@ -1368,7 +1341,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky"
       ]
@@ -1407,12 +1379,16 @@
       "wikiSid": "sand",
       "slug": "sand",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "sand",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "dupPerLevel"
+      ]
     }
   },
   {
@@ -1453,7 +1429,7 @@
       "wikiSid": "pincer",
       "slug": "pincer",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -1493,12 +1469,16 @@
       "wikiSid": "yucca",
       "slug": "yucca",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "yucca",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "healStance"
+      ]
     }
   },
   {
@@ -1548,12 +1528,16 @@
       "wikiSid": "magnet",
       "slug": "magnet",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "magnet",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "pickupRange"
+      ]
     }
   },
   {
@@ -1600,7 +1584,7 @@
       "wikiSid": "yggdrasil",
       "slug": "yggdrasil",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -1640,12 +1624,16 @@
       "wikiSid": "starfish",
       "slug": "starfish",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "starfish",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "healBelow"
+      ]
     }
   },
   {
@@ -1682,12 +1670,20 @@
       "wikiSid": "pearl",
       "slug": "pearl",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "pearl",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "launchMode",
+        "launch",
+        "launchRadial",
+        "noReach",
+        "tether"
+      ]
     }
   },
   {
@@ -1738,12 +1734,16 @@
       "wikiSid": "lightning",
       "slug": "lightning",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "lightning",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "chain"
+      ]
     }
   },
   {
@@ -1790,12 +1790,16 @@
       "wikiSid": "jelly",
       "slug": "jelly",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "jelly",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "knockbackPx"
+      ]
     }
   },
   {
@@ -1833,12 +1837,15 @@
       "wikiSid": "claw",
       "slug": "claw",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "claw",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable"
+      ]
     }
   },
   {
@@ -1886,12 +1893,16 @@
       "wikiSid": "shell",
       "slug": "shell",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "shell",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "shieldGrant"
+      ]
     }
   },
   {
@@ -1941,7 +1952,7 @@
       "wikiSid": "cutter",
       "slug": "cutter",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -1985,7 +1996,7 @@
       "wikiSid": "dahlia",
       "slug": "dahlia",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -2046,7 +2057,7 @@
       "wikiSid": "uranium",
       "slug": "uranium",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -2102,12 +2113,21 @@
       "wikiSid": "sponge",
       "slug": "sponge",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "sponge",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "noDamage",
+        "noPush",
+        "noKnockback",
+        "noHealth",
+        "overMobs",
+        "sponge"
+      ]
     }
   },
   {
@@ -2163,7 +2183,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "soil"
@@ -2214,12 +2233,15 @@
       "wikiSid": "fang",
       "slug": "fang",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "fang",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable"
+      ]
     }
   },
   {
@@ -2271,11 +2293,7 @@
       "enabled": true,
       "fx": "third_eye",
       "fxSource": "registered",
-      "fxFields": [
-        "bonus",
-        "artVariant",
-        "artOverlay"
-      ],
+      "fxFields": [],
       "traits": [
         "accessory",
         "stackable",
@@ -2326,7 +2344,6 @@
       "fxSource": "registered",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "detachAfter",
         "launch",
         "sticky"
@@ -2374,7 +2391,7 @@
       "wikiSid": "stick",
       "slug": "stick",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -2439,13 +2456,8 @@
       "enabled": true,
       "fx": "clover",
       "fxSource": "registered",
-      "fxFields": [
-        "drawBody",
-        "artOverlay",
-        "skipSprite"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "stackable"
@@ -2508,7 +2520,7 @@
       "wikiSid": "powder",
       "slug": "powder",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -2562,12 +2574,20 @@
       "wikiSid": "air",
       "slug": "air",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "air",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "accessory",
+        "stackable",
+        "noDamage",
+        "noHealth",
+        "sticky",
+        "reloadTicks",
+        "invisible"
+      ]
     }
   },
   {
@@ -2623,7 +2643,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "noDamage",
@@ -2675,10 +2694,7 @@
       "enabled": true,
       "fx": "orange",
       "fxSource": "registered",
-      "fxFields": [
-        "damage",
-        "artVariant"
-      ],
+      "fxFields": [],
       "traits": [
         "reloadTicks",
         "sticky"
@@ -2731,7 +2747,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "noDamage",
@@ -2789,7 +2804,7 @@
       "wikiSid": "poo",
       "slug": "poo",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -2857,12 +2872,21 @@
       "wikiSid": "relic",
       "slug": "relic",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "relic",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "accessory",
+        "invisible",
+        "stackable",
+        "noDamage",
+        "noHealth",
+        "sticky",
+        "reloadTicks",
+        "relic"
+      ]
     }
   },
   {
@@ -2908,7 +2932,7 @@
       "wikiSid": "lotus",
       "slug": "lotus",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -2966,7 +2990,7 @@
       "wikiSid": "bulb",
       "slug": "bulb",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3013,7 +3037,7 @@
       "wikiSid": "cotton",
       "slug": "cotton",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3058,12 +3082,19 @@
       "wikiSid": "carrot",
       "slug": "carrot",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "carrot",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "launchMode",
+        "launch",
+        "launchRadial",
+        "noReach",
+        "bounce"
+      ]
     }
   },
   {
@@ -3098,12 +3129,16 @@
       "wikiSid": "bone",
       "slug": "bone",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "bone",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "armorLossFrac"
+      ]
     }
   },
   {
@@ -3137,12 +3172,16 @@
       "wikiSid": "plank",
       "slug": "plank",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "plank",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "blockMul"
+      ]
     }
   },
   {
@@ -3177,12 +3216,16 @@
       "wikiSid": "tomato",
       "slug": "tomato",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "tomato",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "grow"
+      ]
     }
   },
   {
@@ -3240,7 +3283,7 @@
       "wikiSid": "mark",
       "slug": "mark",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3295,7 +3338,7 @@
       "wikiSid": "rubber",
       "slug": "rubber",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3347,7 +3390,7 @@
       "wikiSid": "blood_stinger",
       "slug": "blood_stinger",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3402,7 +3445,7 @@
       "wikiSid": "bur",
       "slug": "bur",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3458,7 +3501,7 @@
       "wikiSid": "root",
       "slug": "root",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3516,7 +3559,7 @@
       "wikiSid": "ankh",
       "slug": "ankh",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3562,7 +3605,7 @@
       "wikiSid": "dice",
       "slug": "dice",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3619,7 +3662,7 @@
       "wikiSid": "talisman",
       "slug": "talisman",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3694,7 +3737,7 @@
       "wikiSid": "battery",
       "slug": "battery",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3745,12 +3788,16 @@
       "wikiSid": "amulet",
       "slug": "amulet",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "amulet",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "overhealShield"
+      ]
     }
   },
   {
@@ -3802,10 +3849,10 @@
       "wikiSid": "compass",
       "slug": "compass",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "fx": "compass",
+      "fxSource": "registered",
       "fxFields": [],
       "traits": []
     }
@@ -3854,7 +3901,7 @@
       "wikiSid": "disc",
       "slug": "disc",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -3922,7 +3969,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "noDamage",
@@ -3964,7 +4010,7 @@
       "wikiSid": "coin",
       "slug": "coin",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4006,7 +4052,7 @@
       "wikiSid": "chip",
       "slug": "chip",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4065,7 +4111,7 @@
       "wikiSid": "card",
       "slug": "card",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4120,15 +4166,8 @@
       "enabled": true,
       "fx": "moon_rock",
       "fxSource": "registered",
-      "fxFields": [
-        "detach",
-        "selfMove",
-        "drawBody",
-        "artOverlay",
-        "overlayAnimated"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "autoDetach",
@@ -4184,7 +4223,7 @@
       "wikiSid": "privet",
       "slug": "privet",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4232,7 +4271,6 @@
       "fxSource": "default",
       "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "noPush",
@@ -4286,7 +4324,7 @@
       "wikiSid": "corruption",
       "slug": "corruption",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4345,9 +4383,9 @@
     "activationSeconds": 1.5,
     "local": {
       "wikiSid": "orb",
-      "slug": "orb",
-      "aliased": false,
-      "implemented": false,
+      "slug": "mana_orb",
+      "aliased": true,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4415,7 +4453,7 @@
       "wikiSid": "blueberries",
       "slug": "blueberries",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4459,7 +4497,7 @@
       "wikiSid": "magic_cotton",
       "slug": "magic_cotton",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4509,7 +4547,7 @@
       "wikiSid": "magic_stinger",
       "slug": "magic_stinger",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4570,7 +4608,7 @@
       "wikiSid": "magic_leaf",
       "slug": "magic_leaf",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4635,7 +4673,7 @@
       "wikiSid": "magic_cactus",
       "slug": "magic_cactus",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4688,7 +4726,7 @@
       "wikiSid": "magic_eye",
       "slug": "magic_eye",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4739,7 +4777,7 @@
       "wikiSid": "magic_missile",
       "slug": "magic_missile",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4814,7 +4852,7 @@
       "wikiSid": "magic_stick",
       "slug": "magic_stick",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4856,12 +4894,17 @@
       "wikiSid": "coral",
       "slug": "coral",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "coral",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "coralSplit",
+        "brokenSvg"
+      ]
     }
   },
   {
@@ -4921,7 +4964,7 @@
       "wikiSid": "magic_bubble",
       "slug": "magic_bubble",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -4974,7 +5017,7 @@
       "wikiSid": "nazar",
       "slug": "nazar",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5022,7 +5065,7 @@
       "wikiSid": "mimic",
       "slug": "mimic",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5071,7 +5114,7 @@
       "wikiSid": "mjolnir",
       "slug": "mjolnir",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5114,7 +5157,7 @@
       "wikiSid": "mecha_missile",
       "slug": "mecha_missile",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5173,11 +5216,8 @@
       "enabled": true,
       "fx": "wax",
       "fxSource": "registered",
-      "fxFields": [
-        "detach"
-      ],
+      "fxFields": [],
       "traits": [
-        "reloadTicks",
         "reloadText",
         "sticky",
         "noDamage",
@@ -5241,7 +5281,7 @@
       "wikiSid": "golden_leaf",
       "slug": "golden_leaf",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5284,7 +5324,7 @@
       "wikiSid": "cog",
       "slug": "cog",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5337,7 +5377,7 @@
       "wikiSid": "monstera",
       "slug": "monstera",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5400,7 +5440,7 @@
       "wikiSid": "mecha_antennae",
       "slug": "mecha_antennae",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5457,7 +5497,7 @@
       "wikiSid": "laser",
       "slug": "laser",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5500,7 +5540,7 @@
       "wikiSid": "domino",
       "slug": "domino",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5563,7 +5603,7 @@
       "wikiSid": "bandage",
       "slug": "bandage",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5614,7 +5654,7 @@
       "wikiSid": "pharaoh_crown",
       "slug": "pharaoh_crown",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5681,7 +5721,7 @@
       "wikiSid": "totem",
       "slug": "totem",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5730,12 +5770,15 @@
       "wikiSid": "triangle",
       "slug": "triangle",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "triangle",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable"
+      ]
     }
   },
   {
@@ -5814,7 +5857,7 @@
       "wikiSid": "electric_web",
       "slug": "electric_web",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5876,7 +5919,7 @@
       "wikiSid": "sacrifice",
       "slug": "sacrifice",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5921,7 +5964,7 @@
       "wikiSid": "sawblade",
       "slug": "sawblade",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -5965,7 +6008,7 @@
       "wikiSid": "clay",
       "slug": "clay",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -6011,7 +6054,7 @@
       "wikiSid": "dust",
       "slug": "dust",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -6055,12 +6098,16 @@
       "wikiSid": "broccoli",
       "slug": "broccoli",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "broccoli",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "explodeOnBreak"
+      ]
     }
   },
   {
@@ -6103,7 +6150,7 @@
       "wikiSid": "lentil",
       "slug": "lentil",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -6158,12 +6205,16 @@
       "wikiSid": "dead_leaf",
       "slug": "dead_leaf",
       "aliased": false,
-      "implemented": false,
-      "enabled": false,
-      "fx": "default",
-      "fxSource": "default",
+      "implemented": true,
+      "enabled": true,
+      "fx": "dead_leaf",
+      "fxSource": "registered",
       "fxFields": [],
-      "traits": []
+      "traits": [
+        "sticky",
+        "stackable",
+        "petalHealthBuff"
+      ]
     }
   },
   {
@@ -6218,7 +6269,7 @@
       "wikiSid": "splitter",
       "slug": "splitter",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -6276,7 +6327,7 @@
       "wikiSid": "goggles",
       "slug": "goggles",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -6323,7 +6374,7 @@
       "wikiSid": "bean",
       "slug": "bean",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
@@ -6374,12 +6425,314 @@
       "wikiSid": "champion_crown",
       "slug": "champion_crown",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "enabled": false,
       "fx": "default",
       "fxSource": "default",
       "fxFields": [],
       "traits": []
+    }
+  },
+  {
+    "sid": "fossil",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "A sturdy rare find.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "fossil",
+      "slug": "fossil",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "crystal",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Very fragile. It might have a good use somewhere...",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "crystal",
+      "slug": "crystal",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "thorn",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "A thorn bursts from the ground, aiming for nearby enemies.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "thorn",
+      "slug": "thorn",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "conch",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Gives you a shield when broken by an enemy.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "conch",
+      "slug": "conch",
+      "aliased": false,
+      "implemented": true,
+      "enabled": true,
+      "fx": "conch",
+      "fxSource": "registered",
+      "fxFields": [],
+      "traits": [
+        "sticky",
+        "stackable",
+        "shieldOnBreak"
+      ]
+    }
+  },
+  {
+    "sid": "ink",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Reduces the damage dealt by enemies it touches.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "ink",
+      "slug": "ink",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "anchor",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Defend to drop it. Enemies that touch it are briefly slowed.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "anchor",
+      "slug": "anchor",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "tentacle",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Attack to unfurl it and sweep through enemies.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "tentacle",
+      "slug": "tentacle",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "pistol",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "While attacking, it snaps when an enemy lines up.<n/>The shock wave hits every enemy in its path.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "pistol",
+      "slug": "pistol",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "cannon",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Deploys a stationary Cannon that fires at nearby enemies.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "cannon",
+      "slug": "cannon",
+      "aliased": false,
+      "implemented": true,
+      "enabled": false,
+      "fx": "default",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": []
+    }
+  },
+  {
+    "sid": "starowo",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Who would not want a third persona? This little one is tiny and adorable.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "ability": "",
+    "activation": "",
+    "params": {},
+    "buff": null,
+    "stackable": null,
+    "firstRarity": "common",
+    "local": {
+      "wikiSid": "starowo",
+      "slug": "starowo",
+      "aliased": false,
+      "implemented": true,
+      "enabled": true,
+      "fx": "accessory",
+      "fxSource": "default",
+      "fxFields": [],
+      "traits": [
+        "accessory",
+        "stackable",
+        "noDamage",
+        "noHealth",
+        "sticky",
+        "reloadTicks",
+        "bodySkin"
+      ]
     }
   }
 ]

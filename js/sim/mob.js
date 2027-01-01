@@ -5,6 +5,8 @@ class Mob {
   constructor(type, x, y, level, rarity) {
     this.type = type; this.name = type.name; this.svg = type.svg; this.zh = type.zh || '';
     this.hideHpBar = !!type.hideHpBar;
+    // 多节生物非头节是否隐藏血条（Leech：只有头部一节显示血量条）
+    this.hideBodyHpBar = !!type.hideBodyHpBar;
     // 物种级状态免疫（data.js MOB_TRAITS[x].immuneStatus）：例如蜘蛛不会被自己的蛛网减速。
     // 统一在 StatusFX.add 里拦掉，结算侧不需要各自判断"这只怪怕不怕网"。
     this.immuneStatus = type.immuneStatus || null;
@@ -87,8 +89,11 @@ class Mob {
     // 全部由各自的 AI 定义在 init(mob) 里声明，构造函数不再按物种写分支。
     // 这里只保留一个数据标记，方便调试屏幕识别多节生物。
     this._isCentipede = !!type.segmented;
+    this.chainHead = null;      // 共享血量链的链头（Leech）；null = 不是共享链
+    this.chainShared = false;
     // 视野半径（px）：超出或中间隔墙 -> 看不见（见 canSee / topThreat）
     this.sightR = type.sightR || MOB_SIGHT_R;
+    if (type.sightRByRadius > 0) this.sightR = type.sightRByRadius * (this.r || 12);   // Leech：80×头半径
     this._map = null;                 // 当前地图（update 里写入，canSee 的视线检测要用）
     this._seeCache = null;            // 视线结果缓存（同一目标 0.15s 内复用，避免每帧采样）
     this.fleeT = 0;                   // >0 = 正在"逃离看不见的攻击者"
@@ -113,7 +118,7 @@ class Mob {
     // 但 /summon 等路径可能不经过链生成 -> artSvg 为空 -> 会回落到 'mob12'，
     // 那是【整条蜈蚣】的图和轮廓，套在一节上就是"鬼样子 + 不规则碰撞箱"。
     // 所以这里给一个贴图级默认（身体节），绝不回落到 mob12。
-    if (!this.artSvg && type.segmented) this.artSvg = '12_b';
+    if (!this.artSvg && type.segmented) this.artSvg = (type.chainArt && type.chainArt.body) || '12_b';
     if (!this.artSvg && typeof MobFX !== 'undefined') this.artSvg = MobFX.artSvgOf(this);
     // 贴图朝向补偿：按【实际用的贴图】取（sim/mob-shape.js 的 mobArtRot，
     // 未登记例外的贴图一律走通用默认 +135°）。
@@ -162,6 +167,16 @@ class Mob {
     // 结算在 LocalServer._combatTick（施加）与 Player 的状态推进（扣血），这里只是携带数值。
     this.poison = (rs && rs.poison) || 0;
     this.poisonRate = (rs && rs.poisonRate) || 0;
+    // 生物护盾（Shell 生物：护盾 = 初始血量，先吸收伤害，无伤一段时间后再生）
+    this.shield = type.mobShield ? baseHp : 0;
+    this.shieldHitT = -999;
+    // 灵能连接（Psionic Connection）：白蚁全族带（rarityStats.psionicConnection）；伤害分摊见 LocalServer._psionicApply
+    this.psionic = !!(rs && rs.psionicConnection) || !!type.psionic;
+    // 伤害类型 / 体质类型（官方 Attribute 类型标注，存于 rarityStats.types；缺省 normal）
+    // 属性只在 ultra 及以上生效：common~mythic 直接按裸数据（normal）
+    const _typeOn = (typeof combatTypeActive === 'function') ? combatTypeActive(this.rarity) : false;
+    this.hpType = (_typeOn && rs && rs.types && rs.types.hp) || 'normal';
+    this.dmgType = (_typeOn && rs && rs.types && rs.types.dmg) || 'normal';
     // 换帧步态（蜘蛛）：gait 累计"走过的距离"，渲染时按它选帧（见 render/spider-gait.js）
     this.gaitSprite = !!type.gait;
     this.gait = 0;
@@ -473,7 +488,8 @@ class Mob {
   // 视图生物不走 Mob.update，因此由 game.js _tickMobViews 调用推进
   //（不推进的话 hpBarA 恒为 0，血条永远不出现）。
   _tickHpBarA(dt) {
-    const target = this.hp < this.maxHp ? 1 : 0;
+    // 有护盾（Shell 生物 / Hermit Crab）时血条一定显示（满血也不隐藏）
+    const target = (this.hp < this.maxHp || (this.shield || 0) > 0) ? 1 : 0;
     const step = dt / 0.3;
     this.hpBarA = target > this.hpBarA
       ? Math.min(target, this.hpBarA + step)
@@ -490,34 +506,50 @@ class Mob {
   //   · faction = FACTION.PLAYER(0)（召唤物）：目标 = 最近的敌对生物（不打玩家、不互殴）
   //   · faction >= 2（生成区 team）：既打玩家也打野生生物，取最近的异阵营实体
   _pickTarget(player, others) {
-    const mine = factionOf(this);
+    // 【性能】按阵营分组选目标（others 可以是旧的扁平数组，也可以是 sysMobs 预分组好的 Map<faction, mob[]>）：
+    //   以前每只生物每步都对全部醒着生物逐个调 factionOf() + 算距离（O(n²)，实测占 step 20%+）。
+    //   绝大多数生物是 WILD(1)，它们只需要看「玩家阵营(0)的召唤物」这一小撮；
+    //   分组后 WILD 生物在单人局里直接零候选，只剩对玩家的距离比较。
+    const fv = this.faction;
+    const mine = (typeof fv === 'number' && fv === fv) ? fv : FACTION.WILD;
     let best = null, bestD2 = Infinity;
     // 遁地（Shovel）中的玩家：隐身，不能被任何生物选为目标（仇恨记录保留）
-    const pVisible = player && !player.dead && !player.stealth;
-    if (mine !== FACTION.PLAYER) {
-      if (pVisible) {
-        best = player;
-        const pdx = player.x - this.x, pdy = player.y - this.y;
-        bestD2 = pdx * pdx + pdy * pdy;
-      }
+    const pVisible = !!(player && !player.dead && !player.stealth);
+    if (mine !== FACTION.PLAYER && pVisible) {
+      best = player;
+      const pdx = player.x - this.x, pdy = player.y - this.y;
+      bestD2 = pdx * pdx + pdy * pdy;
     }
-    // 比较用【平方距离】：这是"每只生物每步 × 全部醒着生物"的 O(n²) 热点，
-    // 平方根在这里没有任何用处（实测 Math.hypot 比手写乘法慢一个数量级）。
-    // 【候选表的半径上限】（另一侧改动）：候选表是本帧全部醒着的实体，但选目标必须有
-    // 距离上限 —— 否则 1200px 外的敌人也会被锁成目标，召唤物会弃守玩家跑去地图另一头。
-    // 上限 = 自己的脱战范围（与 canChase 同一口径）。
+    // 比较用【平方距离】：平方根在这里没有任何用处（Math.hypot 比手写乘法慢一个数量级）。
+    // 候选半径上限 = 自己的脱战范围（与 canChase 同一口径），防止锁定地图另一头的敌人。
     const lim = (this.sightR || MOB_SIGHT_R) * MOB_DEAGGRO_K;
     const lim2 = lim * lim;
-    const list = others;
-    if (list) {
-      for (let i = 0; i < list.length; i++) {
-        const m = list[i];
-        if (!m || m === this || m.dead) continue;
-        if (factionOf(m) === mine) continue;                // 同阵营不互打
-        const dx = m.x - this.x, dy = m.y - this.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > lim2) continue;
-        if (d2 < bestD2) { best = m; bestD2 = d2; }
+    const sx = this.x, sy = this.y;
+    if (others) {
+      if (Array.isArray(others)) {
+        for (let i = 0; i < others.length; i++) {
+          const m = others[i];
+          if (!m || m === this || m.dead) continue;
+          const mfv = m.faction;
+          const mf = (typeof mfv === 'number' && mfv === mfv) ? mfv : FACTION.WILD;
+          if (mf === mine) continue;
+          const dx = m.x - sx, dy = m.y - sy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > lim2) continue;
+          if (d2 < bestD2) { best = m; bestD2 = d2; }
+        }
+      } else if (typeof others.get === 'function') {
+        for (const [f, list] of others) {
+          if (f === mine) continue;
+          for (let i = 0; i < list.length; i++) {
+            const m = list[i];
+            if (!m || m === this || m.dead) continue;
+            const dx = m.x - sx, dy = m.y - sy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > lim2) continue;
+            if (d2 < bestD2) { best = m; bestD2 = d2; }
+          }
+        }
       }
     }
     if (mine === FACTION.PLAYER) return best || null;
@@ -556,7 +588,7 @@ class Mob {
         this.pushY = (this.pushY || 0) + ky * dt;
         // 上限 = 自身半径 × CHAIN_PUSH_MAX：绝不允许一节被顶进邻节里
         const lim = (this.r || 12) * CHAIN_PUSH_MAX;
-        const d = Math.hypot(this.pushX, this.pushY);
+        const d = Math.sqrt(this.pushX * this.pushX + this.pushY * this.pushY);
         if (d > lim) { const s = lim / d; this.pushX *= s; this.pushY *= s; }
       }
       this.pushX = damp(this.pushX || 0, 0, CHAIN_PUSH_RECOVER, dt);
@@ -571,6 +603,7 @@ class Mob {
     // 敌对型（aggressive，如蜘蛛）：看见即仇 —— 不必先挨打才反击。
     // 只记 0 伤害的"存在感"：优先级仍由真实伤害决定，不会抢走真正仇恨目标的位次。
     // 目标按阵营选取（见 _pickTarget）：敌对生物同时仇视玩家与玩家阵营召唤物。
+    // others 由 sysMobs 按阵营分组传入（Map<faction, mob[]>）；旧的扁平数组也兼容。
     const target = this._pickTarget(player, others);
     if (this.hostility === 'hostile' && target && !target.dead && this.canSee(target)) {
       this._addThreat(target, 0);
@@ -593,7 +626,7 @@ class Mob {
     // 【追击标记】纯表现用（蚁族的翅膀/牙抖得更快）。
     // 判据 = AI 想走的速度明显高于游荡速度 —— 直接看"它实际想怎么走"，
     // 而不是"有没有看见目标"，否则站在远处发呆的个体也会被算成追击。
-    const wantSp = Math.hypot(want.x, want.y);
+    const wantSp = Math.sqrt(want.x * want.x + want.y * want.y);
     this.chasing = wantSp > Math.max(this.wanderSpeed || 0, 1) * 1.25;
     // 大招期间"定在原地"（蜘蛛大招自转）：位置锁死、速度清零，
     // AI 给的移动欲望一律忽略；连击退冲量也不能把它推走（见下方 ultHold 归位）。
@@ -666,7 +699,7 @@ class Mob {
     // 拿 AI 的 want 去比会把"正常起步"误判成撞墙 —— 全体生物每走一步就被打断、
     // 停下、随机换个方向再起步，表现就是"原地不动、疯狂转头"。
     const moved = dist(px, py, this.x, this.y);
-    const spPre = Math.hypot(preVx, preVy);
+    const spPre = Math.sqrt(preVx * preVx + preVy * preVy);
     if (this.ai && spPre > 20) {
       const expect = spPre * dt;
       if (expect > 0.4 && moved < expect * 0.25) this.ai.stuckT = (this.ai.stuckT || 0) + dt;
@@ -680,7 +713,7 @@ class Mob {
     MobAI.notifyMoved(this.ai, moved, this, dt);
     // —— 5) 朝向跟随真实移动方向；停下来就保持当前朝向（下一趟再转）——
     // 【大招期间例外】：自转的朝向由大招自己驱动（蜘蛛自转），这里绝不能覆盖。
-    const sp = Math.hypot(this.vx, this.vy);
+    const sp = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
     if (!this.ultHold && !(typeof MobFX !== 'undefined' && MobFX.facingLocked(this))
       && sp > this.speed * 0.12) {
       // wrapAngle：绕圈追击时朝向会无限累加（AI 的 heading 也是），写回时归一
@@ -884,7 +917,7 @@ class Mob {
         ctx.fillText(this.hpBarTag, bx, rarY);
       }
       ctx.restore();
-    } else if (!this.dead && !this.hiddenHpBar && showHpBar && (this.hpBarA || 0) > 0.001) {
+    } else if (!this.dead && !this.hiddenHpBar && !this.hideBodyHpBar && showHpBar && (this.hpBarA || 0) > 0.001) {
       // 【主角血条模式】（多节生物的非头节，且生成后即使升为一段的头也保持此模式）：
       // 只画一条血条，贴在本体底边下方；满血不显示、掉血才渐显；不显示名称与稀有度。
       const bw = HPBAR_W, bh = HPBAR_H;
@@ -893,6 +926,13 @@ class Mob {
       ctx.save();
       ctx.globalAlpha = this.hpBarA;
       drawHpBar(ctx, { x: bx, y: barY, w: bw, h: bh, ratio: dRatio, back: 'rgba(0,0,0,0.55)' });
+      const shR = clamp((this.shield || 0) / this.maxHp, 0, 1);
+      if (shR > 0) {
+        const sH = Math.max(3, bh * 0.78);         // 加粗（原 0.56）
+        const sY = barY + (bh - sH) / 2;
+        roundRectPath(ctx, bx + 1, sY, Math.max(sH, (bw - 2) * shR), sH, sH / 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill();     // 纯白、无黑描边
+      }
       ctx.restore();
     }
   }

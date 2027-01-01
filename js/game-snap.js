@@ -65,20 +65,34 @@ _reconcile(dt) {
   if (!t || p.dead) return;
   const dx = t.x - p.x, dy = t.y - p.y;
   const d2 = dx * dx + dy * dy;
-  if (d2 > RECONCILE_SNAP * RECONCILE_SNAP) { p.x = t.x; p.y = t.y; return; }
   if (d2 < 0.0025) return;                       // <0.05px：视为重合，省掉无意义的写入
+  // 极端脱节（漏了传送/复活事件等）：直接吸附。阈值必须远大于"高速下的快照滞后"
+  // （/speed 10 = 2320px/s × 80ms 快照间隔 ≈ 186px，再加上网络延迟更大），
+  // 否则高速时每份快照都会触发一次硬吸附 = "位置突然卡一下 / 瞬移一下"。
+  if (d2 > RECONCILE_HARD * RECONCILE_HARD) { p.x = t.x; p.y = t.y; return; }
   const k = 1 - Math.exp(-RECONCILE_RATE * dt);
   const sp = Math.hypot(p.vx || 0, p.vy || 0);
+  let cx, cy;
   if (sp > 1) {
     const ux = p.vx / sp, uy = p.vy / sp;
-    const along = dx * ux + dy * uy;             // 沿运动方向的偏差（主要是延迟）
-    const perpX = dx - along * ux;               // 垂直分量（真正的走偏）
+    const along = dx * ux + dy * uy;             // 沿运动方向的偏差（服务端快照滞后 / 输入延迟）
+    const perpX = dx - along * ux;               // 垂直分量（真正的走偏：撞墙 / 推挤 / 击退方向差）
     const perpY = dy - along * uy;
-    p.x += perpX * k + along * ux * k * 0.12;
-    p.y += perpY * k + along * uy * k * 0.12;
+    // 垂直走偏过大：直接对齐（真错位，不是延迟）
+    if (perpX * perpX + perpY * perpY > RECONCILE_SNAP * RECONCILE_SNAP) { p.x = t.x; p.y = t.y; return; }
+    // 【沿运动方向只做极轻的收敛】：它天然存在（快照 12.5Hz：v×80ms；Bubble 弹射 / /speed
+    // 高速时上百 px）。以前按 0.12 往回拽，每份快照把角色往后拉一截、下一份快照又推回去，
+    // 就是"位置突然卡一下/瞬移一下"。现在只留 0.02 防长期漂移，高速时几乎感知不到。
+    cx = perpX * k + along * ux * k * 0.02;
+    cy = perpY * k + along * uy * k * 0.02;
   } else {
-    p.x += dx * k; p.y += dy * k;
+    cx = dx * k; cy = dy * k;
   }
+  // 限速：一帧最多修 maxStep 像素（≈900px/s 的追上速度）→ 平滑滑过去，不瞬移
+  const maxStep = Math.max(4, 900 * dt);
+  const cm = Math.hypot(cx, cy);
+  if (cm > maxStep) { const s = maxStep / cm; cx *= s; cy *= s; }
+  p.x += cx; p.y += cy;
 },
 
 // ---------------- 快照 / 事件：客户端与"服务端"的唯一下行入口 ----------------
@@ -91,8 +105,12 @@ _applySnap(snap) {
   if (!snap) return;
   // 地图校验：服务端认为我在另一张图（换图事件丢了 / 客户端落后一拍）时直接对齐。
   // 正常路径永远走 warp 事件的转场动画，这里只是"画面与权威不一致"的兜底。
+  // 【必须延后到事件处理之后】：服务端把 evt 并进 snap 帧下发，客户端先收 snap 再收 evt；
+  // 若在这里立刻 syncMapFromServer，warp 事件还没到（_warping=false）就会提前 setMap，
+  // 结果转场关圆途中把新地图闪出来一下、然后又黑掉。记下待校验，由 Game.update 在
+  // net.step（事件已派发）之后统一判断。
   if (snap.map && snap.map !== this.mapName && snap.player) {
-    this.syncMapFromServer(snap.map, snap.player.x, snap.player.y);
+    this._pendingMapSync = { name: snap.map, x: snap.player.x, y: snap.player.y };
   }
   // 服务端已实装的地图名单：决定哪几道门是通的（见 game-map.js 的 _portalOpen）
   if (snap.maps) this._applyKnownMaps(snap.maps);
@@ -115,6 +133,8 @@ _applySnap(snap) {
     const sHp = Number.isFinite(sp.hp) ? sp.hp : p.hp;
     const sMax = Number.isFinite(sp.maxHp) && sp.maxHp > 0 ? sp.maxHp : p.maxHp;
     p.hp = Math.min(sHp, sMax); p.maxHp = sMax; p.dead = sp.dead; p.killedBy = sp.killedBy;
+    // 护盾（Amulet）：服务端权威值（上限 maxHp）；本地也按同一速率衰减
+    if (Number.isFinite(sp.shield)) p.shield = Math.max(0, Math.min(sMax, sp.shield));
     // 传送落地冷却以服务端为准：客户端只做"本地递减 + 取较大值"，
     // 避免自己算到 0 了服务端还在冷却（那一瞬间两边引力不一致 = 位置互拽）。
     if (Number.isFinite(sp.portalFreeT) && sp.portalFreeT > (p.portalFreeT || 0)) {
@@ -323,6 +343,9 @@ _applySnap(snap) {
       }
     }
     if (e.segIdx != null) v.segIdx = e.segIdx;   // 节序号：多节链不做逐节插值
+    // 链节连接（Leech 整条平滑绘制用）：0 = 无
+    v.leadId = e.lead || 0;
+    v.chainNextId = e.chainNext || 0;
     if (e.plateStyle) v.plateStyle = e.plateStyle;   // 名牌显示模式（头节经典 / 其余主角血条式）
     v.hpBarTag = e.hpBarTag || null;                 // 血条下方额外标签（召唤物 = 'Summon'）
     v.faction = factionOf(e);                        // 阵营 0/1/2（客户端只用于表现，不参与判定）

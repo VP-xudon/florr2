@@ -41,7 +41,7 @@ window.I18N = (function () {
     let out = s, prev, guard = 0;
     do {
       prev = out;
-      out = out.replace(/\{#([^#]+)#([^}]*)\}/g, function (m, a, b) {
+      out = out.replace(/\{#([^{}#]+)#([^{}]*)\}/g, function (m, a, b) {
         const va = lookup(a), vb = lookup(b);
         if (va && va !== a) return va;
         if (vb && vb !== b) return vb;

@@ -59,25 +59,17 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "colliderPts",
-        "drawBody"
-      ],
+      "mobFxFields": [],
       "traits": [
         "speed",
         "immovable",
         "sizeScale"
       ],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -118,18 +110,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -182,12 +169,7 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -253,13 +235,7 @@
       "spawnable": true,
       "aiKey": "bee",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -325,19 +301,10 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "artSvgOf",
-        "drawOver",
-        "init"
-      ],
+      "mobFxFields": [],
       "traits": [
         "sizeScale",
         "sizeTier"
@@ -395,19 +362,10 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "artSvgOf",
-        "drawOver",
-        "init"
-      ],
+      "mobFxFields": [],
       "traits": [
         "speed",
         "sizeTier",
@@ -468,20 +426,10 @@
       "spawnable": true,
       "aiKey": "soldier_ant",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "artSvgOf",
-        "drawOver",
-        "init"
-      ],
+      "mobFxFields": [],
       "traits": [
         "speed",
         "follow",
@@ -555,20 +503,10 @@
       "spawnable": true,
       "aiKey": "queen_ant",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "artSvgOf",
-        "drawOver",
-        "init"
-      ],
+      "mobFxFields": [],
       "traits": [
         "speed",
         "speedK",
@@ -669,12 +607,7 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -688,7 +621,7 @@
         "hole"
       ],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -746,12 +679,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -871,23 +799,10 @@
       "spawnable": true,
       "aiKey": "hornet",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "artSvgOf",
-        "facingLocked",
-        "draw",
-        "init",
-        "tick",
-        "step"
-      ],
+      "mobFxFields": [],
       "traits": [
         "sizeScale",
         "chaseMult",
@@ -956,21 +871,15 @@
       "spawnable": true,
       "aiKey": "centipede",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "_wallProbe",
-        "step",
-        "speedLimit",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [
         "segmented",
         "sizeScale",
-        "segCount"
+        "segCount",
+        "hugeChain"
       ],
       "wikiAggro": "neutral",
       "localHostility": "passive"
@@ -1035,12 +944,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -1094,22 +998,17 @@
       "wikiSid": "centipede_evil",
       "slug": "centipede_evil",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -1159,12 +1058,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -1236,22 +1130,17 @@
       "wikiSid": "centipede_desert",
       "slug": "centipede_desert",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "passive"
     }
   },
   {
@@ -1318,12 +1207,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -1374,12 +1258,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -1430,22 +1309,17 @@
       "wikiSid": "ladybug_dark",
       "slug": "ladybug_dark",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -1498,22 +1372,17 @@
       "wikiSid": "ladybug_shiny",
       "slug": "ladybug_shiny",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -1597,18 +1466,10 @@
       "spawnable": true,
       "aiKey": "spider",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
-      "mobFxUltimate": true,
-      "mobFxFields": [
-        "ultimate"
-      ],
+      "mobFxUltimate": false,
+      "mobFxFields": [],
       "traits": [
         "sightR",
         "gait",
@@ -1703,12 +1564,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -1770,22 +1626,21 @@
       "wikiSid": "fire_ant_soldier",
       "slug": "fire_ant_soldier",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "fire_ant_soldier",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "follow",
+        "sizeTier"
+      ],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -1853,18 +1708,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -1939,12 +1789,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -2012,19 +1857,20 @@
       "slug": "bubble",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
+      "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "sizeTier",
+        "wanderFactor",
+        "immuneNonPhysical",
+        "onDeath",
+        "onHurt"
+      ],
       "wikiAggro": "passive",
       "localHostility": "passive"
     }
@@ -2087,12 +1933,7 @@
       "spawnable": true,
       "aiKey": "bumble_bee",
       "aiSource": "registered",
-      "aiFields": [
-        "init",
-        "create",
-        "step",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -2166,19 +2007,20 @@
       "slug": "shell",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "spawnable": true,
+      "aiKey": "shell",
+      "aiSource": "registered",
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "speedK",
+        "sizeTier",
+        "mobShield",
+        "onTick"
+      ],
       "wikiAggro": "neutral",
       "localHostility": "neutral"
     }
@@ -2247,19 +2089,18 @@
       "slug": "starfish",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "spawnable": true,
+      "aiKey": "starfish",
+      "aiSource": "registered",
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "sizeTier",
+        "onTick"
+      ],
       "wikiAggro": "aggressive",
       "localHostility": "hostile"
     }
@@ -2335,19 +2176,17 @@
       "slug": "crab",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "spawnable": true,
+      "aiKey": "crab",
+      "aiSource": "registered",
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "aiCrab"
+      ],
       "wikiAggro": "aggressive",
       "localHostility": "hostile"
     }
@@ -2429,19 +2268,20 @@
       "slug": "jellyfish",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "spawnable": true,
+      "aiKey": "jellyfish",
+      "aiSource": "registered",
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "speedK",
+        "sizeTier",
+        "onTick",
+        "aiJelly"
+      ],
       "wikiAggro": "aggressive",
       "localHostility": "hostile"
     }
@@ -2499,18 +2339,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "ally",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -2551,21 +2386,20 @@
       "slug": "sponge",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
+      "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "chaseMult",
+        "immovable"
+      ],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -2623,19 +2457,24 @@
       "slug": "leech",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "spawnable": true,
+      "aiKey": "leech",
+      "aiSource": "registered",
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "sizeTier",
+        "onTick",
+        "segmented",
+        "segCount",
+        "chainArt",
+        "chainGlue",
+        "sharedHealth",
+        "sightRByRadius"
+      ],
       "wikiAggro": "aggressive",
       "localHostility": "hostile"
     }
@@ -2694,12 +2533,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -2758,17 +2592,10 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": true,
       "mobFxUltimate": false,
-      "mobFxFields": [
-        "drawBody"
-      ],
+      "mobFxFields": [],
       "traits": [
         "speed",
         "immovable",
@@ -2776,7 +2603,7 @@
         "puffSalvo"
       ],
       "wikiAggro": "neutral",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -2828,22 +2655,20 @@
       "wikiSid": "fire_ant_baby",
       "slug": "fire_ant_baby",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "fire_ant_baby",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "sizeScale",
+        "sizeTier"
+      ],
       "wikiAggro": "passive",
-      "localHostility": null
+      "localHostility": "passive"
     }
   },
   {
@@ -2894,22 +2719,21 @@
       "wikiSid": "fire_ant_worker",
       "slug": "fire_ant_worker",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "fire_ant_worker",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "sizeTier",
+        "antRole"
+      ],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -2976,22 +2800,24 @@
       "wikiSid": "fire_ant_queen",
       "slug": "fire_ant_queen",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "fire_ant_queen",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "speedK",
+        "sizeTier",
+        "uniquePerZone",
+        "sizeScale",
+        "queen"
+      ],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -3049,12 +2875,7 @@
       "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -3065,7 +2886,7 @@
         "onDeath"
       ],
       "wikiAggro": "object",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -3117,21 +2938,21 @@
       "slug": "fire_ant_egg",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
+      "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "chaseMult",
+        "immovable",
+        "onDeath"
+      ],
       "wikiAggro": "object",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -3207,12 +3028,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -3273,12 +3089,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -3385,12 +3196,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -3452,22 +3258,20 @@
       "wikiSid": "termite_baby",
       "slug": "termite_baby",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "termite_baby",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "sizeScale",
+        "sizeTier"
+      ],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "passive"
     }
   },
   {
@@ -3522,22 +3326,21 @@
       "wikiSid": "termite_worker",
       "slug": "termite_worker",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "termite_worker",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "sizeTier",
+        "antRole"
+      ],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -3599,22 +3402,21 @@
       "wikiSid": "termite_soldier",
       "slug": "termite_soldier",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "termite_soldier",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "follow",
+        "sizeTier"
+      ],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -3687,19 +3489,21 @@
       "slug": "termite_overmind",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
+      "spawnable": true,
+      "aiKey": "termite_overmind",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": true,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "speedK",
+        "sizeTier",
+        "uniquePerZone",
+        "sizeScale",
+        "overmind"
+      ],
       "wikiAggro": "neutral",
       "localHostility": "neutral"
     }
@@ -3754,18 +3558,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "object",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -3817,21 +3616,22 @@
       "slug": "termite_egg",
       "aliased": false,
       "implemented": true,
-      "spawnable": false,
+      "spawnable": true,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "chaseMult",
+        "immovable",
+        "onDeath",
+        "onHurt"
+      ],
       "wikiAggro": "object",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -3915,18 +3715,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -3981,12 +3776,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -4048,12 +3838,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -4136,12 +3921,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -4206,22 +3986,17 @@
       "wikiSid": "beetle_hel",
       "slug": "beetle_hel",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -4342,12 +4117,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -4437,22 +4207,17 @@
       "wikiSid": "spider_hel",
       "slug": "spider_hel",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -4511,22 +4276,17 @@
       "wikiSid": "centipede_hel",
       "slug": "centipede_hel",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -4580,12 +4340,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -4664,22 +4419,17 @@
       "wikiSid": "wasp_hel",
       "slug": "wasp_hel",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -4729,22 +4479,17 @@
       "wikiSid": "trader",
       "slug": "trader",
       "aliased": false,
-      "implemented": true,
+      "implemented": false,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "npc",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -4822,80 +4567,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": "neutral"
-    }
-  },
-  {
-    "sid": "oracle",
-    "page": "mobs/Oracle.md",
-    "status": "Passive",
-    "move": "Moderate",
-    "attack": "",
-    "summary": "Invulnerable passive Special Entity that drifts around a fixed Ocean region and provides guaranteed crafting plus shop-timing predictions.",
-    "notes": "The Oracle drifts slowly in a sine-wave motion, periodically switching direction, and now and then travels in a straight line to a random point in its spawn region at a fast speed. It is invulnerable, cannot damage anything, and is immune to petals that move or debuff mobs (Honey, Web) and to being pushed. Nearby players get the Oracle menu, whose crafts always succeed but cost the rounded-up average amount of petals, with a 28 minute cooldown per petal crafted. It also answers a fixed chat phrase with a shop prediction every 20 hours.",
-    "rarityGates": [],
-    "unknowns": [
-      "reposition interval",
-      "drift and reposition speeds in game units",
-      "duration of the 20h wish cooldown interaction beyond the stated 20h cycle"
-    ],
-    "evidence": [
-      "reference/wiki/en/mobs/Oracle.md"
-    ],
-    "aggro": "npc",
-    "aggroMinRarity": null,
-    "idle": "drift",
-    "pursuit": "none",
-    "speedClass": "moderate",
-    "attackKinds": [],
-    "defenseKinds": [],
-    "spawns": [],
-    "mechanics": {
-      "invulnerable": true,
-      "driftSpeedClass": "slow",
-      "immuneMobEffects": true,
-      "immovable": true,
-      "noContactDamage": true,
-      "repositionSpeedClass": "fast",
-      "repositionIntervalSeconds": null,
-      "craftCooldownMinutesPerPetal": 28,
-      "shopCycleHours": 20,
-      "ambientChatLines": 41,
-      "spawnsPerServer": 1
-    },
-    "segments": null,
-    "family": "special_entity",
-    "local": {
-      "wikiSid": "oracle",
-      "slug": "oracle",
-      "aliased": false,
-      "implemented": true,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
-      "mobFx": false,
-      "mobFxUltimate": false,
-      "mobFxFields": [],
-      "traits": [],
-      "wikiAggro": "npc",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -4958,22 +4636,17 @@
       "wikiSid": "firefly_magic",
       "slug": "firefly_magic",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -5023,22 +4696,17 @@
       "wikiSid": "titan",
       "slug": "titan",
       "aliased": false,
-      "implemented": true,
+      "implemented": false,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "ally",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -5110,22 +4778,17 @@
       "wikiSid": "beetle_nazar",
       "slug": "beetle_nazar",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -5194,12 +4857,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -5259,22 +4917,17 @@
       "wikiSid": "worm_guts",
       "slug": "worm_guts",
       "aliased": false,
-      "implemented": true,
+      "implemented": false,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -5359,12 +5012,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -5493,22 +5141,17 @@
       "wikiSid": "wasp_mecha",
       "slug": "wasp_mecha",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -5579,22 +5222,17 @@
       "wikiSid": "spider_mecha",
       "slug": "spider_mecha",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -5635,22 +5273,17 @@
       "wikiSid": "leafbug_shiny",
       "slug": "leafbug_shiny",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "neutral",
-      "localHostility": null
+      "localHostility": "neutral"
     }
   },
   {
@@ -5724,22 +5357,17 @@
       "wikiSid": "crab_mecha",
       "slug": "crab_mecha",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -5786,18 +5414,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "object",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -5847,18 +5470,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -5932,22 +5550,17 @@
       "wikiSid": "beetle_mummy",
       "slug": "beetle_mummy",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -6022,22 +5635,17 @@
       "wikiSid": "beetle_pharaoh",
       "slug": "beetle_pharaoh",
       "aliased": false,
-      "implemented": false,
+      "implemented": true,
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -6096,18 +5704,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -6166,12 +5769,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -6248,18 +5846,13 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "passive",
-      "localHostility": "neutral"
+      "localHostility": null
     }
   },
   {
@@ -6299,22 +5892,20 @@
       "wikiSid": "ant_soldier_diver",
       "slug": "ant_soldier_diver",
       "aliased": false,
-      "implemented": false,
-      "spawnable": false,
-      "aiKey": "wander",
-      "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "ant_soldier_diver",
+      "aiSource": "registered",
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
-      "traits": [],
+      "traits": [
+        "speed",
+        "sizeTier"
+      ],
       "wikiAggro": "aggressive",
-      "localHostility": null
+      "localHostility": "hostile"
     }
   },
   {
@@ -6373,12 +5964,7 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
@@ -6446,18 +6032,242 @@
       "spawnable": false,
       "aiKey": "wander",
       "aiSource": "default",
-      "aiFields": [
-        "create",
-        "step",
-        "notifyMoved",
-        "facing"
-      ],
+      "aiFields": [],
       "mobFx": false,
       "mobFxUltimate": false,
       "mobFxFields": [],
       "traits": [],
       "wikiAggro": "object",
       "localHostility": null
+    }
+  },
+  {
+    "sid": "scarab",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "There's never just one.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "scarab",
+      "slug": "scarab",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": "hostile"
+    }
+  },
+  {
+    "sid": "scarab_golden",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Worth its weight in crystals.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "scarab_golden",
+      "slug": "scarab_golden",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": "hostile"
+    }
+  },
+  {
+    "sid": "hermit_crab",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Mr. Crab works from home.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "hermit_crab",
+      "slug": "hermit_crab",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": true,
+      "aiKey": "hermit_crab",
+      "aiSource": "registered",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [
+        "speed",
+        "sizeTier",
+        "shellGuard",
+        "onTick"
+      ],
+      "wikiAggro": null,
+      "localHostility": "hostile"
+    }
+  },
+  {
+    "sid": "squid",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Ward",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "squid",
+      "slug": "squid",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": "hostile"
+    }
+  },
+  {
+    "sid": "treasure_chest",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "If it rattles, there's more than treasure inside.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "treasure_chest",
+      "slug": "treasure_chest",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": null
+    }
+  },
+  {
+    "sid": "kraken",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Well, that explains the shipwreck.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "kraken",
+      "slug": "kraken",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": "hostile"
+    }
+  },
+  {
+    "sid": "cannon",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "Who keeps reloading this thing?",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "cannon",
+      "slug": "cannon",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": null
+    }
+  },
+  {
+    "sid": "pistol_shrimp",
+    "page": "",
+    "status": "",
+    "move": "",
+    "attack": "",
+    "summary": "I could've sworn that was a cannon.",
+    "notes": "",
+    "rarityGates": [],
+    "unknowns": [],
+    "evidence": [],
+    "local": {
+      "wikiSid": "pistol_shrimp",
+      "slug": "pistol_shrimp",
+      "aliased": false,
+      "implemented": true,
+      "spawnable": false,
+      "aiKey": "wander",
+      "aiSource": "default",
+      "aiFields": [],
+      "mobFx": false,
+      "mobFxUltimate": false,
+      "mobFxFields": [],
+      "traits": [],
+      "wikiAggro": null,
+      "localHostility": "hostile"
     }
   }
 ]

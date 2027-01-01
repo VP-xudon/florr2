@@ -25,6 +25,7 @@ const FX_FIELDS = {
 // 【为什么这份清单必须只有一处】：两端各写一份，加字段时漏一边就会静默出错
 //（服务端省了、客户端没补 -> 下游读到 undefined，表现是"血条不见了 / 名字错了"）。
 const SNAP_ENT_THIN = ['typeId', 'rarity', 'level', 'maxHp', 'artSvg', 'segIdx',
+  'lead', 'chainNext',
   'plateStyle', 'hpBarTag', 'faction', 'isSummon',
   'pollenShot', 'puff', 'chase', 'dead', 'hp'];
 

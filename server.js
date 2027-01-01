@@ -161,18 +161,6 @@ const MIME = {
 // 每个人的背包存档）原样下载走 —— 这是最严重的一类事故，必须挡在路径解析这一层。
 const DENY_DIRS = new Set(['data', 'dev', 'docs', 'server', 'scripts', 'tools', 'node_modules']);
 const DENY_EXT = new Set(['.db', '.sqlite', '.sqlite3', '.log', '.pem', '.key', '.env', '.bak']);
-// 【`data` 只在顶层拒绝】：顶层 `data/` 是账户库目录（data/online.db），必须挡；
-// 但 `assets/data/` 是【官方数值表 + 素材表】（petals.json / mobs.json / registry.js /
-// mob-shapes.js / petal-metrics.js …），客户端必须能取 ——
-// 以前按段名一刀切（任何深度出现 data 都拒），于是线上 `assets/data/*` 全 403：
-// player 进不去、registry/RARITIES 未定义、整站黑屏（2026-12-27 flocn.cn 事故）。
-// 运行时由 --db 指定的数据库目录用 DENY_REL_PREFIXES 精确登记，不再往 DENY_DIRS 里塞段名。
-const DENY_REL_PREFIXES = new Set();
-function isDenySeg(seg, idx) {
-  const s = String(seg).toLowerCase();
-  if (s === 'data') return idx === 0;            // 只挡顶层 data/
-  return DENY_DIRS.has(s);
-}
 
 // ---- 公开资源【白名单】----
 // 为什么不是继续加黑名单：黑名单永远漏掉"下一个新文件"。`config.json` 就是这么漏的 ——
@@ -211,16 +199,14 @@ function isPublicPath(rel) {
   // 精确拒绝优先于一切白名单（见 DENY_EXACT 的注释）
   if (DENY_EXACT.has(rel.toLowerCase())) return false;
   const segs = rel.split('/');
-  const relLower = rel.toLowerCase();
-  for (const p of DENY_REL_PREFIXES) {
-    if (relLower === p || relLower.startsWith(p + '/')) return false;   // 运行时登记的库目录
-  }
-  for (let i = 0; i < segs.length; i++) {
-    const seg = segs[i];
+  for (const seg of segs) {
     if (!seg) return false;                          // 空段（// 或结尾斜杠）直接拒
     if (seg[0] === '.') return false;                // .git / .workbuddy-ai / .env / ..
-    if (isDenySeg(seg, i)) return false;
   }
+  // DENY_DIRS 只拦【顶层目录】（data/ dev/ docs/ …）。
+  // 不能按任意层级的段名匹配：数据表已经迁到 assets/data/（公开前端资源），
+  // 按段名连坐会把 assets/data/*.json 全部 403，联机页面直接白屏。
+  if (DENY_DIRS.has((segs[0] || '').toLowerCase())) return false;
   const ext = path.extname(rel).toLowerCase();
   if (!ext || !PUBLIC_EXT.has(ext)) return false;
   if (DENY_EXT.has(ext)) return false;               // 双保险（两个集合理论上不重叠）
@@ -232,17 +218,13 @@ function isPublicPath(rel) {
 // 旧的黑名单判定：保留给"动态挡掉数据库所在目录"这类补丁用，
 // 真正的放行判断已经改成上面的白名单。
 function denyRelPath(rel) {
-  const relLower = String(rel).toLowerCase();
-  for (const p of DENY_REL_PREFIXES) {
-    if (relLower === p || relLower.startsWith(p + '/')) return true;
-  }
   const segs = rel.split('/');
-  for (let i = 0; i < segs.length; i++) {
-    const seg = segs[i];
+  for (const seg of segs) {
     if (!seg) continue;
     if (seg[0] === '.') return true;                 // .git / .workbuddy-ai / .codebuddy / .env
-    if (isDenySeg(seg, i)) return true;
   }
+  // 同上：DENY_DIRS 只按顶层目录判定，避免误杀 assets/data/*
+  if (DENY_DIRS.has((segs[0] || '').toLowerCase())) return true;
   if (DENY_EXT.has(path.extname(rel).toLowerCase())) return true;
   // SQLite 旁路文件：online.db-wal / online.db-shm（extname 只看最后一个点，挡不住）
   if (/\.(db|sqlite3?)(-(wal|shm|journal))?$/i.test(rel)) return true;
@@ -511,7 +493,6 @@ function convexHull(points) {
 // 按 index.html 的脚本顺序取模拟需要的模块（跳过纯客户端模块）。
 // map.js 必须在 sim/constants.js 之前：constants 里的 MOB_WALK_LIMIT_R 读 GARDEN_TILE。
 const WORLD_SCRIPTS = [
-  'assets/data/registry.js',
   'js/util.js',
   // 语言包不在这里：官方 .txt 由 loadI18nPacks() 直接读盘注入（见 loadWorld），
   // 不再有生成出来的 en_US.js。
@@ -597,7 +578,7 @@ function loadGameData() {
 
 function loadI18nPack(code) {
   const dict = {};
-  const dir = path.join(ROOT, 'assets', 'i18n', code);
+  const dir = path.join(ROOT, 'assets', 'static', 'i18n', code);
   for (const name of I18N_FILES) {
     const file = path.join(dir, name + '.txt');
     let txt = '';
@@ -673,8 +654,9 @@ const BIN_SNAP_HEAD = Buffer.from([BIN.SNAP]);
 const INPUT_MODE_IDS = ['normal', 'reach', 'detect'];
 
 function binSnapFrame(snap) {
-  // level 1（Z_BEST_SPEED）：快照每 40ms 一份，编解码耗时比压缩率更值钱
-  const packed = zlib.deflateRawSync(Buffer.from(JSON.stringify({ t: 'snap', snap }), 'utf8'), { level: 1 });
+  // level 4：比 level 1 小约 6%（快照里大量重复键，压缩率还有余量），
+  // 单份耗时 ~0.1ms，12.5Hz × 多玩家仍是可忽略量级。
+  const packed = zlib.deflateRawSync(Buffer.from(JSON.stringify({ t: 'snap', snap }), 'utf8'), { level: 4 });
   return Buffer.concat([BIN_SNAP_HEAD, packed]);
 }
 
@@ -975,10 +957,8 @@ setTrustProxy(args.trustProxy || config.trustProxy === true);
   {
     const rel = path.relative(ROOT, path.dirname(dbFile));
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      // 精确登记【这个目录】（相对仓库根的 POSIX 小写路径）：
-      // 不能往 DENY_DIRS 塞首段名 —— 比如库放在 assets/data 时，塞 'assets' 会把整个
-      // assets/ 一起封死。DENY_REL_PREFIXES 只封这一个子树。
-      DENY_REL_PREFIXES.add(rel.split(path.sep).join('/').toLowerCase());
+      const seg = rel.split(path.sep)[0];
+      if (seg) DENY_DIRS.add(seg.toLowerCase());
     }
   }
   // 账号体系没有密码（官方口径：绑定第三方账号），open() 不再需要任何凭据
@@ -1723,6 +1703,13 @@ const api = new AccountApi({
           compactSnapshot(snap, srv, st.id, conn);
           // 公会标签 / 会友点位 / 自己的小队（面板 + 小地图粉点）
           attachSocial(snap, st.id, st.accountId);
+          // 已实装地图名单是静态的：只在首帧 / 名单变化时下发，之后客户端沿用上次缓存
+          //（客户端 _applyKnownMaps 只在收到 snap.maps 时更新，省掉每帧 ~80 字节）。
+          if (snap.maps) {
+            const msig = snap.maps.join('\u0001');
+            if (conn.mapsSig === msig) delete snap.maps;
+            else conn.mapsSig = msig;
+          }
           // 事件与快照走【同一帧】：以前是 snap + evt 两条帧，每 tick 两包，
           // 现在合成一条（顺序不变：客户端先吃 snap 再吃 evs）。
           const evs = srv.drainEvents(st.id);

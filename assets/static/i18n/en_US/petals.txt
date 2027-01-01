@@ -24,7 +24,7 @@ Petals/stinger/Description=It really hurts, but it's very fragile.
 
 Petals/iris/Name=Iris
 Petals/iris/FullName=Iris
-Petals/iris/Description=Very poisonous, but takes a little while to do its work.<n/>-50% damage vs other flowers.
+Petals/iris/Description=Very poisonous, but takes a little while to do its work.<n/>-{1:perc}% damage vs other flowers.
 
 Petals/wing/Name=Wing
 Petals/wing/FullName=Wing
@@ -56,7 +56,7 @@ Petals/pollen/Description=Asthmatics beware.
 
 Petals/dandelion/Name=Dandelion
 Petals/dandelion/FullName=Dandelion
-Petals/dandelion/Description=Its interesting properties inhibits healing effects on affected units.<n/>Affected units have their healing reduced by 20%. Stacks with itself.
+Petals/dandelion/Description=Its interesting properties inhibit healing effects on affected units.<n/>Affected units have their healing reduced by 20%. Stacks with itself.
 
 Petals/beetle_egg/Name=Egg
 Petals/beetle_egg/FullName=Beetle Egg
@@ -112,7 +112,7 @@ Petals/yucca/Description=Heals your flower but only while in the defensive posit
 
 Petals/magnet/Name=Magnet
 Petals/magnet/FullName=Magnet
-Petals/magnet/Description=Increases drop pick up range.
+Petals/magnet/Description=Increases drop pickup range.
 
 Petals/yggdrasil/Name=Yggdrasil
 Petals/yggdrasil/FullName=Yggdrasil
@@ -120,7 +120,7 @@ Petals/yggdrasil/Description=A dried leaf from the Yggdrasil tree.<n/>Rumored to
 
 Petals/starfish/Name=Starfish
 Petals/starfish/FullName=Starfish
-Petals/starfish/Description=Increases health regen while below 75% health.
+Petals/starfish/Description=Increases health regen while below {1:perc}% health.
 
 Petals/pearl/Name=Pearl
 Petals/pearl/FullName=Pearl
@@ -136,7 +136,7 @@ Petals/jelly/Description=No one likes touching this.
 
 Petals/claw/Name=Claw
 Petals/claw/FullName=Claw
-Petals/claw/Description=Deals extra damage if the victim is above 80% health.<n/>-50% damage vs other flowers.
+Petals/claw/Description=Deals extra damage if the victim is above {1:perc}% health.<n/>-{2:perc}% damage vs other flowers.
 
 Petals/shell/Name=Shell
 Petals/shell/FullName=Shell
@@ -152,7 +152,7 @@ Petals/dahlia/Description=A small amount of heal but fairly consistent.
 
 Petals/uranium/Name=Uranium
 Petals/uranium/FullName=Uranium
-Petals/uranium/Description=Periodically releases radiation.<n/>-75% damage versus other flowers.<n/>Effect strength depends on distance to petal.
+Petals/uranium/Description=Periodically releases radiation.<n/>Effect strength depends on distance to petal.
 
 Petals/sponge/Name=Sponge
 Petals/sponge/FullName=Sponge
@@ -196,7 +196,7 @@ Petals/basil/Description=Increases all healing received.
 
 Petals/orange/Name=Orange
 Petals/orange/FullName=Orange
-Petals/orange/Description=Juice containing vitamin C can sting quite a lot if it gets into a wound.
+Petals/orange/Description=A sweet citrus fruit.
 
 Petals/ant_egg/Name=Egg
 Petals/ant_egg/FullName=Ant Egg
@@ -208,15 +208,15 @@ Petals/poo/Description=Makes mobs less likely to want to attack you.
 
 Petals/relic/Name=Relic
 Petals/relic/FullName=Mysterious Relic
-Petals/relic/Description=A strange relic. Significantly increases maximum health.<n/>Damage taken is spread among other wearers.
+Petals/relic/Description=A strange relic. Significantly increases maximum health.<n/>Damage and healing received are spread among other wearers.
 
 Petals/lotus/Name=Lotus
 Petals/lotus/FullName=Lotus
-Petals/lotus/Description=Absorbs poison damage taken by the flower.
+Petals/lotus/Description=Absorbs {#Attribute/PoisonNoColon} damage taken by the flower.
 
 Petals/bulb/Name=Bulb
 Petals/bulb/FullName=Light Bulb
-Petals/bulb/Description=A shiny lightbulb. Draws aggro from mobs.
+Petals/bulb/Description=A shiny light bulb. Draws aggro from mobs.
 
 Petals/cotton/Name=Cotton
 Petals/cotton/FullName=Cotton
@@ -378,6 +378,9 @@ Petals/mjolnir/default/Name=Fragment
 Petals/mjolnir/default/FullName=Fragment
 Petals/mjolnir/default/Description=Perhaps this could be used to forge something great?
 
+Petals/mjolnir/unique/Name=Mjölnir
+Petals/mjolnir/unique/FullName=Mjölnir
+Petals/mjolnir/unique/Description=Only the most powerful hammer in the universe.
 
 Petals/mecha_missile/Name=Missile
 Petals/mecha_missile/FullName=Mecha Missile
@@ -413,7 +416,7 @@ Petals/domino/Description=Damage depends on how many dots it has.
 
 Petals/bandage/Name=Bandage
 Petals/bandage/FullName=Bandage
-Petals/bandage/Description=Turns the flower <c val="{#Colors/undead}">Undead</c> for a limited time on death.<n/>Delays death until expiration.<n/>Flower <c val="{#Colors/damage}">Body Damage</c> is reduced during this period.<n/>Prevents revival for some time afterwards.
+Petals/bandage/Description=Turns the flower <c val="{#Colors/undead}">Undead</c> for a limited time on death.<n/>Delays death until expiration.<n/>Flower {#Flower/Attribute/BodyDamageNoColon} is reduced during this period.<n/>Prevents revival for some time afterwards.
 
 Petals/pharaoh_crown/Name=Crown
 Petals/pharaoh_crown/FullName=Pharaoh's Crown
@@ -464,6 +467,7 @@ Petals/splitter/FullName=Soul Splitter
 Petals/splitter/Description={#Petals/splitter/Description/{0:rarity}#Petals/splitter/Description/default}
 Petals/splitter/Description/default=Fractures your soul into two.<n/><n/><c val="{#Colors/generic}">Select this petal again to control the other half.</c>
 Petals/splitter/Description/eternal=Fractures your soul into three.<n/><n/><c val="{#Colors/generic}">Select this petal again to control a different third.</c>
+Petals/splitter/Description/unique={#Petals/splitter/Description/eternal}
 
 Petals/goggles/Name=Goggles
 Petals/goggles/FullName=Paranormal Goggles
@@ -476,3 +480,39 @@ Petals/bean/Description=Deals more damage if there are no allied flowers around 
 Petals/champion_crown/Name=Crown
 Petals/champion_crown/FullName=Champion's Crown
 Petals/champion_crown/Description=Gives flowers around you a {#Rarities/super/NameColored} {#Petals/basic/FullName}.<n/>You receive credit for damage dealt using it.
+
+Petals/fossil/Name=Fossil
+Petals/fossil/FullName=Fossil
+Petals/fossil/Description=A sturdy rare find.
+
+Petals/crystal/Name=Crystal
+Petals/crystal/FullName=Crystal Shard
+Petals/crystal/Description=Very fragile. It might have a good use somewhere...
+
+Petals/thorn/Name=Thorn
+Petals/thorn/FullName=Thorn
+Petals/thorn/Description=A thorn bursts from the ground, aiming for nearby enemies.
+
+Petals/conch/Name=Conch
+Petals/conch/FullName=Conch
+Petals/conch/Description=Gives you a shield when broken by an enemy.
+
+Petals/ink/Name=Ink
+Petals/ink/FullName=Ink
+Petals/ink/Description=Reduces the damage dealt by enemies it touches.
+
+Petals/anchor/Name=Anchor
+Petals/anchor/FullName=Anchor
+Petals/anchor/Description=Defend to drop it. Enemies that touch it are briefly slowed.
+
+Petals/tentacle/Name=Tentacle
+Petals/tentacle/FullName=Tentacle
+Petals/tentacle/Description=Attack to unfurl it and sweep through enemies.
+
+Petals/pistol/Name=Pistol
+Petals/pistol/FullName=Pistol Claw
+Petals/pistol/Description=While attacking, it snaps when an enemy lines up.<n/>The shock wave hits every enemy in its path.
+
+Petals/cannon/Name=Cannon
+Petals/cannon/FullName=Cannon
+Petals/cannon/Description=Deploys a stationary Cannon that fires at nearby enemies.

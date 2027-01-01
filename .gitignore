@@ -40,3 +40,6 @@ dev/_shots/
 
 # 地图编辑器保存前的旧文件备份（assets/static/maps/*.tmj.bak）
 *.tmj.bak
+
+# 无头浏览器性能/截图临时 profile（本地测试产物）
+.tmp-edge*/

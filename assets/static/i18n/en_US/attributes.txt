@@ -1,4 +1,40 @@
 Attribute/PoisonNoColon=<c val="{#Colors/poison}">Poison</c>
+Attribute/DamageWithType/normal={0:tooltip}
+Attribute/DamageWithType/poison={0:tooltip} <c val="{#Colors/poison}">(Poison)</c>
+Attribute/DamageWithType/lightning={0:tooltip} <c val="{#Colors/lightning}">(Lightning)</c>
+Attribute/DamageWithType/blunt={0:tooltip} <c val="{#Colors/blunt}">(Blunt)</c>
+Attribute/DamageWithType/pierce={0:tooltip} <c val="{#Colors/pierce}">(Pierce)</c>
+Attribute/DamageWithType/soft={0:tooltip} <c val="{#Colors/soft}">(Soft)</c>
+Attribute/DamagePerSecondWithType/normal={0:tooltip}/s
+Attribute/DamagePerSecondWithType/poison={0:tooltip}/s <c val="{#Colors/poison}">(Poison)</c>
+Attribute/DamagePerSecondWithType/lightning={0:tooltip}/s <c val="{#Colors/lightning}">(Lightning)</c>
+Attribute/DamagePerSecondWithType/blunt={0:tooltip}/s <c val="{#Colors/blunt}">(Blunt)</c>
+Attribute/DamagePerSecondWithType/pierce={0:tooltip}/s <c val="{#Colors/pierce}">(Pierce)</c>
+Attribute/DamagePerSecondWithType/soft={0:tooltip}/s <c val="{#Colors/soft}">(Soft)</c>
+Attribute/HealthWithType/normal={0:tooltip}
+Attribute/HealthWithType/armored={0:tooltip} <c val="{#Colors/armored}">(Armored)</c>
+Attribute/HealthWithType/tough={0:tooltip} <c val="{#Colors/tough}">(Tough)</c>
+Attribute/HealthWithType/soft={0:tooltip} <c val="{#Colors/soft}">(Soft)</c>
+Attribute/HealthRangeWithType/normal={0:tooltip}~{1:tooltip}
+Attribute/HealthRangeWithType/armored={0:tooltip}~{1:tooltip} <c val="{#Colors/armored}">(Armored)</c>
+Attribute/HealthRangeWithType/tough={0:tooltip}~{1:tooltip} <c val="{#Colors/tough}">(Tough)</c>
+Attribute/HealthRangeWithType/soft={0:tooltip}~{1:tooltip} <c val="{#Colors/soft}">(Soft)</c>
+Attribute/DamageTypeName/normal=Normal
+Attribute/DamageTypeName/poison=<c val="{#Colors/poison}">Poison</c>
+Attribute/DamageTypeName/lightning=<c val="{#Colors/lightning}">Lightning</c>
+Attribute/DamageTypeName/blunt=<c val="{#Colors/blunt}">Blunt</c>
+Attribute/DamageTypeName/pierce=<c val="{#Colors/pierce}">Pierce</c>
+Attribute/DamageTypeName/soft=<c val="{#Colors/soft}">Soft</c>
+Attribute/BodyTypeName/normal=Normal
+Attribute/BodyTypeName/armored=<c val="{#Colors/armored}">Armored</c>
+Attribute/BodyTypeName/tough=<c val="{#Colors/tough}">Tough</c>
+Attribute/BodyTypeName/soft=<c val="{#Colors/soft}">Soft</c>
+Attribute/DamageTaken={#Attribute/DamageTypeName/{0}}: <c val="{#Colors/damageTaken/{2}}">{1:tooltip}x</c>
+Attribute/DamageTakenVs=vs {#Attribute/BodyTypeName/{0}}:
+Attribute/DamageDealt={#Attribute/BodyTypeName/{0}}: <c val="{#Colors/damageTaken/{2}}">{1:tooltip}x</c>
+Attribute/DamageDealtVs={#Attribute/DamageTypeName/{0}} vs:
+Attribute/Ink=<c val="{#Colors/damage}">Damage Dealt:</c> -{0:perc}%
+Attribute/SnapDamage=<c val="{#Colors/damage}">Snap Damage:</c> {#Attribute/DamageWithType/{1}:0}
 
 Flower/Attribute/Health=<c val="{#Colors/health}">Flower Health:</c> {0:tooltip}
 Flower/Attribute/HealthNoColon=<c val="{#Colors/health}">Flower Health</c>
@@ -11,28 +47,28 @@ Flower/Attribute/AttackRangeNoColon=<c val="{#Colors/generic}">Attack Range</c>
 Flower/Attribute/HealingNoColon=<c val="{#Colors/heal}">Healing</c>
 Flower/Attribute/PetalHealthNoColon=<c val="{#Colors/health}">Petal Health</c>
 
-Mob/Attribute/Health=<c val="{#Colors/health}">Health:</c> {0:tooltip}
-Mob/Attribute/HealthRange=<c val="{#Colors/health}">Health:</c> {0:tooltip}~{1:tooltip}
+Mob/Attribute/Health=<c val="{#Colors/health}">Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/HealthRange=<c val="{#Colors/health}">Health:</c> {#Attribute/HealthRangeWithType/{2}:0:1}
 Mob/Attribute/HealthNoColon=<c val="{#Colors/health}">Health</c>
-Mob/Attribute/Damage=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}
-Mob/Attribute/Damage/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} <c val="{#Colors/lightning}">(lightning)</c>
-Mob/Attribute/DamagePerSecond=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}/s
-Mob/Attribute/DamagePerSecond/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}/s <c val="{#Colors/lightning}">(lightning)</c>
+Mob/Attribute/Damage=<c val="{#Colors/damage}">Damage:</c> {#Attribute/DamageWithType/{1}:0}
+Mob/Attribute/DamagePerSecond=<c val="{#Colors/damage}">Damage:</c> {#Attribute/DamagePerSecondWithType/{1}:0}
 Mob/Attribute/Armor=<c val="{#Colors/armor}">Armor:</c> {0:tooltip}
 Mob/Attribute/Poison=<c val="{#Colors/poison}">Poison:</c> {0:tooltip} ({1:tooltip}/s)
 Mob/Attribute/PoisonPerSecond=<c val="{#Colors/poison}">Poison:</c> {0:tooltip}/s
 Mob/Attribute/PsionicConnection=<c val="{#Colors/psionic}">Psionic Connection</c>
-Mob/Attribute/PollenHealth=<c val="{#Colors/health}">Pollen Health:</c> {0:tooltip}
-Mob/Attribute/PollenDamage=<c val="{#Colors/damage}">Pollen Damage:</c> {0:tooltip}
-Mob/Attribute/MissileHealth=<c val="{#Colors/health}">Missile Health:</c> {0:tooltip}
-Mob/Attribute/MissileDamage=<c val="{#Colors/damage}">Missile Damage:</c> {0:tooltip}
+Mob/Attribute/PollenHealth=<c val="{#Colors/health}">Pollen Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/PollenDamage=<c val="{#Colors/damage}">Pollen Damage:</c> {#Attribute/DamageWithType/{1}:0}
+Mob/Attribute/MissileHealth=<c val="{#Colors/health}">Missile Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/MissileDamage=<c val="{#Colors/damage}">Missile Damage:</c> {#Attribute/DamageWithType/{1}:0}
 Mob/Attribute/MissilePoison=<c val="{#Colors/poison}">Missile Poison:</c> {0:tooltip} ({1:tooltip}/s)
-Mob/Attribute/PearlHealth=<c val="{#Colors/health}">Pearl Health:</c> {0:tooltip}
-Mob/Attribute/PearlDamage=<c val="{#Colors/damage}">Pearl Damage:</c> {0:tooltip}
-Mob/Attribute/DandelionHealth=<c val="{#Colors/health}">Missile Health:</c> {0:tooltip}
-Mob/Attribute/DandelionDamage=<c val="{#Colors/damage}">Missile Damage:</c> {0:tooltip}
-Mob/Attribute/MantisPeaHealth=<c val="{#Colors/health}">Missile Health:</c> {0:tooltip}
-Mob/Attribute/MantisPeaDamage=<c val="{#Colors/damage}">Missile Damage:</c> {0:tooltip}
+Mob/Attribute/InkDoubleHealth=<c val="{#Colors/health}">Ink Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/InkDoubleDamage=<c val="{#Colors/damage}">Ink Damage:</c> {#Attribute/DamageWithType/{1}:0}
+Mob/Attribute/PearlHealth=<c val="{#Colors/health}">Pearl Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/PearlDamage=<c val="{#Colors/damage}">Pearl Damage:</c> {#Attribute/DamageWithType/{1}:0}
+Mob/Attribute/DandelionHealth=<c val="{#Colors/health}">Missile Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/DandelionDamage=<c val="{#Colors/damage}">Missile Damage:</c> {#Attribute/DamageWithType/{1}:0}
+Mob/Attribute/MantisPeaHealth=<c val="{#Colors/health}">Missile Health:</c> {#Attribute/HealthWithType/{1}:0}
+Mob/Attribute/MantisPeaDamage=<c val="{#Colors/damage}">Missile Damage:</c> {#Attribute/DamageWithType/{1}:0}
 Mob/Attribute/Duration=<c val="{#Colors/duration}">Duration:</c> {0:tooltipTime}
 Mob/Attribute/Swallows=<c val="{#Colors/generic}">Swallows</c>
 Mob/Attribute/ArmorDebuff=<c val="{#Colors/armor}">Armor Debuff:</c> {0:tooltip}
@@ -46,13 +82,11 @@ Mob/Attribute/Interval=<c val="{#Colors/generic}">Interval:</c> {0:tooltipTime}
 
 Petal/Attribute/Reload=<c val="{#Colors/generic}">Reload:</c> {0}
 Petal/Attribute/NumCopies=<c val="{#Colors/generic}">Number of Copies:</c> {0:tooltip}
-Petal/Attribute/Health=<c val="{#Colors/health}">Health:</c> {0:tooltip}
-Petal/Attribute/Damage=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}
-Petal/Attribute/Damage/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} <c val="{#Colors/lightning}">(lightning)</c>
-Petal/Attribute/DamageRange=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}~{1:tooltip}
-Petal/Attribute/DamagePerSecond=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}/s
-Petal/Attribute/DamagePerSecond/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}/s <c val="{#Colors/lightning}">(lightning)</c>
-Petal/Attribute/DamagePlusPerPetal=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} + {1:tooltip} per {#Petals/{2:base}/FullName} ({#Rarities/{2:rarity}/NameColored})
+Petal/Attribute/Health=<c val="{#Colors/health}">Health:</c> {#Attribute/HealthWithType/{1}:0}
+Petal/Attribute/Damage=<c val="{#Colors/damage}">Damage:</c> {#Attribute/DamageWithType/{1}:0}
+Petal/Attribute/DamageRange=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}~{#Attribute/DamageWithType/{2}:1}
+Petal/Attribute/DamagePerSecond=<c val="{#Colors/damage}">Damage:</c> {#Attribute/DamagePerSecondWithType/{1}:0}
+Petal/Attribute/DamagePlusPerPetal=<c val="{#Colors/damage}">Damage:</c> {#Attribute/DamageWithType/{3}:0} + {1:tooltip} per {#Petals/{2:base}/FullName} ({#Rarities/{2:rarity}/NameColored})
 Petal/Attribute/Armor=<c val="{#Colors/armor}">Armor:</c> {0:tooltip}
 Petal/Attribute/RotationSpeed=<c val="{#Colors/generic}">Rotation Speed:</c> +{0:tooltip} rad/s
 Petal/Attribute/Heal=<c val="{#Colors/heal}">Heal:</c> {0:tooltip}
@@ -61,7 +95,7 @@ Petal/Attribute/HealPerc=<c val="{#Colors/heal}">Heal:</c> {0:perc}%
 Petal/Attribute/Poison=<c val="{#Colors/poison}">Poison:</c> {0:tooltip} ({1:tooltip}/s)
 Petal/Attribute/PoisonPerSecond=<c val="{#Colors/poison}">Poison:</c> {0:tooltip}/s
 Petal/Attribute/PoisonResistance=<c val="{#Colors/poison}">Poison Resistance:</c> {0:tooltip}/s
-Petal/Attribute/FlowerHealth=<c val="{#Colors/health}">Flower Health:</c> {0:tooltip}
+Petal/Attribute/FlowerHealth=<c val="{#Colors/health}">Flower Health:</c> +{0:tooltip}
 Petal/Attribute/FlowerHealthPerc=<c val="{#Colors/health}">Flower Health:</c> +{0:perc}%
 Petal/Attribute/FlowerHealthPercNeg=<c val="{#Colors/health}">Flower Health:</c> -{0:perc}%
 Petal/Attribute/Duration=<c val="{#Colors/duration}">Duration:</c> {0:tooltipTime}
@@ -83,7 +117,7 @@ Petal/Attribute/Bounces=<c val="{#Colors/generic}">Bounces:</c> {0:tooltip}
 Petal/Attribute/Knockback=<c val="{#Colors/generic}">Knockback:</c> {0:tooltip}
 Petal/Attribute/ExtraDamage=<c val="{#Colors/damage}">Extra Damage:</c> {0:tooltip}
 Petal/Attribute/Shield=<c val="{#Colors/generic}">Shield:</c> {0:tooltip}
-Petal/Attribute/BodyDamage=<c val="{#Colors/damage}">Body Damage:</c> {0:tooltip}
+Petal/Attribute/BodyDamage=<c val="{#Colors/damage}">Body Damage:</c> +{0:tooltip}
 Petal/Attribute/Period=<c val="{#Colors/generic}">Period:</c> {0:tooltipTime}
 Petal/Attribute/FlowerRadius=<c val="{#Colors/generic}">Flower Radius:</c> +{0:tooltip}
 Petal/Attribute/DamageHealed=<c val="{#Colors/heal}">Damage Healed:</c> {0:perc}%
@@ -104,18 +138,18 @@ Petal/Attribute/MobAggroRange=<c val="{#Colors/generic}">Mob Aggro Range:</c> -{
 Petal/Attribute/FlowerKnockback=<c val="{#Colors/generic}">Flower Knockback:</c> +{0:tooltip}
 Petal/Attribute/SelfDamage=<c val="{#Colors/damage}">Self Damage:</c> {0:tooltip}
 Petal/Attribute/ArmorDebuff=<c val="{#Colors/armor}">Armor Debuff:</c> {0:tooltip}
-Petal/Attribute/FlowerArmor=<c val="{#Colors/armor}">Flower Armor:</c> {0:tooltip}
+Petal/Attribute/FlowerArmor=<c val="{#Colors/armor}">Flower Armor:</c> +{0:tooltip}
 Petal/Attribute/FlowerEvasion=<c val="{#Colors/generic}">Flower Evasion:</c> +{0:perc}%
 Petal/Attribute/Charges=<c val="{#Colors/generic}">Charges:</c> {0:tooltip}
 Petal/Attribute/OverhealConversion=<c val="{#Colors/generic}">Overheal Conversion:</c> +{0:perc}%
-Petal/Attribute/AffectedByMagnets=<c val="{#Colors/generic}">Affected by Magnets</c>
-Petal/Attribute/CanFindSquares=<c val="{#Colors/generic}">Can find mobs that do not belong</c>
+Petal/Attribute/AffectedByMagnets=<c val="{#Colors/generic}">Affected by Magnets.</c>
+Petal/Attribute/CanFindSquares=<c val="{#Colors/generic}">Can find mobs that do not belong.</c>
 Petal/Attribute/CollisionDamageResistance=<c val="{#Colors/generic}">Collision Damage Resistance:</c> +{0:perc}%
 Petal/Attribute/Evasion=<c val="{#Colors/generic}">Evasion:</c> {0:perc}%
-Petal/Attribute/Health4=<c val="{#Colors/health}">Health:</c> {0:tooltip} / {1:tooltip} / {2:tooltip} / {3:tooltip}
-Petal/Attribute/Damage2=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} / {1:tooltip}
-Petal/Attribute/Damage4=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} / {1:tooltip} / {2:tooltip} / {3:tooltip}
-Petal/Attribute/ExtraPoison=<c val="{#Colors/poison}">Extra Poison:</c> {0:tooltip}s
+Petal/Attribute/Health4=<c val="{#Colors/health}">Health:</c> {0:tooltip} / {1:tooltip} / {2:tooltip} / {#Attribute/HealthWithType/{4}:3}
+Petal/Attribute/Damage2=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} / {#Attribute/DamageWithType/{2}:1}
+Petal/Attribute/Damage4=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} / {1:tooltip} / {2:tooltip} / {#Attribute/DamageWithType/{4}:3}
+Petal/Attribute/ExtraPoison=<c val="{#Colors/poison}">Extra Poison:</c> {0:tooltipTime}
 Petal/Attribute/Interval=<c val="{#Colors/generic}">Interval:</c> {0:tooltipTime}
 Petal/Attribute/CorruptsFlowersAround=<c val="{#Colors/generic}">Corrupts flowers around you.</c>
 Petal/Attribute/CannotBeUnequipped=<c val="{#Colors/generic}">Cannot be unequipped.</c>
@@ -139,14 +173,20 @@ Petal/Attribute/UndeadDuration=<c val="{#Colors/undead}">Undead:</c> {0:tooltipT
 Petal/Attribute/UnrevivableDuration=<c val="{#Colors/danger}">Unrevivable:</c> {0:tooltipTime}
 Petal/Attribute/BodyDamageReduction=<c val="{#Colors/damage}">Body Damage:</c> -{0:perc}%
 Petal/Attribute/PetalConsumedWhenUsed=<c val="{#Colors/danger}">Petal is consumed when used.</c>
-Petal/Attribute/MobHealth=<c val="{#Colors/health}">Mob Health:</c> {0:tooltip}
-Petal/Attribute/MobDamage=<c val="{#Colors/damage}">Mob Damage:</c> {0:tooltip}
+Petal/Attribute/MobHealth=<c val="{#Colors/health}">Mob Health:</c> {#Attribute/HealthWithType/{1}:0}
+Petal/Attribute/MobDamage=<c val="{#Colors/damage}">Mob Damage:</c> {#Attribute/DamageWithType/{1}:0}
 Petal/Attribute/Limit=<c val="{#Colors/generic}">Limit:</c> {0:tooltip}
 Petal/Attribute/Missiles=<c val="{#Colors/generic}">Missiles:</c> {0:tooltip}
-Petal/Attribute/MissileHealth=<c val="{#Colors/health}">Missile Health:</c> {0:tooltip}
-Petal/Attribute/MissileDamage=<c val="{#Colors/damage}">Missile Damage:</c> {0:tooltip}
+Petal/Attribute/MissileHealth=<c val="{#Colors/health}">Missile Health:</c> {#Attribute/HealthWithType/{1}:0}
+Petal/Attribute/MissileDamage=<c val="{#Colors/damage}">Missile Damage:</c> {#Attribute/DamageWithType/{1}:0}
 Petal/Attribute/MissilePoison=<c val="{#Colors/poison}">Missile Poison:</c> {0:tooltip} ({1:tooltip}/s)
 Petal/Attribute/PetalAttractionRange=<c val="{#Colors/generic}">Petal Attraction Range:</c> +{0:tooltip}
 Petal/Attribute/PetalHealthBonus=<c val="{#Colors/health}">Petal Health:</c> +{0:perc}%
 Petal/Attribute/ReloadPercInc=<c val="{#Colors/generic}">Reload:</c> +{0:perc}%
 Petal/Attribute/RelicAura=<c val="{#Colors/generic}">Affects flowers around you.</c>
+Petal/Attribute/AirAura=<c val="{#Colors/generic}">Affects flowers around you.</c>
+
+Mob/Attribute/Damage/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} <c val="{#Colors/lightning}">(lightning)</c>
+Mob/Attribute/DamagePerSecond/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}/s <c val="{#Colors/lightning}">(lightning)</c>
+Petal/Attribute/Damage/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip} <c val="{#Colors/lightning}">(lightning)</c>
+Petal/Attribute/DamagePerSecond/Lightning=<c val="{#Colors/damage}">Damage:</c> {0:tooltip}/s <c val="{#Colors/lightning}">(lightning)</c>

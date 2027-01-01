@@ -1,10 +1,36 @@
 # The format for this file is different
 # Date on a line by itself, then all entries for that date are prefixed by a TAB character.
 
+December 11th 2026
+	- Guests playing on the web are now asked to link their account once they reach level 50. From level 75 onwards this can no longer be skipped.
+
+December 10th 2026
+	- Added damage types and body types.
+	  Petals and mobs now deal Normal, Poison, Lightning, Blunt, Pierce or Soft damage, and have a Normal, Armored, Tough or Soft body.
+	  Each damage type deals more or less damage depending on the body type it hits. Tooltips show the types and their multipliers.
+	- A lot of petals and mobs have been rebalanced around the new types.
+	- Target dummies can now be configured from the crafting menu.
+
+December 7th 2026
+	- Added talent loadouts. Each petal loadout is linked to a talent loadout, which is selected when you load it.
+	- Added guild officers. They can invite players and kick normal members.
+	- Second Chance now needs to be enabled for 10 seconds before it can trigger.
+
+December 6th 2026
+	- Mob hitboxes now follow the shape of their bodies instead of being a single circle.
+
+December 30th 2025
+	- Players in the Rift are now anonymous.
+	- Squad invites have been reworked. You can now invite players that are already in a squad.
+	  Accepting an invite merges both squads, as long as everyone fits and their levels are close enough.
+
 December 21st 2025
+	- Added a hotkey for the trash: hold T and press the number of a secondary slot.
 	- A mysterious rift has opened in the garden. It seems to take flowers back to a simpler time.
 
 November 26th 2025
+	- Unique forging mechanic has been reworked.
+	  They will now always require 5 Supers to forge, but you will permanently lose one of them when another player forges that same Unique.
 	  There's a global cooldown per petal type to prevent your petal from getting immediately stolen.
 	  The global cooldown duration depends on how often that petal is forged.
 
@@ -161,14 +187,14 @@ March 2nd 2023
 	- Added a new section to Centralia Fields.
 
 February 27th 2023
-	- Added a new section to Ant Hill.
+	- Added a new section to Ant Hell.
 
 February 22nd 2023
 	- Drops are no longer the same for every player that contributes to destroying a mob. They're now randomly rolled for each player.
 	- We noticed an issue where the payment system was misidentifying the player's country, leading to failure to process some payments. We've enabled an option to select the payment country. We're working with our payment processor to fix it so it should identify it automatically soon.
 
 February 20th 2023
-	- Added a new section to Ant Hill.
+	- Added a new section to Ant Hell.
 
 February 19th 2023
 	- Added two mobs to Centralia Sewers.
@@ -198,6 +224,7 @@ January 29th 2023
 	- We've rebalanced all mobs and petals. The idea is extending the early game a little bit, as it was too easy to get legendary petals in the first hour of gameplay.
 
 January 28th 2023
+	- Nicknames are now permanent and unique. You'll be prompted for one the first time you play.
 	- Mobs are no longer constrained by mere physical space limits. Their hitbox against the map has been decreased significantly.
 
 January 21st 2023

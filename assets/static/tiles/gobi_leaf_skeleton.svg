@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="none" stroke="#87663f" stroke-width="11" d="M96 202C124 158 160 104 208 46"/>
+	<path fill="none" stroke="#dbc494" stroke-width="7" d="M96 202C124 158 160 104 208 46"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M112 180Q94 172 82 158"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M112 180Q94 172 82 158"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M112 180Q132 186 150 178"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M112 180Q132 186 150 178"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M128 156Q110 146 96 132"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M128 156Q110 146 96 132"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M128 156Q148 160 166 150"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M128 156Q148 160 166 150"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M146 130Q130 118 116 104"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M146 130Q130 118 116 104"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M146 130Q166 134 184 122"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M146 130Q166 134 184 122"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M164 104Q150 90 138 76"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M164 104Q150 90 138 76"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M164 104Q182 108 198 94"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M164 104Q182 108 198 94"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M182 80Q170 66 160 52"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M182 80Q170 66 160 52"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M182 80Q196 84 208 66"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M182 80Q196 84 208 66"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M196 60Q188 46 180 34"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M196 60Q188 46 180 34"/>
+	<path fill="none" stroke="#87663f" stroke-width="7.5" opacity="0.55" d="M196 60Q206 62 214 44"/>
+	<path fill="none" stroke="#dbc494" stroke-width="5" d="M196 60Q206 62 214 44"/>
+	<path fill="#8f6f49" stroke="#5f4030" stroke-width="2.6" opacity="0.8" d="M82 158Q96 166 106 174Q94 180 82 168Z"/>
+	<path fill="#b57852" stroke="#5f4030" stroke-width="2.6" opacity="0.8" d="M166 150Q176 140 182 126Q186 142 174 154Z"/>
+	<path fill="#9e7a4f" stroke="#5f4030" stroke-width="2.6" opacity="0.8" d="M116 104Q126 114 138 122Q124 124 112 112Z"/>
+	<path fill="#8f6f49" stroke="#5f4030" stroke-width="2.6" opacity="0.8" d="M198 94Q204 80 206 64Q212 80 204 96Z"/>
+	<path fill="#b57852" stroke="#5f4030" stroke-width="2.6" opacity="0.8" d="M160 52Q170 60 176 70Q164 66 156 56Z"/>
+	<circle cx="150" cy="108" r="2.6" fill="#5f4030" opacity=".55"/>
+	<circle cx="108" cy="136" r="2.4" fill="#5f4030" opacity=".55"/>
+	<circle cx="184" cy="148" r="2.8" fill="#5f4030" opacity=".55"/>
+	<circle cx="128" cy="78" r="2.2" fill="#5f4030" opacity=".55"/>
+	<circle cx="74" cy="186" r="2.4" fill="#5f4030" opacity=".55"/>
+</svg>
