@@ -1,0 +1,16 @@
+{
+  "schema": "florr2.official-history/1",
+  "builds": [
+    {
+      "hash": "8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1",
+      "firstFetchedAt": "2026-12-27T12:37:10.051Z",
+      "lastSyncedAt": "2026-12-27T12:38:18.282Z",
+      "petals": 127,
+      "mobs": 81,
+      "talentsTiers": 96,
+      "i18nPetals": 127,
+      "i18nMobs": 92,
+      "i18nTalents": 117
+    }
+  ]
+}

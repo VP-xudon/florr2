@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="none" stroke="#cf8665" stroke-width="8.5" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M121 14.4L130 42.4L119 66.4L136 94.4L125 120.4L141 148.4L131 176.4L145 202.4L137 226.4L144 250.4"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6.5" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M136 94.4L157 106.4L163 126.4L179 138.4"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6.5" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M131 176.4L111 190.4L103 208.4L87 216.4"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6.5" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M130 42.4L107 54.4L99 46.4"/>
+	<path fill="none" stroke="#cf8665" stroke-width="6.5" opacity="0.9" stroke-linejoin="miter" stroke-linecap="round" d="M145 202.4L163 210.4L169 226.4"/>
+	<path fill="none" stroke="#55231a" stroke-width="5.2" stroke-linejoin="miter" stroke-linecap="round" d="M118 12L127 40L116 64L133 92L122 118L138 146L128 174L142 200L134 224L141 248"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.8" stroke-linejoin="miter" stroke-linecap="round" d="M133 92L154 104L160 124L176 136"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.8" stroke-linejoin="miter" stroke-linecap="round" d="M128 174L108 188L100 206L84 214"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.8" stroke-linejoin="miter" stroke-linecap="round" d="M127 40L104 52L96 44"/>
+	<path fill="none" stroke="#55231a" stroke-width="3.8" stroke-linejoin="miter" stroke-linecap="round" d="M142 200L160 208L166 224"/>
+	<path fill="#c47556" d="M144 82l4 -2.8 3.2 2.0 -1.6 4Z"/>
+	<path fill="#c47556" d="M100.6 162l3.4 -2.38 2.72 1.7 -1.36 3.4Z"/>
+	<path fill="#c47556" d="M149 188l3 -2.0999999999999996 2.4000000000000004 1.5 -1.2000000000000002 3Z"/>
+	<path fill="#c47556" d="M119.4 54l2.6 -1.8199999999999998 2.08 1.3 -1.04 2.6Z"/>
+	<path fill="#c47556" d="M169.2 150l2.8 -1.9599999999999997 2.2399999999999998 1.4 -1.1199999999999999 2.8Z"/>
+</svg>

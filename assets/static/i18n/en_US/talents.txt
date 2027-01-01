@@ -1,5 +1,5 @@
 Talents/crafting/Name=Crafting
-Talents/crafting/Description=Unlocks the ability to craft <c val="{#Colors/{0:rarity}}">{#Rarities/{0:rarity}/Name}</c> petals
+Talents/crafting/Description=Unlocks the ability to craft <c val="{#Colors/{0:rarity}}">{#Rarities/{0:rarity}/Name}</c> petals.
 
 Talents/crafting_unusual/Name={#Talents/crafting/Name}
 Talents/crafting_unusual/Description={#Talents/crafting/Description}
@@ -22,19 +22,21 @@ Talents/crafting_ultra/Description={#Talents/crafting/Description}
 Talents/crafting_super/Name={#Talents/crafting/Name}
 Talents/crafting_super/Description={#Talents/crafting/Description}
 
-Talents/inventory6/Name=Loadout
+Talents/inventory/Name=Loadout
+
+Talents/inventory6/Name={#Talents/inventory/Name}
 Talents/inventory6/Description=Enables a 6th loadout slot to equip petals.
 
-Talents/inventory7/Name=Loadout
+Talents/inventory7/Name={#Talents/inventory/Name}
 Talents/inventory7/Description=Enables a 7th loadout slot to equip petals.
 
-Talents/inventory8/Name=Loadout
-Talents/inventory8/Description=Enables a 8th loadout slot to equip petals.
+Talents/inventory8/Name={#Talents/inventory/Name}
+Talents/inventory8/Description=Enables an 8th loadout slot to equip petals.
 
-Talents/inventory9/Name=Loadout
+Talents/inventory9/Name={#Talents/inventory/Name}
 Talents/inventory9/Description=Enables a 9th loadout slot to equip petals.
 
-Talents/inventory10/Name=Loadout
+Talents/inventory10/Name={#Talents/inventory/Name}
 Talents/inventory10/Description=Enables a 10th loadout slot to equip petals.
 
 Talents/health/Name=Health
@@ -157,32 +159,36 @@ Talents/summoner8/Description={#Talents/summoner/Description}
 Talents/summoner9/Name={#Talents/summoner/Name}
 Talents/summoner9/Description={#Talents/summoner/Description}
 
-Talents/reload1/Name=Reload
-Talents/reload1/Description=Decreases the reload time for petals by -{0:perc}%.<n/>Decreases minimum reload time when swapping petals from {3}s to {2}s.
+Talents/reload/Name=Reload
+Talents/reload/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.
+Talents/reload/SwapDescription=Decreases minimum reload time when swapping petals from {3}s to {2}s.
 
-Talents/reload2/Name=Reload
-Talents/reload2/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.<n/>Decreases minimum reload time when swapping petals from {3}s to {2}s.
+Talents/reload1/Name={#Talents/reload/Name}
+Talents/reload1/Description=Decreases the reload time for petals by {0:perc}%.<n/>{#Talents/reload/SwapDescription}
 
-Talents/reload3/Name=Reload
-Talents/reload3/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.<n/>Decreases minimum reload time when swapping petals from {3}s to {2}s.
+Talents/reload2/Name={#Talents/reload/Name}
+Talents/reload2/Description={#Talents/reload/Description}<n/>{#Talents/reload/SwapDescription}
 
-Talents/reload4/Name=Reload
-Talents/reload4/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.<n/>Decreases minimum reload time when swapping petals from {3}s to {2}s.
+Talents/reload3/Name={#Talents/reload/Name}
+Talents/reload3/Description={#Talents/reload/Description}<n/>{#Talents/reload/SwapDescription}
 
-Talents/reload5/Name=Reload
-Talents/reload5/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.<n/>Decreases minimum reload time when swapping petals from {3}s to {2}s.
+Talents/reload4/Name={#Talents/reload/Name}
+Talents/reload4/Description={#Talents/reload/Description}<n/>{#Talents/reload/SwapDescription}
 
-Talents/reload6/Name=Reload
-Talents/reload6/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.
+Talents/reload5/Name={#Talents/reload/Name}
+Talents/reload5/Description={#Talents/reload/Description}<n/>{#Talents/reload/SwapDescription}
 
-Talents/reload7/Name=Reload
-Talents/reload7/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.
+Talents/reload6/Name={#Talents/reload/Name}
+Talents/reload6/Description={#Talents/reload/Description}
 
-Talents/reload8/Name=Reload
-Talents/reload8/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.
+Talents/reload7/Name={#Talents/reload/Name}
+Talents/reload7/Description={#Talents/reload/Description}
 
-Talents/reload9/Name=Reload
-Talents/reload9/Description=Decreases the reload time for petals from -{1:perc}% to -{0:perc}%.
+Talents/reload8/Name={#Talents/reload/Name}
+Talents/reload8/Description={#Talents/reload/Description}
+
+Talents/reload9/Name={#Talents/reload/Name}
+Talents/reload9/Description={#Talents/reload/Description}
 
 Talents/body_damage/Name=Sharp Edges
 Talents/body_damage/Description=Increases {#Flower/Attribute/BodyDamageNoColon} by {0:perc}%.
@@ -241,14 +247,16 @@ Talents/reach2/Description={#Talents/reach/Description}
 Talents/reach3/Name={#Talents/reach/Name}
 Talents/reach3/Description={#Talents/reach/Description}
 
-Talents/second_chance1/Name=Second Chance
+Talents/second_chance/Name=Second Chance
+
+Talents/second_chance1/Name={#Talents/second_chance/Name}
 Talents/second_chance1/Description=Prevents death for {0:tooltip}s upon taking fatal damage. Has a {1:tooltip}s cooldown.
 
-Talents/second_chance2/Name=Second Chance
+Talents/second_chance2/Name={#Talents/second_chance/Name}
 Talents/second_chance2/Description=Increases duration to {0:tooltip}s, decreases cooldown to {1:tooltip}s.
 
 Talents/magnetism/Name=Magnetism
-Talents/magnetism/Description=Increases petal pick up range by {0} while alive.
+Talents/magnetism/Description=Increases petal pickup range by {0} while alive.
 
 Talents/body_toxicity/Name=Body Toxicity
 Talents/body_toxicity/Description=When colliding with an enemy, deals additional damage<n/>equal to {0:tooltip}x {#Flower/Attribute/BodyDamageNoColon} as {#Attribute/PoisonNoColon} over {1:tooltip}s.
@@ -289,23 +297,26 @@ Talents/concentrated_poison/Description=Increases {#Attribute/PoisonNoColon} dam
 Talents/duplicator/Name=Duplicator
 Talents/duplicator/Description=Adds an extra copy for petals that have at least {0:tooltip} copies.
 
-Talents/duplicator2/Name=Duplicator
-Talents/duplicator2/Description=Adds an extra copy for petals that have at least {0:tooltip} copies.
+Talents/duplicator2/Name={#Talents/duplicator/Name}
+Talents/duplicator2/Description={#Talents/duplicator/Description}
 
-Talents/duplicator3/Name=Duplicator
-Talents/duplicator3/Description=Adds an extra copy for the left-most petal in the loadout.<n/>Does not affect {#Rarities/{0}/NameColored} and {#Rarities/{1}/NameColored} petals.<n/>Does not affect <c val="{#Colors/generic}">Unstackable</c> petals.
+Talents/duplicator3/Name={#Talents/duplicator/Name}
+Talents/duplicator3/Description=Adds an extra copy for the leftmost petal in the loadout.<n/>Does not affect {#Rarities/{0}/NameColored} and {#Rarities/{1}/NameColored} petals.<n/>Does not affect <c val="{#Colors/generic}">Unstackable</c> petals.
 
-Talents/duplicator4/Name=Duplicator
+Talents/duplicator4/Name={#Talents/duplicator/Name}
 Talents/duplicator4/Description=Allows the previous talent to affect {#Rarities/{0}/NameColored} and {#Rarities/{1}/NameColored} petals.
 
-Talents/antennae1/Name=Antennae
+Talents/antennae/Name=Antennae
+Talents/antennae/Description=Increases extra vision range from {2:perc}% to {1:perc}%.
+
+Talents/antennae1/Name={#Talents/antennae/Name}
 Talents/antennae1/Description=Increases vision range by {0:perc}%.
 
-Talents/antennae2/Name=Antennae
-Talents/antennae2/Description=Increases extra vision range from {2:perc}% to {1:perc}%.
+Talents/antennae2/Name={#Talents/antennae/Name}
+Talents/antennae2/Description={#Talents/antennae/Description}
 
-Talents/antennae3/Name=Antennae
-Talents/antennae3/Description=Increases extra vision range from {2:perc}% to {1:perc}%.
+Talents/antennae3/Name={#Talents/antennae/Name}
+Talents/antennae3/Description={#Talents/antennae/Description}
 
 Talents/petal_health/Name=Petal Health
 Talents/petal_health/Description=Increases {#Flower/Attribute/PetalHealthNoColon} from {1:perc}% to {2:perc}%.

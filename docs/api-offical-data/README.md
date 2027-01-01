@@ -1,69 +1,40 @@
 # florr 官方数据暂存（api-offical-data）
 
 > 目录名按需求原样使用 `api-offical-data`（offical 未改写为 official）。
-> 本目录只放参考资料，**不参与游戏运行、不修改 `assets/`**。
+> 本目录只放参考资料与同步脚本，**不参与游戏运行、不修改 `assets/`**。
 
-抓取时间：2026-12-27（UTC+8）。
+## 目录结构
 
-## 这里有什么
+| 目录 / 文件 | 说明 |
+| --- | --- |
+| **`official/`** | **官方最新源数据 + 提取代码**（定期同步，见下）。含 `sync.mjs` / `extract-wasm.mjs`、`build.json`、`history.json`、`raw/{petals,mobs,talents}.jsonl`、`catalog.json`、`i18n/{en_US,zh_CN}/*.txt` |
+| `catalog-52618cae/` | 历史快照：2026-12-07 旧 build `52618cae…` 的数值目录（来自 `xcx0902/florrio-world` 的提取结果），留作对照 |
+| `diff-current-vs-catalog.json` | 当前 `official/catalog.json` 相对 2026-12-07 旧快照的条目差异（新增 9 花瓣 + 9 怪物，其中 dummy 仅 i18n） |
+| `manifest.json` | 本目录所有数据文件的清单（字节数 + sha256），每次同步自动重建 |
 
-| 目录 | 来源 | 版本 | 性质 |
-| --- | --- | --- | --- |
-| `official-8e0296b2/` | 官方 CDN `static.florr.io/<hash>/`（hash 取自 `florr.io` 首页 `versionHash`） | **当前最新 build `8e0296b2…`**（client.wasm Last-Modified 2026-12-26） | 官方原样：14 个 en_US + 14 个 zh_CN i18n 文案（名称/描述/属性文案/更新日志），**不含数值** |
-| `catalog-52618cae/` | GitHub `xcx0902/florrio-world`（`data/catalog/catalog.json` + `reference/52618cae/exports/*.jsonl`） | build `52618cae…`（2026-12-07 快照） | 从官方 `client.wasm` 的 `_Util_GetPetals` / `_Util_GetMobs` 导出生成的**完整数值+字段目录**：118 花瓣 / 83 怪物 / 10 稀有度，逐稀有度带 `raw`（官方 tooltip 属性）与 `derived`（派生数值） |
-| `diff-current-vs-catalog.json` | 上面两份对比生成 | — | 当前官方 build 相对 catalog 的条目缺口（新增 9 花瓣 + 9 怪物） |
-| `manifest.json` | 本目录所有数据文件的清单（字节数 + sha256） | — | 校验用 |
+> 之前单独放的 `official-8e0296b2/`（只有 i18n）已并入 `official/`，不再重复保留。
 
-## 当前官方 build 与 catalog 的版本差（重要）
+## 当前官方最新 build（`official/build.json`）
 
-- 官方最新 build：`8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1`（2026-12-26）
-  - `en_US` i18n：127 个花瓣键、92 个怪物键、117 个天赋键
-  - 更新日志（`official-8e0296b2/i18n/en_US/changelog.txt`）最新两条：
-    - 2026-12-11：50 级起游客被要求绑定账号，75 级起不可跳过
-    - 2026-12-10：新增伤害类型（Normal/Poison/Lightning/Blunt/Pierce/Soft）与体质类型（Normal/Armored/Tough/Soft），大量花瓣/怪物围绕新类型重平衡；Tooltip 显示类型与倍率；木桩可在合成菜单配置
-- 已提取的数值 catalog：`52618caec8c835bda88ce34c17aa6214ef3f7f84`（2026-12-07 观测）
-  - 118 花瓣（id 1..118 连续，无缺口）
-  - 83 怪物（id 1..84 去掉调试用 57；其中 73 个有导出数值，10 个仅名称）
-  - **不含** 12-10 的伤害/体质类型与重平衡，也**不含**之后新增的 9 个花瓣与 9 个怪物（见 `diff-current-vs-catalog.json`）
-- 为什么没有「当前 build 的全量数值」：florr.io 的数值表编译在 24.8MB 的 `client.wasm` 里，没有公开 JSON API；`florrio-world` 的 catalog 是目前唯一公开的、从官方 wasm 原生导出函数提取的完整字段库，但它冻结在 12-07 build。要拿最新数值只能等它适配新 build，或自行对其 wasm 导出函数做同样的独立 Node 提取（见其 `reference/52618cae/exports/provenance.json` 的方法说明）。
+- 版本哈希：`8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1`（来自 `https://florr.io/` 首页 `versionHash`）
+- 资源基址：`https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/`
+- `client.wasm`：24,784,840 字节，sha256 `882535832e4a2665bdccb52f61280db02ed7e2d71c272ce10a762d3af0fa3863`（只缓存到系统临时目录，不进仓库）
+- 直接从 wasm 导出得到：
+  - 花瓣 **127** 条（id 1..127，含 12 月新增的 `fossil` `crystal` `thorn` `conch` `ink` `anchor` `tentacle` `pistol` `cannon`）
+  - 怪物 **81** 条（id 1..92，缺 `13,15,17,35,57,60,62,64,66,69,84`；其中 `57` 是调试木桩）
+  - 天赋等级条目 **96** 条
+  - 官方 tooltip 已带 2026-12-10 新增的伤害类型/体质类型标注（如 `["Petal/Attribute/Health",30,"armored"]`、`["Mob/Attribute/Damage",10,"normal"]`）
+- 官方 i18n（en_US / zh_CN 各 14 个文件）：127 花瓣键 / 92 怪物键 / 117 天赋键
 
-## catalog 字段速览（`catalog-52618cae/catalog.json`）
+## 同步（定期）
 
-顶层：`schema` / `version` / `clientBuild` / `sources` / `coverage` / `rarities` / `localSimulation` / `petals` / `mobs`
+```sh
+node docs/api-offical-data/official/sync.mjs
+```
 
-- `rarities[]`：`{ id, key, name }`，共 10 档（common … eternal, unique）
-- `petals[]`：`{ id, sid, name, simulation, evidence, rarities[] }`
-  - `rarities[r]`：`{ rarity, status, raw, derived }`
-  - `raw`：官方 tooltip 原始行 `[属性键, 值…]`（如 `Petal/Attribute/Health`、`Petal/Attribute/Damage`、`reloadTime`、`droppable`、`shoppable`）
-  - `derived`：`health` / `damage` / `reloadMs` / `attributes{}` / `body{ health, contact_damage }` 等
-- `mobs[]`：`{ id, sid, name, status, role, simulation{ radius… }, evidence, drops[], rarities[] }`
-  - `drops[]`：`{ baseChance, type }`（type = 花瓣 id）
-  - `rarities[r].raw`：`Mob/Attribute/HealthRange`、`Damage`、`Armor`、`exp` 等；`derived`：`healthMin/Max/health/damage/armor/exp/attributes/body`
-- 原始导出文件在 `catalog-52618cae/exports/`：`petals.jsonl`（118 行）、`mobs.jsonl`（73 行）、`talents.jsonl`（96 个天赋等级条目，字段 `id/sid/cost/rarity/deps/tooltip`）
-- `analysis/catalog-candidates.json`：客户端文本池里的候选名称表（花瓣/怪物/稀有度/天赋/地图）
+- 脚本先抓 `florr.io` 首页哈希：与 `official/build.json` 相同且文件齐全 → 直接退出；不同 → 重新下载 i18n、临时下载 `client.js`/`client.wasm`、提取并覆盖 `official/` 下的数据文件。
+- 原理与字段说明见 `official/README.md`。
 
-## 官方最新文案（`official-8e0296b2/i18n/`）
+## 历史
 
-`en_US` 与 `zh_CN` 各 14 个 `.txt`，与官方 CDN 原样一致：
-`achievements / attributes / changelog / chat / commands / drops / format / maps / mobs / petals / rarities / talents / tutorial / ui`
-
-- `petals.txt` / `mobs.txt` / `talents.txt`：`Name` / `FullName` / `Description` 等，含新条目（如 `Petals/pistol`、`Mobs/pistol_shrimp`）
-- `attributes.txt`：最新属性键与文案，已包含 12-10 的 `Attribute/DamageWithType/*`、`HealthWithType/*`、`DamageTypeName/*`、`BodyTypeName/*`、`DamageTaken*` 等
-- `changelog.txt`：官方更新日志（最新到 2026-12-11）
-
-## 刷新方法
-
-1. 取最新版本哈希：`curl -sL -A "Mozilla/5.0" https://florr.io/ | grep -oE 'versionHash = "[0-9a-f]{40}"'`
-2. 下载最新 i18n（en_US / zh_CN 各 14 个文件）到新的 `official-<hash前8位>/i18n/`
-3. 数值 catalog：等 `https://github.com/xcx0902/florrio-world` 的 `data/client.json` 指向新 build 后，重新拉：
-   - `data/catalog/catalog.json`
-   - `reference/<build前8位>/exports/{petals,mobs,talents}.jsonl`
-   - `reference/<build前8位>/analysis/catalog-candidates.json`
-4. 重新生成本目录的 `diff-current-vs-catalog.json` 与 `manifest.json`
-
-## 已评估但未采用的其他来源
-
-- `sussybite8888/florr_data`（2026-10-06）：`mob_stats.json` 有逐稀有度 HP/伤害/护甲等，但 `petal_table.json` 只有名称/描述/重载，没有花瓣数值；版本更旧。
-- `flowrix-io/florr_clone` `data/*.json`：二次创作服务端配置（字段自定义），且不含 12 月新增花瓣/怪物。
-- `NautikalTwilight/florr`：README 已声明不再维护。
-- `FlorrDev/flower`、`EKEKEEK/FlorrDpsCal`：单页工具/机器人内嵌数据，非官方全量字段库。
+- 2026-12-27：首次建立 `official/` 并成功从当前官方 `client.wasm` 导出（此前只有 12-07 的第三方提取快照 `catalog-52618cae`，缺 12-10 改版与新条目）。

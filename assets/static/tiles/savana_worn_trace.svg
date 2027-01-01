@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="none" stroke="#d2ab53" stroke-width="18" d="M36 182Q92 156 130 120T220 68"/>
+	<path fill="none" stroke="#ddba66" stroke-width="13" d="M58 208Q112 180 152 142T224 98"/>
+	<path fill="none" stroke="#cfa74f" stroke-width="6" d="M72 186Q120 162 152 130T212 88"/>
+	<ellipse cx="66" cy="172" rx="10" ry="5" fill="#cda64e" transform="rotate(-28 66 172)"/>
+	<ellipse cx="65" cy="170.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-28 66 172)"/>
+	<ellipse cx="96" cy="158" rx="10" ry="5" fill="#cda64e" transform="rotate(-32 96 158)"/>
+	<ellipse cx="95" cy="156.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-32 96 158)"/>
+	<ellipse cx="126" cy="136" rx="10" ry="5" fill="#cda64e" transform="rotate(-38 126 136)"/>
+	<ellipse cx="125" cy="134.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-38 126 136)"/>
+	<ellipse cx="154" cy="108" rx="10" ry="5" fill="#cda64e" transform="rotate(-40 154 108)"/>
+	<ellipse cx="153" cy="106.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-40 154 108)"/>
+	<ellipse cx="180" cy="92" rx="10" ry="5" fill="#cda64e" transform="rotate(-30 180 92)"/>
+	<ellipse cx="179" cy="90.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-30 180 92)"/>
+	<ellipse cx="104" cy="190" rx="10" ry="5" fill="#cda64e" transform="rotate(-30 104 190)"/>
+	<ellipse cx="103" cy="188.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-30 104 190)"/>
+	<ellipse cx="138" cy="168" rx="10" ry="5" fill="#cda64e" transform="rotate(-38 138 168)"/>
+	<ellipse cx="137" cy="166.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-38 138 168)"/>
+	<ellipse cx="172" cy="140" rx="10" ry="5" fill="#cda64e" transform="rotate(-36 172 140)"/>
+	<ellipse cx="171" cy="138.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-36 172 140)"/>
+	<ellipse cx="198" cy="118" rx="10" ry="5" fill="#cda64e" transform="rotate(-32 198 118)"/>
+	<ellipse cx="197" cy="116.5" rx="5.5" ry="2.4" fill="#d8b45c" transform="rotate(-32 198 118)"/>
+	<circle cx="82" cy="142" r="2.6" fill="#d1aa52"/>
+	<circle cx="148" cy="176" r="2.4" fill="#d1aa52"/>
+	<circle cx="200" cy="74" r="2.8" fill="#d1aa52"/>
+	<circle cx="116" cy="112" r="2.2" fill="#d1aa52"/>
+	<circle cx="176" cy="156" r="2.2" fill="#d1aa52"/>
+</svg>

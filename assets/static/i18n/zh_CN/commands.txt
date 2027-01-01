@@ -9,8 +9,8 @@ Chat/Command/guild/Description=只向公会其他成员发送消息
 Chat/Command/guild-create/Args=<名字> <标签>
 Chat/Command/guild-create/Description=创建一个新公会。名字必须为3-13个字符，标签必须为2-4个字符
 
-Chat/Command/guild-invite/Args=<名称>
-Chat/Command/guild-invite/Description=邀请玩家加入公会，你必须是会长，且该玩家必须在你附近
+Chat/Command/guild-invite/Args=<目标>
+Chat/Command/guild-invite/Description=邀请玩家加入公会，你必须是会长或管理员，且该玩家必须在你附近
 
 Chat/Command/guild-transfer-leader/Args=<目标>
 Chat/Command/guild-transfer-leader/Description=将公会领导权转移给其他人
@@ -60,7 +60,7 @@ Chat/Command/map/Description=发送一条地图消息
 Chat/Command/global/Args=<消息>
 Chat/Command/global/Description=发送一条全球消息
 
-Chat/Command/unblock/Args=<名称>
+Chat/Command/unblock/Args=<目标>
 Chat/Command/unblock/Description=从屏蔽列表中移除某人
 
 Chat/Command/unblock-all/Args=
@@ -71,9 +71,6 @@ Chat/Command/rot-speed/Description=设置花瓣旋转速度，数值必须为从
 
 Chat/Command/print-players/Args=
 Chat/Command/print-players/Description=列出附近玩家的账号ID
-
-Chat/Command/give/Args=<玩家> <花瓣ID> <稀有度> [数量]
-Chat/Command/give/Description=将花瓣卡牌给予指定玩家的背包（花瓣ID或英文名、稀有度、可选数量）
 
 ##################################################################################
 # All the ones below do not need to be translated, they are admin-only commands: #
@@ -180,3 +177,6 @@ Chat/Command/calculate-next-shop/Description=Calculates in how many periods the 
 
 Chat/Command/lock-in-hel/Args=<target>
 Chat/Command/lock-in-hel/Description=Locks player in Hel for 1 hour
+
+Chat/Command/give/Args=<玩家> <花瓣ID> <稀有度> [数量]
+Chat/Command/give/Description=将花瓣卡牌给予指定玩家的背包（花瓣ID或英文名、稀有度、可选数量）

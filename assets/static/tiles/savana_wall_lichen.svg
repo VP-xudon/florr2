@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 256 256">
+	<path fill="#dcbf84" stroke="#c8a86a" stroke-width="3" d="M66 100C62 80 82 64 104 70C124 62 144 80 138 100C148 120 128 140 106 132C86 144 64 126 66 100Z"/>
+	<ellipse cx="102" cy="100" rx="21.08" ry="17" fill="#d2b273"/>
+	<ellipse cx="100" cy="98" rx="10.88" ry="8.16" fill="#c19e60"/>
+	<path fill="#dcbf84" stroke="#c8a86a" stroke-width="3" d="M160 152C158 138 172 126 188 132C204 128 218 142 212 158C218 172 202 186 186 180C170 188 158 170 160 152Z"/>
+	<ellipse cx="186" cy="156" rx="13.64" ry="11" fill="#d2b273"/>
+	<ellipse cx="184" cy="154" rx="7.04" ry="5.28" fill="#c19e60"/>
+	<path fill="#dcbf84" stroke="#c8a86a" stroke-width="3" d="M58 186C56 174 70 164 84 168C98 164 108 178 102 190C106 202 92 212 78 206C66 212 56 200 58 186Z"/>
+	<ellipse cx="80" cy="188" rx="10.54" ry="8.5" fill="#d2b273"/>
+	<ellipse cx="78" cy="186" rx="5.44" ry="4.08" fill="#c19e60"/>
+	<path fill="#d9ba7c" stroke="#c8a86a" stroke-width="2.4" d="M142 148c4-6 12-6 15 0s-2 12-8 12-11-6-7-12z"/>
+	<path fill="#d5b576" stroke="#c8a86a" stroke-width="2.4" d="M50 150c4-5 10-4 12 1s-2 9-7 9-9-5-5-10z"/>
+	<path fill="#d9ba7c" stroke="#c8a86a" stroke-width="2.4" d="M216 190c3-5 10-4 12 1s-2 9-7 9-9-5-5-10z"/>
+	<path fill="#d5b576" stroke="#c8a86a" stroke-width="2.4" d="M140 62c3-4 8-4 10 0s-1 7-5 7-8-3-5-7z"/>
+	<circle cx="96" cy="92" r="4" fill="#e9d3a0"/>
+	<circle cx="114" cy="110" r="3" fill="#e9d3a0"/>
+	<circle cx="84" cy="112" r="2.6" fill="#e9d3a0"/>
+	<circle cx="190" cy="148" r="3.4" fill="#e9d3a0"/>
+	<circle cx="176" cy="162" r="2.6" fill="#e9d3a0"/>
+	<circle cx="196" cy="164" r="2.2" fill="#e9d3a0"/>
+	<circle cx="74" cy="182" r="2.4" fill="#e9d3a0"/>
+	<circle cx="90" cy="194" r="2.2" fill="#e9d3a0"/>
+	<circle cx="144" cy="84" r="3.2" fill="#e9d3a0"/>
+	<circle cx="52" cy="148" r="2.4" fill="#e9d3a0"/>
+	<circle cx="154" cy="118" r="2.2" fill="#e9d3a0"/>
+	<circle cx="226" cy="108" r="2.6" fill="#e9d3a0"/>
+	<circle cx="122" cy="180" r="2.4" fill="#e9d3a0"/>
+</svg>

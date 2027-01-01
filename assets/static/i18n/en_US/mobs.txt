@@ -163,7 +163,7 @@ Mobs/moth/Description=Easily scared, be nice.
 
 Mobs/firefly/Name=Firefly
 Mobs/firefly/Description=Oooooh shiny.
-Mobs/firefly/Spawn=There's a bright light in the horizon...
+Mobs/firefly/Spawn=There's a bright light on the horizon...
 
 Mobs/beetle_hel/Name=Beetle
 Mobs/beetle_hel/Description=Scourge that spawns in the other plane.
@@ -208,12 +208,12 @@ Mobs/titan/Name=Titan
 Mobs/titan/Description= 
 
 Mobs/beetle_nazar/Name=Beetle
-Mobs/beetle_nazar/Description=This one has a different pattern... what does that mean?
+Mobs/beetle_nazar/Description=This one has a different pattern... What does that mean?
 
 Mobs/worm/Name=Worm
 Mobs/worm/Description=It's supposed to eat dirt but this one's eating flowers.
 
-Mobs/worm_guts/Name=Worm guts
+Mobs/worm_guts/Name=Worm Guts
 Mobs/worm_guts/Description=You're not supposed to see this text. I'm calling the police.
 
 Mobs/mecha_flower/Name=Mecha Flower
@@ -260,3 +260,27 @@ Mobs/ghost/Description=A tormented soul, freeing it is the best you can do for i
 
 Mobs/crystal/Name=Crystal
 Mobs/crystal/Description= 
+
+Mobs/scarab/Name=Scarab
+Mobs/scarab/Description=There's never just one.
+
+Mobs/scarab_golden/Name=Scarab
+Mobs/scarab_golden/Description=Worth its weight in crystals.
+
+Mobs/hermit_crab/Name=Hermit Crab
+Mobs/hermit_crab/Description=Mr. Crab works from home.
+
+Mobs/squid/Name=Squid
+Mobs/squid/Description=Ward
+
+Mobs/treasure_chest/Name=Treasure Chest
+Mobs/treasure_chest/Description=If it rattles, there's more than treasure inside.
+
+Mobs/kraken/Name=Kraken
+Mobs/kraken/Description=Well, that explains the shipwreck.
+
+Mobs/cannon/Name=Cannon
+Mobs/cannon/Description=Who keeps reloading this thing?
+
+Mobs/pistol_shrimp/Name=Pistol Shrimp
+Mobs/pistol_shrimp/Description=I could've sworn that was a cannon.

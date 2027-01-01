@@ -1,204 +1,224 @@
 {
-  "generatedAt": "2026-12-27T12:29:41.623Z",
+  "generatedAt": "2026-12-27T12:38:16.001Z",
   "folderNote": "目录名按用户要求使用 api-offical-data（offical 为原样拼写）。",
-  "sources": {
-    "official": {
-      "url": "https://florr.io/",
-      "versionHash": "8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1",
-      "base": "https://static.florr.io/8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1/",
-      "files": "official-8e0296b2/"
-    },
-    "catalog": {
-      "repo": "https://github.com/xcx0902/florrio-world",
-      "commit": "b93a8c37ca455409978d7c7fd8ec94fc5cc21166",
-      "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
-      "snapshotDate": "2026-12-07",
-      "files": "catalog-52618cae/"
-    }
-  },
-  "counts": {
-    "officialPetals": 127,
-    "catalogPetals": 118,
-    "officialMobs": 92,
-    "catalogMobs": 83,
-    "officialTalents": 117,
-    "catalogTalentTiers": 96
-  },
+  "canonical": "official/ = 官方最新源数据 + 同步脚本；catalog-52618cae/ = 2026-12-07 旧快照（历史参考）。",
+  "latestBuild": "8e0296b21c92ee7af1e4696aaff4a2f1aa8f86e1",
+  "latestSyncedAt": "2026-12-27T12:38:15.649Z",
   "files": [
     {
-      "path": "docs/api-offical-data/catalog-52618cae/analysis/catalog-candidates.json",
+      "path": "catalog-52618cae/analysis/catalog-candidates.json",
       "bytes": 57566,
       "sha256": "d41c18a18dd438b11a84f44be02a25a8b10ca048958af002de978f7c5c5ec8c0"
     },
     {
-      "path": "docs/api-offical-data/catalog-52618cae/catalog.json",
+      "path": "catalog-52618cae/catalog.json",
       "bytes": 1450910,
       "sha256": "a790e56297265ed49a4c2a264e99f514638eec0030cc399f020c1173bff92ae0"
     },
     {
-      "path": "docs/api-offical-data/catalog-52618cae/exports/mobs.jsonl",
+      "path": "catalog-52618cae/exports/mobs.jsonl",
       "bytes": 100637,
       "sha256": "cceddbf5d1a78f208737fa0018cdddc52f46be98a704565001ab07fca3080df3"
     },
     {
-      "path": "docs/api-offical-data/catalog-52618cae/exports/petals.jsonl",
+      "path": "catalog-52618cae/exports/petals.jsonl",
       "bytes": 129423,
       "sha256": "c1cff51a19b55e4f8ee98b2f79ad8e86253d8f58c598f6a05bc81a0d3dca5549"
     },
     {
-      "path": "docs/api-offical-data/catalog-52618cae/exports/talents.jsonl",
+      "path": "catalog-52618cae/exports/talents.jsonl",
       "bytes": 11280,
       "sha256": "a11289046356f65755bafa49a1c7751eb5460461ab0579b5da7b3991d9c9ab7e"
     },
     {
-      "path": "docs/api-offical-data/diff-current-vs-catalog.json",
-      "bytes": 3642,
-      "sha256": "51983a6567f7d012051a797461bac3b8fb950f79840cfcff22d9a2027a35cdca"
+      "path": "diff-current-vs-catalog.json",
+      "bytes": 3336,
+      "sha256": "2de7891a6a3e062f069b613acd464920a0db0f3b7114edd4759247fd83056b43"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/build.json",
-      "bytes": 1173,
-      "sha256": "e5bd9ffc0c505c0952addb23bd8fcd42ef41b8727b47e80539ca46555fcf6572"
+      "path": "official/build.json",
+      "bytes": 1948,
+      "sha256": "385b0cb8625aeaeffac97bf74aa1c7f81332bd86e3586882c1354ed5d2a2f5fd"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/achievements.txt",
+      "path": "official/catalog.json",
+      "bytes": 2115354,
+      "sha256": "1060008c9a0fb136b6699606d6faa8369184cf9260ca3204f0f2c1d4ba998978"
+    },
+    {
+      "path": "official/extract-wasm.mjs",
+      "bytes": 8466,
+      "sha256": "5b25a86493be95b7cb1eae5155f82304171ff6fc3f1cdca37fe10a0e654d0c78"
+    },
+    {
+      "path": "official/history.json",
+      "bytes": 372,
+      "sha256": "5859d6030244743542aaea62baa691cc531f1dfddbe5efca1f4fbd230785a89d"
+    },
+    {
+      "path": "official/i18n/en_US/achievements.txt",
       "bytes": 17241,
       "sha256": "35da9be3e07ccb000475c34e45d7c278b2d17267c9f622e86524d2f8f05df01d"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/attributes.txt",
+      "path": "official/i18n/en_US/attributes.txt",
       "bytes": 16320,
       "sha256": "b7f34267e4cafa011af325d1c936d352fe0320245aa2b640bec32f0de67cb097"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/changelog.txt",
+      "path": "official/i18n/en_US/changelog.txt",
       "bytes": 22555,
       "sha256": "2aed58612f589d76195211d588e7e4bd06b0b799dc03016c1b0c27ef6f138577"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/chat.txt",
+      "path": "official/i18n/en_US/chat.txt",
       "bytes": 14280,
       "sha256": "3ae069eff7a60dec29667f2af6c7dc4458ac62faae39082594052dba76199565"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/commands.txt",
+      "path": "official/i18n/en_US/commands.txt",
       "bytes": 2714,
       "sha256": "ecff8a47f601dfe7ec2ec6d0fb9396b7847aadab840ee2f219fc1e28c80ff69b"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/drops.txt",
+      "path": "official/i18n/en_US/drops.txt",
       "bytes": 14,
       "sha256": "94b4e883e256928b2578323dff801deb256eab53d2b4ae978442b9cc992e593e"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/format.txt",
+      "path": "official/i18n/en_US/format.txt",
       "bytes": 1305,
       "sha256": "df49b4c7ea913dfc820825bf59ab18121895806947673c8a55e5588950353ef1"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/maps.txt",
+      "path": "official/i18n/en_US/maps.txt",
       "bytes": 745,
       "sha256": "0c6db1ce58ad3df798b91429a189b55942bcf9d012e23e47ca9f70fb5c1f4743"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/mobs.txt",
+      "path": "official/i18n/en_US/mobs.txt",
       "bytes": 9170,
       "sha256": "b48aad49253b281de631a94f2e1afdf0469a401e0004541712996da0693b3056"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/petals.txt",
+      "path": "official/i18n/en_US/petals.txt",
       "bytes": 19307,
       "sha256": "4d85b01861ce540266ae8c12148d4ab0f2d281490c4fa9229011a21968edcd6e"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/rarities.txt",
+      "path": "official/i18n/en_US/rarities.txt",
       "bytes": 1680,
       "sha256": "4d568a37dc3cef63bb81f13563faaa7d9b688cb0d2d11f84b52ec8da8cbdba04"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/talents.txt",
+      "path": "official/i18n/en_US/talents.txt",
       "bytes": 14231,
       "sha256": "1472d08b3790c06212f9d5cfb697f3416ac3ebb89d2b939da86ebde8220a09c1"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/tutorial.txt",
+      "path": "official/i18n/en_US/tutorial.txt",
       "bytes": 695,
       "sha256": "6824e0de893c02609a2b26ac196cbfb233432a667a277f3c39897116642ee0f3"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/en_US/ui.txt",
+      "path": "official/i18n/en_US/ui.txt",
       "bytes": 18235,
       "sha256": "c86e724db9971b54c2922baf25fb201fbf9153cdc8585ef93ca7bc4707deea58"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/achievements.txt",
+      "path": "official/i18n/zh_CN/achievements.txt",
       "bytes": 22965,
       "sha256": "d0ec2a857077a7ee5ed23722728097801525a1cf74527c404ba8d916d7f6fdfd"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/attributes.txt",
+      "path": "official/i18n/zh_CN/attributes.txt",
       "bytes": 16660,
       "sha256": "d01c872c7294a4619d7885daef4b1a38321895aff74b648ba400ec832015ffae"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/changelog.txt",
+      "path": "official/i18n/zh_CN/changelog.txt",
       "bytes": 22578,
       "sha256": "9b3fa6f35d67f3859db6702202eaa0ba95daa176a369d8e6ec0720385f15544f"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/chat.txt",
+      "path": "official/i18n/zh_CN/chat.txt",
       "bytes": 14006,
       "sha256": "5f84eea9738d2bee8a954b13988949da53bb17933447474885b0a201147ea447"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/commands.txt",
+      "path": "official/i18n/zh_CN/commands.txt",
       "bytes": 6251,
       "sha256": "2887c340f400ec83808eac86a0c34f5dd362072d02cf1ac64613689a273dd59b"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/drops.txt",
+      "path": "official/i18n/zh_CN/drops.txt",
       "bytes": 17,
       "sha256": "ef450d07a247b4c0accf038ea28f73b314d79cf2737ddd08eb5c356beb906f4d"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/format.txt",
+      "path": "official/i18n/zh_CN/format.txt",
       "bytes": 1990,
       "sha256": "27e6b549f43a570d08cdca458ad90124d41d032181ad39160f317e7079e181e7"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/maps.txt",
+      "path": "official/i18n/zh_CN/maps.txt",
       "bytes": 730,
       "sha256": "edbca6bf4024af45c70d879391cbaf71a631b8122d1aacafecf9f10c12a0ec11"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/mobs.txt",
+      "path": "official/i18n/zh_CN/mobs.txt",
       "bytes": 12082,
       "sha256": "2403f3fdda51963661a28fd14719e6510932336c89d6068acac4f330c93c608e"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/petals.txt",
+      "path": "official/i18n/zh_CN/petals.txt",
       "bytes": 23984,
       "sha256": "0814d45c1ccc66034160febccaf47a27889fa2d45661dad4fb4462b804df5718"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/rarities.txt",
+      "path": "official/i18n/zh_CN/rarities.txt",
       "bytes": 1773,
       "sha256": "72139e4d78779f9367e694dbe4e90fec39ea37d9f40f633ea58cebe303c6047d"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/talents.txt",
+      "path": "official/i18n/zh_CN/talents.txt",
       "bytes": 13879,
       "sha256": "737dca7718f8c9cd6d3e1143160d66fd71a541c41469b34818a048863521d143"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/tutorial.txt",
+      "path": "official/i18n/zh_CN/tutorial.txt",
       "bytes": 787,
       "sha256": "58dbaa3b88016ebe387fa24a2c31f63de2ccc5c2b94dd99f4851c236ee6d4b9d"
     },
     {
-      "path": "docs/api-offical-data/official-8e0296b2/i18n/zh_CN/ui.txt",
+      "path": "official/i18n/zh_CN/ui.txt",
       "bytes": 18950,
       "sha256": "ce7961d1bdd29c3aaf28c37bb13d97f6c4c9647e038bf21d94b1a3159a53d9df"
+    },
+    {
+      "path": "official/raw/assembler.json",
+      "bytes": 11,
+      "sha256": "2dda16c0c124067c62a382f34e0cd70efb7921c301cd496ef176e9abb0d13c80"
+    },
+    {
+      "path": "official/raw/mobs.jsonl",
+      "bytes": 129182,
+      "sha256": "9dddfc1bf4e9b75705ac9cda2683659c424cb7fa12a9983dbfad46e3c1d59e8d"
+    },
+    {
+      "path": "official/raw/petals.jsonl",
+      "bytes": 156927,
+      "sha256": "291a83d4d7712413a6d850e45f0e83114c6026879c61710624270b333bee978e"
+    },
+    {
+      "path": "official/raw/talents.jsonl",
+      "bytes": 11280,
+      "sha256": "a11289046356f65755bafa49a1c7751eb5460461ab0579b5da7b3991d9c9ab7e"
+    },
+    {
+      "path": "official/sync.mjs",
+      "bytes": 23812,
+      "sha256": "ad360702566fa78937e1911921d7fdda9939c5767c026cd8b42ea8eb19b9eddf"
     }
   ]
 }
