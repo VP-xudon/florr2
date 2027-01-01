@@ -290,14 +290,22 @@ body {
   background: #5A9FDB; border: 4px solid #4981B1; border-radius: 5.4px;  /* 背包主色 #5A9FDB，边框 #4981B1 */
   display: flex; flex-direction: column; pointer-events: auto; z-index: 100;   /* 窗口置于最高图层 */
   opacity: 1; transform: translateY(0);
-  transition: transform .3s ease, opacity .3s ease;   /* 打开从下方冒出 / 关闭滑回下方 0.3s */
+  visibility: visible;
+  transition: transform .3s ease, opacity .3s ease, visibility 0s linear 0s;   /* 打开从下方冒出 / 关闭滑回下方 0.3s */
 }
 /* 关闭态：完全滑回屏幕下方外并淡出（保持 flex 布局，仅覆盖全局 .hidden 的 display:none） */
 /* 【统一入场方向】：所有窗口一律从左侧划入（位移 18px + 淡入）。
    以前这里默认是 translateY(100%)（从下方冒出），而 dex/settings/account 各自又覆盖成
    translateX —— 于是同一批窗口有两个方向，公会窗口忘了覆盖就从下面冒出来。
    现在方向只在这一条里定义，各窗口不要再写自己的 .hidden 覆盖。 */
-.window.hidden { display: flex !important; opacity: 0; transform: translateX(-18px); pointer-events: none; }
+/* 【性能：隐藏态必须 visibility:hidden】只写 opacity:0 时窗口仍在层树里，内部几百张
+   卡牌 canvas（背包/合成/图鉴预热后常驻 DOM）会被逐层合成，软件合成下直接把帧率压到个位数。
+   visibility 在淡出 0.3s 后再切换，入场动画不受影响。 */
+.window.hidden {
+  display: flex !important; opacity: 0; transform: translateX(-18px); pointer-events: none;
+  visibility: hidden;
+  transition: transform .3s ease, opacity .3s ease, visibility 0s linear .3s;
+}
 /* 关闭的窗口【连同内部所有元素】都不许再接收鼠标事件。
    仅靠父级 pointer-events:none 不够：内部卡牌 canvas 自带 pointer-events:auto（见 .card），
    会把命中测试重新打开 —— 于是窗口关掉后，鼠标扫过原位置仍会弹出格子的悬浮框。 */
@@ -2163,10 +2171,14 @@ body.touch-ui .chat-float { max-width: 46vw; }
   padding: 0; cursor: pointer; outline: none;
   transition: transform .12s ease;
 }
-.tal-node:hover { transform: scale(1.08); z-index: 6; }
+/* 悬浮放大只给【未获得】的节点：已获得的天赋再悬停不再变大（用户口径），
+   同时点击/右键/长按都不能取消，只能走右下角 RESET。 */
+.tal-node:not(.owned):hover { transform: scale(1.08); z-index: 6; }
+.tal-node.owned { cursor: default; }
 /* 【展开动画】：窗口打开时天赋从根向外依次"长"出来。
    --spawn-delay 由 JS 按到根的距离写进每个节点（近的先出）。 */
-.tal-viewport.spawning .tal-node {
+/* 只给视口内节点加 .tal-spawn（见 _playSpawn）：窗外节点不参与动画，避免多出几十个合成层 */
+.tal-viewport.spawning .tal-node.tal-spawn {
   animation: talSpawn .34s cubic-bezier(.2, .8, .3, 1.2) backwards;
   animation-delay: var(--spawn-delay, 0ms);
 }

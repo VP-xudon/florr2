@@ -15,43 +15,102 @@ renderDex(game) {
   if (!body) return;
   body.innerHTML = '';
   const dex = (g && g.dex) ? g.dex : {};
-  // 【列出全部可打到的生物】，没打过的那几格留灰 —— 以前只列"已击败"的，
-  // 新号打开整片空白、多打几种才发现少了几种（用户口径：图鉴有极大问题）。
-  // 池子只取真正会生成的物种（SPAWNABLE_MOB_SLUGS），否则分母会把花瓣/二创条目也算进去。
+  // 【只显示打过的生物那一行】：整行按物种隐藏（不是只藏单格）——
+  // 该生物至少击败过 1 个稀有度才出现这一行；行内没打过的稀有度仍是灰色空格。
+  // 池子只取真正会生成的物种（SPAWNABLE_MOBSLUGS），分母不会把花瓣/二创条目算进去。
   const pool = (typeof SPAWNABLE_MOB_SLUGS !== 'undefined')
     ? MOB_TYPES.filter((m) => m && SPAWNABLE_MOB_SLUGS.has(m.slug))
     : MOB_TYPES.slice();
-  const rowMobs = pool.slice();
+  const rowMobs = pool.filter((m) => dex[m.id] && dex[m.id].size > 0);
   // 字典序：按当前语言显示名排序（同分按 id 稳定）
   rowMobs.sort((a, b) => String(a.name).localeCompare(String(b.name)) || (a.id - b.id));
 
+  // 【虚拟化】每格两张 canvas（卡面 + 生物贴图）：打过的物种一多，全建就是几百张 canvas
+  // 一次性塞进 DOM + 同步 drawImage，开图鉴直接卡死。现在只给滚动视口附近的可见行按需建，
+  // 其余行留占位格子（_dexVirtualSync）。
+  this._dexRows = [];
+  this._dexScrollHost = body.closest ? body.closest('.win-body') : null;
+  this._dexBindScroll();
   for (const m of rowMobs) {
     const row = document.createElement('div');
     row.className = 'dex-row';
+    const cells = [];
     for (const rar of RARITY_ORDER) {
       const cell = document.createElement('div');
       cell.className = 'dex-cell';
-      if (g && g.isDefeated && g.isDefeated(m.id, rar)) {
+      const on = !!(g && g.isDefeated && g.isDefeated(m.id, rar));
+      if (on) {
         cell.classList.add('on');
-        // 空白稀有度卡面（与花瓣卡同一套底板）+ 生物贴图
-        cell.appendChild(CardRenderer.createCard({
-          rarity: rar, svg: null, pad: 0.0756, radius: 0.0588
-        }));
-        const art = document.createElement('canvas');
-        art.className = 'dex-mob';
-        cell.appendChild(art);
-        this._paintMobArt(art, m, rar);
         this._bindMobTip(cell, m, rar);      // 只有打过的格子才有悬浮框
       }
       row.appendChild(cell);
+      cells.push({ cell, on, mob: m, rar, cv: null, art: null });
     }
     body.appendChild(row);
+    this._dexRows.push({ row, cells });
   }
   if (this.refs.dexCount) {
+    // 分子 = 已击败的物种数（= 当前显示的行数），分母 = 可打到的物种总数
     this.refs.dexCount.textContent = I18N.tf('UI/MobGallery/Count',
-      { 0: fmtNum(rowMobs.filter((m) => dex[m.id] && dex[m.id].size).length), 1: fmtNum(rowMobs.length) });
+      { 0: fmtNum(rowMobs.length), 1: fmtNum(pool.length) });
   }
   this._dexBuilt = true;
+  this._dexVirtualSync();
+},
+
+_dexBindScroll() {
+  const host = this._dexScrollHost;
+  if (!host || host._dexScrollBound) return;
+  host._dexScrollBound = true;
+  host.addEventListener('scroll', () => {
+    if (this._dexScrollRaf) return;
+    this._dexScrollRaf = requestAnimationFrame(() => {
+      this._dexScrollRaf = 0;
+      this._dexVirtualSync();
+    });
+  }, { passive: true });
+},
+
+_dexEnsureCell(rec) {
+  if (!rec.on || rec.cv) return;
+  const cv = CardRenderer.createCard({
+    rarity: rec.rar, svg: null, pad: 0.0756, radius: 0.0588
+  });
+  const art = document.createElement('canvas');
+  art.className = 'dex-mob';
+  rec.cv = cv; rec.art = art;
+  rec.cell.appendChild(cv);
+  rec.cell.appendChild(art);
+  this._paintMobArt(art, rec.mob, rec.rar);
+},
+
+_dexDropCell(rec) {
+  if (rec.cv) { if (rec.cv._countEl) rec.cv._countEl.remove(); rec.cv.remove(); rec.cv = null; }
+  if (rec.art) { rec.art.remove(); rec.art = null; }
+},
+
+// 只保留视口上下各一段内的行；先统一读矩形再统一建/拆（避免读写交错反复强制重排）
+_dexVirtualSync() {
+  if (!this._dexRows || !this._dexRows.length) return;
+  const host = this._dexScrollHost || (this.refs.dex && this.refs.dex.querySelector ? this.refs.dex.querySelector('.win-body') : null);
+  if (!host) return;
+  const hr = host.getBoundingClientRect();
+  if (!(hr.height > 0)) return;
+  const margin = 48;
+  const top = hr.top - margin, bottom = hr.bottom + margin;
+  const plan = [];
+  for (const rec of this._dexRows) {
+    const r = rec.row.getBoundingClientRect();
+    plan.push([rec, r.bottom >= top && r.top <= bottom]);
+  }
+  for (let i = 0; i < plan.length; i++) {
+    const rec = plan[i][0];
+    if (plan[i][1]) {
+      for (const c of rec.cells) this._dexEnsureCell(c);
+    } else {
+      for (const c of rec.cells) this._dexDropCell(c);
+    }
+  }
 },
 
 // 图鉴格子里的生物贴图。

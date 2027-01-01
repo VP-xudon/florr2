@@ -4,7 +4,7 @@ const TAU = Math.PI * 2;
 
 // 素材版本号：只要 assets/ 下的图片/SVG 内容变了（文件名不变），就把它 +1。
 // 浏览器会按 URL 缓存这些素材，不加版本号时改动可能不生效（表现为"还在用旧素材"）。
-const ASSET_VER = 24;  // 22: 同步官方新版瓦片/地图（i18n maps.txt 更新）；21: 岩石艺术重生成
+const ASSET_VER = 35;  // 22: 同步官方新版瓦片/地图（i18n maps.txt 更新）；21: 岩石艺术重生成
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
@@ -202,6 +202,15 @@ function fmtNum(n) {
   // 四舍五入后跨档（999.96k -> 1.0m）
   if (parseFloat(str) >= 1000 && idx > 0) { idx -= 1; str = one(idx); }
   return sign + str + NUM_UNITS[idx][1];
+}
+
+// 装填时间（秒）显示：普通值沿用 fmtNum（1 位小数）；
+// 但 < 0.1s 的极短装填（如 Rice：官方 0.05s，按 25Hz tick 存 1 tick = 0.04s）
+// 若按 1 位小数四舍五入会变成 "0s"（看起来像零冷却）。这类值保留两位小数显示。
+function fmtReloadSec(v) {
+  if (!(v > 0)) return '';
+  if (v < 0.1) return (Math.round(v * 100) / 100).toFixed(2).replace(/0$/, '') + 's';
+  return fmtNum(v) + 's';
 }
 
 // ---------------- 卡槽数量 ----------------

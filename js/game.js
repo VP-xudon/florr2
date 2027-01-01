@@ -32,7 +32,8 @@ const UI_ZOOM_MAX = 1.6;
 // 客户端只预测"自主移动 + 击退"，接触推挤由服务端计算，所以每帧会有几像素偏差：
 // 用速率收敛代替"攒到 90px 再瞬移"，避免贴怪行走时的橡皮筋。
 const RECONCILE_RATE = 14;    // ≈70ms 时间常数，几乎不可感知
-const RECONCILE_SNAP = 120;   // 传送/长时间卡顿等极端偏差才直接吸附
+const RECONCILE_SNAP = 120;   // 垂直走偏超过它直接对齐（沿运动方向的快照滞后不算走偏）
+const RECONCILE_HARD = 400;   // 总偏差超过它才视为"脱节/漏了传送事件"直接吸附
 
 // 高稀有度花瓣光环的冒粒子间隔。基准 0.09s，密度倍率 1.6 -> 0.05625s（每片热花瓣）。
 const AURA_INTERVAL = 0.09 / 1.6;
@@ -143,6 +144,36 @@ const EVT_HANDLERS = {
       if (typeof Account !== 'undefined' && Account.refresh) Account.refresh();
     });
   },
+  // 白蚁主宰者（Super+）：禁用一个花瓣槽一段时间 —— 客户端把该槽置入同长的 reload（禁用冷却）
+  slotDisable(ev) {
+    const p = this.player;
+    if (!p || !ev || ev.slot == null || !p.slots) return;
+    const card = p.slots[ev.slot];
+    if (!card || !card.type) return;
+    p.reload[ev.slot] = { card, age: 0, dur: Math.max(0.5, ev.dur || 4) };
+  },
+  // 闪电链（Jellyfish 放电 / Lightning 花瓣）：短命折线
+  bolt(ev) {
+    if (!ev || !this.bolts) return;
+    this.bolts.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0 });
+  },
+  // 爆炸冲击环（Bubble 生物死亡击退）
+  burst(ev) {
+    if (!ev || !this.bursts) return;
+    this.bursts.push({ x: ev.x, y: ev.y, r: ev.r || 200, t: 0 });
+  },
+  // Coral 全部碎完：复位为完整状态并进入装填（卡面恢复完整素材 + 冷却进度）
+  coralReset(ev) {
+    const p = this.player;
+    if (!p || !ev || ev.slot == null || !p.slots) return;
+    const card = p.slots[ev.slot];
+    if (!card || !card.type || !card.type.coralSplit) return;
+    if (!p._coralStage) p._coralStage = {};
+    p._coralStage[ev.slot] = 0;
+    p.reload[ev.slot] = { card, age: 0, dur: Math.max(0.1, ev.dur || 1) };
+    p._petalGen[ev.slot] = (p._petalGen[ev.slot] | 0) + 1;
+    if (p._coralUiRefresh) p._coralUiRefresh();
+  },
   // 图鉴：服务端权威记录（谁杀的记谁），客户端只负责刷界面
   dex(ev) {
     if (!ev || ev.mobId == null) return;
@@ -247,6 +278,8 @@ class Game {
     this.mobs = [];          // 【视图层】生物：由服务端快照按 id 镜像而来（含插值坐标）
     this.mobViews = new Map();   // netId -> 视图 Mob（快照差分创建/销毁用）
     this.hornetProjectiles = new Map();
+    this.bolts = [];         // 闪电链视觉（服务端 bolt 事件 → 短命折线）
+    this.bursts = [];        // 爆炸冲击环视觉（bubble 死亡）
     // 远端生物【只留坐标】：屏幕外的个体不建视图（视图对象很重，全图 4000+ 只各建一个
     // 会把内存与 GC 拖垮），只有小地图/F3 需要知道它们在哪。
     this._farX = new Float32Array(1024);
@@ -1428,9 +1461,14 @@ class Game {
     // 网络面板看着像 DDoS（服务端令牌桶上限只有 120/s，正好顶到天花板）。
     //   · input：固定 25Hz（= SNAP_DT，和快照同频）就够；服务端本来就按 tick 消化。
     //   · loadout：只有装备**真的变了**才发（签名比对，10 格字符串拼接，可忽略成本）。
-    this._upAcc = (this._upAcc || 0) + dt;
-    if (this._upAcc >= SNAP_DT) {
-      this._upAcc = 0;
+    // 【变了立刻发，不等 25Hz 节流】：以前 input/loadout 都被 `_upAcc >= SNAP_DT` 挡着，
+    // 转向 / 换姿态最多要等 40ms 才发出去；高移速（Bubble 弹射 / /speed）时这 40ms 就是
+    // 客户端已经转向、服务端还在按旧方向走 —— 两端位置差几十上百 px，对账时被硬拽回来
+    // （"位置突然卡一下 / 瞬移一下"）。服务端 applyInput 本来就会存住最新输入，按变化发
+    // 不会多发包：键盘只有按键切换才发；鼠标模式每帧最多一条（60/s，在服务端限流内）。
+    //   · loadout：装备签名变了立刻发；
+    //   · input：方向 / 模式 / viewR 变了立刻发；没变时每 INPUT_KEEPALIVE_S 补一条保活。
+    {
       const sig = this._loadoutSig(p);
       if (sig !== this._upSig) {
         this._upSig = sig;
@@ -1447,10 +1485,6 @@ class Game {
         });
       }
       // viewR = 当前可视半径：服务端拿它决定哪些生物醒着跑 AI（见 LocalServer.activeR）。
-      // 【按变化发】服务端 applyInput 会把这份输入存下来、每个 tick 都用它，所以
-      // "一直按着 D" 根本不需要每 40ms 重发一遍 —— 输入没变就是纯噪音。
-      //   · 变了（方向 / 模式 / viewR）：立刻发一条；
-      //   · 没变：每 INPUT_KEEPALIVE_S 补一条保活（隧道/NAT 别把它当死连接）。
       const inp = { dx: dir.x, dy: dir.y, mode: p.mode, viewR: this.viewRadius() };
       const iSig = (Math.round(inp.dx * 20) + ', ' + Math.round(inp.dy * 20) + ', '
         + inp.mode + ', ' + Math.round(inp.viewR / 32));
@@ -1459,11 +1493,20 @@ class Game {
         this._upInAcc = 0;
         this.net.sendInput(inp);
       } else {
-        this._upInAcc = (this._upInAcc || 0) + SNAP_DT;
+        this._upInAcc = (this._upInAcc || 0) + dt;
         if (this._upInAcc >= INPUT_KEEPALIVE_S) { this._upInAcc = 0; this.net.sendInput(inp); }
       }
     }
     this.net.step(dt);
+    // 换图兜底校验（见 game-snap.js 的 _pendingMapSync）：net.step 里已经把同帧的 evt 派发完，
+    // 此时若 warp 事件已到，_warping=true，这里不会抢跑；只有真正"事件丢了"才直接对齐。
+    if (this._pendingMapSync) {
+      const ms = this._pendingMapSync;
+      this._pendingMapSync = null;
+      if (ms.name && ms.name !== this.mapName && !this._warping) {
+        this.syncMapFromServer(ms.name, ms.x, ms.y);
+      }
+    }
     // 快照延迟：_applySnap 里清零，这里累加（本地实现每帧都有快照 -> 恒 ≈ 0）
     this.perf.snapAge += dt;
 
@@ -1523,17 +1566,25 @@ class Game {
     // 掉落物：拾取范围 = 2 × 玩家直径；进入范围后缩小并飞向玩家中心，飞完才真正入包。
     // 停留期间持续冒正方形粒子的时长由掉落概率决定（≤5% 3s / <1% 6s / <0.3% 15s /
     // <0.1% 与 Ultra+ 永久），普通掉落只在落地时炸一次。
-    // 掉落物拾取半径 = 基础（2×玩家直径×DROP_PICK_R）+ 天赋 Magnetism 的拾取加成（px）
-    const pickR = (p.r * 2) * DROP_PICK_R + ((p.pickupBonus > 0) ? p.pickupBonus : 0);
+    // 掉落物拾取半径 = 基础 DROP_PICK_RANGE + Magnetism 天赋 / Magnet 花瓣的拾取加成（px）
+    // 与服务器 combat.js pickup 的 pickRange 同一口径（以前用 p.r×2×DROP_PICK_R = 56，比服务端 140 小）
+    const pickR = DROP_PICK_RANGE + ((p.pickupBonus > 0) ? p.pickupBonus : 0);
     for (const d of this.drops) {
       d.update(dt, p);
       const dropDist2 = dist2(d.x, d.y, p.x, p.y);
       if (d.needsRearm && dropDist2 >= pickR * pickR) d.needsRearm = false;
+      // 进入范围立刻发起认领：与客户端触发拾取同一刻，服务端校验的是"此刻"的位置，
+      // 不再受飞行动画那 0.26s 里玩家继续走动的影响（那是拾取无法确认的主因之一）。
       if (!d.fly && !d.exiting && !d.claimPending && !d.needsRearm && d.pickCooldown <= 0
-        && d.popT >= 1 && !p.dead && dropDist2 < pickR * pickR) d.pick();
-      // 飞行动画结束只发起服务端认领；等权威回执后才退场或恢复可拾取视图。
-      if (d.picked && d.fly >= 1 && !d.claimPending && d.ids && d.ids.length && this.net) {
-        this._requestDropClaim(d, 0);
+        && d.popT >= 1 && !p.dead && dropDist2 < pickR * pickR) {
+        d.pick();
+        if (this.net && d.ids && d.ids.length) this._requestDropClaim(d, 0);
+      }
+      // 服务端已确认认领：等飞行动画播完再退场（回执先到也不会让卡面凭空消失）。
+      if (d.claimDone && d.fly >= 1 && !d.exiting) {
+        d.ids = [];
+        d.claimPending = false;
+        EntityFX.despawn(d, { dur: 0.001 });
       }
       if (EntityFX.done(d)) continue;
       // 持续粒子：时长由掉落概率分级（DropCard.fxDur），不再是"Ultra+ 才有"。
@@ -1610,6 +1661,15 @@ class Game {
     this.camZoom = Math.max(zMin, baseZoom / (1 + this._sightShown * viewT));
     this._nearR = this.viewRadius() + 300;
     this.shake = Math.max(0, this.shake - dt * 30);
+    // 短命特效衰减（闪电折线 / 爆炸环）
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      this.bolts[i].t += dt;
+      if (this.bolts[i].t > 0.16) this.bolts.splice(i, 1);
+    }
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      this.bursts[i].t += dt;
+      if (this.bursts[i].t > 0.35) this.bursts.splice(i, 1);
+    }
     // F3 调试屏幕：只在打开时更新（内部再限频 5Hz）
     if (typeof DebugScreen !== 'undefined' && DebugScreen.on) DebugScreen.update(dt);
     // Boss 血条：选目标 + 渐大渐小动画（目标消失后继续收缩到 0）
@@ -1798,7 +1858,9 @@ class Game {
     d.count = 0;
     d.picked = false;
     d.claimPending = false;
-    EntityFX.despawn(d, { dur: 0.001 });
+    d.claimDone = true;
+    // 回执到达时飞行可能还没播完：交给主循环在 fly>=1 后退场；已经飞完/没在飞的直接退场。
+    if (!d.fly || d.fly >= 1 || d.exiting) EntityFX.despawn(d, { dur: 0.001 });
   }
 
   _restoreDropClaim(d, ids) {
@@ -1807,6 +1869,7 @@ class Game {
     d.count = d.ids.length;
     d.picked = false;
     d.claimPending = false;
+    d.claimDone = false;
     d.fly = 0;
     d.x = d.sx; d.y = d.sy;
     d.fxAlpha = null;
@@ -2187,6 +2250,9 @@ class Game {
   // ---------- 渲染 ----------
   render() {
     const ctx = this.ctx;
+    // 传送门黑屏加载期间整屏被纯黑遮罩盖住：跳过世界渲染，把主线程让给黑屏里的
+    // 地图加载/瓦片预热（瓦片预热按 rAF 分片 yield，渲染一停每帧就快得多）。
+    if (typeof Transition !== 'undefined' && Transition._blackout) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // 左上角玩家状态框（头像/血条/等级条）：每帧刷新，只在数值变化时写 DOM
     if (typeof UI !== 'undefined' && UI.updatePlayerHud) UI.updatePlayerHud(this.player);
@@ -2286,8 +2352,41 @@ class Game {
       // 种类分派：Dandelion 绒球是圆形（程序化），Hornet 尾针走贴图
       try {
         if (projectile.kind === 'puff') MobFX.drawPuff(ctx, projectile, projectile.drawSize || 12, 1);
-        else MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
+        else if (projectile.art === 'pearl') {
+          // Shell 珍珠：用 pearl 花瓣素材（32.svg）画实体（纯色贴图，无渐变）
+          const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
+            ? CardRenderer.artCanvas('32', 128) : null;
+          if (cv && typeof drawPetalArt === 'function') drawPetalArt(ctx, cv, projectile.drawSize || 16, projectile.x, projectile.y, 0, 1, 1);
+          else MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
+        } else MobFX.drawMissile(ctx, projectile, projectile.drawSize || 20, 1);
       } catch (e) { console.error('[draw projectile]', e); }
+    }
+    // 闪电链折线（纯色；0.16s 淡出）
+    for (const b of this.bolts) {
+      const a = Math.max(0, 1 - b.t / 0.16);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = '#36ffe7';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const mx = (b.x1 + b.x2) / 2 + (((b.x1 * 7 + b.y1 * 13) % 21) - 10);
+      const my = (b.y1 + b.y2) / 2 + (((b.x2 * 11 + b.y2 * 5) % 21) - 10);
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1); ctx.lineTo(mx, my); ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // 爆炸冲击环（纯色白圈扩散；0.35s 淡出）
+    for (const b of this.bursts) {
+      const k = b.t / 0.35;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - k);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r * (0.2 + 0.8 * k), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // /tp 的目标标记（地面红点 + 脉冲圈，在实体之下，不影响读图）
@@ -2311,6 +2410,10 @@ class Game {
       visible.push(m);
     }
     visible.sort((a, b) => a.y - b.y);
+    // 生物 netId -> 视图：Leech 链头据此按相邻体节的插值坐标一次画出整条平滑身体
+    const mobMap = this._mobMap || (this._mobMap = new Map());
+    mobMap.clear();
+    for (const m of this.mobs) if (m && m.netId != null) mobMap.set(m.netId, m);
     // 召唤物底部金色光环：画在【所有生物之前】= 永远压在生物脚下，不会盖住任何一只。
     try { this._drawSummonHalos(ctx, visible); } catch (e) { console.error('[draw summon halo]', e); }
     for (const m of visible) {

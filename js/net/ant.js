@@ -27,7 +27,9 @@ _queenAntTick(dt) {
 
 // 在蚁后尾部生成一枚无敌蚁卵（走通用 Mob / EntityFX 接口，入场动画一致）。
 _spawnQueenEgg(queen, rarity) {
-  const type = mobTypeOf('ant_egg');
+  // 卵的物种由数据表 queen.eggSlug 决定（黑蚁 = ant_egg；火蚁后 = fire_ant_egg）
+  const eggSlug = (queen.queen && queen.queen.eggSlug) || 'ant_egg';
+  const type = mobTypeOf(eggSlug);
   if (!type) return null;
   const a = (queen.facing || 0) + Math.PI;
   const off = (queen.r || 20) * 0.95;
@@ -50,7 +52,10 @@ _spawnQueenEgg(queen, rarity) {
 // 蚁卵孵化：移除蚁卵 -> 原地放一只同级兵蚁（都走通用实体/生成链路）。
 _hatchQueenEgg(egg) {
   if (!egg || egg.dead) return null;
-  const type = mobTypeOf('soldier_ant');
+  const ownerQ = egg.eggOwner;
+  // 孵出的物种由数据表 queen.hatchSlug 决定（黑蚁 = soldier_ant；火蚁后 = fire_ant_soldier）
+  const hatchSlug = (ownerQ && ownerQ.queen && ownerQ.queen.hatchSlug) || 'soldier_ant';
+  const type = mobTypeOf(hatchSlug);
   const owner = egg.eggOwner;
   egg.eggHatchT = 0;
   egg.dead = true;
@@ -204,6 +209,108 @@ _antHolePick(hole) {
     if (r <= 0) return e[0];
   }
   return w[2][1] > 0 ? 'soldier_ant' : null;
+},
+
+// Fire Ant Egg 被击碎：30% 原地生成一只【同级】Baby Fire Ant（维基：30%；死追击碎它的玩家）
+_spawnFireEggAvenger(egg) {
+  let p = null;
+  for (const t of egg.threat || []) {
+    if (t.ent && t.ent.sess) { p = t.ent; break; }
+  }
+  if (!p) p = this.player;
+  if (!p || p.dead) return null;
+  if (Math.random() >= 0.30) return null;
+  const type = mobTypeOf('fire_ant_baby');
+  if (!type) return null;
+  const m = new Mob(type, egg.x, egg.y, egg.level || 1, egg.rarity);
+  m.netId = this.nextEntityId();
+  m.avenger = p;
+  m._ensureShape();
+  this._addEnt(m);
+  return m;
+},
+
+// Termite Egg 被击碎：10% 原地生成一只【同级】Baby Termite（敌对，死追击碎它的玩家）
+_spawnTermiteEggAvenger(egg) {
+  let p = null;
+  for (const t of egg.threat || []) {
+    if (t.ent && t.ent.sess) { p = t.ent; break; }
+  }
+  if (!p) p = this.player;
+  if (!p || p.dead) return null;
+  if (Math.random() >= 0.10) return null;
+  const type = mobTypeOf('termite_baby');
+  if (!type) return null;
+  const m = new Mob(type, egg.x, egg.y, egg.level || 1, egg.rarity);
+  m.netId = this.nextEntityId();
+  m.avenger = p;
+  m._ensureShape();
+  this._addEnt(m);
+  return m;
+},
+
+// Termite Egg 被击：激怒附近所有白蚁（包括 Baby Termite）—— 让它们死追攻击者
+_termiteEggHurt(egg) {
+  let attacker = null;
+  for (const t of egg.threat || []) {
+    if (t.ent && !t.ent.dead) { attacker = t.ent; break; }
+  }
+  if (!attacker) attacker = this.player;
+  if (!attacker || attacker.dead) return;
+  const src = this.ents;
+  const R2 = 1000 * 1000;
+  for (const m of src) {
+    if (!m || m.dead || m === egg || !m.type) continue;
+    if (!m.psionic && m.type.slug !== 'termite_egg') continue;   // 白蚁家族（带灵能连接）
+    const dx = m.x - egg.x, dy = m.y - egg.y;
+    if (dx * dx + dy * dy > R2) continue;
+    if (m.hostility === 'passive') m.avenger = attacker;         // 被动白蚁用复仇目标机制才会追人
+    else m.noteThreat(attacker, 1);
+  }
+},
+
+// Termite Overmind：Super+ 时周期性禁用附近玩家一个花瓣槽一段时间（维基 rarityGates super+）
+// 表现 = 该槽进入一段"禁用冷却"（reload 通道，客户端靠事件同步），到期后正常重新装填。
+_overmindTick(dt) {
+  const src = (this._awake && this._awake.length) ? this._awake : this.ents;
+  for (const m of src) {
+    if (!m || m.dead || !m.type || !m.type.overmind) continue;
+    const ri = RARITY_ORDER.indexOf(m.rarity);
+    if (ri < RARITY_ORDER.indexOf('super')) continue;
+    m.omCd = Math.max(0, (m.omCd || 0) - dt);
+    if (m.omCd > 0) continue;
+    let bestSess = null, bestD2 = Infinity;
+    for (const s of this.sessions.values()) {
+      const p = s.player;
+      if (!p || p.dead || s.detachedAt) continue;
+      const dx = p.x - m.x, dy = p.y - m.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= 700 * 700 && d2 < bestD2) { bestD2 = d2; bestSess = s; }
+    }
+    if (!bestSess) continue;
+    m.omCd = 4.0;
+    this._disablePlayerSlot(bestSess, 4.0);
+  }
+},
+
+// 禁用玩家随机一个可用槽（进入 reload 一段时间；两端同一表现）
+_disablePlayerSlot(sess, secs) {
+  const p = sess && sess.player;
+  if (!p || p.dead || !p.slots) return false;
+  const cand = [];
+  for (let i = 0; i < p.slots.length; i++) {
+    const c = p.slots[i];
+    if (!c || !c.type || c.type.accessory) continue;
+    if (typeof p.reloadDone === 'function' && !p.reloadDone(i)) continue;
+    cand.push(i);
+  }
+  if (!cand.length) return false;
+  const slot = cand[Math.floor(Math.random() * cand.length)];
+  const card = p.slots[slot];
+  const dur = Math.max(0.5, secs || 4);
+  p.reload[slot] = { card, age: 0, dur };
+  this._event(sess, { kind: 'slotDisable', slot, dur });
+  return true;
 }
 };
 

@@ -1,8 +1,7 @@
 // data.js — 游戏数据：稀有度、花瓣、生物、掉落
-// 单一数据源 = assets/data/registry.js（由 scripts/build_manifest.py 从 wikimod.html / wikipetal.html 生成）。
-// 原则（按用户要求）：
-//   1) 完全忽略“二创”内容（registry 注明 花瓣 1..94 为真实，95..116 为二创；生物 1..83 为真实）。
-//   2) 不臆造名称：名称缺失的项不进入游戏，并汇总到 NEEDS_MANUAL 交用户手填。
+// 单一数据源 = assets/data/*.json（数值/类型来自官方 client.wasm 导出；见 scripts/build_data_from_official.py）。
+// 本文件只保留派生/构建/查询函数：类型表由 petals.json / mobs.json 的 list 构建，
+// 掉落/生成/幸运/天赋等派生规则在下方，所有数值都不在 js 里硬编码。
 'use strict';
 
 // ---------------- 数据来源：assets/data/*.json（素材库） ----------------
@@ -81,10 +80,6 @@ const ENABLED_PETAL_SLUGS = new Set(_GP.enabled);
 const REACH_IMMUNE_SLUGS = new Set(_GP.reachImmune);
 const DISABLED_PETALS = [];   // 未启用的冗余素材清单（含 id/名称，便于日后检索）
 
-// 二创边界（依据 registry 顶部 note）。如需启用某 ID，请手填 registry 后修改此处。
-const FANMADE_PETAL_FROM = _GP.fanmadeFrom;   // 花瓣 1..94 真实；95..116 二创
-const FANMADE_MOB_FROM = _GM.fanmadeFrom;   // 生物 1..83 真实
-
 // 生物随“等级/稀有度”放大的尺寸系数：common≈当前大小，之后逐级 1.5 / 1.75 / 1.8225 … 收敛增长
 const MOB_LEVEL_SCALE = _GR.mobLevelScale;
 function mobScale(level) {
@@ -92,16 +87,9 @@ function mobScale(level) {
   return 1.8225 * Math.pow(1.05, level - 4);   // 之后温和收敛
 }
 
-// 需要用户手动识别/填写的项汇总（不臆造）
-const NEEDS_MANUAL = [];
-function flagManual(kind, id, name, reason) {
-  NEEDS_MANUAL.push({ kind, id, name: name || ('#' + id), reason });
-}
 
 // ---------------- 花瓣 ----------------
-// 手工校正的花瓣稀有度数值（键 = slug）。registry 里这两张卡只有 common 一行，
-// 这里按官方 wiki 补齐整表（dmg/hp 直接写实数值，不用倍率推算）。
-const PETAL_RARITY_OVERRIDES = _GP.rarityOverrides;
+// 逐档数值表在 assets/data/petals.json 的 list[].rarities 里（官方导出 + 本地保留项已合并）。
 
 // 一卡多体的【数量】表：某稀有度这张卡实际由几个独立实体组成（表外稀有度 = 1）
 //   light  : common 1 / unusual·rare 2 / epic·legendary 3 / mythic·ultra 5 / super·eternal 6
@@ -168,11 +156,35 @@ function petalDisplayStats(type, rarity) {
 }
 
 // Honey 的「Max Mob Rarity」：只能吸引到这一档及以下的生物（颜色 #d2eb34）
-//   · common  【没有这项属性】-> 什么都吸引不了（缺失 = 无吸引，绝不能当成"不限"）
-//   · unusual 起才生效：unusual 最高只能吸引 common，之后每档高一档
-// 注意：表里【没有】的稀有度必须被视为"吸引不到任何生物"，由 petal-effects.js 的判定保证。
-const HONEY_MAX_MOB_RARITY = _GP.honeyMaxMobRarity;
+// 逐档表在 traits.honey.maxMobRarity（由官方 max_mob_rarity 属性生成）。
 const MAX_MOB_RARITY_COLOR = _GR.colors.maxMobRarity;
+
+// ---------------- 伤害类型 × 体质类型（官方 wiki: Damage and health attributes） ----------------
+// 数据在 rarities.json 的 combatTypes：damageTypes / bodyTypes / colors / multipliers / nonPhysical。
+const COMBAT_TYPES = _GR.combatTypes || { multipliers: {}, nonPhysical: [], colors: {} };
+const _CT_MUL = COMBAT_TYPES.multipliers || {};
+const _CT_NONPHYS = new Set(COMBAT_TYPES.nonPhysical || []);
+const _CT_COLORS = COMBAT_TYPES.colors || {};
+function combatTypeMul(dmgType, bodyType) {
+  const row = _CT_MUL[dmgType || 'normal'];
+  const v = row ? row[bodyType || 'normal'] : 1;
+  return (typeof v === 'number') ? v : 1;
+}
+function combatTypeIsPhysical(dmgType) { return !_CT_NONPHYS.has(dmgType || 'normal'); }
+function combatTypeColor(type) { return _CT_COLORS[type] || '#ffffff'; }
+// 属性只在 ultra 及以上生效：common~mythic 一律按裸数据（类型视为 normal）
+function combatTypeActive(rarity) {
+  const i = RARITY_ORDER.indexOf(rarity);
+  return i >= 0 && i >= RARITY_ORDER.indexOf('ultra');
+}
+// 某花瓣在某稀有度下实际生效的类型表（低于 ultra 返回空表）
+function petalTypesAt(st, rarity) {
+  return (combatTypeActive(rarity) && st && st.types) ? st.types : {};
+}
+// 统计表里的类型：st.types = { hp:'armored', dmg:'pierce', missileDmg:'pierce' ... }（只存非 normal）
+function statTypeOf(st, field) {
+  return (st && st.types && st.types[field]) || 'normal';
+}
 
 // ---- 属性【标签文字】颜色（唯一来源）----
 // 每种属性固定一个颜色，与“这一行排在第几位”完全无关。
@@ -198,162 +210,121 @@ const STAT_LABEL_COLORS = _GR.colors.statLabel;
 const PETAL_TRAITS = _GP.traits;
 
 function buildPetalTypes() {
-  const reg = (window.REGISTRY && window.REGISTRY.petals) ? window.REGISTRY.petals : [];
+  const list = Array.isArray(_GP.list) ? _GP.list : [];
   const out = [];
   const PETAL_BY_ID = {};
-  for (const p of reg) {
+  for (const p of list) {
     const id = p.id;
-    // 忽略二创 —— 但【显式列进白名单的优先】：Wax 的 registry id = 96 落在 95+ 区间，
-    // 而它确实是官方花瓣；只看 id 区间会把它误判成二创直接丢掉。
-    const slugDraft = (p.name && String(p.name).trim())
-      ? String(p.name).trim().toLowerCase().replace(/ /g, '_') : '';
-    if (id >= FANMADE_PETAL_FROM && !ENABLED_PETAL_SLUGS.has(slugDraft)) {
-      flagManual('petal', id, p.name, '二创内容已忽略（如需启用请手填 registry）');
-      continue;
-    }
-    // 标记为二创的项忽略
-    if (p.fanmade) { flagManual('petal', id, p.name, '标记为二创，已忽略'); continue; }
-    // 名称缺失：不臆造，登记待手填
-    if (!p.name || !String(p.name).trim()) {
-      if (p.zh) {
-        // 中文名存在但英文名缺失：用中文名展示，仍登记待补英文名
-        flagManual('petal', id, p.zh, '英文名缺失（暂用中文名 ' + p.zh + '，待手填英文名）');
-      } else {
-        flagManual('petal', id, ('#' + id), '名称完全缺失，已忽略（待手填）');
-        continue;
-      }
-    }
-    const slug = (p.name && String(p.name).trim()) ? String(p.name).trim().toLowerCase().replace(/ /g, '_') : '';
-    const name = I18N.t('Petals/' + slug + '/Name', (p.name && String(p.name).trim()) ? p.name : p.zh);
-    // 白名单：不在可用花瓣表中的一律视为冗余素材（文件保留，不加载；日后加 slug 即可启用）
+    const slug = p.slug || p.sid;
+    const sid = p.sid || slug;
+    const name = I18N.t('Petals/' + sid + '/Name', p.name || slug);
+    // 白名单：不在可用花瓣表中的一律视为冗余素材（数据保留，不加载；日后加 slug 即可启用）
     if (!ENABLED_PETAL_SLUGS.has(slug)) { DISABLED_PETALS.push({ id, name }); continue; }
     const key = 'p' + id;   // 稳定 key，避免名称冲突
     const tr = PETAL_TRAITS[slug] || {};   // 该花瓣声明的能力（见 PETAL_TRAITS）
+    const rar = p.rarities || {};
+    const base = rar.common || {};
+    const art = p.art || ('assets/petals/' + id + '.svg');
     const t = {
       id, key, name,
-      slug,                                    // 供 I18N 查 Description（Petals/<slug>/Description）
+      slug,                                    // 运行时 slug（兼容历史名字：moon_rock / mana_orb）
+      sid,                                     // 官方 sid（i18n 词条键）
       zh: p.zh || '',
       svg: id,                                  // 素材 key（= id；与文件扩展名无关）
-      // 素材来源：registry 的 file 优先（位图花瓣要指到 .png），否则沿用 <id>.svg 约定。
-      // 全项目只在这里推导路径，加载方（main.js 的 ASSET_LIST、cards.js 的 loadRaw）都读它。
-      art: p.file || ('assets/petals/' + id + '.svg'),
-      // raster = 位图素材：跳过"取 SVG 文本 + 量 bbox + 改 viewBox"那一整套矢量流程，
-      // 直接把 Image 画进目标矩形（见 cards.js 的 asset/artImage/artCanvas）。
-      raster: !!p.raster || /\.(png|jpe?g|webp)$/i.test(p.file || ''),
-      dmg: (p.stats && p.stats.dmg) || 0,
-      hp: (p.stats && p.stats.hp) || 0,
-      heal: (p.stats && p.stats.heal) || 0,      // 治疗量：只有部分花瓣有（如 Rose），0 = 无此属性
-      // stats.spd = 【花瓣自身的移动速度】修正（Wing 44 = 飞得快、Rose -12 = 飞得慢），
-      // 不是玩家移速加成 —— 绝不能累加到 Player.speed 上（装多张 Wing 会让角色越跑越快）。
-      // 玩家侧真正生效的加成只有 PetalFX.bonus 给的 rotSpeed / reach / sight。
-      spd: (p.stats && p.stats.spd) || 0,
-      // 冷却秒数：优先用显式的 reload；否则取 stats.spd（目前只有 Basic 走这条）。
-      // 注意 stats.spd 的本义是移动速度修正值（Rose 为 -12），所以有 reload 字段时以它为准。
-      reloadTicks: Math.round(((p.reload != null) ? p.reload : Math.max(0, (p.stats && p.stats.spd) || 0)) * TICK_HZ),
-      reloadText: p.reloadText || null,          // 冷却的展示文本（如 "3.5s + 1.5s"），为空则按 reload 生成
-      rarityMultipliers: p.rarityMultipliers || null,  // 稀有度倍率表（仅Basic有）
-      rarityStats: p.rarityStats || null,        // 各稀有度数值表（Rose 有：dmg/hp/heal）
-      kind: p.kind || 'misc',
+      art,
+      raster: !!p.raster || /\.(png|jpe?g|webp)$/i.test(art),
+      dmg: base.dmg || 0,
+      hp: base.hp || 0,
+      heal: base.heal || 0,
+      spd: 0,
+      reloadTicks: (base.reloadTicks != null) ? base.reloadTicks : 0,
+      reloadText: tr.reloadText || p.reloadText || null,
+      rarityMultipliers: null,
+      rarityStats: rar,                        // 逐档数值表（官方导出 + 本地保留项）
+      kind: 'misc',
       // ---- 能力字段：全部来自 PETAL_TRAITS，行为层只读字段、不判断 slug ----
-      detachAfter: tr.detachAfter || 0,            // 滞留型：脱轨延时（>0 生效）
-      launch: tr.launch || null,                    // 喷射参数（Peas）
-      // 喷射方向取【脱轨瞬间的轨道角】（Missile）：漏了这一行，方向会退化成"按 sub 均分 + 自转"，
-      // 起手就比轨道朝向歪一个素材尖端角（看起来就是"发射瞬间轉一个向"）。
+      detachAfter: tr.detachAfter || 0,
+      launch: tr.launch || null,
       launchRadial: !!tr.launchRadial,
       launchMode: tr.launchMode || null,
       launchDelay: tr.launchDelay || 0,
       orientOutward: !!tr.orientOutward,
-      sticky: !!tr.sticky,                          // 会被生物吸住揉搓（唯一来源，见 PETAL_TRAITS 注释）
-      attractMobs: !!tr.attractMobs,                // 吸引周围生物仇恨（Honey）
+      sticky: !!tr.sticky,
+      attractMobs: !!tr.attractMobs,
       holdReloadUntilDeath: !!tr.holdReloadUntilDeath,
       noDamage: !!tr.noDamage,
-      // 穿透型（Glass）：没有碰撞箱、不传击退、没有血量（永远打不碎）
       noPush: !!tr.noPush,
       noKnockback: !!tr.noKnockback,
       noHealth: !!tr.noHealth || !!tr.accessory,
-      // 自带多边形碰撞箱的落位实体（Wax）：它的碰撞只有一条路 —— sysPush 的 4b 段用
-      // physicsPush（玩家推得动、生物被硬阻挡）。花瓣↔生物那条通用分离因此按字段跳过它，
-      // 行为层只看这个字段，不再判断"有没有 shape"。
       polyBody: !!tr.wax,
-      // 图层高于生物（Glass）：Player.draw 跳过，由 game.render 在生物之后补画
       overMobs: !!tr.overMobs,
-      // 场地型（Web）：{ duration } —— 落地那张网的存在时长（半径按稀有度，在 rarityStats 里）
       web: tr.web || null,
-      // 遁地型（Shovel）：{ mode, dur } —— 该模式下载荷完成后立即遁地 dur 秒
       burrow: tr.burrow || null,
-      // 装备加成型（Soil）：{ radius, speedMul } —— 装备即生效的额外半径与移速倍率
       soil: tr.soil || null,
-      // 自动落地（Wax）：加载好立刻脱轨，不需要 reach/detect
       autoDetach: !!tr.autoDetach,
-      // 自走型（Moon Rock）：脱轨后自己随机移动，不绕玩家公转
       selfMove: !!tr.selfMove,
-      // 攻击磨损系数（1 = 标准）：体积型花瓣压住的生物多，按数据缩小自磨损
       wearK: (tr.wearK != null) ? tr.wearK : 1,
-      // 减疗型（Dandelion）：{ amount, dur, max } —— 命中时给目标叠一层减疗状态
       healDown: tr.healDown || null,
-      // 装备型（饰品）：不进入轨道、无装填，固定在人物身上（Third Eye）
       accessory: !!tr.accessory,
-      // 本体皮肤型饰品（starowo）：换的是主人物本体本身，不是额头挂件。
-      // 渲染见 Player.drawFace（画贴图 + 粉色描边），_drawAccessories 会跳过它。
       bodySkin: !!tr.bodySkin,
-      // 不在左上角头像里画：只有"头顶大装饰"需要（触角画到头顶上方 3 倍尺寸，
-      // 46px 的头像框装不下，硬画只会被裁掉半截）。默认都画。
       hudHide: !!tr.hudHide,
-      // 同种能否多件同时生效；false = 只有最左边那格生效，其余为暗灰未装填态
       stackable: tr.stackable !== false,
-      healOverTime: !!tr.healOverTime,              // 持续回血，数值单位为「每秒」（Leaf）
+      healOverTime: !!tr.healOverTime,
       maxMobRarity: tr.maxMobRarity || null,
-      // 一卡多体（Pollen / Stinger）：每个实体各占一个轨道位、各自结算
-      subCount: PETAL_SUB_COUNT[slug] || null,
-      // 数值显示口径（'each' 单体 / 'total' 合并）：见 PETAL_STAT_DISPLAY。
-      // 只影响显示（悬浮框 / 卡面数值 / 卡槽水缸分母），不改实体结算。
+      subCount: PETAL_SUB_COUNT[slug] || (tr.multCount ? (() => {
+        const o = {};
+        for (const r of RARITY_ORDER) o[r] = tr.multCount;
+        return o;
+      })() : null),
       statDisplay: PETAL_STAT_DISPLAY[slug] || 'each',
-      // 【阵型多体】（Stinger 起）：整坨只占一个轨道位，子实体按卡面布局锁定成一坨，
-      // 外观与卡面一致，但各子实体仍独立结算碰撞与血量
       formation: PETAL_FORMATION_SLUGS.has(slug),
       formationOrbitSpots: PETAL_FORMATION_ORBIT_SPOTS[slug] || 0,
       formationOrbitOffset: PETAL_FORMATION_ORBIT_OFFSET[slug] || 0,
       formationArcBase: PETAL_FORMATION_ARC_BASE.has(slug),
       formationAutoRotate: PETAL_FORMATION_AUTO_ROTATE.has(slug),
-      // reach 模式免疫：轨道半径不随空格（reach）放大（见 sim/player.js _syncPetals）
-      noReach: REACH_IMMUNE_SLUGS.has(slug),
-      // 轨道半径系数（1 = 标准；< 1 = 更贴近本体，如 Missile 的贴花）
+      noReach: !!tr.noReach || REACH_IMMUNE_SLUGS.has(slug),
+      // ---- 新增能力声明（数据驱动；行为层只读字段，不判断 slug）----
+      bounce: !!tr.bounce,                        // 发射后撞墙/生物反弹（Carrot）
+      blockMul: tr.blockMul || 0,                 // 对投射物的伤害倍率（Plank: 20）
+      armorLossFrac: tr.armorLossFrac || 0,       // 每次受击损失护甲的比例（Bone: 0.5）
+      healStance: tr.healStance || null,          // 只在某个姿态下持续回血（Yucca: 'detect'=防御）
+      compassTrack: !!tr.compassTrack,            // 指针追踪最近 Super+ 生物（Compass）
+      overhealShield: !!tr.overhealShield,        // 过量治疗转护盾（Amulet）
+      relic: !!tr.relic,                          // 花朵生命上限加成 + 灵能连接（Relic）
+      grow: tr.grow || null,                      // 随时间成长（Tomato）
+      explodeOnBreak: tr.explodeOnBreak || null,  // 破碎时爆炸成投射物（Broccoli）
+      // ---- ocean 花瓣能力声明 ----
+      propel: tr.propel || null,                  // 防御姿态推进（Bubble 花瓣）
+      knockbackPx: !!tr.knockbackPx,              // 按 st.knockback 像素击退（Jelly）
+      chain: tr.chain || null,                    // 连锁闪电（Lightning）
+      sponge: !!tr.sponge,                        // 伤害吸收债务 + 减半生命（Sponge）
+      coralSplit: tr.coralSplit || null,          // 破碎分裂（Coral）
+      tether: tr.tether || null,                  // 投掷回拉（Pearl）
+      shieldGrant: tr.shieldGrant || null,        // 加载完成给盾（Shell 花瓣）
+      pickupRange: !!tr.pickupRange,              // 拾取范围加成（Magnet）
+      healBelow: tr.healBelow || 0,               // 低于该血量比例时回血（Starfish 花瓣）
+      reflect: !!tr.reflect,                      // 伤害反弹（Salt）
+      shieldOnBreak: !!tr.shieldOnBreak,          // 被击碎时给盾（Conch）
+      petalHealthBuff: !!tr.petalHealthBuff,      // 花瓣血量加成 / 装填惩罚（Dead Leaf）
+      invisible: !!tr.invisible,                  // 不可见饰品（Air）
+      dupPerLevel: !!tr.dupPerLevel,              // Duplicator 每级 +1 实体（Sand：4→5/6/7 粒子）
+      brokenSvg: tr.brokenSvg || null,            // 碎裂态素材（Coral：90_broken）
       orbitK: (tr.orbitK != null) ? tr.orbitK : 1,
-      // 固定轨道距离（'detect'）：无论当前模式如何，都按该模式的距离公转
       fixedReach: tr.fixedReach || null,
-      // reach 模式下的轨道距离摆动（Wing）：{ spanK, period }
-      //   区间 = [reach, reach + spanK × 天然reach]，按正弦平滑来回，period 秒一个周期
       reachWave: tr.reachWave || null,
-      // 命中的【推移】能力（Heavy）：true = 打中时把生物沿【打击方向】推出去。
-      // 其它花瓣没有这一项（默认 false）—— 它们命中只减速。
       knockback: !!tr.knockback,
-      // 【发射前自动瞄准】（Missile mythic+）：稀有度门槛 / 允许的偏差锥角 / 找目标距离。
-      // 这三个必须在白名单里显式透传：type 是逐字段构建的，漏掉就等于 trait() 永远拿不到。
       autoAim: tr.autoAim || null,
-      autoAimCone: (tr.autoAimCone != null) ? tr.autoAimCone : 1.309,    // ±75°，共 150°
+      autoAimCone: (tr.autoAimCone != null) ? tr.autoAimCone : 1.309,
       autoAimRange: (tr.autoAimRange != null) ? tr.autoAimRange : 900,
-      // 自转角速度（Wing = 每秒 2 圈），独立于公转
       selfSpin: tr.selfSpin || 0,
-      // 自转轴心偏移（图形中心相对轴心的距离，归一化到绘制尺寸）
       spinOrigin: tr.spinOrigin || null,
-      // 内容物：本体死亡时召唤的物种（Ant Egg -> Soldier Ant）
       summon: tr.summon || null,
       holdReloadUntilSummonDead: !!tr.holdReloadUntilSummonDead,
       identified: true,
-      wiki: p.wiki || null
+      auraUltra: !!tr.auraUltra
     };
-    // ---- 手工补全（registry 里这些卡只有 common 一行 / 没有冷却字段）----
-    const ov = PETAL_RARITY_OVERRIDES[slug];
-    if (ov) {
-      t.rarityStats = Object.assign({}, t.rarityStats || {});
-      for (const rk in ov) t.rarityStats[rk] = Object.assign({}, t.rarityStats[rk] || {}, ov[rk]);
-    }
-    // 冷却与展示文案同样来自 PETAL_TRAITS。
-    // registry 里这些卡没有 reload 字段，若走 stats.spd 回退会取到"移速修正"值，
-    // 得到 16s 这种错误冷却 —— 所以冷却必须由数据表显式声明。
     if (tr.reloadTicks != null) t.reloadTicks = tr.reloadTicks;
     if (tr.reloadText) t.reloadText = tr.reloadText;
-    t.auraUltra = !!tr.auraUltra;      // 高稀有度光环的额外门槛（见 petalHasAura）
     out.push(t);
     PETAL_BY_ID[id] = t;
   }
@@ -397,7 +368,43 @@ function petalStatsFor(type, rarity) {
     // 装填秒数（Shovel 等按稀有度递减的卡）：null = 该稀有度没单独声明
     reloadTicks: (o.reloadTicks != null) ? o.reloadTicks : null,
     // 花朵生命上限加成（Soil 的 Flower Health）：装备时加到主人物身上
-    flowerHp: o.flowerHp || 0
+    flowerHp: o.flowerHp || 0,
+    // 额外半径（Soil 的 Flower Radius）与召唤物数值（Ant Egg 的 Mob Health/Damage）
+    extraRadius: o.extraRadius || 0,
+    mobHp: o.mobHp || 0, mobDmg: o.mobDmg || 0,
+    contentsNoRarity: o.contentsNoRarity || 0,
+    maxMobRarity: o.maxMobRarity || null,
+    // ---- 官方扩展属性（缺省 = 没有这一项）----
+    armor: o.armor || 0,                          // 花瓣护甲（Bone）
+    damageRange: o.damageRange || 0,              // 伤害下限（Tomato 成长起点）
+    damageRangeMax: o.damageRangeMax || 0,        // 伤害上限（Tomato 成长终点）
+    damagePlusPerPetal: o.damagePlusPerPetal || 0,// 基础伤害（Triangle 的展示口径）
+    damagePerTriangle: o.damagePerTriangle || 0,  // 每个额外同稀有度副本的加成（Triangle）
+    missiles: o.missiles || 0,                    // 破碎/发射的导弹数（Broccoli）
+    missileHp: o.missileHp || 0,                  // 导弹耐久
+    missileDmg: o.missileDmg || 0,                // 导弹伤害
+    overhealConversion: o.overhealConversion || 0,// 过量治疗转护盾比例（Amulet）
+    flowerHealthPerc: o.flowerHealthPerc || 0,    // 花朵生命上限百分比加成（Relic）
+    activationTicks: (o.activationTicks != null) ? o.activationTicks : null,
+    broken: !!o.broken,                           // 指南针损坏（Compass 低档）
+    affectedByMagnets: !!o.affectedByMagnets,    // 受磁铁吸引（Compass ultra+）
+    canFindSquares: !!o.canFindSquares,           // 额外指向最近的 Square（Compass eternal）
+    relicAura: !!o.relicAura,                     // 灵能连接光环（Relic eternal）
+    // ---- ocean 扩展属性（缺省 = 没有这一项）----
+    extraDamage: o.extraDamage || 0,              // Claw：目标高血量时额外伤害
+    knockback: o.knockback || 0,                  // Jelly：击退像素
+    lightning: o.lightning || 0,                  // Lightning：链电伤害
+    bounces: o.bounces || 0,                      // Lightning：弹跳次数
+    period: o.period || 0,                        // Sponge：伤害偿还周期（秒）
+    flowerHealthPercNeg: o.flowerHealthPercNeg || 0, // Sponge：花朵生命 -50%
+    damageHealed: o.damageHealed || 0,            // Fang：造成伤害转治疗比例
+    shield: o.shield || 0,                        // Shell / Conch：护盾量
+    pickUpRange: o.pickUpRange || 0,              // Magnet：拾取范围加成
+    damageReflection: o.damageReflection || 0,    // Salt：反弹比例
+    petalHealthBonus: o.petalHealthBonus || 0,    // Dead Leaf：花瓣血量加成
+    reloadPercInc: o.reloadPercInc || 0,          // Dead Leaf：装填惩罚比例
+    // 伤害/体质类型（官方 Attribute 类型标注；只存非 normal）
+    types: o.types || {}
   });
   const rs = type.rarityStats && type.rarityStats[rarity];
   if (rs) return pick(rs);
@@ -418,7 +425,15 @@ function petalStatsFor(type, rarity) {
       radius: (s.radius || 0) * (mult.radius || 1),
       duration: s.duration || dur,
       reloadTicks: null,
-      flowerHp: 0
+      flowerHp: 0,
+      extraRadius: s.extraRadius || 0,
+      mobHp: 0, mobDmg: 0, contentsNoRarity: 0, maxMobRarity: null,
+      armor: 0, damageRange: 0, damageRangeMax: 0, damagePlusPerPetal: 0, damagePerTriangle: 0,
+      missiles: 0, missileHp: 0, missileDmg: 0, overhealConversion: 0, flowerHealthPerc: 0,
+      activationTicks: null, broken: false, affectedByMagnets: false, canFindSquares: false, relicAura: false,
+      extraDamage: 0, knockback: 0, lightning: 0, bounces: 0, period: 0, flowerHealthPercNeg: 0,
+      damageHealed: 0, shield: 0, pickUpRange: 0, damageReflection: 0, petalHealthBonus: 0, reloadPercInc: 0,
+      types: s.types || {}
     };
   }
   return pick(s);
@@ -464,11 +479,7 @@ const MOB_HOSTILITY = _GM.hostility;
 //     A(67.096, 70.538) / B(57.328, 39.461) / C(42.903, 48.723)
 //   A 的夹角约 30.6°（B、C 各约 74.7°），即尖端在右下方向。
 const MISSILE_TIP_ANGLE = Math.atan2(70.538 - 55, 67.096 - 55);
-// 手工校正的稀有度数值表（键 = 生物 id）。
-// registry 中部分生物缺少字段或数值不完整，
-// 这里按官方数据整表覆盖：hp = Health、dmg = Damage、armor = Armor、exp = XP Reward。
-// 只覆盖列出的稀有度，其余沿用 registry。
-const MOB_RARITY_OVERRIDES = _GM.rarityOverrides;
+// 逐档数值表在 assets/data/mobs.json 的 list[].rarities 里（官方导出 + 本地保留项已合并）。
 
 // ---- 生物行为/体型声明 ----
 // 行为代码（Mob 构造、AI、生成器）只读这些字段，不再按 slug 写分支。
@@ -493,105 +504,86 @@ const MOB_I18N_ALIASES = _GM.i18nAliases;
 function mobI18nKey(slug) { return MOB_I18N_ALIASES[slug] || slug; }
 
 function buildMobTypes() {
-  const reg = (window.REGISTRY && window.REGISTRY.mobs) ? window.REGISTRY.mobs : [];
+  const list = Array.isArray(_GM.list) ? _GM.list : [];
   const out = [];
   const MOB_BY_ID = {};
-  for (const m of reg) {
+  for (const m of list) {
     const id = m.id;
-    if (id >= FANMADE_MOB_FROM) { flagManual('mob', id, m.name, '二创/超范围内容已忽略（如需启用请手填 registry）'); continue; }
-    if (m.fanmade) { flagManual('mob', id, m.name, '标记为二创，已忽略'); continue; }
-    if (!m.name || !String(m.name).trim()) { flagManual('mob', id, ('#' + id), '名称缺失，已忽略（待手填）'); continue; }
-    // 各稀有度数值表：键即英文稀有度（hp/dmg/exp/type）
-    let rarityStats = null;
-    if (m.rarities) {
-      rarityStats = {};
-      for (const rk in m.rarities) {
-        if (RARITY_ORDER.indexOf(rk) < 0) continue;
-        const v = m.rarities[rk] || {};
-        rarityStats[rk] = { hp: v.hp || 0, dmg: v.dmg || 0, exp: v.exp || 0, armor: v.armor, hostility: MOB_HOSTILITY[v.type] };
-      }
-    }
-    // 手工覆盖：按 id 整表替换 hp/dmg/armor/exp（见 MOB_RARITY_OVERRIDES）
-    const ov = MOB_RARITY_OVERRIDES[id];
-    if (ov) {
-      rarityStats = rarityStats || {};
-      for (const rk in ov) {
-        if (RARITY_ORDER.indexOf(rk) < 0) continue;
-        rarityStats[rk] = Object.assign({}, rarityStats[rk] || {}, ov[rk]);
-      }
-    }
-    // slug = 官方英文名的小写下划线形式：i18n 的键（Mobs/<slug>/Name、Mobs/<slug>/Description）
-    // 与显示语言无关，必须用【原始英文名】算，不能拿翻译后的 name 反推。
-    const slug = (m.name || '').toLowerCase().replace(/ /g, '_');
+    const slug = m.slug || m.sid;
+    const sid = m.sid || slug;
     const mt = MOB_TRAITS[slug] || {};
+    const rar = m.rarities || {};
+    const base = rar.common || {};
+    const i18nKey = MOB_I18N_ALIASES[slug] || sid || slug;
+    const defH = MOB_HOSTILITY[m.type] || 'neutral';
+    const hb = m.hostilityByRarity || null;
+    const rarityStats = {};
+    for (const rk in rar) {
+      const v = rar[rk] || {};
+      rarityStats[rk] = Object.assign({}, v, {
+        hostility: (hb && hb[rk]) || v.hostility || defH,
+        missileHp: v.missileHp || 0,
+        missileDmg: v.missileDmg || 0,
+        missileDur: v.missileDur || 0
+      });
+    }
     const t = {
-      id, slug,
-      // 词条键走别名表（蚂蚁家族的官方键是 ant_*），否则中文名/简介全会缺失
-      name: I18N.t('Mobs/' + mobI18nKey(slug) + '/Name', m.name), zh: m.zh || '', svg: id,
-      // 名字的【文案键】：死因（Player.killedBy）下发的是键，由客户端按自己的语言翻译。
-      // 只下发翻译好的 name 不行 —— 服务端只有一种语言。
-      nameKey: 'Mobs/' + mobI18nKey(slug) + '/Name',
-      // 速度：优先用 traits 显式声明，否则用 registry。
-      // traits 里 speed === 'player' 是【标记】，表示"与玩家基础移速相同"；
-      // 在 Mob 构造时才解析成 PLAYER_BASE_SPEED —— data.js 的执行早于 constants.js，
-      // 在这里直接引用常量会 ReferenceError（buildMobTypes 是顶层调用）。
-      // registry 里没写 speed 的物种（如 Soldier Ant）必须补上，
-      // 否则 Mob 的 `!(type.speed > 0)` 会把它判为障碍物，wanderSpeed 恒 0 —— 原地摇晃。
-      hp: m.hp, dmg: m.dmg,
+      id, slug, sid,
+      name: I18N.t('Mobs/' + i18nKey + '/Name', m.name || slug), zh: m.zh || '', svg: id,
+      nameKey: 'Mobs/' + i18nKey + '/Name',
+      hp: base.hp || 0, dmg: base.dmg || 0,
       speed: (mt.speed != null) ? mt.speed : m.speed,
       size: m.size, tier: m.tier,
       color: m.color || '#888', boss: !!m.boss,
-      type: m.type || '', biome: m.biome || '', desc: m.desc || '',
-      // 仇恨类型代码：'passive' 被动（永不反击追击）/ 'neutral' 中立（被打才追击）/
-      // 'hostile' 敌对（见人就追）。由注册表的中文类型串映射，未识别的按 neutral 处理。
-      hostility: MOB_HOSTILITY[m.type] || 'neutral',
-      rarities: m.rarities || null,
-      rarityStats,                       // 英文稀有度键 -> { hp, dmg, exp, armor }
-      ai: m.ai || null,                  // 官方 AI 开关（aggro/chase/flee/retaliate…）
+      type: m.type || '', biome: m.biome || '', desc: m.description || m.desc || '',
+      hostility: defH,
+      rarities: rar,
+      rarityStats,                       // 英文稀有度键 -> { hp, dmg, exp, armor, poison, types, ... }
+      ai: m.ai || null,
       // ---- 行为/体型字段：全部来自 MOB_TRAITS，行为层只读字段、不判断 slug ----
-      segmented: !!mt.segmented,          // 多节生物：一次生成整条
-      segCount: mt.segCount || null,      // 多节生物：稀有度 -> [最少节, 最多节]（越高越短）
-      sizeScale: mt.sizeScale || 1,       // 等比体型倍数（绘制与碰撞同尺寸）
-      sizeTier: mt.sizeTier || 0,         // 体型档位偏移（±1 档 = 稀有度表整档，见 Mob 构造）
-      sPath: !!mt.sPath,                  // S 型游荡
-      sightR: mt.sightR || null,          // 视野/仇恨半径（null = 通用 MOB_SIGHT_R）
-      immovable: !!mt.immovable,          // 无穷重量：不被推挤/击退（障碍型）
-      queen: mt.queen || null,            // 产卵参数（蚁后）：{ minRarity, max, eggCd, hatch }
-      passWith: mt.passWith || null,      // 可穿透的物种 slug（蚁穴：蚂蚁家族可在其上行走）
-      hole: mt.hole || null,              // 蚁穴产卵参数：{ step, queenAt, init, pool }
-      spawnMin: mt.spawnMin || 0,         // 结构型生成物：生成区里列出它时至少保底几只
-      // 每区唯一：同一生成区同时最多 1 只（蚁后）。生成逻辑按生物归属判定，
-      // 游荡出区仍算该区的（见 net/spawn.js 的 _zoneUniqueCapped）。
+      segmented: !!mt.segmented,
+      segCount: mt.segCount || null,
+      sizeScale: mt.sizeScale || 1,
+      sizeTier: mt.sizeTier || 0,
+      sPath: !!mt.sPath,
+      sightR: mt.sightR || null,
+      immovable: !!mt.immovable,
+      queen: mt.queen || null,
+      passWith: mt.passWith || null,
+      hole: mt.hole || null,
+      spawnMin: mt.spawnMin || 0,
       uniquePerZone: !!mt.uniquePerZone,
-      follow: mt.follow || null,          // 跟随型（召唤物）：{ start, stop } 两个迟滞阀值
-      gait: !!mt.gait,                    // 有换帧步态（蜘蛛：八条腿摆动）
-      immuneStatus: mt.immuneStatus || null,   // 状态免疫（{ web: true } = 不受蛛网减速）
-      chaseMult: (mt.chaseMult != null) ? mt.chaseMult : null,   // null = 通用追击倍率
+      follow: mt.follow || null,
+      gait: !!mt.gait,
+      immuneStatus: mt.immuneStatus || null,
+      chaseMult: (mt.chaseMult != null) ? mt.chaseMult : null,
       wanderFactor: (mt.wanderFactor != null) ? mt.wanderFactor : 1,
-      // 物种整体速度系数：追击与游荡【一起】乘它（1 = 不变）。蚁后 0.6。
       speedK: (mt.speedK != null && mt.speedK > 0) ? mt.speedK : 1,
       hideHpBar: !!mt.hideHpBar,
-      // 生命周期钩子：数据表声明"受伤/死亡时调哪个服务端行为"，系统代码按名字分派，
-      // 不再写 `m.type.slug === 'xxx'`。新增物种行为 = 数据加一行 + 加一个方法。
+      hideBodyHpBar: !!mt.hideBodyHpBar,           // 多节生物非头节不显示血条（Leech）
       onHurt: mt.onHurt || null,
       onDeath: mt.onDeath || null,
       holeTick: !!mt.holeTick,
+      overmind: !!mt.overmind,
+      psionic: !!mt.psionic,
+      immuneNonPhysical: !!mt.immuneNonPhysical,   // 免疫毒/电（Bubble 生物）
+      mobShield: !!mt.mobShield,                   // 自带护盾（Shell 生物）
+      shellGuard: !!mt.shellGuard,                 // 50% 血获得护盾（Hermit Crab）
+      onTick: mt.onTick || null,                   // 周期行为钩子（jellyfishTick/leechTick/...）
+      aiCrab: !!mt.aiCrab,
+      aiJelly: !!mt.aiJelly,
+      // ---- 多节链扩展（Leech / 蜈蚣）----
+      chainArt: mt.chainArt || null,               // 链节贴图 { head, body }（数据驱动；缺省走蜈蚣 12_h/12_b）
+      chainGlue: mt.chainGlue || 0,                // 相邻节间距系数（0 = 用默认 CHAIN_GLUE）
+      sharedHealth: !!mt.sharedHealth,             // 全链共享血量（Leech）
+      sightRByRadius: mt.sightRByRadius || 0,      // 视野 = 该倍数 × 自身半径（Leech：80）
+      hugeChain: !!mt.hugeChain,                   // 允许 common 0.3% 超长个体（蜈蚣）
       antRole: mt.antRole || null,
-      // 弹幕型（Hornet）：每次射击后的冷却秒数，按稀有度给（common 3 → eternal 0.8）
       shootCd: mt.shootCd || null,
-      // 受伤齐射（Dandelion）：{ count, phaseDeg, stepDeg, puffDist…, life, healDown }
-      // 纯数据：引擎只问"有没有这个字段"，不判断 slug。
       puffSalvo: mt.puffSalvo || null,
-      // 产卵型（Bumble Bee）：每 pollenEvery 秒在尾部生一颗同等级 Pollen（0 = 不产）
       pollenEvery: mt.pollenEvery || 0,
       missileHp: 0, missileDmg: 0, missileDur: 0
     };
-    for (const rk in t.rarityStats || {}) {
-      const rs = t.rarityStats[rk];
-      rs.missileHp = rs.missileHp || 0;
-      rs.missileDmg = rs.missileDmg || 0;
-      rs.missileDur = rs.missileDur || 0;
-    }
     out.push(t);
     MOB_BY_ID[id] = t;
   }
@@ -664,10 +656,40 @@ const POLLEN_SHOT_TYPE = {
 MOB_BY_ID[POLLEN_SHOT_ID] = POLLEN_SHOT_TYPE;
 
 // ---------------- 掉落物表 ----------------
+// 【读取时特判倍率】：数值库里所有 ultra 掉率在读取时 ×0.5（不改 assets/data/*.json 原文件）。
+// 只缩放「掉落稀有度 = ultra」的那一条宽度；其它档位与"不掉落"区间自动吸收剩余概率。
+const DROP_READ_MULT = { ultra: 0.5 };
+function scaleDropDist(dist) {
+  if (!Array.isArray(dist)) return dist;
+  return dist.map((it) => {
+    if (!Array.isArray(it) || it.length < 2) return it;
+    const k = DROP_READ_MULT[it[0]];
+    return (k != null) ? [it[0], it[1] * k] : it;
+  });
+}
+function scaleDropTable(tbl) {
+  const out = {};
+  for (const rk in (tbl || {})) out[rk] = scaleDropDist(tbl[rk]);
+  return out;
+}
+function scaleDropTableItem(tbl) {
+  const out = {};
+  for (const slug in (tbl || {})) out[slug] = scaleDropTable(tbl[slug]);
+  return out;
+}
+function scaleDropTableMob(tbl) {
+  const out = {};
+  for (const mob in (tbl || {})) {
+    const per = out[mob] = {};
+    for (const slug in (tbl[mob] || {})) per[slug] = scaleDropTable(tbl[mob][slug]);
+  }
+  return out;
+}
+
 // 官方维基口径：【掉落稀有度分布只取决于生物的稀有度】，所有生物共用同一张表。
 //   key   = 生物稀有度
 //   value = [[掉落花瓣的稀有度, 概率(0~1)], ...]；概率之和 < 1 的部分表示"本次不掉落"
-const MOB_DROP_TABLE = _GM.dropTable;
+const MOB_DROP_TABLE = scaleDropTable(_GM.dropTable);
 
 // 每种生物掉哪些花瓣（顺序 = 悬浮框里的展示顺序）。
 // Mana Orb 是日后魔法变种的专属掉落：**只登记在数据表里**，
@@ -679,14 +701,14 @@ const MOB_DROP_ITEMS = _GM.dropItems;
 // 个别生物的每种掉落物有【各自】的稀有度分布。蜜蜂的 Stinger / Pollen / Honey 是三张不同的表：
 //   · stinger 没有专属表 -> 沿用 MOB_DROP_TABLE（正好就是官方 Stinger 表）
 //   · pollen / honey 用下面这两张；某档稀有度没写 = 这只生物在这一档不掉这件
-const MOB_DROP_TABLE_ITEM = _GM.dropTableItem;
+const MOB_DROP_TABLE_ITEM = scaleDropTableItem(_GM.dropTableItem);
 
 // 【按生物】的掉落分布：同一件花瓣在不同生物身上可以完全不同表。
 //   · 工蚁/幼蚁的 Leaf 表与通用表不同（最低档是 Unusual，且不是通用分布）；
 //     Leaf 同时是蜈蚣的掉落，所以【不能】把 Leaf 写成全局专属表 —— 那会把蜈蚣一起改掉；
 //   · Magic Leaf（隐藏魔法变种）与 Leaf 同表，工蚁/幼蚁各一份。
 // 键：mob slug -> item slug -> 分布（结构与 MOB_DROP_TABLE_ITEM 完全一致）
-const MOB_DROP_TABLE_MOB = _GM.dropTableMob;
+const MOB_DROP_TABLE_MOB = scaleDropTableMob(_GM.dropTableMob);
 
 // 某件掉落物在某生物稀有度下的稀有度分布；null = 这件不掉。
 // 优先级：【该生物对该件花的专属表】 > 【该件花的全局专属表】 > 官方通用表。
@@ -732,31 +754,22 @@ function mobMagicianMap(mobKey, magician) {
 // 直接扫 registry 建立 slug -> { svg, name }，与 ENABLED_PETAL_SLUGS 无关。
 const PETAL_ART_BY_SLUG = {};
 (function buildPetalArtIndex() {
-  const reg = (window.REGISTRY && window.REGISTRY.petals) ? window.REGISTRY.petals : [];
-  for (const p of reg) {
-    // 同上：白名单里的花瓣（Wax）不受 id 区间限制，否则它的掉落物找不到素材
-    {
-      const sl = (p.name ? String(p.name).trim() : '').toLowerCase().replace(/ /g, '_');
-      if (p.fanmade || (p.id >= FANMADE_PETAL_FROM && !ENABLED_PETAL_SLUGS.has(sl))) continue;
-    }
-    const nm = p.name ? String(p.name).trim() : (p.zh || '');
-    if (!nm) continue;
-    const slug = (p.name ? String(p.name).trim() : nm).toLowerCase().replace(/ /g, '_');
-    if (PETAL_ART_BY_SLUG[slug]) continue;
-    PETAL_ART_BY_SLUG[slug] = { slug, svg: p.id, name: I18N.t('Petals/' + slug + '/Name', nm) };
+  for (const p of (_GP.list || [])) {
+    const slug = p.slug || p.sid;
+    if (!slug) continue;
+    const sid = p.sid || slug;
+    const nm = p.name || slug;
+    PETAL_ART_BY_SLUG[slug] = { slug, svg: p.id, name: I18N.t('Petals/' + sid + '/Name', nm) };
   }
 })();
-// 取某 slug 的展示素材；索引里没有时【现场回查 registry 并补进索引】——
-// 这样即使索引构建时 registry 尚未就绪（或漏项），悬浮框的掉落物也照样能显示。
+// 取某 slug 的展示素材；索引里没有时按官方 sid 再查一次（moon_rock <- moon、mana_orb <- orb）
 function petalArtOf(slug) {
   const hit = PETAL_ART_BY_SLUG[slug];
   if (hit) return hit;
-  const reg = (window.REGISTRY && window.REGISTRY.petals) ? window.REGISTRY.petals : [];
-  for (const p of reg) {
-    const nm = p.name ? String(p.name).trim() : (p.zh || '');
-    if (!nm) continue;
-    if (String(nm).toLowerCase().replace(/ /g, '_') !== slug) continue;
-    PETAL_ART_BY_SLUG[slug] = { slug, svg: p.id, name: I18N.t('Petals/' + slug + '/Name', nm) };
+  for (const p of (_GP.list || [])) {
+    if (p.sid !== slug && p.slug !== slug) continue;
+    const nm = p.name || slug;
+    PETAL_ART_BY_SLUG[slug] = { slug: p.slug || slug, svg: p.id, name: I18N.t('Petals/' + (p.sid || slug) + '/Name', nm) };
     return PETAL_ART_BY_SLUG[slug];
   }
   return null;
@@ -810,7 +823,10 @@ function mobDropRows(mobId, rarity, magician) {
 //   · 不进入 MOB_DROP_TABLE / MOB_DROP_ITEMS，所以【不会显示在生物信息栏】；
 //   · 每节死亡独立掷骰一次，且与普通掉落【并存】（不是替换）；
 //   · 全部是 Basic 花瓣，靠稀有度体现价值。
-const CHAIN_LONG_DROPS = _GM.chainLongDrops;
+const CHAIN_LONG_DROPS = (_GM.chainLongDrops || []).map((e) => {
+  const k = (e && DROP_READ_MULT[e.rarity] != null) ? DROP_READ_MULT[e.rarity] : 1;
+  return (k !== 1) ? Object.assign({}, e, { chance: e.chance * k }) : e;
+});
 
 // 掷骰掉落（生物死亡时调用）：**每种掉落物各自掷一次**——
 // 按该生物【当前稀有度】那一行的分布决定这一件掉落的稀有度，落在"不掉落"区间就没有这一件。
@@ -851,12 +867,6 @@ function rollMobDrops(mobId, rarity, magician) {
 }
 
 function getPetal(id) { return PETAL_BY_ID[id] || null; }
-
-// 调试/手填提示
-if (NEEDS_MANUAL.length) {
-  console.warn('[数据] 以下项被忽略或需手填（二创/缺失名称，不臆造）：');
-  for (const n of NEEDS_MANUAL) console.warn('  -', n.kind, 'id=' + n.id, n.name, '->', n.reason);
-}
 
 // 权重选择生物（低 tier 更常见）
 function rollMobType(level) {

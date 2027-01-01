@@ -91,7 +91,8 @@ const PetalFX = {
         extraRadius: o.extraRadius || 0,
         flowerHp: o.flowerHp || 0,
         speedMul: (o.speedMul != null) ? o.speedMul : 1,
-        pullRange: o.pullRange || 0   // 花瓣吸引范围（px）：加法叠加
+        pullRange: o.pullRange || 0,  // 花瓣吸引范围（px）：加法叠加
+        flowerHealthPerc: o.flowerHealthPerc || 0   // Relic：花朵生命上限百分比加成
       };
     }
     const st = (typeof petalStatsFor === 'function') ? petalStatsFor(type, rarity) : null;
@@ -102,10 +103,11 @@ const PetalFX = {
       sight: (st && st.sight) || 0,
       healBonus: (st && st.healBonus) || 0,
       // Soil（泥土）：额外半径与移速倍率来自能力声明，生命上限来自该稀有度数值表
-      extraRadius: (soil && soil.radius) || 0,
+      extraRadius: (st && st.extraRadius) || (soil && soil.radius) || 0,
       flowerHp: (st && st.flowerHp) || 0,
       speedMul: (soil && soil.speedMul != null) ? soil.speedMul : 1,
-      pullRange: (st && st.pullRange) || 0
+      pullRange: (st && st.pullRange) || 0,
+      flowerHealthPerc: (st && st.flowerHealthPerc) || 0
     };
   },
 
@@ -408,6 +410,14 @@ const PetalFX = {
     return this._contactHit(c, contact);
   },
 
+  // 花瓣【受击后】通知：Bone 这类"每次受击损失护甲"的机制在这里统一处理。
+  // 所有对花瓣扣血的结算点（生物/投射物/尾针）在算完伤害后调用。
+  onPetalHurt(body) {
+    if (!body || !body.card || !body.card.type) return;
+    const frac = this.trait(body.card.type, 'armorLossFrac') || 0;
+    if (frac > 0 && body.armor > 0) body.armor *= Math.max(0, 1 - frac);
+  },
+
   _contactHit(ctx, c) {
     if (!c) return false;
     const b = ctx.petal, m = c.mob;
@@ -499,10 +509,8 @@ const PetalFX = {
       // 【Healing Bonus（Basil）在这里最后结算】：所有回血来源（Leaf 持续 / Rose 一次性 /
       // 以后的任何新来源）都只能走这一个出口，于是"多个回血先加起来、再统一放大"天然成立。
       heal: (n) => {
-        // 两个乘数、两个用途：
-        //   (1 + healBonus) = Basil 的【增疗】；
-        //   StatusFX.healMul = 减疗（Dandelion）等【减疗状态】的乘数（加号叠加后从 1 里扣）。
-        // 两者都在这里一次性结算，所以每个回血来源天然同时支持增疗与减疗。
+        // 统一走 Player._healBy（增疗/减疗/过量治疗转护盾的唯一出口）
+        if (typeof player._healBy === 'function') return player._healBy(n);
         const down = (typeof StatusFX !== 'undefined' && StatusFX.healMul) ? StatusFX.healMul(player) : 1;
         const k = (1 + (player.healBonus || 0)) * down;
         const before = player.hp;
@@ -519,7 +527,10 @@ const PetalFX = {
         const down = (typeof StatusFX !== 'undefined' && StatusFX.healMul) ? StatusFX.healMul(target) : 1;
         const k = (1 + (player.healBonus || 0)) * down;
         const before = target.hp;
-        target.hp = Math.min(target.maxHp, target.hp + n * k);
+        const raw = n * k;
+        target.hp = Math.min(target.maxHp, before + raw);
+        const over = raw - (target.hp - before);
+        if (over > 0 && typeof target._convertOverheal === 'function') target._convertOverheal(over);
         return target.hp - before;
       },
       // 弹飘字：走 textSink（game.spawnText），样式与攻击反馈完全一致（DamageText）。
@@ -564,7 +575,10 @@ PetalFX.register('rose', {
     // 所以要求实体年龄 ≥ ROSE_ATTACH_DELAY_TICKS 才允许触发（时长是整数 tick）。
     const b = ctx.petal;
     const waited = (b.age || 0) >= ROSE_ATTACH_DELAY_TICKS * TICK_DT;
-    return waited && ctx.popped() && (ctx.stats.heal || 0) > 0 && ctx.player.hp < ctx.player.maxHp;
+    // 满血但有 Amulet（过量治疗转护盾）时也要继续触发：回血溢出部分转成护盾
+    const p = ctx.player;
+    const canOverheal = (typeof p.overhealRate === 'function') && p.overhealRate() > 0;
+    return waited && ctx.popped() && (ctx.stats.heal || 0) > 0 && (p.hp < p.maxHp || canOverheal);
   },
   start(ctx) {
     // 物理施力式起飞：初速 0，update 里持续朝主角加速，飞行途中自然跟随主角本体移动
@@ -1272,3 +1286,303 @@ PetalFX.netImage = function () {
   if (!this._netLoading) { this._netLoading = true; SpriteStore.load(WEB_NET_KEY, WEB_NET_SRC); }
   return null;
 };
+
+
+// ============================================================================
+// 第二批：ant_hell 掉落花瓣（Triangle / Tomato / Broccoli / Carrot / Plank / Bone /
+// Yucca / Amulet / Relic / Compass）。行为层只读数据字段/能力声明，不按 slug 写分支。
+// ============================================================================
+
+// —— Triangle：基础伤害 + 每个额外同稀有度 Triangle 的加成 ——
+// 数据：rarities[].dmg = 基础伤害、damagePerTriangle = 每个额外副本的加成（官方 tooltip 第二参数）。
+// 规则（维基）：N 个同稀有度 → 每个造成 base + bonus×(N-1)；Eternal/Unique 被 Super 三角加成
+// （不吃同稀有度加成）；Duplicator 额外副本不计入（按槽位计数）。
+PetalFX.register('triangle', {
+  damage(ctx, mob, baseDamage) {
+    const p = ctx.player, st = ctx.stats;
+    const per = (st && st.damagePerTriangle) || 0;
+    if (!(per > 0) || !p || !p.slots) return baseDamage;
+    const slug = ctx.type && ctx.type.slug;
+    const rar = ctx.rarity;
+    const countOf = (r) => {
+      let n = 0;
+      for (const c of p.slots) {
+        if (!c || !c.type || c.type.slug !== slug || c.rarity !== r) continue;
+        n++;
+      }
+      return n;
+    };
+    if (rar === 'eternal') {
+      // Eternal/Unique：只被 Super 三角加成
+      return baseDamage + per * countOf('super');
+    }
+    return baseDamage + per * Math.max(0, countOf(rar) - 1);
+  }
+});
+
+// —— Tomato：生成后 2.5 秒内从基础伤害长到 14 倍（尺寸/碰撞同步放大；伤害随当前血量缩放）——
+// 卡面（装备槽 live 卡）实时显示成长大小：跳过底层素材，由 artOverlay 按本体当前 growK 重画。
+function liveTomatoGrow(card) {
+  if (!card || card.slot == null) return 0;
+  const g = (typeof window !== 'undefined') ? window.__game : null;
+  const p = g && g.player;
+  if (!p || p.dead || !p.petals) return 0;
+  for (const b of p.petals) {
+    if (!b || b.dead || b.slotIndex !== card.slot) continue;
+    if (b.card && b.card.type && b.card.type.grow) return b.growK || 0;
+  }
+  return 0;
+}
+PetalFX.register('tomato', {
+  passive: true,
+  tick(ctx, dt) {
+    const b = ctx.petal;
+    if (!b) return;
+    const g = ctx.type.grow || {};
+    const secs = g.seconds || 1;
+    const k = Math.min(1, Math.max(0, (b.age || 0) / secs));
+    b.growK = k;
+    // 碰撞半径随成长放大（基础 PETAL_R × (1 + 1.2k)），与绘制尺寸同一倍率
+    b.cr = (typeof PETAL_R === 'number' ? PETAL_R : 32) * (1 + 1.2 * k);
+  },
+  damage(ctx, mob, baseDamage) {
+    const b = ctx.petal;
+    const g = ctx.type.grow || {};
+    const k = (b && b.growK) || 0;
+    const mul = 1 + ((g.maxMul || 14) - 1) * k;
+    const hpK = (b && b.maxHp > 0 && b.hp != null) ? Math.max(0, b.hp) / b.maxHp : 1;
+    return baseDamage * mul * hpK;
+  },
+  skipSprite: true,
+  overlayAnimated: true,
+  artOverlay(ctx2d, svgId, look, box, card) {
+    if (!box) return false;
+    const svg = String(svgId);
+    const k = liveTomatoGrow(card);
+    const scale = 1 + 1.2 * k;
+    const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
+      ? CardRenderer.artCanvas(svg, 128) : null;
+    if (!cv) return true;                 // 素材未就绪：保持空白，动态队列下一帧重画
+    // 素材从"卡面窗口"换成"实体窗口"（内容贴边）后要按内容占比折回原卡面大小
+    let f = 0.82;
+    const win = CardRenderer.artWindow ? CardRenderer.artWindow(svg) : null;
+    const cb = CardRenderer.contentBox ? CardRenderer.contentBox(svg) : null;
+    if (win && cb && win[2] > 0) f = Math.max(cb[2], cb[3]) / win[2];
+    const S = Math.min(box.w, box.h) * f * scale;
+    ctx2d.save();
+    ctx2d.imageSmoothingQuality = 'high';
+    ctx2d.drawImage(cv, box.x + box.w / 2 - S / 2, box.y + box.h / 2 - S / 2, S, S);
+    ctx2d.restore();
+    return true;
+  }
+});
+
+// —— Bone：护甲 = 耐久；每次受击护甲减半（由 PetalFX.onPetalHurt 统一处理）——
+PetalFX.register('bone', {});
+
+// —— Plank：对投射物造成 20× 伤害（伤害随当前血量缩放）；不可伸长（noReach）——
+PetalFX.register('plank', {});
+
+// —— Yucca：防御姿态（detect）下持续回血（Player._tickHealStance 统一处理，花瓣碎了也继续）——
+PetalFX.register('yucca', {});
+
+// —— Amulet：过量治疗按比例转护盾（Player._convertOverheal 统一处理）——
+PetalFX.register('amulet', {});
+
+// —— Relic：花朵生命上限 +% 与灵能连接（Player.recompute / 灵能分摊统一处理）——
+PetalFX.register('relic', {});
+
+// —— Carrot：发射与弹跳（launch/launchMode/launchRadial/bounce 由能力字段驱动；
+//    墙反弹在 Player._syncPetals 的飞行分支里处理）——
+PetalFX.register('carrot', {});
+
+// —— Broccoli：一卡 3 体（subCount=3，卡面 3 颗叠放，见 cards.js BROCCOLI_LAYOUTS）——
+// 每颗都是独立实体、各自有血量，被打碎时逐颗碎裂退场（不再走爆炸投射物）。
+PetalFX.register('broccoli', {});
+
+// —— Compass：Ultra+ 指向最近的 Super+ 生物（按激活延迟刷新方向）；低档损坏（随机方向）——
+// 指针绘制：在素材之上叠一支白色指针（按 cmpAng 指向世界方向）。
+PetalFX.register('compass', {
+  passive: true,
+  tick(ctx, dt) {
+    const b = ctx.petal, p = ctx.player, st = ctx.stats || {};
+    if (!b) return;
+    const period = Math.max(0.2, ((st.activationTicks != null ? st.activationTicks : 75) * TICK_DT));
+    b.cmpT = (b.cmpT || 0) - dt;
+    if (b.cmpT > 0 && b.cmpAng != null) return;
+    b.cmpT = period;
+    if (st.broken) { b.cmpAng = rand(0, TAU); return; }
+    const minRi = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf('super') : 7;
+    const list = (p && p._mobsRef) || [];
+    let best = null, bestD2 = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (!m || m.dead) continue;
+      const ri = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf(m.rarity) : -1;
+      if (ri < minRi) continue;
+      const dx = m.x - b.x, dy = m.y - b.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) { bestD2 = d2; best = m; }
+    }
+    if (best) b.cmpAng = Math.atan2(best.y - b.y, best.x - b.x);
+    else b.cmpAng = rand(0, TAU);
+  },
+  drawBody(ctx2d, body, size, rot) {
+    if (typeof CardRenderer === 'undefined' || !CardRenderer.artCanvas) return false;
+    const type = body && body.card && body.card.type;
+    if (!type) return false;
+    const cv = CardRenderer.artCanvas(type.svg, 128);
+    if (!cv) return false;
+    drawPetalArt(ctx2d, cv, size, 0, 0, rot, 1, null);
+    // 指针：白色细长菱形 + 中心圆点（纯色、无渐变）
+    const ang = (body.cmpAng != null) ? body.cmpAng : 0;
+    const L = size * 0.40, W = size * 0.075;
+    ctx2d.save();
+    ctx2d.rotate(ang);
+    ctx2d.fillStyle = '#ffffff';
+    ctx2d.beginPath();
+    ctx2d.moveTo(L, 0); ctx2d.lineTo(0, -W); ctx2d.lineTo(-L * 0.55, 0); ctx2d.lineTo(0, W);
+    ctx2d.closePath(); ctx2d.fill();
+    ctx2d.beginPath(); ctx2d.arc(0, 0, W * 1.5, 0, TAU); ctx2d.fill();
+    ctx2d.restore();
+    return true;
+  }
+});
+
+
+// ============================================================================
+// 第三批：ocean 花瓣（Claw / Sand / Air / Bubble / Jelly / Lightning / Sponge /
+// Coral / Fang / Pearl / Shell / Magnet / Starfish / Salt / Conch / Dead Leaf）
+// ============================================================================
+
+// —— Claw：目标血量 ≥ 80% 时附加 extraDamage（基础伤害另算）——
+PetalFX.register('claw', {
+  damage(ctx, mob, baseDamage) {
+    const st = ctx.stats || {};
+    const extra = st.extraDamage || 0;
+    if (!(extra > 0) || !mob || !(mob.maxHp > 0)) return baseDamage;
+    const ratio = (mob.hp != null ? mob.hp : mob.maxHp) / mob.maxHp;
+    return (ratio >= 0.8) ? (baseDamage + extra) : baseDamage;
+  }
+});
+
+// —— Sand：4 粒子多体（subCount 来自官方 numCopies），普通接触花瓣 ——
+PetalFX.register('sand', {});
+
+// —— Air：不可见饰品（装备即加额外半径；由 Player.recompute 的 bonus 累加）——
+PetalFX.register('air', {});
+
+// —— Bubble（花瓣）：防御姿态（detect）下把玩家沿花瓣反向弹射；每片加载完成触发一次 ——
+PetalFX.register('bubble', {
+  passive: true,
+  tick(ctx, dt) {
+    const b = ctx.petal, p = ctx.player;
+    const cfg = PetalFX.trait(ctx.type, 'propel');
+    if (!b || !p || !cfg || b.propelled) return;
+    if (p.mode !== (cfg.stance || 'detect')) return;
+    const act = ((ctx.stats && ctx.stats.activationTicks != null) ? ctx.stats.activationTicks : 18) * TICK_DT;
+    if ((b.age || 0) < act) return;
+    const a = Math.atan2(b.y - p.y, b.x - p.x);   // 花瓣相对玩家的方位（朝外）
+    const imp = cfg.impulse || 520;
+    p.vx = (p.vx || 0) - Math.cos(a) * imp;       // 反方向推进
+    p.vy = (p.vy || 0) - Math.sin(a) * imp;
+    b.propelled = true;
+    ctx.consumePetal();
+  }
+});
+
+// —— Jelly：接触时按 st.knockback 像素额外击退目标（叠加在普通接触击退之上）——
+PetalFX.register('jelly', {
+  onHit(ctx, contact) {
+    PetalFX._contactHit(ctx, contact);
+    const st = ctx.stats || {};
+    const kb = st.knockback || 0;
+    const m = contact && contact.mob;
+    if (kb > 0 && m && !m.dead && typeof applyKnockback === 'function') {
+      const h = contact.hit || {};
+      applyKnockback(m, -(h.nx || 0), -(h.ny || 0), kb);
+    }
+    return true;
+  }
+});
+
+// —— Lightning：连锁闪电在 combat 的接触结算里触发（见 LocalServer._chainLightning）——
+PetalFX.register('lightning', {});
+
+// —— Sponge：装备即生效（减半生命 + 伤害债务，Player.recompute/_tickDebt/hurt 处理）——
+PetalFX.register('sponge', {});
+
+// —— Coral：一卡多体，碎裂成多块不完整小实体（1 → 2 → 4 块，最多分裂 2 次）——
+// 分裂/换代状态由 Player._coralStage / _coralBreak 管理；这里只按阶段缩放伤害
+// （每级 ×ratio：0 完整 1× / 1 两块 0.5× / 2 四块 0.25×）。
+PetalFX.register('coral', {
+  damage(ctx, mob, baseDamage) {
+    const b = ctx.petal;
+    const stage = (b && b.coralStage) || 0;
+    if (!stage) return baseDamage;
+    const ratio = (ctx.type && ctx.type.coralSplit && ctx.type.coralSplit.ratio) || 0.5;
+    return baseDamage * Math.pow(ratio, stage);
+  }
+});
+
+// —— Fang：造成伤害的 damageHealed 比例转治疗（combat 接触结算里调用 p._healBy）——
+PetalFX.register('fang', {});
+
+// —— Pearl：投掷回拉（tether 由 Player._syncPetals 飞行分支处理）——
+PetalFX.register('pearl', {});
+
+// —— Shell（花瓣）：加载完成后给自身（及附近友方，简化：仅自身）加临时护盾，然后重新装填 ——
+PetalFX.register('shell', {
+  passive: true,
+  tick(ctx, dt) {
+    const b = ctx.petal, p = ctx.player, st = ctx.stats || {};
+    if (!b || !p || b.shieldGiven) return;
+    const act = ((st.activationTicks != null) ? st.activationTicks : 38) * TICK_DT;
+    if ((b.age || 0) < act) return;
+    const add = st.shield || 0;
+    if (!(add > 0)) return;
+    b.shieldGiven = true;
+    const grant = (pl) => {
+      if (!pl || pl.dead) return;
+      pl.shield = Math.min(pl.maxHp, (pl.shield || 0) + add);
+    };
+    grant(p);
+    // 附近同阵营友方（仅服务端有玩家列表；客户端预测只给自己，服务端权威会同步其他人的盾）
+    const cfg = PetalFX.trait(ctx.type, 'shieldGrant') || {};
+    const R = cfg.radius || 600;
+    const srv = p._srv;
+    if (srv && srv.sessions) {
+      for (const s2 of srv.sessions.values()) {
+        const q = s2.player;
+        if (!q || q === p || q.dead || s2.detachedAt) continue;
+        if (typeof sameFaction === 'function' && !sameFaction(q, p)) continue;
+        const dx = q.x - p.x, dy = q.y - p.y;
+        if (dx * dx + dy * dy <= R * R) grant(q);
+      }
+    }
+    ctx.consumePetal();
+  }
+});
+
+// —— Magnet：拾取范围加成（Player.recompute 累加 pickupBonus）——
+PetalFX.register('magnet', {});
+
+// —— Starfish（花瓣）：低于 healBelow 血量比例时回血（Player._tickHealStance 处理）——
+PetalFX.register('starfish', {});
+
+// —— Salt：反弹伤害（combat 玩家受击前 _saltReflect 处理）——
+PetalFX.register('salt', {});
+
+// —— Conch：被击碎时给护盾 ——
+PetalFX.register('conch', {
+  pop(ctx) {
+    const p = ctx.player, st = ctx.stats || {};
+    const add = st.shield || 0;
+    if (!p || !(add > 0)) return false;
+    p.shield = Math.min(p.maxHp, (p.shield || 0) + add);
+    return true;
+  }
+});
+
+// —— Dead Leaf：花瓣血量加成 + 装填惩罚（Player.recompute 处理）——
+PetalFX.register('dead_leaf', {});

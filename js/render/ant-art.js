@@ -28,6 +28,16 @@ const AntArt = {
     // 蚁后：素材同样是「身体 3 节 + 翅膀 + 小牙」，走同一套分层与摆动。
     // 碰撞只用身体（mob8_body），翅膀/小牙不进轮廓。
     queen_ant: '8',
+    // ant_hell 新生物（火蚁 / 白蚁）：素材与蚂蚁同构（身体填充 + fill=none 触角/小牙），
+    // 走同一套分层与摆动。
+    fire_ant_baby: '37',
+    fire_ant_worker: '38',
+    fire_ant_soldier: '23',
+    fire_ant_queen: '39',
+    termite_baby: '45',
+    termite_worker: '46',
+    termite_soldier: '47',
+    termite_overmind: '48',
   },
   HZ: 1.5,                  // 摆动频率：每秒 1.5 个来回
   // 摆幅（三种蚂蚁统一标准）：翅膀 ≈ 1.5°、小牙 ≈ 2.9°

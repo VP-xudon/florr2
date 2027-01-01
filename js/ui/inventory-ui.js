@@ -58,7 +58,11 @@ _updateCell(box, card, drop, i, isSub) {
   if (!inner) return;
   const num = inner.querySelector('.qnum');
   if (num) num.textContent = '[' + ((i + 1) % 10) + ']';
-  const key = card ? (card.type.key + '|' + card.rarity) : '';
+  // Coral 碎裂态：装备槽里处于分裂阶段时，卡面显示碎裂素材（不论变成几块）
+  const pl = (typeof window !== 'undefined' && window.__game) ? window.__game.player : null;
+  const coralBroken = !!(drop === 'slot' && card && card.type && card.type.coralSplit
+    && pl && pl._coralStage && (pl._coralStage[i] || 0) > 0);
+  const key = card ? (card.type.key + '|' + card.rarity + (coralBroken ? '|B' : '')) : '';
   if (box._cardKey === key) {
     // key 没变 -> 保留现有 DOM（关键：进行中的动画不被打断）。
     // 但必须把可见性复位：拖拽/点击时 _beginPointer 会把源卡临时设成 visibility:hidden，
@@ -78,7 +82,12 @@ _updateCell(box, card, drop, i, isSub) {
   // live：只有【主卡槽】里的卡才跟随玩家状态（如 Third Eye 的眼珠）；
   // 背包 / 副槽 / 掉落物里的同一张卡必须静止（用户要求"没装上就不动"）。
   const cardEl = CardRenderer.createCard({
-    rarity: card.rarity, svg: card.type.svg, live: drop === 'slot'
+    rarity: card.rarity,
+    svg: coralBroken ? (card.type.brokenSvg || card.type.svg) : card.type.svg,
+    // 碎裂态素材（90_broken）不在花瓣表里，名称必须显式传入，否则卡面文字消失
+    name: card.type.name,
+    live: drop === 'slot',
+    slot: (drop === 'slot') ? i : null
   });
   cardEl.style.visibility = '';
   inner.appendChild(cardEl);
@@ -170,7 +179,66 @@ renderInventory() {
   if (!this.isBagVisible()) { this._invDirty = true; return; }   // 关着：只标脏
   this._invDirty = false;
   if (!this._invBuilt) this._buildInventory();
+  if (!this._invScrollBound) this._invBindScroll();
   this._syncInventoryCounts();
+  this._invVirtualSync();
+},
+
+// 背包卡面 canvas【按需创建】：只给滚动视口附近的格子建 canvas。
+// 以前 486 张卡（全部花瓣 × 全部稀有度）一上来就各建一个 canvas 塞进 DOM，
+// 一开窗口几百个 canvas 同时布局/合成 + 入场动画给几百个格子加 transform（各自成层），
+// 卡到一百多毫秒一帧。现在 DOM 里最多只有视口上下各一小段里的几十个 canvas。
+_invBindScroll() {
+  this._invScrollBound = true;
+  const host = this.refs && this.refs.inv && this.refs.inv.querySelector('.win-body');
+  if (!host) return;
+  host.addEventListener('scroll', () => {
+    if (this._invScrollRaf) return;
+    this._invScrollRaf = requestAnimationFrame(() => {
+      this._invScrollRaf = 0;
+      this._invVirtualSync();
+    });
+  }, { passive: true });
+},
+
+_invEnsureCard(rec) {
+  if (rec.cv || !rec.type) return rec.cv;
+  const cv = CardRenderer.createCard({
+    rarity: rec.rar, svg: rec.type.svg, count: rec.n,
+    pad: 0.0756, radius: 0.0588   // 背包卡牌：描边/圆角按卡面比例同步缩小
+  });
+  rec.cv = cv;
+  rec.cell.appendChild(cv);
+  return cv;
+},
+
+_invDropCard(rec) {
+  if (!rec.cv) return;
+  if (rec.cv._countEl) rec.cv._countEl.remove();
+  rec.cv.remove();
+  rec.cv = null;
+},
+
+// 视口虚拟化：先统一读矩形（不写 DOM，避免读写交错反复触发布局），再统一建/拆 canvas。
+_invVirtualSync() {
+  if (!this.isBagVisible() || !this._invCells) return;
+  const host = this.refs && this.refs.inv && this.refs.inv.querySelector('.win-body');
+  if (!host) return;
+  const hr = host.getBoundingClientRect();
+  if (!(hr.height > 0)) return;
+  const margin = 64;            // 视口上下各多留约两行，滚动时提前建好
+  const top = hr.top - margin, bottom = hr.bottom + margin;
+  const plan = [];
+  for (const [, rec] of this._invCells) {
+    if (!rec.shown) { plan.push([rec, false]); continue; }
+    const r = rec.cell.getBoundingClientRect();
+    plan.push([rec, r.bottom >= top && r.top <= bottom]);
+  }
+  for (let i = 0; i < plan.length; i++) {
+    const rec = plan[i][0];
+    if (plan[i][1]) this._invEnsureCard(rec);
+    else this._invDropCard(rec);
+  }
 },
 
 // 每次打开背包时重播一次错峰弹出；库存更新与普通重绘不会触发此动画。
@@ -178,7 +246,9 @@ _playInventoryEnter() {
   if (!this._invCells) return;
   const cells = [];
   for (const [, rec] of this._invCells) {
-    if (!rec.shown || !rec.cell || rec.cell.style.display === 'none') continue;
+    // 只给当前真正建了卡面的格子（= 视口附近那几十个）播动画：
+    // 给全部几百个格子加 transform 动画会让每个格子各自成层，开窗即卡死。
+    if (!rec.shown || !rec.cell || !rec.cv || rec.cell.style.display === 'none') continue;
     rec.cell.classList.remove('bag-enter');
     cells.push(rec.cell);
   }
@@ -203,9 +273,13 @@ _syncInventoryCounts() {
   const visible = new Map();     // rarity -> 是否还有可见卡
   for (const [key, rec] of this._invCells) {
     const n = this._galleryCount(key);
-    if (rec.n !== n) { rec.n = n; CardRenderer.setCount(rec.cv, n); }
+    if (rec.n !== n) { rec.n = n; if (rec.cv) CardRenderer.setCount(rec.cv, n); }
     const show = n > 0;
-    if (rec.shown !== show) { rec.shown = show; rec.cell.style.display = show ? '' : 'none'; }
+    if (rec.shown !== show) {
+      rec.shown = show;
+      rec.cell.style.display = show ? '' : 'none';
+      if (!show) this._invDropCard(rec);     // 拿空后立即释放 canvas
+    }
     if (show) visible.set(rec.rar, true);
   }
   for (const [rar, grp] of this._invGroups) {
@@ -319,11 +393,7 @@ _rarGroup(name, color, petals, rarity) {
     const n = this._galleryCount(key);
     const cell = document.createElement('div');
     cell.className = 'cardcell';
-    const cv = CardRenderer.createCard({
-      rarity, svg: p.svg, count: n,
-      pad: 0.0756, radius: 0.0588   // 背包卡牌：描边/圆角按卡面比例同步缩小
-    });
-    cell.appendChild(cv);
+    // 卡面 canvas 不在这里建：由 _invVirtualSync 按滚动视口按需创建（见 _invEnsureCard）。
     const card = { type: p, rarity };
     this._bindCard(cell, card, { type: 'gallery', index: -1 },
       () => {
@@ -336,7 +406,7 @@ _rarGroup(name, color, petals, rarity) {
     grid.appendChild(cell);
     const show = n > 0;
     if (!show) cell.style.display = 'none';
-    this._invCells.set(key, { cell, cv, n, rar: rarity, shown: show });
+    this._invCells.set(key, { cell, cv: null, n, rar: rarity, shown: show, type: p });
   }
   group.appendChild(grid);
   return group;

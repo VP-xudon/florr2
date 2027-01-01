@@ -202,8 +202,11 @@ function isPublicPath(rel) {
   for (const seg of segs) {
     if (!seg) return false;                          // 空段（// 或结尾斜杠）直接拒
     if (seg[0] === '.') return false;                // .git / .workbuddy-ai / .env / ..
-    if (DENY_DIRS.has(seg.toLowerCase())) return false;
   }
+  // DENY_DIRS 只拦【顶层目录】（data/ dev/ docs/ …）。
+  // 不能按任意层级的段名匹配：数据表已经迁到 assets/data/（公开前端资源），
+  // 按段名连坐会把 assets/data/*.json 全部 403，联机页面直接白屏。
+  if (DENY_DIRS.has((segs[0] || '').toLowerCase())) return false;
   const ext = path.extname(rel).toLowerCase();
   if (!ext || !PUBLIC_EXT.has(ext)) return false;
   if (DENY_EXT.has(ext)) return false;               // 双保险（两个集合理论上不重叠）
@@ -215,11 +218,13 @@ function isPublicPath(rel) {
 // 旧的黑名单判定：保留给"动态挡掉数据库所在目录"这类补丁用，
 // 真正的放行判断已经改成上面的白名单。
 function denyRelPath(rel) {
-  for (const seg of rel.split('/')) {
+  const segs = rel.split('/');
+  for (const seg of segs) {
     if (!seg) continue;
     if (seg[0] === '.') return true;                 // .git / .workbuddy-ai / .codebuddy / .env
-    if (DENY_DIRS.has(seg.toLowerCase())) return true;
   }
+  // 同上：DENY_DIRS 只按顶层目录判定，避免误杀 assets/data/*
+  if (DENY_DIRS.has((segs[0] || '').toLowerCase())) return true;
   if (DENY_EXT.has(path.extname(rel).toLowerCase())) return true;
   // SQLite 旁路文件：online.db-wal / online.db-shm（extname 只看最后一个点，挡不住）
   if (/\.(db|sqlite3?)(-(wal|shm|journal))?$/i.test(rel)) return true;
@@ -488,7 +493,6 @@ function convexHull(points) {
 // 按 index.html 的脚本顺序取模拟需要的模块（跳过纯客户端模块）。
 // map.js 必须在 sim/constants.js 之前：constants 里的 MOB_WALK_LIMIT_R 读 GARDEN_TILE。
 const WORLD_SCRIPTS = [
-  'assets/data/registry.js',
   'js/util.js',
   // 语言包不在这里：官方 .txt 由 loadI18nPacks() 直接读盘注入（见 loadWorld），
   // 不再有生成出来的 en_US.js。
@@ -574,7 +578,7 @@ function loadGameData() {
 
 function loadI18nPack(code) {
   const dict = {};
-  const dir = path.join(ROOT, 'assets', 'i18n', code);
+  const dir = path.join(ROOT, 'assets', 'static', 'i18n', code);
   for (const name of I18N_FILES) {
     const file = path.join(dir, name + '.txt');
     let txt = '';
@@ -650,8 +654,9 @@ const BIN_SNAP_HEAD = Buffer.from([BIN.SNAP]);
 const INPUT_MODE_IDS = ['normal', 'reach', 'detect'];
 
 function binSnapFrame(snap) {
-  // level 1（Z_BEST_SPEED）：快照每 40ms 一份，编解码耗时比压缩率更值钱
-  const packed = zlib.deflateRawSync(Buffer.from(JSON.stringify({ t: 'snap', snap }), 'utf8'), { level: 1 });
+  // level 4：比 level 1 小约 6%（快照里大量重复键，压缩率还有余量），
+  // 单份耗时 ~0.1ms，12.5Hz × 多玩家仍是可忽略量级。
+  const packed = zlib.deflateRawSync(Buffer.from(JSON.stringify({ t: 'snap', snap }), 'utf8'), { level: 4 });
   return Buffer.concat([BIN_SNAP_HEAD, packed]);
 }
 
@@ -1698,6 +1703,13 @@ const api = new AccountApi({
           compactSnapshot(snap, srv, st.id, conn);
           // 公会标签 / 会友点位 / 自己的小队（面板 + 小地图粉点）
           attachSocial(snap, st.id, st.accountId);
+          // 已实装地图名单是静态的：只在首帧 / 名单变化时下发，之后客户端沿用上次缓存
+          //（客户端 _applyKnownMaps 只在收到 snap.maps 时更新，省掉每帧 ~80 字节）。
+          if (snap.maps) {
+            const msig = snap.maps.join('\u0001');
+            if (conn.mapsSig === msig) delete snap.maps;
+            else conn.mapsSig = msig;
+          }
           // 事件与快照走【同一帧】：以前是 snap + evt 两条帧，每 tick 两包，
           // 现在合成一条（顺序不变：客户端先吃 snap 再吃 evs）。
           const evs = srv.drainEvents(st.id);

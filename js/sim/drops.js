@@ -86,6 +86,7 @@ class DropCard {
     this.sx = 0; this.sy = 0;
     this.picked = false;     // 是否已被玩家捡走（到期自然消失 = false）
     this.claimPending = false;
+    this.claimDone = false;  // 服务端已确认认领：飞行动画播完后由主循环退场
     this.pickCooldown = 0;
     this.needsRearm = false;
     // 掉落概率（0~1）：由 rollMobDrops 带上，用来决定持续粒子喷多久。
@@ -112,7 +113,9 @@ class DropCard {
     this.pickCooldown = Math.max(0, (this.pickCooldown || 0) - dt);
     // 飞行拾取时整体变淡（旧观感）：业务附加倍率由引擎与入场/退场 alpha 相乘
     this.fxAlpha = this.fly ? Math.max(0, 1 - this.fly * 0.85) : null;
-    if (this.exiting || this.claimPending) return;
+    // 认领请求在 pick() 那一刻就发出（与客户端触发同一刻）；飞行与回执并行推进，
+    // 所以 claimPending / claimDone 期间仍要继续播飞行动画，不能提前 return。
+    if (this.exiting) return;
     // ① 存活时长到期：没有被捡走就开始通用退场（渐隐 + 微缩），播完由引擎回收
     if (!this.fly && Number.isFinite(this.life) && (this.age || 0) >= this.life) {
       EntityFX.despawn(this);

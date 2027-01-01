@@ -702,3 +702,216 @@ MobAI.register('centipede', {
   speedLimit(mob) { return mob._centSpeedCap; },
   facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
 });
+
+
+// ============================================================================
+// ant_hell 新生物 AI（火蚁 / 白蚁）：复用已有实现，差异全部来自数据表（速度/仇恨/体型）。
+//   · Baby / Overmind：通用游走（被动/中立，不主动追人）
+//   · Worker / Soldier：与 soldier_ant 同一套（更远的游走段、追击/逃离/跟随）
+//   · Queen Fire Ant：与 queen_ant 同一套（产卵请求由数据表 queen 配置驱动）
+// ============================================================================
+for (const slug of ['fire_ant_baby', 'termite_baby', 'termite_overmind']) {
+  MobAI.register(slug, {
+    create() { const ai = MobAI.defs.wander.create(); ai.kind = slug; return ai; },
+    step(ai, dt, mob, player) { return MobAI.defs.wander.step(ai, dt, mob, player); },
+    notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+    facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
+  });
+}
+for (const slug of ['fire_ant_worker', 'fire_ant_soldier', 'termite_worker', 'termite_soldier']) {
+  MobAI.register(slug, {
+    init(mob) { MobAI.defs.soldier_ant.init(mob); },
+    create() { const ai = MobAI.defs.wander.create(); ai.kind = slug; return ai; },
+    step(ai, dt, mob, player) { return MobAI.defs.soldier_ant.step(ai, dt, mob, player); },
+    notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+    facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
+  });
+}
+MobAI.register('fire_ant_queen', {
+  init(mob) { MobAI.defs.soldier_ant.init(mob); },
+  create() { const ai = MobAI.defs.wander.create(); ai.kind = 'fire_ant_queen'; return ai; },
+  step(ai, dt, mob, player) { return MobAI.defs.queen_ant.step(ai, dt, mob, player); },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
+});
+
+
+// ============================================================================
+// ocean 生物 AI（crab / jellyfish / shell / starfish / leech / hermit_crab / diver）
+// 维基 + calibration：crab 绕圈后冲刺；jellyfish 保持距离；shell 静止+周期冲刺；
+// starfish 低血逃跑；leech 极快直追；hermit_crab / ant_soldier_diver 复用兵蚁游走。
+// ============================================================================
+MobAI.register('crab', {
+  init(mob) {
+    mob.chaseSpeed = 1.05 * PLAYER_BASE_SPEED;
+    mob.strafeSpeed = 0.85 * PLAYER_BASE_SPEED;     // 环绕时左右行走幅度调小（不再高速绕圈）
+  },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'crab';
+    ai.orbitDir = Math.random() < 0.5 ? 1 : -1;
+    ai.orbitFlipT = rand(1.2, 2.2);
+    ai.orbitT = rand(2.6, 4.6);
+    ai.phase = 'orbit';                             // orbit -> backup -> pause(0.5s) -> dash
+    ai.dashT = 0; ai.dashX = 0; ai.dashY = 0;
+    ai.backT = 0; ai.pauseT = 0;
+    return ai;
+  },
+  step(ai, dt, mob, player) {
+    const tgt = mob.topThreat ? mob.topThreat() : null;
+    if (!tgt || tgt.dead) {
+      ai.phase = 'orbit'; ai.dashT = 0; ai.backT = 0; ai.pauseT = 0;
+      const want = MobAI.defs.wander.step(ai, dt, mob, player);
+      if (want && (want.x || want.y)) mob.facing = Math.atan2(want.y, want.x);
+      return want;
+    }
+    const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    const dashSp = 1.95 * PLAYER_BASE_SPEED;
+    // 冲刺前：先后退一小段，停下 0.5s，再冲刺
+    if (ai.phase === 'backup') {
+      ai.backT -= dt;
+      mob.facing = Math.atan2(dy, dx);
+      const sp = 0.85 * PLAYER_BASE_SPEED;
+      if (ai.backT <= 0) { ai.phase = 'pause'; ai.pauseT = 0.5; }
+      return { x: -ux * sp, y: -uy * sp };
+    }
+    if (ai.phase === 'pause') {
+      ai.pauseT -= dt;
+      mob.facing = Math.atan2(dy, dx);
+      if (ai.pauseT <= 0) {
+        ai.phase = 'dash'; ai.dashT = 1.8; ai.dashX = ux; ai.dashY = uy;
+      }
+      return { x: 0, y: 0 };
+    }
+    if (ai.phase === 'dash') {
+      ai.dashT -= dt;
+      mob.facing = Math.atan2(ai.dashY, ai.dashX);
+      if (ai.dashT <= 0) { ai.phase = 'orbit'; ai.orbitT = rand(2.6, 4.6); }
+      return { x: ai.dashX * dashSp, y: ai.dashY * dashSp };
+    }
+    // 环绕：头部朝向玩家；左右小幅往返（定期换向，不一直绕圈），保持 ~260 距离
+    ai.orbitT -= dt;
+    ai.orbitFlipT -= dt;
+    if (ai.orbitFlipT <= 0) { ai.orbitDir = -ai.orbitDir; ai.orbitFlipT = rand(1.2, 2.2); }
+    mob.facing = Math.atan2(dy, dx);
+    if (ai.orbitT <= 0) {
+      ai.phase = 'backup'; ai.backT = 0.30;
+      const sp = 0.85 * PLAYER_BASE_SPEED;
+      return { x: -ux * sp, y: -uy * sp };
+    }
+    const tx = -uy * ai.orbitDir, ty = ux * ai.orbitDir;
+    const d0 = 260;
+    const radial = (d > d0 + 50) ? 1 : ((d < d0 - 50) ? -1 : 0);
+    // 横向速度带一点来回起伏（左右行走幅度小）
+    const strafe = mob.strafeSpeed * (0.7 + 0.3 * Math.sin((ai.orbitT || 0) * 2.4));
+    return { x: ux * mob.chaseSpeed * radial + tx * strafe, y: uy * mob.chaseSpeed * radial + ty * strafe };
+  },
+  notifyMoved(ai, d, mob, dt) {},
+  facing(ai, mob) { return mob.facing; },
+});
+
+MobAI.register('jellyfish', {
+  // 移速：0.33×玩家 ×1.2 ≈ 0.4×玩家（游荡同比例，数据表 speedK=0.4）
+  init(mob) { mob.chaseSpeed = 0.4 * PLAYER_BASE_SPEED; },
+  create() { const ai = MobAI.defs.wander.create(); ai.kind = 'jellyfish'; return ai; },
+  step(ai, dt, mob, player) {
+    const tgt = mob.topThreat ? mob.topThreat() : null;
+    if (!tgt || tgt.dead) return MobAI.defs.wander.step(ai, dt, mob, player);
+    const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const want = Math.max(220, mob.drawSize * 1.6);
+    if (d > want + 12) return { x: dx / d * mob.chaseSpeed, y: dy / d * mob.chaseSpeed };
+    if (d < want - 60) return { x: -dx / d * mob.chaseSpeed, y: -dy / d * mob.chaseSpeed };
+    return { x: 0, y: 0 };
+  },
+  notifyMoved(ai, d, mob, dt) {},
+  facing(ai, mob) { return mob.facing; },
+});
+
+MobAI.register('shell', {
+  init(mob) { mob.wanderSpeed = 0; mob.speed = 0; },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'shell'; ai.dashT = 0; ai.idleT = 1.0; ai.dx = 0; ai.dy = 0;
+    return ai;
+  },
+  step(ai, dt, mob, player) {
+    const tgt = mob.topThreat ? mob.topThreat() : null;
+    if (!tgt || tgt.dead) return { x: 0, y: 0 };
+    const sp = 3.2 * PLAYER_BASE_SPEED;
+    if (ai.dashT > 0) { ai.dashT -= dt; return { x: ai.dx * sp, y: ai.dy * sp }; }
+    ai.idleT -= dt;
+    if (ai.idleT <= 0) {
+      const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+      const d = Math.hypot(dx, dy) || 1;
+      ai.dx = dx / d; ai.dy = dy / d; ai.dashT = 0.22; ai.idleT = 1.3;
+      return { x: ai.dx * sp, y: ai.dy * sp };
+    }
+    return { x: 0, y: 0 };
+  },
+  notifyMoved(ai, d, mob, dt) {},
+  facing(ai, mob) { return mob.facing; },
+});
+
+MobAI.register('starfish', {
+  init(mob) { mob.chaseSpeed = 0.9 * PLAYER_BASE_SPEED; },
+  create() { const ai = MobAI.defs.wander.create(); ai.kind = 'starfish'; return ai; },
+  step(ai, dt, mob, player) {
+    if (mob.defensive) {
+      const tgt = (mob.topThreat && mob.topThreat()) || player;
+      if (tgt && !tgt.dead) {
+        const dx = mob.x - tgt.x, dy = mob.y - tgt.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const sp = 0.85 * PLAYER_BASE_SPEED;
+        return { x: dx / d * sp, y: dy / d * sp };
+      }
+      return { x: 0, y: 0 };
+    }
+    // 平时静止（自转由渲染层缓慢驱动）；看见目标才追（追击时渲染层 1s 一圈）
+    const tgt = (mob.topThreat && mob.topThreat()) || null;
+    if (tgt && !tgt.dead) {
+      const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+      const d = Math.hypot(dx, dy) || 1;
+      return { x: dx / d * mob.chaseSpeed, y: dy / d * mob.chaseSpeed };
+    }
+    return { x: 0, y: 0 };
+  },
+  notifyMoved(ai, d, mob, dt) {},
+  facing(ai, mob) { return mob.facing; },
+});
+
+MobAI.register('leech', {
+  init(mob) { mob.chaseSpeed = 2.1 * PLAYER_BASE_SPEED; },
+  create() { const ai = MobAI.defs.wander.create(); ai.kind = 'leech'; return ai; },
+  step(ai, dt, mob, player) {
+    // 附着态：贴住目标（保持 victimRadius + 0.6×headRadius 距离），不再冲撞
+    if (mob.leechOn) {
+      const tgt = (mob.topThreat && mob.topThreat()) || player;
+      if (tgt && !tgt.dead) {
+        const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const want = (tgt.r || 20) + (mob.r || 10) * 0.6;
+        if (d > want + 4) {
+          const sp = mob.chaseSpeed * 0.5;
+          return { x: dx / d * sp, y: dy / d * sp };
+        }
+      }
+      return { x: 0, y: 0 };
+    }
+    return MobAI.defs.wander.step(ai, dt, mob, player);
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
+});
+
+for (const slug of ['hermit_crab', 'ant_soldier_diver']) {
+  MobAI.register(slug, {
+    init(mob) { MobAI.defs.soldier_ant.init(mob); },
+    create() { const ai = MobAI.defs.wander.create(); ai.kind = slug; return ai; },
+    step(ai, dt, mob, player) { return MobAI.defs.soldier_ant.step(ai, dt, mob, player); },
+    notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+    facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
+  });
+}

@@ -286,7 +286,7 @@ _spawnInZone(zone, forcedType) {
 //     头节本身就在墙里则整条不生成（返回 0）。
 _spawnChain(type, x, y, rarity, zone, mode) {
   const huge = (mode === 'long')
-    || (mode !== 'normal' && rarity === 'common' && Math.random() < 0.003);
+    || (mode !== 'normal' && type.hugeChain === true && rarity === 'common' && Math.random() < 0.003);
   // 节数按稀有度递减：区间闭合，均匀过渡（common 平均 11.5 -> super/eternal 平均 4）。
   const sc = (type.segCount && type.segCount[rarity]) || null;
   const nBase = sc
@@ -296,6 +296,7 @@ _spawnChain(type, x, y, rarity, zone, mode) {
   const a = Math.random() * TAU;                        // 头的朝向（前进方向）
   const rs = type.rarityStats && type.rarityStats[rarity];
   let prev = null;
+  let chainHeadM = null;
   const segs = [];                                     // 本链全部节（用于预置轨迹）
   // 出生摆位：带一点【随机弯曲】—— 每条链随机一个总弯曲角（±23°~±69°），
   // 再按节数均摊到每一节，所以有的个体几乎笔直、有的明显盘着。
@@ -311,7 +312,12 @@ _spawnChain(type, x, y, rarity, zone, mode) {
     m.segIdx = i;
     m.chainLong = huge;                                // 超长个体：每节都带隐藏掉落
     m.isHeadSeg = (i === 0);                           // 只有头节带触角
-    m.artSvg = m.isHeadSeg ? '12_h' : '12_b';
+    // 链节贴图：数据表 chainArt 声明（Leech = 34）；缺省走蜈蚣的 12_h / 12_b
+    const ca = type.chainArt;
+    m.artSvg = ca ? (m.isHeadSeg ? ca.head : ca.body) : (m.isHeadSeg ? '12_h' : '12_b');
+    if (i === 0) chainHeadM = m;
+    m.chainHead = chainHeadM;                          // 共享血量链的链头（Leech）
+    m.chainShared = !!type.sharedHealth;
     // 名牌模式【生成时定死】：只有最初那个带触角的头节用经典名牌，其余节一律主角血条模式。
     // 之后即使某一节因被打断而升为一段的头，也保持它出生时的模式（不再变回经典名牌）。
     m.plateStyle = m.isHeadSeg ? 'classic' : 'player';

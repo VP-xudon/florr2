@@ -459,9 +459,68 @@ _craftCellOn(key, n) {
 },
 
 // 下半部分 = 背包库存按【花瓣种类】分行（同种不同稀有度同一行，eternal 不计入）
+// 【虚拟化】每行 8 格、全部花瓣 × 8 档在离线/大库存时是几百张卡：canvas 不再一次性全建，
+// 只给滚动视口附近的可见行按需创建（_craftVirtualSync），其余格子留空占位。
+_craftBindScroll() {
+  if (this._craftScrollBound) return;
+  const host = this.refs.craftList;
+  if (!host) return;
+  this._craftScrollBound = true;
+  host.addEventListener('scroll', () => {
+    if (this._craftScrollRaf) return;
+    this._craftScrollRaf = requestAnimationFrame(() => {
+      this._craftScrollRaf = 0;
+      this._craftVirtualSync();
+    });
+  }, { passive: true });
+},
+
+_craftEnsureCell(rec) {
+  if (rec.cv || !(rec.n > 0) || !rec.type) return rec.cv;
+  const cv = CardRenderer.createCard({
+    rarity: rec.rarity, svg: rec.type.svg, count: rec.n, pad: 0.0756, radius: 0.0588
+  });
+  rec.cv = cv;
+  rec.cell.appendChild(cv);
+  return cv;
+},
+
+_craftDropCell(rec) {
+  if (!rec.cv) return;
+  if (rec.cv._countEl) rec.cv._countEl.remove();
+  rec.cv.remove();
+  rec.cv = null;
+},
+
+// 只保留视口上下各一段内的行的卡面；先统一读矩形再统一建/拆（避免读写交错强制重排）
+_craftVirtualSync() {
+  if (!this.isCraftVisible() || !this._craftRows) return;
+  const host = this.refs.craftList;
+  if (!host) return;
+  const hr = host.getBoundingClientRect();
+  if (!(hr.height > 0)) return;
+  const margin = 40;
+  const top = hr.top - margin, bottom = hr.bottom + margin;
+  const plan = [];
+  for (const [, rec] of this._craftRows) {
+    if (!rec.row) continue;
+    const r = rec.row.getBoundingClientRect();
+    plan.push([rec, r.bottom >= top && r.top <= bottom]);
+  }
+  for (let i = 0; i < plan.length; i++) {
+    const rec = plan[i][0];
+    if (plan[i][1]) {
+      for (const c of rec.cells) this._craftEnsureCell(c);
+    } else {
+      for (const c of rec.cells) this._craftDropCell(c);
+    }
+  }
+},
+
 _craftSyncList(force) {
   const host = this.refs.craftList;
   if (!host || !(force || this.isCraftVisible())) return;
+  this._craftBindScroll();
   const rars = RARITY_ORDER.slice(0, 8);
   const types = [];
   for (const p of PETAL_TYPES) {
@@ -490,29 +549,9 @@ _craftSyncList(force) {
       const n = t.counts[r];
       if (cell.n !== n) {
         cell.n = n;
-        if (n > 0) {
-          if (!cell.cv) {
-            cell.cv = CardRenderer.createCard({
-              rarity: r, svg: t.type.svg, count: n, pad: 0.0756, radius: 0.0588
-            });
-            cell.cell.appendChild(cell.cv);
-            cell.cell.addEventListener('click', (e) => {
-              this._craftTap(cell.cell);
-              this._craftLoad({ key: t.type.key + '|' + r, type: t.type, rarity: r },
-                { shift: !!(e && e.shiftKey) });
-            });
-            this._bindTip(cell.cell, t.type, r);
-          } else {
-            CardRenderer.setCount(cell.cv, n);
-          }
-        }
-        // 库存被扣到 0（装载/合成）时把卡面藏掉，否则会留着一张旧角标的"幽灵卡"。
-        // 【角标是 canvas 的兄弟节点】：只藏 canvas 不够，"x4" 那枚 DOM 角标会留在原格
-        // 变成一个孤零零的数字（截图里"空位上还挂着 x4"就是这么来的）。两个一起藏。
         if (cell.cv) {
-          const vis = n > 0 ? '' : 'none';
-          cell.cv.style.display = vis;
-          if (cell.cv._countEl) cell.cv._countEl.style.display = vis;
+          if (n > 0) CardRenderer.setCount(cell.cv, n);
+          else this._craftDropCell(cell);     // 库存扣到 0：连 canvas 一起释放
         }
       }
       // 凑不齐 5 张（本格库存 + 同种已装载剩余都算上）不可合成：灰色 off
@@ -524,6 +563,7 @@ _craftSyncList(force) {
       }
     }
   }
+  this._craftVirtualSync();
 },
 
 _craftBuildRow(t) {
@@ -536,25 +576,20 @@ _craftBuildRow(t) {
     const cell = document.createElement('div');
     cell.className = 'craft-cell';
     const on = this._craftCellOn(t.type.key + '|' + r, n);
-    const rec = { cell, cv: null, n, on };
+    const rec = { cell, cv: null, n, on, rarity: r, type: t.type };
     cell.classList.add(on ? 'on' : 'off');
-    if (n > 0) {
-      rec.cv = CardRenderer.createCard({
-        rarity: r, svg: t.type.svg, count: n, pad: 0.0756, radius: 0.0588
-      });
-      cell.appendChild(rec.cv);
-      cell.addEventListener('click', (e) => {
-        this._craftTap(cell);
-        this._craftLoad({ key: t.type.key + '|' + r, type: t.type, rarity: r },
-          { shift: !!(e && e.shiftKey) });
-      });
-      this._bindTip(cell, t.type, r);
-    }
+    // 点击 / 悬浮框绑定在格子上（与是否已建 canvas 无关）
+    cell.addEventListener('click', (e) => {
+      this._craftTap(cell);
+      this._craftLoad({ key: t.type.key + '|' + r, type: t.type, rarity: r },
+        { shift: !!(e && e.shiftKey) });
+    });
+    this._bindTip(cell, t.type, r);
     row.appendChild(cell);
     cells.push(rec);
   }
   if (!this._craftRows) this._craftRows = new Map();
-  this._craftRows.set(t.type.key, { cells });
+  this._craftRows.set(t.type.key, { row, cells });
   return row;
 },
 

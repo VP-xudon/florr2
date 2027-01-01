@@ -66,6 +66,23 @@ class Player {
     this.poisonFx = 0;          // 中毒视觉强度（平滑 0..1：脸色/嘴型过渡）
     this.hurtInvuln = 0;        // 受伤无敌帧计时（只免伤、不出任何无敌特效）
     this.armor = 0;             // 花朵护甲：受击结算 = max(攻-甲, 0)
+    // ---- 护盾（Amulet：过量治疗转化）----
+    // 上限 = maxHp，随时间缓慢衰减（每秒 -2% maxHp）；受伤先扣盾再扣血。
+    this.shield = 0;
+    // Relic：花朵生命上限百分比加成（在 Health 天赋 / Soil 之后乘算）与灵能连接
+    this.relicPerc = 0;
+    this.hpScale = null;        // 上次应用的（天赋血量倍率 × Relic 倍率）签名
+    this.psionic = false;       // 自身带灵能连接（装备 Relic）
+    this.psionicAura = false;   // Eternal+ Relic：给附近友方花朵附加灵能连接
+    // ---- ocean 花瓣相关 ----
+    this.dmgDebt = 0;           // Sponge：待偿还的伤害债务（每秒按 period 均匀扣血）
+    this.spongeK = 1;           // Sponge：花朵生命倍率（0.5 = 减半）
+    this.spongePeriod = 0;      // Sponge：债务偿还周期（秒，0 = 未装备）
+    this.deadLeafBonus = 0;     // Dead Leaf：花瓣血量加成（加算、基于基础血量）
+    this.reloadPenaltyMul = 1;  // Dead Leaf：所有花瓣装填时长惩罚（乘法）
+    this._coralStage = {};      // Coral：每槽当前碎裂阶段（0 完整 1 两块 2 四块）
+    this.saltRarity = null;     // Salt：反弹用的最高稀有度（未装备 = null）
+    this.saltK = 0;             // Salt：反弹比例（st.damageReflection）
     this.bodyDmg = FLOWER_BODY_DMG;  // 花朵本体攻击（体伤）；recompute() 会再次同步
 
     this.hurtT = 0;             // 受伤红色滤镜剩余时间（由 EntityFX.hurt 设定，update 里衰减）
@@ -113,6 +130,9 @@ class Player {
     let rotBonus = 0, reachBonus = 0, sightBonus = 0, healBonus = 0, pullBonus = 0;
     // Soil（泥土）：额外半径 / 花朵生命上限（相加）、移速倍率（相乘）
     let extraRadius = 0, flowerHp = 0, speedMul = 1;
+    let relicPerc = 0, hasRelic = false, relicAura = false;
+    let spongeK = 1, spongePeriod = 0, deadLeafBonus = 0, reloadPenaltyMul = 1;
+    let magnetPickup = 0, saltRarity = null, saltK = 0;
     const seenType = Object.create(null);
     this.slotActive = [];        // 每格是否生效（不可堆叠花瓣的重复件为 false）
     this.accessories = [];       // 装备型饰品：不进入轨道，直接画在人物身上
@@ -137,7 +157,56 @@ class Player {
         speedMul *= (b.speedMul == null) ? 1 : b.speedMul;   // Soil：移速倍率（乘积）
         pullBonus += b.pullRange || 0;      // 花瓣吸引范围（px，可叠加）
       }
-      if (p.type.accessory) this.accessories.push({ card: p, slot: i });
+      if (p.type.accessory && !p.type.invisible) this.accessories.push({ card: p, slot: i });
+      // ---- ocean 花瓣的装备型被动（与 Soil 同路：装备即生效，求和/乘积进同一批字段）----
+      if (p.type.sponge) {
+        const ss = (typeof petalStatsFor === 'function') ? petalStatsFor(p.type, p.rarity) : null;
+        if (ss) {
+          spongeK = 1 - (ss.flowerHealthPercNeg || 0);
+          spongePeriod = ss.period || 0;
+        }
+      }
+      if (p.type.petalHealthBuff) {
+        const ss = (typeof petalStatsFor === 'function') ? petalStatsFor(p.type, p.rarity) : null;
+        if (ss) {
+          deadLeafBonus += ss.petalHealthBonus || 0;
+          reloadPenaltyMul *= 1 + (ss.reloadPercInc || 0);
+        }
+      }
+      if (p.type.pickupRange) {
+        const ss = (typeof petalStatsFor === 'function') ? petalStatsFor(p.type, p.rarity) : null;
+        if (ss) magnetPickup += ss.pickUpRange || 0;
+      }
+      if (p.type.reflect) {
+        const ss = (typeof petalStatsFor === 'function') ? petalStatsFor(p.type, p.rarity) : null;
+        // Salt 不可堆叠；按【最高稀有度】那片生效
+        if (ss && (!saltRarity || (typeof RARITY_ORDER !== 'undefined' && RARITY_ORDER.indexOf(p.rarity) > RARITY_ORDER.indexOf(saltRarity)))) {
+          saltRarity = p.rarity; saltK = ss.damageReflection || 0;
+        }
+      }
+      // Relic：花朵生命上限 +%（在 Health 天赋 / Soil 之后乘算）；装备即生效（不可堆叠）
+      if (p.type.relic) {
+        const rs = (typeof petalStatsFor === 'function') ? petalStatsFor(p.type, p.rarity) : null;
+        relicPerc += (rs && rs.flowerHealthPerc) || 0;
+        hasRelic = true;
+        if (rs && rs.relicAura) relicAura = true;
+      }
+    }
+    this.relicPerc = relicPerc;
+    this.psionic = hasRelic;
+    this.psionicAura = relicAura;
+    const hadSponge = this.spongePeriod > 0;
+    this.spongeK = spongeK;
+    this.spongePeriod = spongePeriod;
+    this.deadLeafBonus = deadLeafBonus;
+    this.reloadPenaltyMul = reloadPenaltyMul;
+    this.saltRarity = saltRarity;
+    this.saltK = saltK;
+    // Sponge 卸下（或换掉）：剩余债务一次性结算
+    if (hadSponge && !(spongePeriod > 0) && this.dmgDebt > 0) {
+      const d = this.dmgDebt; this.dmgDebt = 0;
+      this.hp -= d; this.dmgTaken = (this.dmgTaken || 0) + d;
+      if (this.hp <= 0) { this.hp = 0; if (typeof this.die === 'function') this.die(); }
     }
     // maxHp 只由构造函数与重生入口维护，换装不重置（?hp=N 依赖这一点）。
     // Soil：移速倍率是"乘积叠加"，直接乘在基础移速上（上限移速同步下降）。
@@ -162,7 +231,7 @@ class Player {
     // 花瓣吸引范围（px）：花瓣【到生物轮廓边缘】的距离 ≤ 这个值就被强吸引过去。
     // 默认 PETAL_PULL_BASE_RANGE，数据/能力可加成（PetalFX.bonus 的 pullRange）。
     this.pullRange = Math.max(0, PETAL_PULL_BASE_RANGE + pullBonus);
-    // 掉落物拾取半径加成（Magnetism 天赋，px）；天赋块里同时会加到 pullRange（见下）
+    // 掉落物（花瓣）拾取半径加成（Magnetism 天赋，px）：花瓣被玩家捡进背包的范围
     this.pickupBonus = 0;
     // 【没有"换卡缓冲"】：装上 / 换上一张卡的装填时间 = 这张卡自己的 reload（reloadTimeOf，
     // 已含 Reload 天赋倍率）。曾经额外加过 2.5s 缓冲（Reload L1~L5 缩到 2.0~0.0s），
@@ -190,7 +259,7 @@ class Player {
       if (hpMul !== prevHpMul) {
         const baseHp = (this.baseMaxHp > 0) ? this.baseMaxHp : FLOWER_BASE_HP;
         const prevMax = (this.maxHp > 0) ? this.maxHp : baseHp;
-        const targetMax = baseHp * hpMul + (this.soilHp || 0);
+        const targetMax = (baseHp * hpMul + (this.soilHp || 0)) * (1 + (this.relicPerc || 0)) * (this.spongeK || 1);
         if (targetMax > 0) {
           const ratio = Math.max(0, Math.min(1, this.hp / prevMax));
           const k = targetMax / prevMax;
@@ -221,13 +290,11 @@ class Player {
       // 治疗倍率（Medic）：healBonus 是"加成量"，天赋给的是"倍率"（1.15 = +15%），与 Basil 相加
       const medMul = effOf('medic');
       if (medMul) this.healBonus = (this.healBonus || 0) + (medMul - 1);
-      // Magnetism（磁力，px 加算）：**两个**范围都加 —— 掉落物拾取半径 pickupBonus
-      // **以及**花瓣吸引范围 pullRange（引力那套：花瓣表面到生物轮廓 ≤ pullRange 就被拉）。
-      // 合并里曾把它改成只加拾取（pullRange 掉回基线 11.25px），玩家侧的直接观感就是
-      // 「花瓣吸附（引力）没了」（用户 2026-12 口径）—— 所以这里恢复成两边都加。
+      // Magnetism（磁力，px 加算）：只加【花瓣拾取半径】pickupBonus ——
+      // 即花瓣（掉落物）被玩家捡进背包的范围（服务端 combat.js 的 pickRange / 客户端预测的 pickR）。
+      // 【不是】花瓣吸引范围 pullRange（那是花瓣被拉向生物轮廓的"吸附距离"，与拾取无关）。
       const magAdd = effOf('magnetism');
       this.pickupBonus = magAdd || 0;
-      if (magAdd) this.pullRange = (this.pullRange || 0) + magAdd;
       // 额外主槽（Loadout）：由槽位数量入口消费（见 Game._resizeSlots / 服务端 slotsOf）
       const slotAdd = effOf('loadout');
       this.talentExtraSlots = slotAdd || 0;
@@ -260,6 +327,33 @@ class Player {
       this.luck = 0;
       this.pickupBonus = 0;
     }
+    // Magnet 花瓣：拾取范围加成只在【花瓣存活（装填完成）时】生效（见 _tickMagnet）——
+    // 这里只记录不含 Magnet 的基数（Magnetism 天赋）。
+    this._pickupBase = this.pickupBonus || 0;
+    this._magnetStatic = magnetPickup;   // 兼容旧字段（不再直接计入）
+    // ---- 生命上限统一重算（天赋血量倍率 × Relic 倍率）----
+    // 天赋块里只处理「天赋倍率本身变了」的情况；这里再兜一次 Relic 变化（没点天赋也要生效）。
+    {
+      const hpMulF = this.talentHpMul || 1;
+      const relicK = 1 + (this.relicPerc || 0);
+      const scale = hpMulF * relicK * (this.spongeK || 1);
+      const prevScale = this.hpScale;
+      this.hpScale = scale;
+      if (prevScale == null ? Math.abs(scale - 1) > 1e-6 : Math.abs(scale - prevScale) > 1e-6) {
+        const baseHp = (this.baseMaxHp > 0) ? this.baseMaxHp : FLOWER_BASE_HP;
+        const prevMax = (this.maxHp > 0) ? this.maxHp : baseHp;
+        const targetMax = (baseHp * hpMulF + (this.soilHp || 0)) * relicK * (this.spongeK || 1);
+        if (targetMax > 0 && prevMax > 0) {
+          const ratio = Math.max(0, Math.min(1, this.hp / prevMax));
+          const k = targetMax / prevMax;
+          this.maxHp = targetMax;
+          this.hp = Math.min(this.maxHp, ratio * this.maxHp);
+          if (this.dispHp != null) this.dispHp = Math.min(this.maxHp, this.dispHp * k);
+          if (this.ghostHp != null) this.ghostHp = Math.min(this.maxHp, this.ghostHp * k);
+        }
+        this.hpScale = scale;
+      }
+    }
   }
 
   // 花瓣装填时长（秒）：唯一入口 petalReloadOf × Reload 天赋倍率。
@@ -268,7 +362,7 @@ class Player {
     const base = petalReloadOf(card);
     if (!(base > 0)) return base;
     const mul = (this.talentReloadMul > 0) ? this.talentReloadMul : 1;
-    return base * mul;
+    return base * mul * (this.reloadPenaltyMul || 1);
   }
 
   // Second Chance：致命伤时若天赋已点且冷却好了，给一段无敌并留 1 点血。
@@ -296,6 +390,24 @@ class Player {
   hurt(dmg, src) {
     if (this.dead || dmg <= 0) return false;
     if (this.invuln > 0 || this.hurtInvuln > 0) return false;
+    // 护盾先吸收：扣完盾还有剩余才扣血（盾吸收也触发红闪与受伤无敌帧）
+    if (this.shield > 0) {
+      const use = Math.min(this.shield, dmg);
+      this.shield -= use;
+      dmg -= use;
+      if (dmg <= 0) {
+        EntityFX.hurt(this);
+        this.hurtInvuln = FLOWER_HURT_INVULN;
+        return true;
+      }
+    }
+    // Sponge：把本次伤害转成债务（在 period 秒内均匀扣完）；不立即扣血
+    if (this.spongePeriod > 0) {
+      this.dmgDebt += dmg;
+      EntityFX.hurt(this);
+      this.hurtInvuln = FLOWER_HURT_INVULN;
+      return true;
+    }
     this.hp -= dmg;
     // 本帧真实受到的伤害：抖屏/反馈只认这个数，不去猜"hp 变小了没" ——
     // 卸下 Soil 时 maxHp 变小会把 hp 钳下来，那不是挨打。
@@ -340,6 +452,17 @@ class Player {
     this.vx = 0; this.vy = 0;
   }
 
+  // Sponge 债务：每帧按 period 均匀扣血（不走 hurt 无敌帧；致死走同一条 die）
+  _tickDebt(dt) {
+    if (this.dead || !(this.dmgDebt > 0)) return;
+    if (!(this.spongePeriod > 0)) { this.dmgDebt = 0; return; }
+    const d = Math.min(this.dmgDebt, (this.dmgDebt / this.spongePeriod) * dt);
+    this.dmgDebt -= d;
+    this.hp -= d;
+    this.dmgTaken = (this.dmgTaken || 0) + d;
+    if (this.hp <= 0) { this.hp = 0; if (!this.killedBy) this.killedBy = 'UI/Death/Cause/Sponge'; this.die(); }
+  }
+
   // 中毒：按 StatusFX 记录的 dps 每帧连续扣血。
   // 不走 hurt()：它有 0.2s 受伤无敌帧，会把持续伤害吃掉大半。
   // 无敌期间不吃毒；致死仍走同一条 die()。
@@ -348,8 +471,14 @@ class Player {
     if (this.invuln > 0 || this.hurtInvuln > 0) return;   // 无敌不吃毒
     const rec = StatusFX.get(this, 'poison');
     if (!rec || !(rec.value > 0)) return;
-    const dmg = rec.value * dt;
+    let dmg = rec.value * dt;
     if (!(dmg > 0)) return;
+    if (this.shield > 0) {
+      const use = Math.min(this.shield, dmg);
+      this.shield -= use;
+      dmg -= use;
+      if (!(dmg > 0)) return;
+    }
     this.hp -= dmg;
     this.dmgTaken = (this.dmgTaken || 0) + dmg;   // 真实伤害：抖屏口径（见 game.js）
     EntityFX.hurt(this, PLAYER_POISON_HURT_T);
@@ -393,6 +522,9 @@ class Player {
     if (pos) { this.x = pos.x; this.y = pos.y; }
     this.vx = 0; this.vy = 0;
     this.hp = this.maxHp;
+    this.shield = 0;
+    this._coralStage = {};
+    this.dmgDebt = 0;
     this.dmgTaken = 0;              // 复活清掉"上一世最后一击"的抖屏计数
     this.dead = false; this.corpseT = 0; this.deathRot = 0;
     this.hurtT = 0; this.killedBy = null;
@@ -463,7 +595,8 @@ class Player {
   // 平时两者与 hp 重合，缓冲条被主条完全盖住（不可见）；掉血瞬间才露出来。
   // 本地玩家与远端玩家共用这一段（别人头顶的血条也要有同样的淡入淡出）。
   _tickHpBar(dt) {
-    const barTarget = this.hp < this.maxHp ? 1 : 0;
+    // 有护盾（Amulet/Shell）时血条一定显示（满血也不隐藏）
+    const barTarget = (this.hp < this.maxHp || (this.shield || 0) > 0) ? 1 : 0;
     const barStep = dt / 0.3;
     this.hpBarA = barTarget > this.hpBarA
       ? Math.min(barTarget, this.hpBarA + barStep)
@@ -532,6 +665,9 @@ class Player {
     this.petalExit.sweep(dt);
     // Soil：额外半径 / 生命上限的平滑过渡（必须在血量条平滑之前）
     this._tickSoil(dt);
+    this._tickShield(dt);
+    this._tickHealStance(dt);
+    this._tickMagnet();
     // 地形减速：站在 foliage / seaweed / vine 这类瓦片上时——
     //   · 移动速度 = 默认值的 40%
     //   · 所有花瓣强制回到"待加载"状态（装填进度清零、不生成实体），离开后重新装填
@@ -603,6 +739,7 @@ class Player {
     if (typeof StatusFX !== 'undefined') {
       StatusFX.tick(this, dt);      // 状态效果时长
       this._tickPoison(dt);         // 中毒持续掉血
+      this._tickDebt(dt);           // Sponge：伤害债务逐帧偿还
       // 中毒的【视觉强度】：0..1 平滑过渡（脸色/嘴型都按它插值，不硬切）
       this.poisonFx = damp(this.poisonFx || 0, StatusFX.has(this, 'poison') ? 1 : 0, 6, dt);
     }
@@ -631,6 +768,12 @@ class Player {
   // 客户端预测副本与服务端权威副本调用的是同一份逻辑，因此两端表现一致。
   _startBurrow(dur) {
     if (this.dead || this.burrowT > 0) return false;
+    // Sponge：被铲子取下（removed with Shovel）→ 剩余债务一次性结算
+    if (this.spongePeriod > 0 && this.dmgDebt > 0) {
+      const d = this.dmgDebt; this.dmgDebt = 0;
+      this.hp -= d; this.dmgTaken = (this.dmgTaken || 0) + d;
+      if (this.hp <= 0) { this.hp = 0; if (typeof this.die === 'function') this.die(); return true; }
+    }
     const d = (dur > 0) ? dur : 2;
     this.burrowT = d;
     this.burrowDur = d;
@@ -669,6 +812,90 @@ class Player {
   //   · 装上变大、卸下变小都是渐变（指数阻尼），绝不瞬移/瞬变；
   //   · 生命上限变化时，当前血量与血条的两条平滑值按【同一比例】缩放，
   //     于是血条的剩余百分比在加减 Soil 的整个过程中保持不变。
+  // ---- 治疗唯一出口（含 Basil/Medic 增疗、StatusFX 减疗、过量治疗转护盾）----
+  // 返回【实际回血量】（不含转成护盾的部分）。所有回血来源（Leaf/Rose/Yucca/...）都走这里。
+  _healBy(n) {
+    const down = (typeof StatusFX !== 'undefined' && StatusFX.healMul) ? StatusFX.healMul(this) : 1;
+    const k = (1 + (this.healBonus || 0)) * down;
+    const raw = Math.max(0, n || 0) * k;
+    if (!(raw > 0)) return 0;
+    const before = this.hp;
+    const after = Math.min(this.maxHp, before + raw);
+    this.hp = after;
+    const overheal = raw - (after - before);
+    if (overheal > 0) this._convertOverheal(overheal);
+    return after - before;
+  }
+
+  // 当前装备的 Amulet 的过量治疗转化率（加法叠加；只有未碎 = 装填完成的卡生效）
+  overhealRate() {
+    let r = 0;
+    for (let i = 0; i < this.slots.length; i++) {
+      const c = this.slots[i];
+      if (!c || !c.type || !c.type.overhealShield) continue;
+      if (this.slotActive && this.slotActive[i] === false) continue;
+      if (typeof this.reloadDone === 'function' && !this.reloadDone(i)) continue;
+      const st = (typeof petalStatsFor === 'function') ? petalStatsFor(c.type, c.rarity) : null;
+      r += (st && st.overhealConversion) || 0;
+    }
+    return r;
+  }
+
+  // 过量治疗 → 护盾（上限 maxHp）
+  _convertOverheal(amount) {
+    const rate = this.overhealRate();
+    if (!(rate > 0) || !(amount > 0)) return 0;
+    const room = Math.max(0, this.maxHp - this.shield);
+    const add = Math.min(room, amount * rate);
+    if (add > 0) this.shield += add;
+    return add;
+  }
+
+  // Magnet：拾取范围加成只在花瓣存活（该槽装填完成、实体在轨）时生效；碎了/重装填期间失效。
+  _tickMagnet() {
+    let add = 0;
+    if (this.slots) {
+      for (let i = 0; i < this.slots.length; i++) {
+        const c = this.slots[i];
+        if (!c || !c.type || !c.type.pickupRange) continue;
+        if (this.slotActive && this.slotActive[i] === false) continue;
+        if (typeof this.reloadDone === 'function' && !this.reloadDone(i)) continue;
+        const st = (typeof petalStatsFor === 'function') ? petalStatsFor(c.type, c.rarity) : null;
+        add += (st && st.pickUpRange) || 0;
+      }
+    }
+    const base = (this._pickupBase != null) ? this._pickupBase : 0;
+    this.pickupBonus = base + add;
+  }
+
+  // 护盾衰减：每秒 -2% 最大生命（缓慢自然消退）
+  _tickShield(dt) {
+    if (!(this.shield > 0)) return;
+    this.shield = Math.max(0, this.shield - this.maxHp * 0.02 * dt);
+  }
+
+  // 姿态持续回血（Yucca）：detect = 防御姿态；只看装备栏（花瓣碎了也继续）
+  _tickHealStance(dt) {
+    if (this.dead || !this.slots) return;
+    let heal = 0;
+    const hpRatio = (this.maxHp > 0) ? (this.hp / this.maxHp) : 1;
+    for (let i = 0; i < this.slots.length; i++) {
+      const c = this.slots[i];
+      if (!c || !c.type) continue;
+      if (this.slotActive && this.slotActive[i] === false) continue;
+      const st = (typeof petalStatsFor === 'function') ? petalStatsFor(c.type, c.rarity) : null;
+      if (!st) continue;
+      // Yucca：只在指定姿态下回血（detect = 防御）
+      if (c.type.healStance) {
+        if (this.mode === c.type.healStance) heal += st.heal || 0;
+        continue;
+      }
+      // Starfish：血量低于阈值时回血（不需要姿态、装填中也生效）
+      if (c.type.healBelow > 0 && hpRatio < c.type.healBelow) heal += st.heal || 0;
+    }
+    if (heal > 0) this._healBy(heal * dt);
+  }
+
   _tickSoil(dt, radiusOnly) {
     // 过渡速率 3（= 原来的 6 的 0.5 倍）：装上/卸下都是更缓慢的渐变。
     const RATE = 3;
@@ -676,7 +903,7 @@ class Player {
     if (Math.abs(this.r - targetR) > 0.01) this.r = damp(this.r, targetR, RATE, dt);
     // radiusOnly：远端玩家只做体型过渡（血量上限由快照权威下发，不能再被本地拉走）
     if (radiusOnly) return;
-    const targetMax = this.baseMaxHp * (this.talentHpMul || 1) + (this.soilHp || 0);
+    const targetMax = (this.baseMaxHp * (this.talentHpMul || 1) + (this.soilHp || 0)) * (1 + (this.relicPerc || 0)) * (this.spongeK || 1);
     if (Math.abs(this.maxHp - targetMax) > 0.05) {
       const prev = this.maxHp;
       this.maxHp = damp(this.maxHp, targetMax, RATE, dt);
@@ -700,6 +927,57 @@ class Player {
 
   // 客户端侧销毁一朵花瓣实体：进入通用退场（放大 + 渐隐），该槽按规则重新装填。
   // 与服务端 _destroyPetal 语义一致，但这里只做表现。
+  // Coral 碎裂：1 块 → 2 块 → 4 块（最多 2 次分裂）；满级 4 块各自碎掉不再分裂，
+  // 全部碎完后复位为完整并进入装填。两端（服务端权威 / 客户端预测）共用同一逻辑。
+  _coralBreak(b) {
+    const c = b && b.card, t = c && c.type;
+    if (!t || !t.coralSplit) return false;
+    const slot = b.slotIndex;
+    if (!this._coralStage) this._coralStage = {};
+    const stage = this._coralStage[slot] || 0;
+    const cfg = t.coralSplit || {};
+    const maxStage = (cfg.maxStage != null) ? cfg.maxStage : 2;
+    const gen = this._petalGen[slot] | 0;
+    if (stage < maxStage) {
+      this._coralStage[slot] = stage + 1;
+      this._petalGen[slot] = gen + 1;
+      for (const o of this.petals) {
+        if (o.slotIndex !== slot || o.card !== c) continue;
+        if (o !== b && !o.dead) { o.dead = true; o.exitRot = this._petalExitRot(o); EntityFX.despawn(o); }
+        if (o.dead) this.petalExit.adopt(o);
+      }
+      if (!b.exiting) { b.dead = true; b.exitRot = this._petalExitRot(b); EntityFX.despawn(b); }
+      this.petalExit.adopt(b);
+      this._coralUiRefresh();
+      return true;
+    }
+    // 满级：不再分裂；统计同槽其余存活块
+    let alive = 0;
+    for (const o of this.petals) {
+      if (o === b || o.dead || o.slotIndex !== slot || o.card !== c) continue;
+      alive++;
+    }
+    if (alive <= 0) {
+      this._coralStage[slot] = 0;
+      this._petalGen[slot] = gen + 1;
+      const dur = (typeof this.reloadTimeOf === 'function') ? this.reloadTimeOf(c) : 0;
+      this.reload[slot] = { card: c, age: 0, dur };
+      // 服务端权威：通知客户端复位碎裂状态并进入同一段装填（客户端预测副本没有 _srv）
+      if (this._srv && this.sess && typeof this._srv._event === 'function') {
+        this._srv._event(this.sess, { kind: 'coralReset', slot, dur });
+      }
+      this._coralUiRefresh();
+    }
+    return true;
+  }
+  // 仅客户端本地预测副本：槽位卡面立刻按新的碎裂/完整状态重画
+  _coralUiRefresh() {
+    if (typeof UI === 'undefined' || typeof window === 'undefined') return;
+    const g = window.__game;
+    if (!g || g.player !== this) return;
+    if (UI.renderInvBar) UI.renderInvBar(this);
+  }
+
   _killPetalBody(b) {
     if (b.dead) return;
     // 先问引擎（与服务端同一套语义）：飞行途中的 Web 被打碎要立刻成网
@@ -712,11 +990,16 @@ class Player {
     // 不触发卡片重装。少了这一条，客户端会把该槽冷却重置一遍 -> 之后每次装填都比服务端慢一拍。
     if (b.stationary) return;
     const c = b.card;
+    // Coral：碎裂分裂（1→2→4）由槽状态机处理，不走普通重装填
+    if (c && c.type && c.type.coralSplit) { this._coralBreak(b); return; }
     const dur = this.reloadTimeOf(c);
     const cnt = (CardRenderer.lightSubCount) ? CardRenderer.lightSubCount(c.type, c.rarity) : 1;
     if (cnt > 1) {
       // 多实体卡：只有这一个实体进入自己的重装填（服务端权威计时），卡片【不】进入
       // reload —— 所以卡面不会出现扇形阴影；同槽其它实体照常飞舞。
+      // 这里也记下 respawnT：_syncPetals 靠它区分"多体死体（等 respawnT / 快照复活）"
+      // 与"0 装填单体死体（当场就地复活）"，否则多体死体会被当成 0 装填直接复活。
+      b.respawnT = dur;
       return;
     }
     this.reload[b.slotIndex] = { card: c, age: 0, dur };
@@ -872,6 +1155,17 @@ class Player {
       }
       if (ns.cr) { b.cr = ns.cr; if (!b.r) b.r = ns.cr; }
       if (ns.as) b.artSize = ns.as;
+      // Coral：以服务端快照的碎裂阶段同步本地槽状态（卡面碎裂素材 + 生成 1/2/4 块实体）
+      if (b.card && b.card.type && b.card.type.coralSplit) {
+        const cst = ns.cst || 0;
+        if (!this._coralStage) this._coralStage = {};
+        if ((this._coralStage[b.slotIndex] || 0) !== cst) {
+          this._coralStage[b.slotIndex] = cst;
+          this._coralUiRefresh();
+        }
+        b.coralStage = cst;
+        if (cst > 0) b.formK = 0.8;
+      }
       if (ns.sr) b.selfRate = ns.sr;
       // 阵型整簇的绘制朝向（含簇自转）：服务端算好直接下发。
       // 客户端【不再】用"整簇中心方位 + 固定偏移"自己还原 —— 那样拿不到簇自转，
@@ -946,12 +1240,17 @@ class Player {
         // 看起来就像从生物身上突然出现、而不是从花瓣中心飞出去。
         b.dead = false;
         b.hp = b.maxHp;
+        b.respawnT = null;
+        b.propelled = false;
+        b.shieldGiven = false;
+        b.cancelSpawn = false;
         this.petalExit.reclaim(b);
         // 坐标与插值起终点一并拉回花朵中心：只改 x/y 会留着上一次（死亡处）的
         // nFrom/nTo，下一帧插值会把它从原地"拽"回去，表现就是从生物身上冒出来。
         b.x = this.x; b.y = this.y;
         b.nFromX = b.nToX = this.x;
         b.nFromY = b.nToY = this.y;
+        b.nA = null;               // 丢掉死亡前的偏移样本，直接落在本快照给的新位置上
         b.nBlend = 1;
         b.vx = 0; b.vy = 0;
       }
@@ -975,7 +1274,7 @@ class Player {
   // 花瓣实体的唯一工厂。本地玩家、远端玩家、权威副本全部从这里建实体 ——
   // 字段表只有一份，不存在"别人的花瓣少几个字段"。
   // 位置由调用方随后写入（本地 = 花心，快照 = 权威坐标），这里只定义"实体是什么"。
-  _spawnPetalBody(card, slotIndex, sub, gen, hp, maxHp) {
+  _spawnPetalBody(card, slotIndex, sub, gen, hp, maxHp, countOverride) {
     const st = petalStatsFor(card.type, card.rarity);
     const body = {
       slotIndex, sub, gen, card, x: this.x, y: this.y,
@@ -986,13 +1285,19 @@ class Player {
       armor: st.armor || 0,
       kbT: 0,                   // 传能冷却（伤害没有冷却：每 tick 都结算）
     };
+    // Coral：记录当前碎裂阶段；碎裂块用更小的不完整素材（formK 缩放）
+    if (card.type.coralSplit) {
+      const cst = (this._coralStage && this._coralStage[slotIndex]) || 0;
+      body.coralStage = cst;
+      if (cst > 0) body.formK = 0.8;
+    }
     EntityFX.spawn(body, 'petal');   // 出场计时/退场/红闪统一由实体引擎维护
     // ---- 阵型多体：子实体按登记布局锁定偏移 + 各自朝向 ----
     // 每个子实体仍是完全独立的个体（各自结算碰撞、各自有血量），
     // 只是位置/朝向常年被布局锁定成卡面那一坨的形状。
     if (card.type.formation) {
       const lay = (typeof CardRenderer !== 'undefined' && CardRenderer.entityFormationLayout)
-        ? CardRenderer.entityFormationLayout(card.type.svg, card.rarity)
+        ? CardRenderer.entityFormationLayout(card.type.svg, card.rarity, countOverride)
         : ((typeof CardRenderer !== 'undefined' && CardRenderer.multiLayout)
           ? CardRenderer.multiLayout(card.type.svg, card.rarity) : null);
       const s = (lay && lay[sub]) ? lay[sub] : null;
@@ -1478,6 +1783,7 @@ class Player {
   //   · 人物跑起来时目标点跟着跑，花瓣会被甩在后面一小段距离，再平滑吸附（故意保留的缓冲感）
   //   · 装备数量变化引起间距重排时，同样走这套吸附过程，绝不瞬移
   _syncPetals(dt, map, mobs) {
+    this._mobsRef = mobs || this._mobsRef || [];
     // 远端玩家：花瓣完全由快照驱动（客户端不预测别人的装填 / 脱轨），
     // 但实体本身与本地玩家【同一套】—— 同一个工厂、同一个插值、同一个退场引擎。
     if (this.isRemote) { this._syncMirrorPetals(dt); return; }
@@ -1524,6 +1830,8 @@ class Player {
       const base = baseOf(card);
       if (!(dupLv > 0) || !card || !card.type) return base;
       if (card.type.stackable === false) return base;        // 不可堆叠花瓣不参与
+      // Sand：Duplicator 每级 +1 粒子（4 → 5/6/7，封顶 7）
+      if (card.type.dupPerLevel) return Math.min(7, base + dupLv);
       if (base >= 2) return base + 1;
       if (dupLv >= 3 && isLeftmost) {
         const hi = (card.rarity === 'super' || card.rarity === 'eternal');
@@ -1533,10 +1841,17 @@ class Player {
     };
     // 【阵型多体】：整坨共享中心角；formationOrbitSpots 可额外预留角位（Orange 用于避让邻瓣）。
     // 其余一卡多体（Light / Pollen）仍然是每个实体各占一个轨道位、各自独立飞。
-    const spotOf = (card, isLeftmost) => (card && card.type && card.type.formation)
-      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOf(card, isLeftmost);
+    // Coral（一卡多体 + 分裂）：槽内实体数 = 1 / 2 / 4（按 _coralStage），不受 Duplicator 影响
+    const cntOfSlot = (card, slotIndex, isLeftmost) => {
+      if (card && card.type && card.type.coralSplit) {
+        return 1 << ((this._coralStage && this._coralStage[slotIndex]) || 0);
+      }
+      return cntOf(card, isLeftmost);
+    };
+    const spotOf = (card, isLeftmost, slotIndex) => (card && card.type && card.type.formation)
+      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOfSlot(card, slotIndex, isLeftmost);
     let totalSpots = 0;
-    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]], k === 0);
+    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]], k === 0, equipped[k]);
     const spotStep = totalSpots > 0 ? TAU / totalSpots : 0;
 
     // 同步实体列表：同一张卡保留其运动状态；新出现的实体从人物中心出生。
@@ -1606,9 +1921,9 @@ class Player {
     for (let k = 0; k < n; k++) {
       const slotIndex = equipped[k];
       const card = this.slots[slotIndex];
-      const cnt = cntOf(card, k === 0);
+      const cnt = cntOfSlot(card, slotIndex, k === 0);
       const baseCnt = baseOf(card);
-      const nSpot = spotOf(card, k === 0);   // 本槽占用几个轨道位（阵型型恒为 1）
+      const nSpot = spotOf(card, k === 0, slotIndex);   // 本槽占用几个轨道位（阵型型恒为 1）
       const myBase = spotBase;      // 该槽占用的第一个轨道位（装填中也照占，保持排布稳定）
       spotBase += nSpot;
       if (!this.reloadDone(slotIndex)) continue;    // 装填中：占位但不生成
@@ -1619,8 +1934,9 @@ class Player {
       // （如 Peas 单球 5 血；卡面按【合并口径】显示合计 20，见 PETAL_STAT_DISPLAY），
       // 否则会被除以 N 变成 1.25，完全失真。
       // 没有血量的花瓣（Glass）：实体也没有 hp（打不碎），不能走 "hp 缺失就补 30" 的回退
+      // Dead Leaf：花瓣血量加成基于基础血量加算（不与 Petal Health 天赋乘算）
       const cardHp = (st.hp > 0 ? st.hp : (card.type.noHealth ? 0 : 30))
-        * (this.talentPetalHpMul || 1);
+        * ((this.talentPetalHpMul || 1) + (this.deadLeafBonus || 0));
       const maxHp = (baseCnt > 1 && !card.type.formation) ? cardHp / baseCnt : cardHp;
       const gen = this._petalGen[slotIndex] | 0;
       // 【匹配同一张卡不能只认对象身份】：换排 / 主副槽互换交换的是卡对象本身，
@@ -1651,12 +1967,47 @@ class Player {
         // 匹配上的是"同一个卡的不同对象"：把实体上的卡指针同步成新的，
         // 否则后续按 b.card 取数值 / 画图拿到的是旧对象（新卡换了稀有度就会画错）。
         if (body && body.card !== card) body.card = card;
-        if (body && body.dead) { bodies.push(body); continue; }
+        if (body && body.dead) {
+          // 多体卡（Light 等）：单个子体有自己的重装填计时（服务端 sysPlayer 的 respawnT），
+          // 这里只保留死体占位，等 respawnT 到点由服务端复活（客户端靠快照同世代复活）。
+          // 单体卡走到这里 = 该槽 reloadDone 已为真但死体还留在 petals 里：典型是
+          // 【装填时长为 0 或短于一帧】的卡（Eternal Bubble 官方 reload=0，炸掉后下一帧就
+          // reloadDone=true）。若继续当占位保留，死体永远不会被替换 —— 表现就是
+          // "炸掉直接没了、不再重装"。这里当场复活：取消离场、重新入场、回满血、拉回花心
+          // （与 _applyNetPetalStates 里多体卡的同世代复活同一套语义）。
+          if (body.respawnT == null) {
+            // 联机本地预测：快照里这一槽还全是死记录（服务端尚未复活）时不要抢先复活 ——
+            // 否则同一份快照的 _applyNetPetalStates 又会按死记录把它杀掉，一帧生一帧死地闪。
+            if (this.netPetals && !this._netSlotHasLive(slotIndex)) {
+              bodies.push(body);
+              continue;
+            }
+            body.dead = false;
+            body.hp = body.maxHp;
+            body.life = 0;
+            // 复活 = 重新出生：清掉上一次生命周期里 PetalFX 打在实体上的"已触发"标记
+            // （propelled / shieldGiven / cancelSpawn）。不清的话 0 装填花瓣（Eternal Bubble）
+            // 复活后再也不会弹射 —— 第一次弹完就永远不再触发。
+            body.propelled = false;
+            body.shieldGiven = false;
+            body.cancelSpawn = false;
+            this.petalExit.reclaim(body);
+            body.x = this.x; body.y = this.y;
+            body.vx = 0; body.vy = 0;
+            // 旧的插值样本/终点全部作废：从花心重新出生，下一份快照再接管位置
+            body.nA = null; body.nB = null;
+            body.nToX = null; body.nToY = null;
+            body.nBlend = 1;
+          } else {
+            bodies.push(body);
+            continue;
+          }
+        }
         if (!body) {
           // 新实体只在服务端确实有它时才生成：本地 reload 可能早一两帧跑完，
           // 那几帧里服务端还没有这片花瓣，客户端生成出来也无法结算伤害。
           if (!this._netSlotHasLive(slotIndex)) continue;
-          body = this._spawnPetalBody(card, slotIndex, sub, gen, maxHp, maxHp);
+          body = this._spawnPetalBody(card, slotIndex, sub, gen, maxHp, maxHp, cnt);
         }
         body.ord = k; body.n = n;
         body.cnt = cnt;
@@ -1836,6 +2187,36 @@ class Player {
       if (b.stationary) {
         const flight = PetalFX.flightOf(b);
         if (flight) {
+          // Pearl（tether）：按住攻击（reach）向外飞到牵引距离后悬停；松手拉回身边并消耗；
+          // 与玩家之间的路径被墙完全挡住 -> 直接消失（槽已在脱轨时进入装填）。
+          const tether = (typeof PetalFX !== 'undefined') ? PetalFX.trait(b.card && b.card.type, 'tether') : null;
+          if (tether) {
+            const leash = tether.leash || 260;
+            const sp = (tether.speedK || 1.6) * PLAYER_BASE_SPEED;
+            const dxp = this.x - b.x, dyp = this.y - b.y;
+            const dist = Math.hypot(dxp, dyp) || 1;
+            // 投出后必须先飞出玩家身边一小段（pearlOut）才允许"松手拉回/回收"：
+            // 以前刚脱轨时 dist≈0，一松手（甚至预测早一帧变 normal）就立即 dist<26 回收 ->
+            // 表现就是"珍珠放下之后立刻被吸回来然后就不见了"。
+            if (!b.pearlOut && dist >= 60) b.pearlOut = true;
+            if (!b.pearlOut) b.pearlOutT = (b.pearlOutT || 0) + dtc;
+            const out = !!b.pearlOut || (b.pearlOutT || 0) > 0.35;
+            if (out && map && typeof map.solidAtPoint === 'function' && dist > 80) {
+              const mx = (this.x + b.x) / 2, my = (this.y + b.y) / 2;
+              if (map.solidAtPoint(mx, my)) { this._killPetalBody(b); continue; }
+            }
+            if (this.mode === 'reach' || !out) {
+              // 按住攻击（或刚投出尚未离开身边）：向外飞到牵引距离后悬停
+              if (dist < leash) { b.vx = -dxp / dist * sp; b.vy = -dyp / dist * sp; }
+              else { b.vx = 0; b.vy = 0; }
+            } else {
+              // 松手：拉回（有飞行过程）；回到身边才回收并重新装填
+              b.vx = dxp / dist * sp * 1.4; b.vy = dyp / dist * sp * 1.4;
+              if (dist < 26) { this._killPetalBody(b); continue; }
+            }
+            if (b.vx || b.vy) this._resolvePetal(b, b.vx * dtc, b.vy * dtc);
+            continue;
+          }
           // 注意：b.life 已在上面的"滞留实体"循环（_syncPetals 开头）每帧 +dt，
           // 这里再加一次会让存活时长减半 —— 绝不重复累加。
           if (b.life >= (flight.life || (PEAS_FLIGHT_TICKS * TICK_DT))) {
@@ -1855,6 +2236,14 @@ class Player {
             b.vx = damp(b.vx || 0, 0, PETAL_DETACH_DRAG, dt);
             b.vy = damp(b.vy || 0, 0, PETAL_DETACH_DRAG, dt);
             if (Math.abs(b.vx) < 1 && Math.abs(b.vy) < 1) { b.vx = 0; b.vy = 0; }
+          }
+          // 弹跳型飞行体（Carrot）：撞墙沿法线反弹（分别测 x / y 轴，斜墙也能弹）
+          if (typeof PetalFX !== 'undefined' && PetalFX.trait(b.card && b.card.type, 'bounce')
+            && map && typeof map.solidAtPoint === 'function' && (b.vx || b.vy)) {
+            const nx = b.x + (b.vx || 0) * dtc, ny = b.y + (b.vy || 0) * dtc;
+            if (map.solidAtPoint(nx, b.y)) b.vx = -(b.vx || 0);
+            if (map.solidAtPoint(b.x, ny)) b.vy = -(b.vy || 0);
+            if (map.solidAtPoint(nx, ny)) { b.vx = -(b.vx || 0); b.vy = -(b.vy || 0); }
           }
           if (b.vx || b.vy) this._resolvePetal(b, (b.vx || 0) * dtc, (b.vy || 0) * dtc);
           // 物理碰撞（花瓣一侧）：飞行中的花瓣一样不许和生物重合（Glass/不可破坏照旧穿透）
@@ -2152,7 +2541,9 @@ class Player {
   // exitMode = true 时使用离场那一刻定格的朝向（旧幽灵就是"相对主角的方向"）。
   _drawPetalEntity(ctx, b, exitMode) {
     if (!b) return;
-    const svg = b.svg || (b.card && b.card.type ? b.card.type.svg : null) || null;
+    let svg = b.svg || (b.card && b.card.type ? b.card.type.svg : null) || null;
+    // Coral 碎裂块：用不完整的碎裂素材（90_broken）
+    if (b.coralStage > 0 && b.card && b.card.type && b.card.type.brokenSvg) svg = b.card.type.brokenSvg;
     // 绘制直径：与卡面同一套比例（素材窗口 / Basic 参考窗口）。
     // 窗口尺寸由素材实测得出（素材未就绪前拿不到），所以下面在【拿到画布之后】再取值。
     const entSize = () => ((b.artSize != null) ? b.artSize
@@ -2191,7 +2582,8 @@ class Player {
       const cv = svg ? CardRenderer.artCanvas(svg, 128) : null;
       // 拿到画布 = 素材已就绪 => 实体窗口也已实测出来，尺寸可以取准。
       const size = entSize();
-      const artSize = size * (b.formK != null ? b.formK : 1);
+      const growK = (b.growK > 0) ? (1 + 1.2 * b.growK) : 1;   // 成长型（Tomato）实体放大
+      const artSize = size * (b.formK != null ? b.formK : 1) * growK;
       const ox = so ? so.x : 0, oy = so ? so.y : 0;
       if (cv) drawPetalArt(c, cv, artSize, 0, 0, rot, 1, null, ox, oy);
       // 花瓣受伤红闪 = 【贴图自己的形状】（用户口径：跟随形状，不是一个圆）：
@@ -2317,6 +2709,14 @@ class Player {
         x: bx, y: barY, w: bw, h: bh, radius: rad,
         ratio: dRatio, ghost: gRatio, invulnA: gold
       });
+      // 护盾白条（与左上角 HUD 同一风格：白色、更窄、覆盖在血条之上）
+      const shR = clamp((this.shield || 0) / this.maxHp, 0, 1);
+      if (shR > 0) {
+        const sH = Math.max(3, bh * 0.78);         // 加粗（原 0.56）
+        const sY = barY + (bh - sH) / 2;
+        roundRectPath(ctx, bx + 1, sY, Math.max(sH, (bw - 2) * shR), sH, sH / 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill();     // 纯白、无黑描边
+      }
       ctx.restore();
     }
   }
@@ -2475,8 +2875,14 @@ class Player {
   drawFace(ctx, cx, cy, R, opts) {
     opts = opts || {};
     const pf = clamp(this.poisonFx || 0, 0, 1);
-    const FACE_FILL = lerpHex('#fae26a', '#d9bce8', pf);
-    const FACE_LINE = lerpHex('#dfbc4e', '#a882c6', pf);
+    let FACE_FILL = lerpHex('#fae26a', '#d9bce8', pf);
+    let FACE_LINE = lerpHex('#dfbc4e', '#a882c6', pf);
+    // Relic（非轨道饰品）：主人物颜色微微变得更橙棕色（纯色混色）
+    if ((this.relicPerc || 0) > 0) {
+      const rk = Math.min(1, (this.relicPerc || 0) * 0.35);
+      FACE_FILL = lerpHex(FACE_FILL, '#c8813c', rk);
+      FACE_LINE = lerpHex(FACE_LINE, '#8f5a24', rk);
+    }
     ctx.save();
     // 本体皮肤（starowo）：内部换成贴图、描边转粉，五官不再画（贴图自己有脸）。
     // 【死亡时不用皮肤】：叉叉眼是"死了"的唯一视觉信号，不能被贴图盖掉。

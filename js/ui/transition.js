@@ -34,6 +34,10 @@ const Transition = {
   _ring: null,
   _veil: null,
   _seq: 0,           // 转场序号：只有最新一次能收尾（见 _run）
+  // 【全黑屏标记】：传送门收圆完成 → 散开之前的黑屏等待期间为 true。
+  // Game.render 看到它就直接跳过世界渲染：画面已被纯黑遮罩完全盖住，
+  // 继续画只会白烧 CPU/GPU、拖慢黑屏期间的地图加载（瓦片预热要 yield rAF）。
+  _blackout: false,
 
   // 缓出：起手快、收尾稳，圆孔不会在最后几帧突然停住
   _ease(k) { return 1 - Math.pow(1 - k, 3); },
@@ -112,6 +116,7 @@ const Transition = {
     return el;
   },
   _hideVeil() {
+    this._blackout = false;
     const el = this._veil;
     if (!el) return;
     el.style.display = 'none';
@@ -153,6 +158,7 @@ const Transition = {
   // opts.keep = true：结束时【保留】遮罩（传送门的"黑屏加载"要它一直在）。
   _run(W, H, cx, cy, r0, r1, dur, onDone, opts) {
     this._clipSvg();
+    this._blackout = false;                     // 动画期间需要正常渲染（孔里要露出画面）
     const keep = !!(opts && opts.keep);
     // 序号：遮罩与黑边是【全局单例】。旧动画晚到时不能把它们藏掉 ——
     // 那会把正在跑的新动画的底板一起抹掉（表现为转场突然变成纯画面切换）。
@@ -226,10 +232,12 @@ const Transition = {
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
     const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
     this._warpBlackAt = 0;
+    this._blackout = false;
     this._showVeil(this.WARP_VEIL);
     return this._run(W, H, cx, cy, maxR, 0.01, this.DUR_WARP_IN, () => {
       // 收圆最后一帧 = 屏幕第一次完全变黑，从这一刻开始计至少 2s 的黑屏。
       this._warpBlackAt = performance.now();
+      this._blackout = true;
     }, { keep: true });
   },
 
@@ -240,6 +248,7 @@ const Transition = {
       if (left > 0) await new Promise((r) => setTimeout(r, left));
       this._warpBlackAt = 0;
     }
+    this._blackout = false;               // 散开前恢复世界渲染（孔里要露出新地图）
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
     const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 24;
     this._showVeil(this.WARP_VEIL);

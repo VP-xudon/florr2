@@ -122,7 +122,10 @@ _chainRad(e) {
 },
 
 // 相邻两节的标称间距 = 两节半径之和 × CHAIN_GLUE（< 1 = 重叠，连成一条）
-_chainGap(a, b) { return (this._chainRad(a) + this._chainRad(b)) * CHAIN_GLUE; },
+_chainGap(a, b) {
+  const glue = (a && a.type && a.type.chainGlue) || (b && b.type && b.type.chainGlue) || CHAIN_GLUE;
+  return (this._chainRad(a) + this._chainRad(b)) * glue;
+},
 
 // 一条链从链头到尾节的总长（= 各相邻节标称间距之和）：
 // 醒/睡判定拿它当余量 —— 链尾进视野时链头也必须醒，否则 _solveChains 没有头可解。

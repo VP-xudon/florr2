@@ -143,9 +143,15 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
       const imagePath = new URL(tile.image, tileset.url).pathname;
       const name = decodeURIComponent(imagePath.slice(imagePath.lastIndexOf('/') + 1)).replace(/\.svg$/i, '');
       const gid = tileset.firstgid + tile.id;
+      // 碰撞对象坐标是【瓦片图像像素空间】（各瓦片 SVG 均为 256×256，见 tile.imagewidth/imageheight）。
+      // 不能拿 tileset 的 tilewidth/tileheight 归一：官方 ant_hell.tsj 声明 320×256、factory.tsj 声明
+      // 512×320（因为混有非方形装饰图），照它归一会把碰撞体缩小（0.8x / 0.5x），墙里出现大量
+      // 细缝 —— 小地图上那些"莫名其妙的白色部分"就是这么来的。
+      const iw = tile.imagewidth || tileset.data.tilewidth || 256;
+      const ih = tile.imageheight || tileset.data.tileheight || 256;
       tileInfo.set(gid, {
         name, image: new URL(tile.image, tileset.url).href,
-        tw: tileset.data.tilewidth || 256, th: tileset.data.tileheight || 256
+        tw: iw, th: ih
       });
       const objects = tile.objectgroup && tile.objectgroup.objects;
       if (objects && objects.length) {
@@ -158,8 +164,8 @@ async function loadGardenData(url = 'assets/static/maps/garden.tmj') {
           return points.map(([x, y]) => {
             const px = (object.x || 0) + x, py = (object.y || 0) + y;
             return [
-              (px * cos - py * sin) / tileset.data.tilewidth,
-              (px * sin + py * cos) / tileset.data.tileheight
+              (px * cos - py * sin) / iw,
+              (px * sin + py * cos) / ih
             ];
           });
         });
@@ -591,16 +597,93 @@ function createGardenMap(data) {
     return m;
   }
 
+  // shapeContact 的临时顶点坐标缓冲（复用，避免每次调用分配数组）
+  let _scWx = new Float64Array(128), _scWy = new Float64Array(128);
+
   function shapeContact(poly, ox, oy, scale) {
-    // 【快速排除】所有顶点都在"中心 + 半径 boundR×scale"的圆内：
-    // 这个包围圆都碰不到墙 -> 不可能有顶点落在墙里，直接返回。
-    // 没有这一步，每只生物每步要把几十个顶点逐个丢进 circleContact（生物移动掉帧的主因）。
-    const guard = _polyBoundR(poly) * scale;
-    if (guard > 0 && !circleContact(ox, oy, guard)) return null;
+    // 【性能：按形状 AABB 直接查候选多边形，不再逐顶点调 circleContact】
+    // 旧实现：先 circleContact(ox,oy,guard)，命中后对 poly 的每个顶点再调一次
+    // circleContact(px,py,0)。蜈蚣体节 walkHull 有 96 个顶点，贴墙时每步要跑上百次
+    // 「扫 4 格瓦片 + 多边形内外判定 + 全边最近点」，实测单次 moveShape 0.5~1ms，
+    // 几条链就能把服务端 step 吃掉 20%+。
+    // 语义与旧实现完全一致：只有【顶点落在碰撞多边形内】才算接触，取穿透最深的那个顶点，
+    // 法线朝外、穿透深度 = 顶点到最近边的距离。
+    const n = poly.length;
+    if (!n) return null;
+    // 1) 形状 AABB（世界坐标）：顶点坐标算一次，后面复用
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const wx = _scWx.length >= n ? _scWx : (_scWx = new Float64Array(n + 16));
+    const wy = _scWy.length >= n ? _scWy : (_scWy = new Float64Array(n + 16));
+    for (let i = 0; i < n; i++) {
+      const p = poly[i];
+      const x = ox + p[0] * scale, y = oy + p[1] * scale;
+      wx[i] = x; wy[i] = y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    // 2) 只遍历与形状 AABB 相交的瓦片 / 多边形（AABB 不相交的不可能包含任何顶点）
+    const gx0 = Math.max(0, Math.floor((minX + half) / tile));
+    const gx1 = Math.min(W - 1, Math.floor((maxX + half) / tile));
+    const gy0 = Math.max(0, Math.floor((minY + half) / tile));
+    const gy1 = Math.min(H - 1, Math.floor((maxY + half) / tile));
     let deepest = null;
-    for (const [nx, ny] of poly) {
-      const c = circleContact(ox + nx * scale, oy + ny * scale, 0);
-      if (c && (!deepest || c.penetration > deepest.penetration)) deepest = c;
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const row = gy * W;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const polygons = collisionTiles && collisionTiles[row + gx];
+        if (!polygons) continue;
+        const boxes = collisionBoxes && collisionBoxes[row + gx];
+        const offsetX = gx * tile - half, offsetY = gy * tile - half;
+        const inv = 1 / tile;
+        const bx0 = (minX - offsetX) * inv, by0 = (minY - offsetY) * inv;
+        const bx1 = (maxX - offsetX) * inv, by1 = (maxY - offsetY) * inv;
+        for (let k = 0; k < polygons.length; k++) {
+          const polygon = polygons[k];
+          const box = boxes && boxes[k];
+          if (box && (bx1 < box[0] || bx0 > box[2] || by1 < box[1] || by0 > box[3])) continue;
+          const plen = polygon.length;
+          for (let vi = 0; vi < n; vi++) {
+            const pxw = wx[vi], pyw = wy[vi];
+            const lx = (pxw - offsetX) * inv, ly = (pyw - offsetY) * inv;
+            // 顶点先过多边形 AABB：96 顶点的蜈蚣体节里绝大多数顶点离墙很远，
+            // 不做这一步就会对每个顶点跑整圈 pointInPolygon。
+            if (box && (lx < box[0] || lx > box[2] || ly < box[1] || ly > box[3])) continue;
+            if (!pointInPolygon(lx, ly, polygon)) continue;
+            // 最近边（与 circleContact 的 r=0 内点分支同口径）
+            let nearestX = 0, nearestY = 0, minD2 = Infinity;
+            for (let i = 0, j = plen - 1; i < plen; j = i++) {
+              const ax = offsetX + polygon[j][0] * tile, ay = offsetY + polygon[j][1] * tile;
+              const bx = offsetX + polygon[i][0] * tile, by = offsetY + polygon[i][1] * tile;
+              const edgeX = bx - ax, edgeY = by - ay;
+              const len2 = edgeX * edgeX + edgeY * edgeY;
+              const t = len2 ? clamp(((pxw - ax) * edgeX + (pyw - ay) * edgeY) / len2, 0, 1) : 0;
+              const qx = ax + t * edgeX, qy = ay + t * edgeY;
+              const dx = pxw - qx, dy = pyw - qy, d2 = dx * dx + dy * dy;
+              if (d2 < minD2) { minD2 = d2; nearestX = qx; nearestY = qy; }
+            }
+            let nx = pxw - nearestX, ny = pyw - nearestY;
+            const distance = Math.sqrt(minD2);
+            if (distance > 1e-5) { nx = -nx / distance; ny = -ny / distance; }
+            else {
+              const a = polygon[0], b = polygon[1];
+              const ex = b[0] - a[0], ey = b[1] - a[1];
+              let area = 0;
+              for (let i = 0; i < plen; i++) {
+                const p1 = polygon[i], p2 = polygon[(i + 1) % plen];
+                area += p1[0] * p2[1] - p2[0] * p1[1];
+              }
+              const sign = area >= 0 ? 1 : -1;
+              nx = sign * ey; ny = -sign * ex;
+              const length = Math.sqrt(nx * nx + ny * ny) || 1;
+              nx /= length; ny /= length;
+            }
+            const penetration = distance;
+            if (!deepest || penetration > deepest.penetration) deepest = { x: nx, y: ny, penetration };
+          }
+        }
+      }
     }
     return deepest;
   }
@@ -1138,9 +1221,9 @@ function createGardenMap(data) {
   }
 
   const poly = [[-half, -half], [half, -half], [half, half], [-half, half]];
-  // Canvas 上下文丢失恢复：小地图位图缓存作废（下次绘制时按需重建）
+  // Canvas 上下文丢失恢复：小地图位图缓存 / 静态地形缓存作废（下次绘制时按需重建）
   if (typeof CanvasGuard !== 'undefined') {
-    CanvasGuard.onRecover(() => { try { _mmCache.clear(); } catch (e) { /* ignore */ } });
+    CanvasGuard.onRecover(() => { try { _mmCache.clear(); _tileCaches.clear(); } catch (e) { /* ignore */ } });
   }
   return {
     R: half, half, tile, width: W, height: H, size: data.size, solid, solidQuad, FW, FH, poly,
@@ -1156,74 +1239,170 @@ function createGardenMap(data) {
     };
     }
 
-    // 实时绘制地图瓦片与装饰：只画当前可见区域（121×121 格 × 288px 太大，不能整图缓存）。
+    // 实时绘制地图瓦片与装饰。
     // 按 data.renderStack 的原始图层顺序：瓦片层画格子，装饰层（objectgroup 的 gid 瓦片对象）按
     // Tiled 瓦片对象几何绘制——(x,y) 是左下角锚点、rotation 绕锚点顺时针、width/height 为缩放后尺寸。
-    function drawGardenTiles(ctx, data, camX, camY, viewW, viewH) {
-    const tile = GARDEN_TILE;
-    const half = (data.width * tile) / 2;
-    const left = camX - viewW / 2, top = camY - viewH / 2;
-    const right = camX + viewW / 2, bottom = camY + viewH / 2;
-    let tx0 = Math.floor((left + half) / tile);
-    let ty0 = Math.floor((top + half) / tile);
-    let tx1 = Math.floor((right + half) / tile);
-    let ty1 = Math.floor((bottom + half) / tile);
-    tx0 = clamp(tx0, 0, data.width - 1); tx1 = clamp(tx1, 0, data.width - 1);
-    ty0 = clamp(ty0, 0, data.height - 1); ty1 = clamp(ty1, 0, data.height - 1);
-    const stack = data.renderStack || (data.layers || []).map((layer) => ({ type: 'tile', layer }));
-    const decoScale = tile / (data.tile || 512);   // tmj 像素 -> 世界像素
-    for (const item of stack) {
-    if (item.type === 'tile') {
-    const layer = item.layer;
-    const tiles = layer.tiles;
-    for (let ty = ty0; ty <= ty1; ty++) {
-    for (let tx = tx0; tx <= tx1; tx++) {
-      const t = tiles[ty * data.width + tx];
-      if (t === -1 || !t) continue;
-      // 瓦片可能是 "svg名"（无翻转）或 "svg名#翻转码"（1=H 2=V 4=D，来自 Tiled 翻转位）
-      let name = t, flags = 0;
-      const hash = (typeof t === 'string') ? t.indexOf('#') : -1;
-      if (hash >= 0) { name = t.slice(0, hash); flags = parseInt(t.slice(hash + 1), 10) || 0; }
-      const key = 'tile' + name;
-      const img = SpriteStore.get(key);
-      if (!img || !img.complete) continue;          // 贴图未就绪：暂留绿底
-      // 优先用高分辨率版本（见 SpriteStore.canvasFlipHi）：camZoom 把瓦片放大画，
-      // 288px 的位图会被拉伸发糊；拿不到（老实现/素材未就绪）再退回普通版。
-      const cv = (SpriteStore.canvasFlipHi ? SpriteStore.canvasFlipHi(key, tile, flags) : null)
-        || SpriteStore.canvasFlip(key, tile, flags);
-      if (!cv) continue;
-      ctx.drawImage(cv, tx * tile - half - 0.5, ty * tile - half - 0.5, tile + 1, tile + 1);  // 重叠 1px：消除相机浮点平移造成的瓦片缝隙
-    }
-    }
-    continue;
-    }
-    if (item.type === 'deco') {
-    const layerAlpha = item.opacity == null ? 1 : item.opacity;
-    for (const o of item.objects) {
-      const img = SpriteStore.get('tile' + o.name);
-      if (!img || !img.complete || !img.naturalWidth) continue;
-      const w = o.w * decoScale, h = o.h * decoScale;
-      const ax = o.x * decoScale - half, ay = o.y * decoScale - half;
-      // 视口剔除：锚点离视口超过对象外接圆半径就不画
-      const reach = Math.hypot(w, h) + 2;
-      if (ax < left - reach || ax > right + reach || ay < top - reach || ay > bottom + reach) continue;
-      ctx.save();
-      if (layerAlpha !== 1) ctx.globalAlpha *= layerAlpha;
-      ctx.translate(ax, ay);
-      if (o.rot) ctx.rotate(o.rot * Math.PI / 180);
-      ctx.translate(0, -h);                 // 瓦片左上角 = 锚点上方 h；底边与锚点对齐
-      const f = o.flags || 0;
-      if (f) {
-        // 与 transformTiledPoint 同序：先对角交换 D，再水平 H，再垂直 V
-        if (f & 4) ctx.transform(0, 1, 1, 0, 0, 0);
-        if (f & 1) ctx.transform(-1, 0, 0, 1, w, 0);
-        if (f & 2) ctx.transform(1, 0, 0, -1, 0, h);
+    //
+    // 【静态地形缓存（性能核心）】
+    // 瓦片与装饰在一帧里是完全静态的，只有相机在动。以前每帧都要逐格重画 7 层上百个瓦片
+    // （每个 drawImage 还带 tile+1 的缩放采样），是渲染/光栅化最大的开销。
+    // 现在把「视口 + 余量」按当前设备缩放一次性画进离屏画布，之后每帧只做 1 次 1:1 设备像素
+    // blit（source 与 dest 同尺寸，零采样）；只有相机移出缓存范围、缩放变化或图层变化时才重画。
+    // 像素预算 12M（约 48MB）；超大视口（设备像素超过预算）自动退回逐格绘制。
+    const TILE_CACHE_MAX_PX = 12 * 1024 * 1024;
+    // 静态地形缓存（data -> { cv, left, top, w, h, scale, stack, pending, t }）。
+    // 放在模块级：drawGardenTiles 在 createGardenMap 之外（顶层函数），而上下文丢失恢复回调
+    // 注册在 createGardenMap 内部 —— 两者都能访问到同一份缓存表。
+    const _tileCaches = new Map();
+
+    // 在 pctx 当前变换（世界坐标）下，绘制 [regL, regT, regR, regB] 范围内的瓦片与装饰。
+    // 返回贴图尚未就绪的跳过次数（>0 表示缓存不完整，稍后需要重画）。
+    function paintTerrainRegion(pctx, data, stack, half, decoScale, regL, regT, regR, regB, tile, crisp) {
+      const w = data.width, h = data.height;
+      let tx0 = Math.floor((regL + half) / tile), ty0 = Math.floor((regT + half) / tile);
+      let tx1 = Math.floor((regR + half) / tile), ty1 = Math.floor((regB + half) / tile);
+      tx0 = clamp(tx0, 0, w - 1); tx1 = clamp(tx1, 0, w - 1);
+      ty0 = clamp(ty0, 0, h - 1); ty1 = clamp(ty1, 0, h - 1);
+      let pending = 0;
+      for (const item of stack) {
+        if (item.type === 'tile') {
+          const tiles = item.layer.tiles;
+          for (let ty = ty0; ty <= ty1; ty++) {
+            for (let tx = tx0; tx <= tx1; tx++) {
+              const t = tiles[ty * w + tx];
+              if (t === -1 || !t) continue;
+              // 瓦片可能是 "svg名"（无翻转）或 "svg名#翻转码"（1=H 2=V 4=D，来自 Tiled 翻转位）
+              let name = t, flags = 0;
+              const hash = (typeof t === 'string') ? t.indexOf('#') : -1;
+              if (hash >= 0) { name = t.slice(0, hash); flags = parseInt(t.slice(hash + 1), 10) || 0; }
+              const key = 'tile' + name;
+              const img = SpriteStore.get(key);
+              if (!img || !img.complete) { pending++; continue; }          // 贴图未就绪：暂留绿底
+              // 优先用高分辨率版本（见 SpriteStore.canvasFlipHi）：camZoom 把瓦片放大画，
+              // 288px 的位图会被拉伸发糊；拿不到（老实现/素材未就绪）再退回普通版。
+              const cv = (SpriteStore.canvasFlipHi ? SpriteStore.canvasFlipHi(key, tile, flags) : null)
+                || SpriteStore.canvasFlip(key, tile, flags);
+              if (!cv) { pending++; continue; }
+              if (crisp) {
+                // 像素对齐（scale 为 1 / 2 等常见整数倍率）：1:1 拷贝，零重采样、无接缝
+                pctx.drawImage(cv, tx * tile - half, ty * tile - half, tile, tile);
+              } else {
+                pctx.drawImage(cv, tx * tile - half - 0.5, ty * tile - half - 0.5, tile + 1, tile + 1);  // 重叠 1px：消除缩放/平移下的瓦片缝隙
+              }
+            }
+          }
+          continue;
+        }
+        if (item.type === 'deco') {
+          const layerAlpha = item.opacity == null ? 1 : item.opacity;
+          for (const o of item.objects) {
+            const img = SpriteStore.get('tile' + o.name);
+            if (!img || !img.complete || !img.naturalWidth) { pending++; continue; }
+            const dw = o.w * decoScale, dh = o.h * decoScale;
+            const ax = o.x * decoScale - half, ay = o.y * decoScale - half;
+            // 视口剔除：锚点离视口超过对象外接圆半径就不画
+            const reach = Math.hypot(dw, dh) + 2;
+            if (ax < regL - reach || ax > regR + reach || ay < regT - reach || ay > regB + reach) continue;
+            pctx.save();
+            if (layerAlpha !== 1) pctx.globalAlpha *= layerAlpha;
+            pctx.translate(ax, ay);
+            if (o.rot) pctx.rotate(o.rot * Math.PI / 180);
+            pctx.translate(0, -dh);                 // 瓦片左上角 = 锚点上方 h；底边与锚点对齐
+            const f = o.flags || 0;
+            if (f) {
+              // 与 transformTiledPoint 同序：先对角交换 D，再水平 H，再垂直 V
+              if (f & 4) pctx.transform(0, 1, 1, 0, 0, 0);
+              if (f & 1) pctx.transform(-1, 0, 0, 1, dw, 0);
+              if (f & 2) pctx.transform(1, 0, 0, -1, 0, dh);
+            }
+            pctx.drawImage(img, 0, 0, dw, dh);
+            pctx.restore();
+          }
+        }
       }
-      ctx.drawImage(img, 0, 0, w, h);
+      return pending;
+    }
+
+    function drawGardenTiles(ctx, data, camX, camY, viewW, viewH) {
+      const tile = GARDEN_TILE;
+      const half = (data.width * tile) / 2;
+      const left = camX - viewW / 2, top = camY - viewH / 2;
+      const right = camX + viewW / 2, bottom = camY + viewH / 2;
+      let stack = data.renderStack;
+      if (!stack) stack = data._tileStack || (data._tileStack = (data.layers || []).map((layer) => ({ type: 'tile', layer })));
+      const decoScale = tile / (data.tile || 512);   // tmj 像素 -> 世界像素
+      // 当前世界 -> 设备像素的变换（主画布 = dpr * 相机 translate/scale）
+      let m = null;
+      try { m = (typeof document !== 'undefined' && ctx.getTransform) ? ctx.getTransform() : null; } catch (e) { m = null; }
+      const scale = (m && m.a > 0.05 && m.d > 0.05 && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6) ? m.a : 0;
+      const viewPx = (viewW * scale) * (viewH * scale);
+      if (!scale || viewPx > TILE_CACHE_MAX_PX) {
+        // 无变换信息 / 超大视口：逐格直接画（旧路径）
+        paintTerrainRegion(ctx, data, stack, half, decoScale, left, top, right, bottom, tile, false);
+        return;
+      }
+      // 瓦片边界是否落在整数设备像素上（scale=1/2 等常见情况）：是则 1:1 拷贝，无接缝也无需 +1 重叠
+      const crisp = Math.abs(tile * scale - Math.round(tile * scale)) < 0.01
+        && Math.abs(half * scale - Math.round(half * scale)) < 0.01;
+      const mL = -half, mT = -half, mR = half, mB = half;
+      const eps = 2 / scale;
+      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      let c = _tileCaches.get(data);
+      const miss = !c || c.stack !== stack
+        || Math.abs(c.scale - scale) > scale * 0.005
+        || (left - eps) < c.left || (top - eps) < c.top
+        || (right + eps) > c.left + c.w || (bottom + eps) > c.top + c.h
+        || (c.pending && (now - c.t) > 400);
+      if (miss) {
+        if (!c) { c = { cv: document.createElement('canvas') }; _tileCaches.set(data, c); }
+        // 缓存范围 = 视口 + 55% 余量（减少重画频率），夹在地图内
+        const marginX = viewW * 0.55, marginY = viewH * 0.55;
+        let cLeft = Math.max(mL, left - marginX), cTop = Math.max(mT, top - marginY);
+        let cRight = Math.min(mR, right + marginX), cBottom = Math.min(mB, bottom + marginY);
+        let pw = Math.max(1, Math.ceil((cRight - cLeft) * scale));
+        let ph = Math.max(1, Math.ceil((cBottom - cTop) * scale));
+        if (pw * ph > TILE_CACHE_MAX_PX) {
+          // 预算内收缩余量：至少完整覆盖视口（+4 世界 px 余量）
+          const k = Math.sqrt(TILE_CACHE_MAX_PX / (pw * ph));
+          const hw = Math.max(viewW / 2 + 4, (cRight - cLeft) * k / 2);
+          const hh = Math.max(viewH / 2 + 4, (cBottom - cTop) * k / 2);
+          cLeft = Math.max(mL, camX - hw); cRight = Math.min(mR, camX + hw);
+          cTop = Math.max(mT, camY - hh); cBottom = Math.min(mB, camY + hh);
+          pw = Math.max(1, Math.ceil((cRight - cLeft) * scale));
+          ph = Math.max(1, Math.ceil((cBottom - cTop) * scale));
+        }
+        // 缓存原点/终点对齐到设备像素网格：blit 才能与屏幕 1:1 像素对齐（不重采样、不糊）
+        cLeft = Math.floor(cLeft * scale) / scale;
+        cTop = Math.floor(cTop * scale) / scale;
+        cRight = Math.ceil(cRight * scale) / scale;
+        cBottom = Math.ceil(cBottom * scale) / scale;
+        pw = Math.max(1, Math.round((cRight - cLeft) * scale));
+        ph = Math.max(1, Math.round((cBottom - cTop) * scale));
+        const cv = c.cv;
+        if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+        const cctx = cv.getContext('2d');
+        cctx.setTransform(1, 0, 0, 1, 0, 0);
+        cctx.clearRect(0, 0, pw, ph);
+        cctx.imageSmoothingQuality = 'high';
+        cctx.setTransform(scale, 0, 0, scale, -cLeft * scale, -cTop * scale);
+        const pending = paintTerrainRegion(cctx, data, stack, half, decoScale, cLeft, cTop, cRight, cBottom, tile, crisp);
+        c.left = cLeft; c.top = cTop; c.w = cRight - cLeft; c.h = cBottom - cTop;
+        c.scale = scale; c.stack = stack; c.pending = pending; c.t = now;
+      }
+      // 1:1 设备像素 blit：只取缓存里覆盖视口的那一块，不做缩放采样
+      const cv = c.cv;
+      const sx = Math.max(0, Math.floor((left - c.left) * scale) - 1);
+      const sy = Math.max(0, Math.floor((top - c.top) * scale) - 1);
+      const sw = Math.min(cv.width - sx, Math.ceil((right - left) * scale) + 2);
+      const sh = Math.min(cv.height - sy, Math.ceil((bottom - top) * scale) + 2);
+      if (sw <= 0 || sh <= 0) return;
+      // 缓存像素 (sx, sy) 对应的设备像素位置（m.e / m.f = 世界原点的设备坐标）
+      const ox = Math.round(m.e + (c.left + sx / scale) * scale);
+      const oy = Math.round(m.f + (c.top + sy / scale) * scale);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(cv, sx, sy, sw, sh, ox, oy, sw, sh);
       ctx.restore();
-    }
-    }
-    }
     }
 
 

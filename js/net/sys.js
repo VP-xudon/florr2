@@ -67,7 +67,9 @@ sysPlayer(dt) {
       // 【必须把坐标拉回花朵中心】：死亡实体就地冻结，复活时沿用旧坐标,
       // 会在贴身位置凭空出现并立刻判定命中。
       for (const b of p.petals) {
-        if (!b.dead || !(b.respawnT > 0)) continue;
+        // respawnT 可能是 0（官方 reload=0 的多体卡，如 Blueberries）：不能用 >0 判断，
+        // 否则 respawnT=0 的实体会被跳过、永远不复活。只用 null/undefined 区分"没有重装填计时"。
+        if (!b.dead || b.respawnT == null) continue;
         // 内容物还活着：这个蛋的重装填被挂起（召唤物死亡时才解除）
         if (b.holdRespawn) {
           const u = b.summonUnit;
@@ -75,7 +77,9 @@ sysPlayer(dt) {
           if (gone) {
             b.holdRespawn = false;
             b.summonUnit = null;
-            b.respawnT = (typeof p.reloadTimeOf === 'function' ? p.reloadTimeOf(b.card) : petalReloadOf(b.card)) || 60;
+            const rt = (typeof p.reloadTimeOf === 'function' ? p.reloadTimeOf(b.card) : petalReloadOf(b.card));
+            // 0 装填不能走 `|| 60`（会被当成 60 秒）：直接 0 = 下一 tick 复活
+            b.respawnT = (rt > 0) ? rt : 0;
           } else {
             continue;
           }
@@ -101,7 +105,8 @@ _nearestPlayer(m) {
   // 玩家侧实体（召唤物）不把玩家当目标：它的领队是 followEnt，
   // 打谁由 Mob._pickTarget 从【异阵营】实体里选。以前这里会返回玩家，
   // 只是 _pickTarget 自己把结果丢了 —— 现在在源头就断开，少一次误导。
-  if (factionOf(m) === FACTION.PLAYER) return null;
+  const fv = m.faction;
+  if ((typeof fv === 'number' && fv === fv) ? fv === FACTION.PLAYER : false) return null;
   let best = null, bestD = Infinity;
   for (const s of this.sessions.values()) {
     const p = s.player;
@@ -132,6 +137,9 @@ sysMobs(dt) {
   // 召唤物缓存：_isAwake 要靠它判断"这只敌人是否被某个召唤物盯上"（见 _summonNear）。
   // 必须每步重建 —— 召唤物会移动，缓存过期会让敌人在地图另一端被误判成"醒着"。
   this._rebuildSummonCache();
+  // 每步只算一次各会话的唤醒半径（旧实现：每个待判定的生物都重算一遍 activeRFor，
+  // _wakeNearby 每 0.2s 扫全图 2500 只时等于白算几千次）。
+  this._refreshWakeCtx();
   // 周期性唤醒：玩家会走动，睡着的个体里够近的要叫醒。
   this._sleepAcc = (this._sleepAcc || 0) + dt;
   if (this._sleepAcc >= 0.2) { this._sleepAcc = 0; this._wakeNearby(); }
@@ -139,12 +147,19 @@ sysMobs(dt) {
   let actN = 0;
   // 【AI 候选表必须循环前收齐】：`awake` 是边遍历边 push 的（第 N 个实体看不到 N+1 个），
   // 拿它当 AI 的 others 会让召唤物漏掉"排在它后面的敌人" —— 表现就是"敌人就在旁边却不追"。
-  // 这里在循环前把本帧要跑的个体全量收一份（含本步即将判死的老尸体，_pickTarget 会跳过 dead）。
-  const cand = this._aiCand || (this._aiCand = []);
-  cand.length = 0;
+  // 这里在循环前把本帧要跑的个体按【阵营】分组收好（含本步即将判死的老尸体，_pickTarget 会跳过 dead）。
+  // 分组后 _pickTarget 只需遍历异阵营的那一两组：单人局里 WILD 生物直接零候选，
+  // 不再对全部醒着生物逐个算 factionOf + 距离（O(n²) 热点）。
+  const groups = this._aiGroups || (this._aiGroups = new Map());
+  for (const g of groups.values()) g.length = 0;
   for (let i = 0; i < act.length; i++) {
     const m = act[i];
-    if (m && !m.dead) cand.push(m);
+    if (!m || m.dead) continue;
+    const fv = m.faction;
+    const f = (typeof fv === 'number' && fv === fv) ? fv : FACTION.WILD;
+    let g = groups.get(f);
+    if (!g) { g = []; groups.set(f, g); }
+    g.push(m);
   }
   for (let i = 0; i < act.length; i++) {
     const m = act[i];
@@ -180,11 +195,13 @@ sysMobs(dt) {
     m._chainLocked = !!m._lead;
     // 位置一律由 _solveChains 沿头的实际路径解算。
     m._followPt = null;
-    // 传入【循环前收齐】的候选表：AI 的目标按【阵营】从"玩家 + 其它实体"里选最近的，
+    // 传入【循环前收齐】的候选分组：AI 的目标按【阵营】从"玩家 + 其它实体"里选最近的，
     // 而不是固定盯着玩家（召唤物要打敌对生物，敌对生物也会打召唤物）。
     // 绝不能用 awake —— 它是边跑边填的，排在后面的敌人对前面的召唤物不可见。
-    const target = (factionOf(m) === FACTION.PLAYER && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
-    m.update(dt, target, this.map, cand);
+    const mfv = m.faction;
+    const mf = (typeof mfv === 'number' && mfv === mfv) ? mfv : FACTION.WILD;
+    const target = (mf === FACTION.PLAYER && m.followEnt) ? m.followEnt : this._nearestPlayer(m);
+    m.update(dt, target, this.map, groups);
     // 生物身上的毒（玩家施加的）：每 tick 经 _hitMob 结算一次（见 combat.js _tickMobPoison）
     if (!m.dead && this._tickMobPoison) this._tickMobPoison(m, dt);
     if (m.hornet && m.hornet.projectiles && m.hornet.projectiles.length) {
@@ -384,7 +401,7 @@ sysFields(dt) { this._fieldTick(dt); },
 // 8) 生物特性（Bumble Bee 每 0.6s 在尾部生一颗同等级 Pollen）。
 // 放在【最后】：前面任何一步早退（玩家死亡等）都不该让它停产；
 // 而且生成位置要用本步定稿后的坐标。
-sysMobTraits(dt) { this._bumbleTick(dt); this._queenAntTick(dt); this._antHoleTick(dt); },
+sysMobTraits(dt) { this._bumbleTick(dt); this._queenAntTick(dt); this._antHoleTick(dt); this._overmindTick(dt); this._oceanMobTick(dt); },
 
 // 场地实体产出用的"原语"：MobFX 认识要什么（蛛网 / 倍率），服务器只管怎么造。
 // 建一次复用（每帧 new 对象是纯浪费）。
@@ -557,10 +574,14 @@ _fieldTick(dt) {
 
 
 
-// 全服唯一的伤害口径：伤害方 dmg - 受击方 armor（钳到 0）。
-// 花瓣 / 花朵本体 / 生物 三个方向都必须走它 —— 否则"同阵营的实体挨打却两套算法"。
-_dmg(fromStat, toArmor) {
-  return Math.max((fromStat || 0) - (toArmor || 0), 0);
+// 全服唯一的伤害口径：伤害方 dmg × 类型倍率（攻击方伤害类型 vs 受击方体质类型）- 受击方 armor（钳到 0）。
+// 花瓣 / 花朵本体 / 生物 / 投射物 所有方向都必须走它 —— 否则"同阵营的实体挨打却两套算法"。
+// 非物理伤害（poison / lightning）无视护甲（官方 wiki: Armor）。缺省参数 = normal × normal = 1x。
+_dmg(fromStat, toArmor, dmgType, bodyType) {
+  const mul = (typeof combatTypeMul === 'function') ? combatTypeMul(dmgType, bodyType) : 1;
+  const physical = (typeof combatTypeIsPhysical === 'function') ? combatTypeIsPhysical(dmgType) : true;
+  const armor = physical ? (toArmor || 0) : 0;
+  return Math.max((fromStat || 0) * mul - armor, 0);
 },
 
 // 物种生命周期钩子的分发器：数据表里写行为名（'antHoleHurt'），
@@ -591,9 +612,12 @@ _summonBodyDiam(type, k) {
 },
 
 _spawnSummon(src, card, def, owner) {
-  const type = MOB_TYPES.find((t) => t && t.slug === def.slug);
+  // Relic：装备者（灵能连接）的 Ant Egg 孵出友方 Soldier Termite（同血量伤害 + 灵能连接），
+  // 而不是 Soldier Ant —— 替代物种由数据表 summon.relicSlug 声明。
+  const summonSlug = (def.relicSlug && owner && owner.psionic) ? def.relicSlug : def.slug;
+  const type = MOB_TYPES.find((t) => t && t.slug === summonSlug);
   if (!type) {
-    if (!this._warnedSummon) { this._warnedSummon = {}; console.warn('[summon] 未知物种', def.slug); this._warnedSummon[def.slug] = 1; }
+    if (!this._warnedSummon) { this._warnedSummon = {}; console.warn('[summon] 未知物种', summonSlug); this._warnedSummon[summonSlug] = 1; }
     return null;
   }
   const base = (type.rarityStats && type.rarityStats[card.rarity]) || null;
@@ -668,6 +692,8 @@ _destroyPetal(b, owner) {
   // 它不属于当前这一批，卡槽在脱轨那一刻就已经进入冷却（Honey 的冷却暂停
   // 由 _tickReload 按"是否还有存活滞留实体"自动解除）。
   if (b.stationary) return;
+  // Coral：碎裂分裂（1→2→4）由槽状态机处理，不走普通重装填
+  if (c && c.type && c.type.coralSplit) { if (p._coralBreak) p._coralBreak(b); return; }
   const cnt = (typeof CardRenderer !== 'undefined' && CardRenderer.lightSubCount)
     ? CardRenderer.lightSubCount(c.type, c.rarity) : 1;
   // 内容物型花瓣（Ant Egg）：死亡 -> 原地召唤一只召唤物，
