@@ -29,3 +29,39 @@
 ## 地图编辑器（已独立）
 - 独立仓库 `D:\VP-xudon\florr-map-editor` → https://github.com/VP-xudon/florr-map-editor ，在线版 https://vp-xudon.github.io/florr-map-editor/ （GitHub Pages 静态，浏览器内选 assets 文件夹、保存=下载 tmj）；本地 `node server.js --port 8091 --assets <assets>` 可直存磁盘。florr2 内 `map-editor/` 已删除，`AGENTS.md` 已更新指向；细节见 `2026-12-26.md`。沙箱内推送走 GitHub REST API（github.com 不可达，api.github.com 可用）。
 - 在线素材库（2026-12-26 晚）：启动页可选「在线素材库（florr 官方 CDN · 即取即用）」——从 `static.florr.io/<versionHash>/`（CORS *）拉全部 13 个 tsj + 29 张官方地图（多瓦片库），只读（徽章 + 保存=下载 tmj，服务端 save 拒绝在线库）；版本号静态模式读 `official.json`（脚本+Actions 定时刷新，被 Cloudflare 拦时保留旧快照）、本地服务走 `/api/editor/official` 实时抓。`test/online-test.js` / `online-static-test.js` 全过。
+- 偏移格编辑模型（2027-01-01，commit 7c4732a）：取消整格/偏移格双模式与自动侵蚀；每层只维护 `pat`，编辑单位 = **偏移格**（1 瓦片大小、中心在瓦片角点、偏移半格），`paintOffsetCell` 按角色处理 4 象限（地面清上方+铺地面 / 墙体清同象限非地面 / 叠层清上方）+ `trimAfterClear` 收敛对角 + `bucketFillQuad`；笔刷 1/2/3/5 偏移格、网格画在瓦片中心；对象取消格点吸附（自由 1px）；材质汉化读 florr2 `assets/static/i18n/{zh_CN,en_US}/materials.txt`（67 项）；`mat.complete` 只让 full/quad 进材质面板（partial 隐藏）。花叶装饰选择器 / 智能花叶已在此前提交（a4c8ce2 / b4a6ffc）。
+
+## 性能铁律（2027-01-01 第二轮优化后）
+- `.window.hidden` 必须 `visibility:hidden`（淡出 0.3s 后切换）：否则几百张卡牌 canvas 常驻层树合成，帧率掉到个位数。
+- 加载动画 Worker 必须在 `hideLoading` 里 `UI._stopLoadAnim()` 终止；`#uiOverlay` 画布平时只覆盖小地图区域（悬浮框出现才全屏）。
+- 地形走 `js/map.js` 静态缓存 `_tileCaches`（1:1 设备像素 blit，移动 55% 视口才重建）；细节见 `2027-01-01.md`。
+
+
+## ant_hell 内容实装（2027-01-01）
+- **detect 模式 = 防御姿态**（Yucca 按 `healStance='detect'` 回血，看装备栏，花瓣碎了也继续）。
+- 新花瓣 10 个（amulet/tomato/compass/relic/broccoli/yucca/triangle/carrot/plank/bone）已启用：
+  护盾（Amulet：上限 maxHp、2%maxHp/s 衰减、HUD 白色窄条覆盖血条、快照 player.shield）；
+  Relic（生命 +% 乘算、灵能连接 2000 同阵营均摊、Eternal 光环、Ant Egg→soldier_termite）；triangle 叠加伤害（3 ultra=9477）等。
+- 新生物 10 种（fire_ant_* 5 + termite_* 5）已入 spawnable/traits/AI/AntArt/ant.js（破蛋复仇、蚁后孵卵参数化、
+  白蚁卵激怒、overmind Super+ 禁槽 4s）；ant_hell 生成 1632 实体。
+- 细节见 AGENTS.md「ant_hell 内容实装」与 2027-01-01.md。
+
+
+## ocean 全部实装（2027-01-01）
+- Oracle 已彻底移除（ocean.tmj 生成区 + behaviors-mobs 条目；以后也不实装）。
+- ocean 组 = crab/jellyfish/bubble/shell/starfish/sponge 等权 + leech 0.3× + ant_soldier_diver 0.01×。
+- 新花瓣 16（claw/sand/air/bubble/jelly/lightning/sponge/coral/fang/pearl/shell/magnet/starfish/salt/conch/dead_leaf）已启用；
+  新生物 9（crab/bubble/jellyfish/sponge/leech/shell/starfish/hermit_crab/ant_soldier_diver）已入 spawnable/AI/ocean.js；
+  ocean 实测生成 1327 实体。细节与简化项见 AGENTS.md「ocean 内容实装」与 2027-01-01.md。
+
+
+## ocean 全部实装（2027-01-01）
+- Oracle 已彻底移除（ocean.tmj 生成区 + behaviors-mobs 条目；以后也不实装）。
+- ocean 组 = crab/jellyfish/bubble/shell/starfish/sponge 等权 + leech 0.3× + ant_soldier_diver 0.01×。
+- 新花瓣 16（claw/sand/air/bubble/jelly/lightning/sponge/coral/fang/pearl/shell/magnet/starfish/salt/conch/dead_leaf）已启用；
+  新生物 9（crab/bubble/jellyfish/sponge/leech/shell/starfish/hermit_crab/ant_soldier_diver）已入 spawnable/AI/ocean.js；
+  ocean 实测生成 1327 实体。细节与简化项见 AGENTS.md「ocean 内容实装」与 2027-01-01.md。
+
+## 主题材质（savana / gobi）
+- `tools/gen_savana_theme.py`（热带草原：枯黄草地 + 棕红砖缝石墙）与 `tools/gen_gobi_theme.py`（戈壁：desert 地面改棕红 + 自绘灰风化岩墙，无砖缝）各产 28 张纯色 SVG + tsj（19 装饰 + 5 地面 + 4 墙）。**只保留材质**：tmj 示例地图、spring 门、地图名 i18n 已删除；生成器默认不建图（`--with-map` 才建）。装饰全俯视、无茎无根；墙碰撞多边形随 EDGE 折线走。
+- ocean 表现（2027-01-01 晚）：Jellyfish/Crab/Starfish 仍用原素材，`mob-fx.js` 通用分件（`_partRec/_partPoint/_partFrame` 按 path 拆层绕铰链旋转；starfish 用 5 腕胶囊裁剪按血量缩短）；Leech 自绘整条平滑黑条（快照 `lead/chainNext`，仅链头画、仅头节血条）。拾取：客户端进入范围即发 pickup，服务端 `DROP_CLAIM_PAD=260`。Broccoli=3 体阵型叠放；Tomato 卡面 live overlay。

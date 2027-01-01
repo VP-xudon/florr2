@@ -132,6 +132,25 @@ python -m http.server 8000
 python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件契约
 ```
 
+### 地图（2026-12-27 同步官方新版格式）
+
+- 本地 `assets/static/tiles/` 已同步为官方当前版本：13 个 tsj（`tileset` + `garden / ant_hell / arena / desert / factory / jungle / ocean / pyramid / sewers / hel / shipwreck / worm`）与 905 张 SVG；`assets/static/maps/` 为官方新版地图（多瓦片库、图层里带大量装饰对象），`ant_hill.tmj` 更名为官方拼写 `ant_hell.tmj`，新增 `shipwreck.tmj`；`spring.tmj` 保留为用户自定义的旧格式单瓦片库地图。
+- `js/map.js`：`loadGardenData` 同时解析 `objectgroup` 里的 gid 瓦片对象（官方新地图的花 / 叶 / 草丛 / 石头等装饰）成 `data.renderStack`（与瓦片层按 tmj 原顺序交错，瓦片层仍进 `data.layers` 供碰撞/小地图用），装饰贴图也进 `data.assets`；`drawGardenTiles` 按 **Tiled 瓦片对象语义**绘制装饰：`(x,y)` 是左下角锚点、`rotation` 绕锚点顺时针、`width/height` 为缩放尺寸、gid 翻转位（H/V/D）同序变换；视口外按外接圆半径剔除。碰撞/小地图忽略装饰层。
+- 慢速瓦片前缀扩展为 `foliage / seaweed / vine / root / tumbleweed`（官方新密道贴图材质）。
+- 生成区支持官方扩展属性：`max_rarity`（稀有度上限）与 `force_rarity`（强制稀有度序号），在 `js/net/spawn.js` 的 `_rollSpawnRarity` 里应用。
+- spring 的传送门按用户本地配置保留/移植：garden 的 `to_jungle` 原位改为 `to_spring`（→spring@to_garden）、jungle 的 `to_garden` 原位改为 `to_spring`（→spring@to_jungle）、ocean/desert 追加 `to_spring` 门；其余官方新门（含 ocean→shipwreck）保留。
+- `spring.tmj` 生成区：4 张地图（garden/ocean/desert/jungle）里已实装的 12 个物种等权（权重 1）随机生成：`ladybug bee bumble_bee spider centipede hornet ant_soldier ant_worker ant_baby ant_hole rock dandelion`；`difficulty=2`、`max_rarity=rare`、`density=1.4`（环境幸运 -0.6 后约 65% common / 26% unusual / 9% rare）。
+- **Savana 主题材质（热带草原，2026-12-31 新增；只做材质，不带地图）**：`tools/gen_savana_theme.py` 生成全套纯色 SVG + `assets/static/tiles/savana.tsj`（默认只生成材质；示例地图/传送门/i18n 需显式 `--with-map`，当前未使用）。
+  - 地面 `savana_c_0..4.svg`（5 个无缝变体，`covers_everything`）：与官方 `garden` 草地同路数——平涂枯黄底 `#d8b45c` + 同色系轻微明暗的扁平图案，不叠阴影/草丝；图案为圆形与莱诺三角形棋盘格交替、大小四种组合轮换。
+  - 墙体 `savana_wall_{c,l,tl,tri}_0.svg`：棕红色凹凸石头墙（砖块砌缝纹理），corner wangset 四件套（`wangid` 同官方 `scliff`），带碰撞多边形；墙体材质名 `savana_wall`，在地图编辑器里自动归为 wall（¼ 格表编辑）。
+  - 装饰 19 种（`savana_*`，均为 256×256 透明底单张装饰）：12 种地面（枯叶 / 落叶堆 / 枯叶骨架 / 金合欢羽叶簇 / 枯草色块 / 单花骨朵 / 倒伏拖痕 / 火焰百合 / 芦荟莲座 / 刺枝 / 白花丛 / 猴面包掌状叶；**全部俯视视角、无茎无根**）+ 7 种墙体（裂纹 / 分叉裂纹 / 宽裂隙 / 崩口碎屑 / 地衣 / 塌落碎石 / 墙根枯草）。
+- **Gobi 主题材质（戈壁，2027-01-01 新增；只做材质，不带地图）**：`tools/gen_gobi_theme.py`（与 savana 生成器同构，复用其画笔/墙布局函数）生成 `assets/static/tiles/gobi.tsj` + 28 张 SVG。
+  - 地面 `gobi_c_0..4.svg`（5 变体，`covers_everything`）：官方 `desert` 沙地图案整体改色（浅米黄 → 棕红 `#b26b4f` 系），图案原样保留。
+  - 墙体 `gobi_wall_{c,l,tl,tri}_0.svg`：灰色风化岩石墙（**自绘**：整面连续岩体 + scliff 同族菱形麻点/风化斑/细裂纹纹理，无砖块砌缝；凹凸边缘同 savana 墙体系，带碰撞多边形）；材质名 `gobi_wall`，wangset 色 `Gobi Rock #8e8b85`。
+  - 装饰 19 种（`gobi_*`，全部俯视）：12 种地面（落叶堆 / 枯叶 / 枯叶骨架 / 梭梭羽叶簇 / 碎石色块 / 花骨朵 / 风蚀沙纹痕 / 戈壁花 / 肉质莲座 / 刺枝 / 白花丛 / 扇形叶）+ 7 种墙体（裂纹 / 分叉裂纹 / 宽裂隙 / 崩口碎屑 / 灰绿地衣 / 塌落碎石 / 墙根枯草），即 savana 装饰形状体系整体换戈壁色系 + 新画碎石色块。
+  - 曾生成的 `savana.tmj` / `gobi.tmj` 示例地图与 spring 的 `to_savana` / `to_gobi` 门、地图名 i18n 已按需求移除（2027-01-01）。
+- 版本：`ASSET_VER = 22`；`index.html` 已 bump `assets/registry.js?v=18`、`js/data.js?v=147`、`js/map.js?v=41`、`js/net/spawn.js?v=6`。
+
 ### 地图编辑器（已移出本仓库：独立项目 `florr-map-editor`）
 
 编辑器已移出本目录，单开一个独立仓库（通用、不绑定本项目）：
@@ -146,26 +165,24 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 
 - 通用编辑器：不默认任何项目路径。启动后必须选择一个 **assets 文件夹**（含 `*.tsj` 瓦片库与瓦片图片，如 `assets/static/tiles/tileset.tsj`；通常还有 `static/maps/*.tmj`；根目录有 `registry.js` 时顺带提取生物名单）。服务端 API：`/api/editor/info|fs|assets|asset|file|save`（均按 `dir` 参数定位 assets 文件夹；地图路径相对 assets，也接受绝对路径）。本仓库示例 assets 文件夹 = `assets`。
 - 载入 assets 后 `app.extractMeta()` 自动分析其中已有地图（最多 80 张）：对象类型与参数名 / 取值、`mobs` 里的物种候选、生成区预设（参数组合按频次排序）、`warp` 的 map / warp_point、`checkpoint.level`、地图 / 图层属性等；检查器里用于生成区「套用预设」、物种 chip（追加 `物种:1;`）、datalist 取值联想。新图 tileset 引用按 mapsDirDefault 到 tsjRel 的相对路径计算。
-- 模型（双表）：每个材质图层 = 主材质 + 整格表 `grid(W×H)` + ¼ 格表 `pat(W×H)`（每格 4 bit：TL=8 TR=4 BR=2 BL=1）+ 每格变体 + 原始 gid（未改格原样写回）+ 例外表 `extraTiles`。
-  两种编辑模式（`doc.editMode`，`switchMode` 互转）：
-  · `tile` 整格模式（默认）：所有操作只改整格表，¼ 格表由整格表动态派生（`recomputePatCell`：走侵蚀的材质 `autoPattern`，地面/无描边叠层恒 15）。改一格把该格与 8 邻格标 MOD 重算（地面/无侵蚀只标自己），**被上层挡住的隐藏瓦片跳过重算**（`isHidden`），上层被清掉时再把下层墙体标 MOD 重新侵蚀。
-  · `offset` 偏移格模式：格点相对整格偏移半格——偏移格以瓦片角点为中心、大小 1 格（`cx∈[0,W],cy∈[0,H]`），每个偏移格 = 四周 4 个瓦片各 1 象限（`offsetQuads`）。直接编辑 ¼ 格表（`paintOffsetCell`），整格表由 pat 派生（非空即 1），无侵蚀；若落笔会让任一瓦片变成对角图案（5/10，瓦片库没有）则跳过该偏移格并 toast（避免残缺瓦片）；只能按偏移格操作（地面/无描边叠层仍整格，油漆桶仅整格模式可用）。
-  · 互转：整格→偏移（未改官方格取原瓦片实际图案，改过格取派生 pat）；偏移→整格（grid=pat?1:0，改过格再 autoPattern 重新侵蚀）。整格→偏移→整格 往返 diff=0。
-  材质三类角色（`db.js` `mat.role` / `isGround` / `isWall` / `isOverlay` / `erode`）：
-  · `ground` 地面（整格地板：瓦片带 `covers_everything`，或 partial 且带图案 15 如沙地/苔草）：涂抹 = 置 1 + 清掉上方所有图层（从墙体中抠出地面）；
-  · `wall` 墙体（quad：城堡/泥土/水/…）：整格绘制 + 自动侵蚀；涂抹 = 置 1 + 清同格所有非地面图层（上下方旧墙体/叠层都清，地面层留作底板）；
-  · `overlay` 叠层：full 且无 `covers_everything`（桥 bridge、蚁穴/入口/地窖门/金字塔等，**无描边 erode=false**）与 partial 无 15（树叶 foliage/藤蔓/海草/通风叶/下水道入口2，**仍自动侵蚀 erode=true**）：叠加在最上面，不清除下方墙体/水体（密道树叶画在城堡上不会挖墙）。
+- 模型（单一 ¼ 格表 + 偏移格编辑，2027-01-01）：每个材质图层只维护一张 ¼ 格表 `pat(W×H)`（每格 4 bit：TL=8 TR=4 BR=2 BL=1）+ 每格变体 + 原始 gid（未改格原样写回）+ 例外表 `extraTiles`；`grid` 只是 `pat` 派生缓存。**没有自动侵蚀、没有模式切换**：编辑单位是**偏移格**（1 个瓦片大小、中心在瓦片角点，偏移半格；每个偏移格覆盖四周 4 个瓦片各 1 象限，地图边界只有图内部分照常编辑），渲染/碰撞/导出由 `layerTileAt()` 按图案动态解析瓦片。
+  · 编辑原语 `paintOffsetCell(doc,db,layer,cx,cy,val,variant,outCells,coarseTile)`（cx∈[0,W], cy∈[0,H]，`offsetQuads` 列出 4 象限；整格原子生效）：ground = 清这 4 象限上方所有图层 + 铺地面（整格铺底）；wall = 写这 4 象限 + 清其它非地面图层同象限；overlay = 写这 4 象限 + 清上方叠层同象限（只有整格瓦片的桥/入口落在 coarseTile 整格放置）；橡皮擦当前层这 4 象限（地面/整格叠层整格擦）。`paintQuad` 仍作为单象限底层（油漆桶用），`paintMaterial` 为整格 4 象限批量绘制。
+  · 对角保护：加象限形成 5/10 对角 → 整格跳过并 toast；清象限（擦除/被覆盖）剩对角或该材质无对应图案 → `trimAfterClear` 按相邻同层连接度自动多删一个象限收敛成合法瓦片（只多删不加）。
+  · 油漆桶 `bucketFillQuad`：¼ 格四邻接连通区域替换，逐格多轮避对角落笔；`bucketFill` 是 tile 坐标包装。
+  · 画笔单位 = 偏移格（`state.brushSize` 1..7，笔刷条 1/2/3/5）；网格线画在瓦片中心（偏移格网格）；光标高亮偏移格（裁到地图内）；状态栏 `瓦片 (tx,ty) · 偏移格 (cx,cy) · 世界`。
+  · 材质汉化：编辑器读取 assets 的 `static/i18n/zh_CN/materials.txt`（`Materials/<key>/Name=中文`，本项目已补全 67 个可见材质），缺文件退回内置 `MATERIAL_LABELS`。
+  · 非完整材质：`db.js` 给材质加 `mat.complete = kind==='full' || kind==='quad'`；`partial`（图案不足 13 种，如 desert/grass2/ant_hell_shelf/shipwreck_rim_*/breach/foliage 等边缘碎片）不进材质面板与新建地图下拉（`!m.hidden && m.complete`），已有图层仍保留可编辑。
+  · 对象坐标全部自由（1px 精度）：已移除 `state.snap` 与顶栏「吸附」开关，`finishCreateRect` / `finishCreatePoint` / `dragMoveObject` / `dragResize` / `dragResizeDeco` / `placeDecoAt` / create-rect 都不再对齐格点。
+  · 材质三类角色（`db.js` `mat.role`）：`ground` 地面（整格地板或 partial 带图案 15）；`wall` 墙体（quad 13 图案）；`overlay` 叠层（桥/入口等整格；树叶/藤蔓/海草/通风叶/树根/风滚草 partial 按 ¼ 格编辑）：叠加在最上面，不清除下方墙体/水体。
   图层插入顺序 地面（最后一个地面层之后）< 墙体（最后一个非叠层瓦片层之后）< 叠层（最上面）；新图默认整张铺满墙体、默认选中地面层。
-- 自动描边（`autoPattern(grid,W,H,x,y)`，只对 erode 材质）：角落规则 = 象限保留 ⇔ 自身+两正交邻格+对角邻格都是墙（图外按墙算）；
-  细墙/孤立块回退：横线→上/下半格、竖线→左/右半格、细线拐角→连接两向的三格、孤立/十字中心→整格。
   导出：未改格写回 origGid；改过格用 pat → `db.resolve` 取瓦片+翻转位（`gid | 0x80000000/0x40000000/0x20000000`），gzip+base64。
-- 渲染防黑缝（`render.js`）：低倍率合成画布每格像素取整数（cellPx≤20，画布 W*cellPx × H*cellPx）且相邻格多盖 1px；直接绘制按屏幕像素取整（Math.round）并多盖 1px；编辑时合成画布只清自身矩形再重画。偏移格模式网格线画在瓦片中心（半格偏移）。
+- 渲染防黑缝（`render.js`）：低倍率合成画布每格像素取整数（cellPx≤20，画布 W*cellPx × H*cellPx）且相邻格多盖 1px；直接绘制按屏幕像素取整（Math.round）并多盖 1px；编辑时合成画布只清自身矩形再重画。网格：瓦片线 + 半瓦片细线（tilePx≥26 时显示），光标高亮当前笔刷覆盖的 ¼ 格。
 - 碰撞视图：与 `js/map.js` 的 `buildCollision()` 同口径（tileset objectgroup 多边形 → 48×48 细网格；`collisions !== false` 的可见瓦片层）；
   白=可通行、黑=碰撞、灰=密道（`collisions=false` / 名为 `shortcut` 的层）。改动 `js/map.js` 碰撞口径时记得同步独立编辑器仓库的 `js/collision.js`。
 - 对象：`spawn_mobs` / `checkpoint` / `warp` / `shortcut` 有专用表单与渲染，其余类型与 `img` gid 图块通用保留、可视化、可编辑。
   · 生成区创建 = 逐点点击画多边形（工具 `create-poly`，点回第一个节点 / 双击 / Enter 闭合，Backspace 撤销上一点，Esc 取消；节点为自由坐标 1px）；选择工具下**点击多边形边新建节点**并可直接拖动（`onSelectDown` edge 分支）、拖节点、Alt+点节点删除。默认参数取 `defaultSpawnValues()`（提取的简单预设）。
   · 智能生成区：`confirmSmartZone` → 拖框 → `createSmartZones`：按 `COL.quadStandable`（48×48 掩码每象限碰撞占比 ≤25%）+ `DOC.quadHasMaterial/quadVisibleMat` 找框内可站立 ¼ 格 → 4 邻接连通块 → `outlinesForCells`（无洞用外轮廓 `traceOutline`；有洞贪心拆矩形避免把水塘/墙体包进生成区）→ 每块建一个 `spawn_mobs` 多边形（一步撤销）。
-- 绘制工具：画笔（整格模式单位=瓦片；偏移格模式对 erode 材质单位=偏移格；`brushSize` 1/2/3/5；地面绿光标、墙体蓝光标、叠层金光标）、橡皮、矩形、油漆桶（`G`：`tileProvider` / `bucketFill`，整格模式专用）、吸管、平移、`M` 切整格/偏移格；`js/doc.js` 的 `paintTile` / `paintMaterial` / `paintOffsetCell` / `bucketFill` / `switchMode` 是唯一实现。
+- 绘制工具：画笔（单位 = ¼ 格，`brushSize` 1..12，笔刷条 1/2/4/6/8；地面绿光标、墙体蓝光标、叠层金光标）、橡皮、矩形、油漆桶（`G`：`quadProvider` / `bucketFillQuad`，¼ 格连通填充）、吸管（按 ¼ 格吸取）、平移；`js/doc.js` 的 `paintQuad` / `paintMaterial` / `bucketFillQuad` 是唯一实现（`app.js` `paintQuadBrush` / `applyRect` / `bucketAt` / `pickAt` 只调用它们）。
 - 回归脚本已随编辑器迁到独立仓库的 `test/`（`test1`~`test11`、`static-test.js`；素材文件夹用 `ME_ASSETS` 指定，默认 `../florr2/assets`）。
 
 ## 3. 目录与职责
@@ -225,13 +242,12 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `js/game.js` | `Game`：主循环、输入、相机、渲染、快照镜像、事件、拾取、小地图 |
 | `dev/check_versions.py` | 静态检查：引用、重名、i18n、版本号、跨文件契约 |
 | `assets/data/*.json` | 游戏数据表（花瓣/生物/天赋/稀有度/等级/维基行为描述）——唯一数据源，详见下方「素材库目录结构」 |
-| `assets/data/registry.js` | 名称/ID 登记表，由 `scripts/build_manifest.py` 生成，可手改 |
 | `assets/static/i18n/<code>/*.txt` | 官方语言包【原文件】；运行时由 `js/i18n-load.js` 同步 XHR 直接解析 |
 | `js/i18n-extra.js` | 项目新增文案的唯一落点（F3、触控按钮等） |
 | `assets/data/mob-shapes.js` | 离线预计算的生物轮廓与旋转轴心 |
 | `assets/data/petal-metrics.js` | 卡面布局参数（`vb/t/sw`） |
 | `assets/static/maps/*.tmj` | 官方地图；服务端启动时自动加载目录下全部 `.tmj`（每图一个世界），客户端按传送门懒加载目标图 |
-| `scripts/` | 资源抓取、注册表生成、地图烘焙、i18n 抓取、校验、`deploy.sh`（拉代码不碰库） |
+| `scripts/` | 官方数据生成（`build_data_from_official.py`）、i18n 抓取、校验、`deploy.sh`（拉代码不碰库） |
 | `tools/` | 离线图像处理：SVG 裁剪、碰撞轮廓、位图转矢量 |
 | `map-editor/` | **已移出**：独立仓库 `https://github.com/VP-xudon/florr-map-editor`（在线 `https://vp-xudon.github.io/florr-map-editor/`），不再属于本仓库 |
 | `docs/DEPLOY.md` | 部署/更新：库路径优先级、systemd、备份恢复、安全清单 |
@@ -250,19 +266,25 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 | `assets/mobs/*.svg`、`assets/petals/*.svg` | 官方生物/花瓣原始 SVG（与官方路径一致） |
 | `assets/static/tiles/`、`assets/static/maps/` | 官方瓦片库与地图（与官方路径一致） |
 | `assets/static/i18n/<code>/*.txt` | 官方语言包原文件（官方路径 `static/i18n/`；由 `js/i18n-load.js` 同步 XHR 解析） |
-| `assets/data/*.json` | **游戏数据表（唯一数据源，不在 js 里硬编码）**：`rarities.json`（稀有度顺序/配色/权重/护甲/合成率/幸运/飘字色）、`levels.json`（1~300 级 XP 表）、`petals.json`（白名单/逐档校正/多体数量/阵型/数值显示/`traits` 行为字段）、`mobs.json`（仇恨/逐档校正/`traits`/掉落表/生成组与权重/别名/上限）、`talents.json`（天赋树）、`behaviors-mobs.json` / `behaviors-petals.json`（官方维基行为描述 + `local` 本地实现关联） |
-| `assets/data/registry.js`、`mob-shapes.js`、`petal-metrics.js` | 名称登记表 / 离线碰撞轮廓 / 卡面布局（生成数据 JS，仍由 `<script>` 直接加载） |
+| `assets/data/*.json` | **游戏数据表（唯一数据源，不在 js 里硬编码）**：`rarities.json`（稀有度顺序/配色/权重/护甲/合成率/幸运/飘字色 + `combatTypes` 伤害/体质类型倍率表与配色）、`levels.json`（1~300 级 XP 表）、`petals.json`（官方 127 花瓣 + 本地 starowo：`list[].rarities` 逐档数值与类型、白名单、多体数量、阵型、数值显示、`traits` 行为字段）、`mobs.json`（官方 81 生物：`list[].rarities` 逐档数值与类型、`drops`、元数据；外加 `traits`/掉落分布表/生成组与权重/别名/上限）、`talents.json`（天赋树）、`behaviors-mobs.json` / `behaviors-petals.json`（维基行为描述 + `local` 本地实现关联） |
+| `assets/data/mob-shapes.js`、`petal-metrics.js` | 离线碰撞轮廓 / 卡面布局（生成数据 JS，仍由 `<script>` 直接加载） |
 | `assets/custom/{ui,entities,crbs}/` | 本仓库自制素材：UI 图标（维基/自绘）、渲染专用实体贴图、预制碰撞箱 `.crb` |
-| `assets/manifest.json`、`SOURCES.md` | 素材清单与来源说明 |
+| `SOURCES.md` | 素材来源与许可说明 |
 
 **数据表加载链（两端同一份结构）**：浏览器 `js/data-load.js` 在 `data.js` 之前同步 XHR 读
 `assets/data/*.json` 拼成 `window.GAME_DATA = { rarities, levels, petals, mobs, talents, behaviors:{mobs,petals} }`；
 服务端 `server.js` 的 `loadGameData()` 读盘注入 `sandbox.window.GAME_DATA`（`WORLD_SCRIPTS` 不加载 data-load.js）。
 `data.js` / `talents-data.js` 在解析期直接读它构建 `PETAL_TYPES`/`MOB_TYPES`/`TALENTS`，缺失会立刻抛错。
 改数值/加花瓣/加生物/加天赋 = 改 `assets/data/*.json`（改完把 `index.html` 对应 `?v=` 或 `ASSET_VER` 递增）。
+**数值来源**：花瓣/生物的逐档数值与伤害/体质类型由 `scripts/build_data_from_official.py` 从
+`docs/api-offical-data/official/catalog.json`（官方 client.wasm 导出）生成；`orange` 数值、`moon_rock` 半径、
+`heavy` 隐藏 `rotSpeed`、`starowo` 与所有行为/生成/掉落分布表为本地保留项。旧的 `registry.js` 及其 wiki 抓取脚本已删除。
+**伤害类型 × 体质类型**（`rarities.json` 的 `combatTypes`）：`normal/poison/lightning/blunt/pierce/soft` ×
+`normal/armored/tough/soft` 倍率表；`_dmg(from, armor, dmgType, bodyType)` 统一乘倍率，`poison/lightning` 无视护甲；
+每个稀有度数值表的 `types` 只记录非 `normal` 的类型；**属性只在 ultra 及以上生效**（common~mythic 按 normal 裸数据，悬浮框也不显示类型）；悬浮框在非 normal 的数值后追加彩色括号类型名，并在主框旁平行开一个无分割线的小框列出 `<类型> vs:` 的非 1 倍率条目（名字用对应属性色、倍率用 >1 绿 / <1 黄）。
 
 **维基行为描述 ↔ 本地实现关联**：`assets/data/behaviors-mobs.json` / `behaviors-petals.json` 来自
-`docs/official-data/behaviors-*.json`（远端 2026-12-27 引入），保留官方字段（`status/move/attack/summary/notes/rarityGates/aggro/idle/pursuit/speedClass/attackKinds/defenseKinds/...`；
+`docs/official-data/behaviors-*.json`（远端 2026-12-27 引入；旧的官方数值快照已移除，数值以 `docs/api-offical-data/official/catalog.json` 为准），保留官方字段（`status/move/attack/summary/notes/rarityGates/aggro/idle/pursuit/speedClass/attackKinds/defenseKinds/...`；
 花瓣为 `ability/activation/params/buff/stackable/firstRarity/reloadSeconds/...`），并给每条加 `local`：
 - 生物：`{ implemented, spawnable, aiKey, aiSource, aiFields, mobFx, mobFxUltimate, mobFxFields, traits, wikiAggro, localHostility }`
   —— `aiKey` 是本地 `MobAI.defs` 的实现键（已注册物种 = 自己的 slug，未注册 = 通用 `wander`）；
@@ -276,7 +298,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 
 ```
 util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
-→ data-load.js → mob-shapes.js → registry.js → data.js → talents-data.js → petal-metrics.js → cards.js
+→ data-load.js → mob-shapes.js → data.js → talents-data.js → petal-metrics.js → cards.js
 → ui.js → ui/tooltip.js → ui/drag.js → ui/minimap.js
 → map.js → ai.js → petal-effects.js
 → sim/constants.js → sim/exit.js → mob-fx.js → render/render-util.js
@@ -289,7 +311,6 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
 
 - `lang.js` 先于 `data.js`：`RARITIES` 与花瓣名在加载时取译文。
 - `data-load.js` 先于 `data.js` / `talents-data.js`：数据表在解析期就构建类型表。
-- `registry.js` 先于 `data.js`。
 - `sim/constants.js` 先于所有读取 `SNAP_DT` 的模块。
 - `net/protocol.js` 先于 `server.js` / `client.js` / `game.js`：`FX_FIELDS` 与 `petalNetKey` 的唯一声明。
 - `i18n-extra.js` 先于 `data.js`：花瓣/生物名在 `data.js` 构建类型表时就取译文，晚于它会
@@ -1107,7 +1128,9 @@ EntityFX.hurt(ent, dur);
     -> 动画播完卡散开、永不成功，且状态卡在 count=5 再也退不出来。失败走 `UI._craftAbort`。
   · 成功且目标为 `super / eternal` -> `_announceCraft` 全服广播（`kind:'sys'` + 稀有度色）：
     `A/An <rarity> <petal> has been crafted by <player>!`（冠词按首字母元音选）。
-- `registry.js`：花瓣 1..94 为真实、95..116 为二创；生物 1..83 为真实，84+ 忽略。
+- 花瓣/生物条目来自 `assets/data/petals.json` / `mobs.json` 的 `list`（官方导出 127 花瓣 / 81 生物 + 本地 starowo）。
+  新生物 id 85..92（scarab / hermit_crab / squid / kraken / cannon 等）已补入 `list`、`traits`、`dropItems`、i18n 与行为表；
+  它们的移动/仇恨元数据是默认占位（未实装、不可生成）。
 - 启用花瓣（`ENABLED_PETAL_SLUGS`）：`basic, light, rose, stinger, pollen, honey, peas, leaf,
   faster, third_eye, web, antennae, orange, missile, wax, rice, corn, wing, ant_egg, clover,
   glass, basil, shovel, soil, rock, moon_rock, dandelion, heavy`。
@@ -1179,7 +1202,7 @@ EntityFX.hurt(ent, dur);
     **仍需自己点 Craft** —— Shift 不再自动合成，全 UI 没有任何自动合成入口。
   · Craft 按钮描边深灰 `#242424`（不再是纯黑）；不足 5 张时 `:disabled` 灰底
     `#5a5a5a` + 略深描边 `#3a3a3a` —— JS 只给可用态写 inline 目标色，不可用态清空 inline 让 CSS 生效。
-  · 成功率表在 `assets/data/rarities.json` 的 `craftChance`（`data.js` 的 `CRAFT_CHANCE`；64/38/19/9/4/2/1/0.1%，按目标稀有度），
+  · 成功率表在 `assets/data/rarities.json` 的 `craftChance`（`data.js` 的 `CRAFT_CHANCE`；50/40/30/10/3/0.5/0.2/0.1%，按目标稀有度），
     **服务端据此计算，目标由 `craftTargetOf` 从材料稀有度推导，不采信客户端上报**；
     失败损失 1~4 张四档均分（`1 + floor(random*4)`），剩余必定 1~4 张留在装载槽里，
     损耗在合成窗里以"尾部槽炸卡 + 剩余张数变少"体现；调试模式下库存是 ∞，但 `left` 仍按
@@ -1639,3 +1662,139 @@ https://www.luogu.com/paste/<id>?_contentOnly=1 —— 因为只有 .com 会返�
 `luogu_upstream`（其它非 200）、`paste_not_found`（404）、`luogu_bad_json` / `luogu_no_user`（解析不出来）。
 
 配置只有 `config.json` 的 `luogu.enabled`（false = 前端按钮消失）。
+## ant_hell 内容实装（2027-01-01）
+
+### 约定：detect 模式 = 防御姿态
+- 右键/Shift 进入的 **detect 模式**在本项目中就是官方「防御姿态」（defensive position）。
+  Yucca 的持续回血以 `traits.yucca.healStance = 'detect'` 声明，只看装备栏（花瓣碎了也继续），不依赖装填。
+
+### 新花瓣（ant_hell 掉落，全部启用）
+- `amulet / tomato / compass / relic / broccoli / yucca / triangle / carrot / plank / bone`
+  （`assets/data/petals.json` 的 `enabled`；数值来自官方 catalog；triangle 的 `dmg`/`damagePerTriangle`
+  由 `scripts/build_data_from_official.py` 从官方 tooltip 解析，tomato 的 `damageRange`/`damageRangeMax` 同理）。
+- 行为（`js/petal-effects.js` 注册 + `js/sim/player.js` / `js/net/combat.js` 钩子）：
+  · triangle：伤害 = 基础 + `damagePerTriangle`×(同稀有度槽数-1)；eternal 只被 super 三角加成；按槽位计数（Duplicator 副本不算）。
+  · tomato：出生起 1s 线性长到 14× 基础伤害，碰撞半径/绘制同步放大（1→2.2×），伤害随当前血量比例缩放。
+  · bone：护甲每次受击减半（`PetalFX.onPetalHurt`）。
+  · plank：对生物投射物 20×（随当前血量缩放）；不可伸长（`reachImmune`）。
+  · yucca：detect（防御姿态）下按 heal/s 回血（`Player._tickHealStance`）。
+  · amulet：过量治疗 × `overhealConversion` 转护盾（`Player._healBy/_convertOverheal`）；护盾上限 = maxHp、
+    每秒衰减 2% maxHp、受伤先扣盾；HUD 在血条填充区上叠一条白色更窄的独立盾条（`ui.js _drawHudBars`）；
+    快照同步 `player.shield`。
+  · relic：`flowerHealthPerc` 在 Health 天赋 / Soil 之后乘算 maxHp；装备即带灵能连接（`player.psionic`），
+    Eternal+ 给 2000 内同阵营玩家光环（`player.psionicAura`）；装备者的 Ant Egg 孵出 `soldier_termite`
+    （`traits.ant_egg.summon.relicSlug`，`sys.js _spawnSummon`）。
+  · 灵能连接（`combat.js _psionicApply`）：带连接实体受击时，伤害与 2000 内同阵营的其他连接者（玩家+生物）均摊；
+    来自连接的分摊不再二次分摊（`_hitMob(..., skipPsionic)`）。
+  · carrot：reach 模式发射（launch/launchRadial/noReach），飞行中撞墙分轴反弹（`Player._syncPetals` 飞行分支）。
+  · broccoli：被打碎时爆出 3 枚投射物（120°、不伤击杀它的生物、不受 Duplicator 影响；子弹是标记 `isShot`
+    的滞留花瓣实体，伤害/耐久取 `missileDmg`/`missileHp`）。
+  · compass：passive tick 按 `activationTicks` 刷新最近 Super+ 生物方向（低档 `broken` 随机方向）；`drawBody`
+    在素材上叠白色指针。Magnet 优先与 Eternal 的 Square 追踪本地暂无对应内容。
+- 悬浮框（`ui.js _showTip` + `ui/tooltip.js`）：新增 Armor / DamageRange（下限~上限）/
+  DamagePlusPerPetal（基础 (+每副本)）/ Missiles / Missile Health / Missile Damage /
+  Overheal Conversion / Flower Health / Broken 行；Yucca 的 Heal 显示 `/s`。
+
+### 新生物（fire_ant / termite 两族，ant_hell 生成）
+- `assets/data/mobs.json` `spawnable` 加入 10 种；`traits` 声明（速度/体型/queen/onDeath/onHurt/overmind 等）。
+- AI（`js/ai.js`）：baby/overmind 用 wander；worker/soldier 复用 soldier_ant；fire_ant_queen 复用 queen_ant
+  （`queen.eggSlug/hatchSlug` 参数化，`net/ant.js` 按数据孵卵）。
+- 生命周期（`net/ant.js`）：fire_ant_egg 破蛋 30% 孵 avenger `fire_ant_baby`；termite_egg 受击激怒 1000 内白蚁
+  （被动用 avenger，其余 noteThreat）、破蛋 10% 孵 `termite_baby`；termite_overmind Super+ 每 4s 禁用附近玩家
+  一个槽 4s（reload 通道 + `slotDisable` 事件，`game.js EVT_HANDLERS.slotDisable`）。
+- 外观：`js/render/ant-art.js` SPECIES 加入 37/38/23/39/45/46/47/48（与蚂蚁同构分层摆动）；
+  `mob-fx.js` 蚂蚁循环注册这些物种。图鉴池随 spawnable 自动包含新生物（仍只显示打过的行）。
+
+
+## ocean 内容实装（2027-01-01）
+
+### 移除 Oracle
+- ocean.tmj 生成区里的 oracle 对象已删除；behaviors-mobs.json 的 oracle 条目已删除（不实装、以后也不会实装）。
+
+### ocean 生成组（`mobs.json` groups.ocean）
+- 六种等权 + leech 0.3× + ant_soldier_diver 0.01×：
+  `crab:1, jellyfish:1, bubble:1, shell:1, starfish:1, sponge:1, leech:0.3, ant_soldier_diver:0.01`
+  （ocean 生成区里只写 `ocean` 的区域按此池展开；`parseSpawnMobs` 已支持组名加权展开）。
+
+### 新花瓣（16 个，全部启用）
+- `claw / sand / air / bubble / jelly / lightning / sponge / coral / fang / pearl / shell /
+  magnet / starfish / salt / conch / dead_leaf`（数值来自官方 catalog）。
+- 行为（`js/petal-effects.js` + `js/sim/player.js` + `js/net/combat.js`）：
+  · claw：目标血量 ≥80% 时附加 `extraDamage`（忽略护甲未实现，按普通伤害计算）。
+  · sand：4 粒子多体（subCount=4；按独立轨道位，未做同轨道方形阵型）。
+  · air：不可见饰品（accessory + invisible，不绘制；装备即加 `extraRadius` 8~72）。
+  · bubble（花瓣）：防御姿态（detect）下把玩家沿花瓣反方向弹射（冲量 520，`traits.bubble.propel`），消耗后重装。
+  · jelly：接触时按 `knockback` 像素额外击退（applyKnockback，生物受 MOB_KB_MAX 钳制）。
+  · lightning：接触生物触发连锁闪电（`LocalServer._chainLightning`，弹跳 bounces 次、lightning 类型无视护甲、命中清零速度），随后自身销毁。
+  · sponge：装备即生效——花朵生命 ×0.5；受到伤害转为债务在 period 秒内均匀扣血（毒不吸收；卸下/换装时剩余债务一次结算）；`noHealth` 不可被打碎。
+  · coral：被打碎分裂成 2 枚 50% 伤害碎片，再碎再分（最多 2 代，共 7 片；碎片是 `isCoralPiece` 滞留花瓣实体）。
+  · fang：接触造成伤害的 `damageHealed` 比例转治疗（`p._healBy`，含增疗/减疗/过量转盾）。
+  · pearl：reach 模式投掷（launch），飞行中按 tether 保持牵引距离（leash 260）→ 松手拉回身边并消耗；路径被墙挡则消失（`Player._syncPetals` 飞行分支）。
+  · shell（花瓣）：加载完成（activationTicks）给自身护盾 `st.shield` 后重新装填（友方范围未做，仅自身）。
+  · magnet：装备即加 `pickUpRange` 到 `player.pickupBonus`（与 Magnetism 天赋相加；未做"仅存活时生效"）。
+  · starfish（花瓣）：血量 <75%（`traits.starfish.healBelow`）时按 heal/s 回血，不需要姿态、装填中也生效（`Player._tickHealStance`）。
+  · salt：玩家受击前反弹（`_saltReflect`）：同稀有度 100%，mob 每低一档 ×3、每高一档 ÷3；反射忽略护甲（`_hitMob` 直接数值）；对花 20% 未做（无 PvP 敌方花）。
+  · conch：被击碎时给自身护盾 `st.shield`。
+  · dead_leaf：所有花瓣血量 +`petalHealthBonus`（基于基础血量加算、不与 Petal Health 天赋乘算）；所有花瓣装填 ×(1+5%)（乘法叠加）。
+- 悬浮框（`ui.js _showTip` + `ui/tooltip.js`）：新增 Extra Damage / Knockback / Lightning / Bounces /
+  Shield / Period / Flower Health -50%（Sponge）/ Damage Healed / Pickup Range / Damage Reflection /
+  Petal Health +% / Reload +% 行。
+
+### 新生物（9 种，`spawnable` + `traits` + AI + `js/net/ocean.js`）
+- **crab**：绕目标保持 ~260 距离（切线 1.62×玩家速），周期 1.5~3.5s 冲刺 1.8s（1.95×玩家速，方向锁定）。
+- **bubble**：被动慢速漂移；`immuneNonPhysical`（免疫毒/电：combat 过滤非物理伤害、不施加毒）；
+  死亡 `bubbleBurst`（500 内玩家推 240px、生物 80px）；Super+ 受伤 `bubbleSplit`（1.2s 冷却，生成 Mythic+Ultra Bubble）。
+- **jellyfish**：接触伤害类型 lightning（rarities types.dmg）；保持 ~220 距离；`_jellyfishTick` 每 2.5s 对 650 内玩家放电（st.lightning，无视护甲、可链附近玩家、清零速度）；
+  Super+ 每 6s 冲击波禁用附近玩家 2 个槽各 4s。
+- **sponge**：静止障碍（speed 0、immovable）。
+- **leech**：极快直追（2.1×玩家速）；`_leechTick` 贴近后每秒造成 `lifesteal` 伤害并回复自身（首次附着体伤走普通接触）；
+  （多节共享血量未做，按单实体实现）。
+- **shell**：静止，受击才周期冲刺（0.22s 爆发 3.2×玩家速，间隔 1.3s）；自带护盾 = 初始血量（`Mob.shield`，`_hitMob` 先扣盾），无伤 3s 后每秒回 20% maxHp；珍珠产出/射击未做。
+- **starfish**：血量 <50% 进入防御（逃跑 + 每秒回 1/3 maxHp，受 healMul 减疗影响，减疗满则继续攻击；Super+ 减疗减弱）。
+- **hermit_crab**：兵蚁式游走；血量首次 <50% 时缩壳获得 +50% maxHp 护盾（`_hermitTick`）。
+- **ant_soldier_diver**：兵蚁式游走（hostile 自动索敌）。
+- 外观：整图渲染（无分层/MobFX 注册）；无 CRB 时走素材轮廓。
+### 简化项已补齐（2027-01-01 下午）
+- **Leech 多节**：走现有 `_spawnChain`（`segmented` + `segCount` 11 节 + `chainArt:{head:'34',body:'34'}` + `chainGlue 0.8`
+  + `sharedHealth` + `sightRByRadius 80`）；共享血量在 `_hitMob` 把任一节伤害转给链头 `chainHead` 并同步各节 hp，
+  链头死亡时其余节一起退场；毒只挂链头（`_applyMobPoison`/`_tickMobPoison`）；AI 附着态（`leechOn`）贴住目标保持
+  `victimRadius + 0.6×r`；`_leechTick` 接触即附着、1s 后每秒吸血。链节贴图同用 34.svg（官方素材只有单图）。
+- **Shell 珍珠**：走 `hornetProjectiles` 通道（`kind:'pearl', art:'pearl'`，hp/dmg 取 `pearlHealth/pearlDamage`）；
+  普通 Shell 每 4s 在附近地面放静止珍珠；Super+ 每 3s 朝最近玩家射出（从壳缘出发）、1.2s 后吸回；life 15s；
+  快照下发 `art`，客户端 `game.js` 用 32.svg（pearl 花瓣素材）绘制。
+- **Claw 忽略护甲**：`combat.js` 单独计算——基础伤害照常减护甲，额外伤害完整生效、不吃类型倍率。
+- **Salt 对花 20%**：`_saltReflect(p, dmg, src, dmgType)`：来源无 `type`（花朵）按 20%；反射走 `_dmg(raw,0,dmgType,hpType)` 保留类型。
+- **Shell 花瓣友方护盾**：`session.js` 给权威玩家挂 `p._srv`；`shell` tick 给 600 半径内同阵营玩家加盾。
+- **Magnet 仅存活时生效**：`Player._tickMagnet()` 每帧按「该槽装填完成」累加 `pickUpRange` 到 `pickupBonus`。
+- **Sand 同轨道阵型**：`formation.slugs` 加 sand；`cards.js SAND_LAYOUTS`（4~7 粒子紧贴正 N 边形、同占 1 轨道位）；
+  `traits.sand.dupPerLevel` → Duplicator 每级 +1 粒子（4→5/6/7，封顶 7）；`entityFormationLayout(svg,rarity,nOverride)` 按实际粒子数取布局。
+- **视觉特效**：服务端 `bolt`（Jellyfish 放电/连锁闪电）与 `burst`（Bubble 死亡击退）事件 → 客户端 `game.js` 绘制青色折线（0.16s）与白色扩散环（0.35s）。
+- **Sponge 铲子**：`_startBurrow` 开头把剩余债务一次结算。
+- 仍保留的近似：Leech 身体节贴图复用整条 34.svg；Shell 珍珠吸回=到达壳缘即移除；Starfish 生物 Super+ 减疗近似为 `healMul+0.5`。
+
+
+## 2027-01-01 修复批次（ocean 后反馈）
+- **Magnet 拾取报错**：客户端掉落拾取半径统一为 `DROP_PICK_RANGE + pickupBonus`（原 `p.r*2*DROP_PICK_R` = 56，比服务端 140 小）；服务端 `pickup` 校验对已装备的 Magnet 花瓣按满加成计入上限（容忍预测早一帧），不再出现"拾取未确认"。
+- **Sand 拆分**：`assets/petals/26.svg` 改为单颗六边形小黄球（0.55×rose 宽，颜色 #e0c85c；原四球成品备份在 `dev/_orig_petals/26.svg`），配合 `SAND_LAYOUTS` 4~7 边形阵型与 Duplicator 每级 +1。
+- **Relic**：改为非轨道饰品（`traits.relic.accessory+invisible`，不占轨道/不绘制），装备即生效（relicPerc/灵能连接）；`drawFace` 按 `relicPerc` 把本体色微调向橙棕（`#c8813c` 混色）。
+- **闪电飘字**：`_hitMob(..., dmgType)` 记录 lightning → `_flushDmg` / 投射物/尾针伤害事件用 `combatTypeColor('lightning')`（#36ffe7）而非红色。
+- **护甲白条**：HUD 盾条高度 42%→56%→**78%**（`ui.js` min 4；`player.js`/`mob.js` min 3），**纯白无黑描边**；玩家 `_tickHpBar` / 生物 `_tickHpBarA` 在 `shield>0` 时血条必显（满血不隐藏），玩家头顶/生物血条上叠加白色盾条。
+- **Rose + Amulet**：Rose detect 条件在满血但有 Amulet（`overhealRate>0`）时也触发，回血溢出转盾（其它回血走 `_healBy` 已自动溢出转盾）。
+- **Pearl 立即消失**：tether 增加 `pearlOut`（投出后先飞离 ≥60px 或 0.35s 才允许松手回拉/回收），不再刚脱轨就因 dist<26 被回收；回拉有飞行过程。
+- **移除 Compass**：`petals.json enabled` 去掉 compass、删除 traits.compass；`termite_overmind` 的 `drops`/`dropItems` 去掉 compass（剩 tomato/relic）。
+- **Conch**：`assets/petals/122.svg` 删除底部文字两 path（#000 描边 + #fff 填充）并平移居中；pop 给盾效果已验证（4.5 盾），白条加粗后可见。
+- **Coral 重做**：一卡多体 + 最多分裂 2 次（1 → 2 → 4 块；`Player._coralStage` / `_coralBreak`；满级碎块不再分裂，全碎后复位并 reload 并发 `coralReset` 事件）；伤害按阶段 ×0.5^stage；碎裂块用 `assets/petals/90_broken.svg`（不完整缺口素材）缩小 0.8 绘制；槽位卡面在 stage>0 时用 `brokenSvg`（`inventory-ui.js _updateCell` key 带 `|B`）；快照下发 `cst` 同步客户端 stage/卡面；`_syncPetals` cnt/spot 按 stage 计算（1/2/4，不受 Duplicator 影响）。
+- 版本：data 157 / util 68 (ASSET_VER 33) / game 251 / combat 29 / petal-effects 101 / player 138 / mob 105 / ui 235 / sys 18 / inventory-ui 34 / snapshot 15。
+
+## 2027-01-01 修复批次（二：ocean 生物表现 / 西兰花 / 番茄 / 拾取）
+- **拾取"无法确认"根治**：根因是两端判定口径不一致 —— 客户端按【散开/叠卡后的卡面位置】在进入 `pickR` 时触发，等服务端校验时却拿【死亡点】和飞行 0.26s 后玩家位置比。现在：① 客户端一进入范围立刻发 `pickup`（飞行与回执并行，回执先到也等 `fly>=1` 再退场，`DropCard.claimDone`）；② 服务端认领判定半径 = `pickRange + DROP_CLAIM_PAD`（`constants.js`，260px 覆盖散开/叠卡偏移）。
+- **Shell 珍珠**：`_shellTick` 先转头（`pearlWind` 方向、14rad/s 转到位）再从身体中心吐出（`_spawnShellPearl` 不再偏移出生点）；普通珍珠带初速滑行 0.34s 后停住（`pearlStopT`），Super+ 1.2s 后吸回；珍珠本来画在 mobs 之前 = 图层在扇贝之下。
+- **Jellyfish / Crab / Starfish 保留原素材**（不重画外形）：`mob-fx.js` 新增通用【分件动画】`_partRec/_partParse/_partPoint/_partFrame`（按 `<path>` 拆原 SVG 绕铰链旋转，同 AntArt 管线）。Jellyfish(31) 8 条触手绕根部缓慢摆动（2.43rad/s = 1.35×1.8）；Crab(30) 8 条腿交替摆（相位累积：chasing 时 5.2×3 rad/s，停止/游荡时与移速成正比、停住为 0）+ 螯轻微开合 + `facingLocked` 由 AI 控头朝玩家；Starfish(29) 用原贴图 + 5 腕胶囊裁剪按血量依次变短（圆头补色），本地自转（平时 TAU/16，chasing 时 TAU/s）。
+- **体型/速度**：jellyfish sizeScale 1.2（先 1.5 后按反馈调为 1.2）、speedK 0.4（0.33×1.2≈0.4，AI chaseSpeed 同步 0.4×）、触手摆速 2.43rad/s；shell/crab/starfish sizeScale 1.3。
+- **Crab AI**：环绕期头朝玩家、左右小幅往返（strafe 0.85×、定期换向、半径 ~260），`orbit → backup(0.3s 后退) → pause(0.5s) → dash(1.8s, 1.95×)`。
+- **Starfish AI**：无目标时静止（只缓慢自转），有目标/防御时移动并快速自转；<50% 仍回血/逃跑。
+- **Leech 重做**：只有链头绘制整条 —— 快照新增 `lead` / `chainNext`（`protocol.js SNAP_ENT_THIN`），链头用 `game._mobMap` 取相邻体节插值坐标，画成外 `#292929` / 内 `#333` 的粗圆头折线（平滑弯曲一体）；体节 `drawBody` 直接返回 true 不画；头部两根突起按 `AntArt.HZ`/`MANDIBLE_AMP` 同频同幅开合；`MOB_TRAITS.leech.hideBodyHpBar` → 非头节不画血条（`Mob.draw` 跳过 player 式血条）。
+- **Coral 卡面文字**：`CardRenderer.createCard` 新增 `name` / `slot` 选项；`inventory-ui._updateCell` 传入 `card.type.name`（碎裂素材 `90_broken` 不在花瓣表里，原先前查不到名字）。
+- **Tomato**：`grow.seconds` 1→2.5（速度 0.4×）；卡面 `skipSprite + overlayAnimated + artOverlay` 按本体实时 `growK` 重画大小（`liveTomatoGrow(card)` 读 `card.slot` 对应的在轨花瓣）。
+- **Broccoli**：恢复为【一卡 3 个完整西兰花叠放】—— `112.svg` 拆成单个西兰花（原备份 `dev/_orig_petals/112.svg`）；`petals.json subCount.broccoli` 全档 3、`formation.slugs` 加 broccoli、`cards.js BROCCOLI_LAYOUTS`（3 个错位叠放）；移除 `explodeOnBreak` 爆炸投射物逻辑（`petal-effects.js` 注册为空）。
+- 版本：util 70 (ASSET_VER 34) / data 158 / cards 121 / petal-effects 102 / mob-fx 70 / ai 53 / mob 106 / drops 11 / constants 88 / combat 30 / ocean 4 / snapshot 16 / protocol 15 / game 253 / game-snap 15 / inventory-ui 36。
