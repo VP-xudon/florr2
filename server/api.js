@@ -595,6 +595,8 @@ class AccountApi {
   withLinks(acc) {  if (!acc) return null;
     const o = summary(acc);
     o.links = this.store.linksOf(acc.id);
+    // 新手教程进度：客户端在准备页就要知道是否显示教程起始提示（/api/auth 之前没有会话）
+    if (this.store.tutorialOf) o.tutorial = this.store.tutorialOf(acc.id);
     o.msEnabled = !!(this.ms && this.ms.enabled);
     // GitHub / CP 各一个开关：前端据此决定按钮出不出现（三个 provider 互不影响）
     o.ghEnabled = !!(this.gh && this.gh.enabled);

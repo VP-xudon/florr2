@@ -108,6 +108,8 @@ const EVT_HANDLERS = {
     }
   },
   levelUp(ev) {
+    // 新手教程：升级事件（条件轮询也会检查等级，这里只是更即时）
+    if (typeof Tutorial !== 'undefined' && Tutorial.notify) Tutorial.notify('levelUp', ev && ev.level);
     // 升级：飘一条系统提示（等级本身以快照里的 level 为准，这里只做表现）
     if (typeof Chat !== 'undefined' && Chat.push) {
       Chat.push({ kind: 'sys', text: I18N.tf('UI/Level/Up', { 0: ev.level }) });
@@ -178,6 +180,8 @@ const EVT_HANDLERS = {
   dex(ev) {
     if (!ev || ev.mobId == null) return;
     this.recordDefeat(ev.mobId, ev.rarity);
+    // 新手教程：服务端权威记账"玩家击杀过生物"（新账户图鉴为空，首杀必发 dex）
+    if (typeof Tutorial !== 'undefined' && Tutorial.notify) Tutorial.notify('kill', ev);
   },
 
   invSync(ev) {
@@ -186,11 +190,14 @@ const EVT_HANDLERS = {
       UI._applyInventory(ev.inventory);
     }
   },
-  respawned(ev) {
+  respawned(ev, force) {
     // 服务端复活（含 /resphere 原地复活）：客户端走同一个 resetForSpawn，
     // 保证花瓣实体、世代号、装填状态与服务端一致。
     const p = this.player;
     if (!p) return;
+    // 跨图重生：服务端先发 warp 再发 respawned；转场/加载新图期间先记下，
+    // 等 setMap 换好地图后再套用（否则会在旧地图上把主角瞬移到新图坐标）。
+    if (this._warping && !force) { this._pendingRespawn = ev; return; }
     p.resetForSpawn(ev);
     this._netPos = null;
     this.camera.x = p.x; this.camera.y = p.y;
@@ -648,6 +655,8 @@ class Game {
       map: this.map,
       playerTemplate: this.player,
       name: this.player.name,
+      // 仅本地单机读取：按教程进度决定初始地图（新玩家进 training_grounds）
+      startMap: (typeof Tutorial !== 'undefined' && Tutorial.startMap) ? Tutorial.startMap() : null,
     })).then((res) => {
       if (res && res.name) this.player.name = res.name;
       this._netPos = null;
@@ -657,9 +666,9 @@ class Game {
     this._upSig = null;             // 新会话：loadout 必须重发一次（见 update 的上行节流）
     this._upInSig = null;           // 输入同理：新连接的第一条输入不能省
     this._upInAcc = 0;
-      // 账户存档是权威的：先把服务端的完整状态拉下来覆盖本地，再允许上行 loadout。
-      // 顺序反了的话，本地初始装备会在下一帧把服务端存档冲掉（重进游戏装备全没）。
-      return this._pullProfile().catch(() => null);
+      // 服务端选定的初始世界（新账户 = 训练场）：入服后在转场黑幕揭开前把客户端地图切过去。
+      // 单机与联机走同一条路：LocalNet.join 返回同一字段，联机由 joined.map 给出。
+      return this._switchToJoinMap(res && res.map).then(() => this._pullProfile().catch(() => null));
     }).then(() => {
       this.joined = true;
       // 自动组队（Auto-join squads）的意愿：入服即上报一次，判定在服务端
@@ -673,7 +682,25 @@ class Game {
         return UI.syncInventoryFromServer().catch(() => null);
       }
       return null;
-    }).then(() => { this.syncInventory(); });
+    }).then(() => {
+      this.syncInventory();
+      // 教程：点击 Ready 入服即完成 start 步，进入第一步游戏内引导
+      if (typeof Tutorial !== 'undefined' && Tutorial.onJoined) Tutorial.onJoined();
+    });
+  }
+
+  // 入服时服务端指定了别的初始地图（新账户 -> training_grounds）：加载并切换。
+  // 不走 warpTo 转场：此时还在准备页/展开黑幕之下，直接换图即可。
+  async _switchToJoinMap(name) {
+    if (!name || name === this.mapName) return;
+    try {
+      const rec = await this.loadMapAssets(name);
+      if (this.net && typeof this.net.provideMap === 'function') this.net.provideMap(name, rec.map);
+      const p = this.player;
+      const sp = (rec.map && rec.map.spawnCheckpointPoint) ? rec.map.spawnCheckpointPoint(p.r || 22) : null;
+      const pos = sp || { x: 0, y: 0 };
+      this.setMap(name, rec, pos.x, pos.y);
+    } catch (e) { console.error('[join map]', e); }
   }
 
   // 账户是否有管理员权限。静态托管（无账户系统）时视为管理员，那是开发沙盒。
@@ -840,6 +867,8 @@ class Game {
       if (UI.renderInventory) UI.renderInventory();
       if (UI.renderCraft && UI.isCraftVisible && UI.isCraftVisible()) UI.renderCraft();
     }
+    // 教程进度以服务端存档为准（在线）；离线沙盒由 localStorage 自己管（见 Tutorial.applyServerProfile）
+    if (typeof Tutorial !== 'undefined' && Tutorial.applyServerProfile) Tutorial.applyServerProfile(st.tutorial);
   }
 
   // 服务端要求换身份（退登 / 账户被删 / 游客号被覆盖）：旧会话里的玩家实体已经不属于我们了。
@@ -950,7 +979,7 @@ class Game {
   // 只重置生命状态并让所有花瓣重新装填（reload 从头结算，出场自带渐显+Q 弹）。
   respawn() {
     const p = this.player;
-    // 复活位置只有服务端算得出来（要用会话里的检查点进度 cpMax/cpIdx/cpStays），
+    // 复活位置只有服务端算得出来（跨地图最高价重生区：会话里的 respawns 登记表），
     // 客户端不预测坐标：先在原地把"这条命"重置掉（血量/花瓣/状态），
     // 位置由服务端的 {kind:'respawned'} 事件搬过去（见 _onEvent）。
     // 单机与联机走同一条路径，不再有"同步取复活点"的特例。
@@ -1901,7 +1930,13 @@ class Game {
       }
       // 服务端已把卡记进库存；这里立刻走「取卡 → 优先填空槽」的统一链路恢复旧拾取体验。
       // 卡面类型/稀有度来自本地掉落视图（同一份服务端掉落数据），实际装备仍由服务端 take/loadout 校验。
-      if (confirmedList.length) this._autoFillPicked(d, confirmedList);
+      if (confirmedList.length) {
+        this._autoFillPicked(d, confirmedList);
+        if (typeof Tutorial !== 'undefined' && Tutorial.notify) {
+          const ty = this._dropPetalType(d);
+          Tutorial.notify('pickup', { key: ty ? ty.key : d.slug, rarity: d.rarity });
+        }
+      }
       const retryable = new Set(r.retryableIds.filter((id) => requested.has(id)));
       const retryIds = ids.filter((id) => !confirmed.has(id) && retryable.has(id));
       const unavailable = ids.filter((id) => !confirmed.has(id) && !retryable.has(id));

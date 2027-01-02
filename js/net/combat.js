@@ -386,6 +386,9 @@ _rollDrops(m, from, ownerId) {
       }
     }
   }
+  // 新手教程期间（未完成）：无论击败多稀有的生物，掉落一律强制 Common（维基口径）。
+  const tutActive = !!(from && from.sess && from.sess.tutorial && !from.sess.tutorial.done);
+  if (tutActive) for (const it of got) it.rarity = 'common';
   if (!got.length) return null;
   if (!this._dropClaims) this._dropClaims = new Map();
   const out = [];
@@ -573,9 +576,8 @@ _flushDmg(m) {
 // 战斗结算：只负责"谁掉多少血/谁该被弹开"，并把结果写成事件交给客户端表现。
 // 反弹总量恒定，按稀有度查表分配；玩家份额由事件带回客户端，叠加到它的预测位置上。
 
-// 花瓣实体的【接触半径】：普通花瓣 = PETAL_R，落位型实体（Wax）有自己的一档
-// （b.cr 从 30 到 270，随稀有度涨）。投射物判定以前一律用常量 PETAL_R = 32，
-// 于是比 32 大的蜡块被尾针/绒球直接从中间穿过去（common 蜡块 30 只是看着像挡住了）。
+// 花瓣实体的【接触半径】：普通花瓣 = PETAL_R（16），落位型实体（Wax）/月石有自己的一档
+// （b.cr 从 30 到 270，随稀有度涨），天然大碰撞箱花瓣（Plank）由 traits.hitboxK 乘到 b.cr。
 // 口径只有这一处，两种投射物（自由飞行 / 挂载尾针）都用它。
 _petalContactR(b) {
   const r = (b && b.cr > 0) ? b.cr : PETAL_R;
@@ -583,8 +585,47 @@ _petalContactR(b) {
 },
 
 _combatTick() {
+  // 跨阵营生物接触伤害（含玩家召唤物 vs 野生生物）：全服每 tick 结算一次
+  this._mobContactDamage();
   for (const sess of this.sessions.values()) {
     if (sess.player && !sess.detachedAt) this._combatTickFor(sess.player);
+  }
+},
+
+// 跨阵营生物接触伤害（唯一入口）：任意两只【阵营不同】的 Mob 按同一套口径双向结算
+// （召唤物=阵营 0、野生=阵营 1、生成区 team≥2）。不再有"召唤物 vs 生物"的特判：
+// 几何统一走 _pairHit（两边碰撞箱都参与），伤害统一走 _dmg / _hitMob（同阵营在 _hitMob 里也会被挡）。
+// 每个战斗 tick 只跑一次（以前按玩家循环跑，多人在线时同一对会被重复结算）。
+_mobContactDamage() {
+  const awake = this._awake || this.ents;
+  const n = awake.length;
+  for (let i = 0; i < n; i++) {
+    const a = awake[i];
+    if (!a || a.dead) continue;
+    const fa = factionOf(a);
+    if (fa === FACTION.WILD) continue;          // 野生之间同阵营：只由非野生一侧发起配对（每对一次）
+    const aR = _pairBoundR(a);
+    for (let j = 0; j < n; j++) {
+      const b = awake[j];
+      if (!b || b.dead || b === a) continue;
+      const fb = factionOf(b);
+      if (fb === fa) continue;
+      // 两个非野生阵营互相配对时只让 awake 顺序靠前的一侧发起，避免重复结算
+      if (fb !== FACTION.WILD && j < i) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const rr = aR + _pairBoundR(b) + MOB_CONTACT_SKIN * 2;
+      if (dx * dx + dy * dy > rr * rr) continue;
+      if (!_pairHit(a, b, MOB_CONTACT_SKIN)) continue;
+      let toB = this._dmg(a.dmg || 0, b.armor || 0, a.dmgType, b.hpType);
+      if (b.type && b.type.immuneNonPhysical && typeof combatTypeIsPhysical === 'function'
+        && !combatTypeIsPhysical(a.dmgType)) toB = 0;
+      let toA = this._dmg(b.dmg || 0, a.armor || 0, b.dmgType, a.hpType);
+      if (a.type && a.type.immuneNonPhysical && typeof combatTypeIsPhysical === 'function'
+        && !combatTypeIsPhysical(b.dmgType)) toA = 0;
+      if (toB > 0) this._hitMob(b, toB, a);
+      if (!a.dead && toA > 0) this._hitMob(a, toA, b);
+      if (a.dead) break;
+    }
   }
 },
 // 单个玩家的花瓣 / 花朵本体与世界的结算。_combatTick 对每个会话各跑一遍：
@@ -622,7 +663,7 @@ _combatTickFor(p) {
       // 六边形蜡块再按真实形状确认一次（圆只是粗判，边缘差一格就不该算命中）
       if (b.shapePoly && typeof polyVsCircle === 'function'
         && !polyVsCircle(b.shapePoly, b.x, b.y, bR, projectile.x, projectile.y, radius)) continue;
-      const stats = petalStatsFor(b.card.type, b.card.rarity);
+      const stats = ((typeof petalBodyStats === 'function') ? petalBodyStats(b) : petalStatsFor(b.card.type, b.card.rarity));
       if (b.hp == null) { b.hp = b.maxHp = (stats.hp || 30); }
       const pTypes = (typeof petalTypesAt === 'function') ? petalTypesAt(stats, b.card && b.card.rarity) : (stats.types || {});
       let attackProj = PetalFX.damageOf(b, owner, p, stats.dmg);
@@ -694,15 +735,6 @@ _combatTickFor(p) {
   // 休眠生物距玩家 > activeR()（视野 + 余量），而花瓣射程远小于它，不可能接触 ——
   // 跳过它们等于省掉全图 4500+ 只 × 花瓣数 × 25Hz 的轮廓判定。
   const awake = this._awake || this.ents;
-  // 玩家阵营的召唤物（Ant Egg 的内容物）：它们就是普通 Mob，只是阵营不同。
-  // 位置分离已经在 sysPush 里交给 physicsPush 了，这里只收拢一份名单，
-  // 供下面的敌对生物循环按【阵营】结算接触伤害。
-  const summons = this._summonList || (this._summonList = []);
-  summons.length = 0;
-  for (let i = 0; i < awake.length; i++) {
-    const m = awake[i];
-    if (!m.dead && factionOf(m) === FACTION.PLAYER) summons.push(m);
-  }
   // 尾针是"可被花瓣伤害的实体"，和生物一样走【同一套结算链路】：
   //   · 碰撞判定用实体自己的 shape（11_missile.crb）
   //   · 伤害 = 花瓣 dmg - 目标 armor（this._dmg）
@@ -715,27 +747,6 @@ _combatTickFor(p) {
     // 花瓣、花朵本体、尾针、召唤物互殴全部跳过。玩家阵营的召唤物就是靠这一条
     // 天然避开玩家与自己的花瓣的 —— 不再在各个分支里单点特判（以前有 3 处）。
     if (sameFaction(m, p)) continue;
-    // —— 召唤物 vs 这只敌对生物 ——
-    // 与花瓣/花朵本体同一个战斗 tick、同一个 _dmg/_hitMob：
-    // 阵营相同不结算，阵营不同就双向掉血。
-    if (summons.length && factionOf(m) !== FACTION.PLAYER) {
-      for (let si = 0; si < summons.length; si++) {
-        const s = summons[si];
-        if (s.dead || s === m) continue;
-        // 接触判定只有这一个入口（与花瓣命中、玩家↔生物全部同源）。
-        // 不要在调用方另写半径/皮厚——那就是第二套碰撞判定。
-        // 【必须带接触皮肤】：sysPush 在本步之前已经把重叠推到"刚好相切"，
-        // 用 pad=0 判到的永远是 depth≈0（不相交）→ 只有深到推不开才结算。
-        if (!_pairHit(s, m, MOB_CONTACT_SKIN)) continue;
-        let toEnemy = this._dmg(s.dmg || 0, m.armor || 0, s.dmgType, m.hpType);
-        if (m.type && m.type.immuneNonPhysical && typeof combatTypeIsPhysical === 'function'
-          && !combatTypeIsPhysical(s.dmgType)) toEnemy = 0;
-        const toSummon = this._dmg(m.dmg || 0, s.armor || 0, m.dmgType, s.hpType);
-        if (toEnemy > 0) this._hitMob(m, toEnemy, s);
-        if (toSummon > 0 && !s.dead) this._hitMob(s, toSummon, m);
-        if (m.dead) break;
-      }
-    }
     const st = m.hornet;
     const stingers = [];
     if (st && st.missile) stingers.push(st.missile);
@@ -765,7 +776,7 @@ _combatTickFor(p) {
             stinger.collSize || radius, b.x, b.y, bR);
           if (!h) continue;
         } else if (dx * dx + dy * dy > rr * rr) continue;
-        const stats = petalStatsFor(b.card.type, b.card.rarity);
+        const stats = ((typeof petalBodyStats === 'function') ? petalBodyStats(b) : petalStatsFor(b.card.type, b.card.rarity));
         // 【血量必须在这里初始化】：与"花瓣 vs 生物"段同一口径。
         // 少了这一行，b.hp 为 undefined -> b.hp -= dmg 变成 NaN -> 永远 > 0
         // -> 花瓣既不显示掉血也不会碎（Peas 脱轨后"掉完血还继续飞"就是这个）。
@@ -824,7 +835,7 @@ _combatTickFor(p) {
       // 2s 后的移除由 Player._syncPetals 负责（服务端副本同样跑那套，因此两侧一致）。
       const hit = entityHitMob(m, b);          // Wax 用自己的六边形，其余用圆
       if (!hit) continue;
-      const st = petalStatsFor(b.card.type, b.card.rarity);
+      const st = ((typeof petalBodyStats === 'function') ? petalBodyStats(b) : petalStatsFor(b.card.type, b.card.rarity));
       const pt = b.card.type || {};
       // 没有血量的花瓣（Glass）：不初始化 hp，也不挨打/磨损（它本来就打不碎）
       if (!pt.noHealth && b.hp == null) { b.hp = b.maxHp = (st.hp || 30); }

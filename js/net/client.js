@@ -73,22 +73,42 @@ class LocalNet extends Net {
 
   join(opts) {
     const o = opts || this._opts || {};
-    // 会话生命周期与联机【同一条路径】：先尝试接回旧会话（单机永远能接回），
-    // 接不回才由 attach() 新建。这样"掉线保留 -> 重连接上"的代码在单机也会被执行到。
-    const resumed = !!this._server.reattachSession(0);
-    if (o.map) this._server.attach(o.map, o.playerTemplate);
-    this._snapAcc = 0;
-    this._simClock = 0;
-    this._lastSnapClock = 0;
-    this._server.start();
-    this.playerId = 0;
-    this.playerName = (o.playerTemplate && o.playerTemplate.name) || null;
-    // 槽位权威版本号（单机没有账户/管理端改库，恒为 0，但口径与联机一致）
-    const sess0 = this._server.session(0);
-    return Promise.resolve({
-      ok: true, local: true, id: 0, name: this.playerName, resumed,
-      slotEpoch: (sess0 && sess0.slotEpoch) || 0,
-    });
+    // 初始地图：静态托管没有账户库，由客户端按本地教程进度决定（新玩家进训练场）。
+    // 真服务端由服务端按账户存档选图，并在 joined.map 里告知。
+    const want = (o.startMap && o.startMap !== 'garden') ? String(o.startMap) : null;
+    const finish = () => {
+      // 会话生命周期与联机【同一条路径】：先尝试接回旧会话（单机永远能接回），
+      // 接不回才由 attach() 新建。这样"掉线保留 -> 重连接上"的代码在单机也会被执行到。
+      const resumed = !!this._server.reattachSession(0);
+      if (o.map) this._server.attach(o.map, o.playerTemplate);
+      this._snapAcc = 0;
+      this._simClock = 0;
+      this._lastSnapClock = 0;
+      this._server.start();
+      this.playerId = 0;
+      this.playerName = (o.playerTemplate && o.playerTemplate.name) || null;
+      // 槽位权威版本号（单机没有账户/管理端改库，恒为 0，但口径与联机一致）
+      const sess0 = this._server.session(0);
+      return {
+        ok: true, local: true, id: 0, name: this.playerName, resumed,
+        slotEpoch: (sess0 && sess0.slotEpoch) || 0,
+        map: sess0 ? sess0.world : (this._server.defaultWorld || 'garden'),
+      };
+    };
+    if (!want || (this._server && this._server.worlds.has(want))) {
+      if (want && o.playerTemplate) o.playerTemplate = Object.assign({}, o.playerTemplate, { map: want });
+      return Promise.resolve(finish());
+    }
+    // 目标地图还没解析过：用客户端同一套 loadMapAssets 加载后登记进进程内服务端
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    if (g && typeof g.loadMapAssets === 'function') {
+      return g.loadMapAssets(want).then((rec) => {
+        if (this._server && typeof this._server.registerMap === 'function') this._server.registerMap(want, rec.map);
+        if (o.playerTemplate) o.playerTemplate = Object.assign({}, o.playerTemplate, { map: want });
+        return finish();
+      }).catch(() => Promise.resolve(finish()));
+    }
+    return Promise.resolve(finish());
   }
 
   // 上行：输入意图（每帧调用，内容为纯数据，可 JSON 序列化）
@@ -106,6 +126,20 @@ class LocalNet extends Net {
   sendInput(input) { this.send({ t: 'input', input }); }
 
   request(kind, payload) {
+    // 本地单机的世界表靠客户端 provideMap 登记：跨图重生目标（默认 spring）还没加载时，
+    // 先加载并登记再结算，否则服务端找不到目标世界只能退回本图。
+    if (kind === 'respawn' && this._server && typeof this._server.respawnWorldNeeded === 'function') {
+      const need = this._server.respawnWorldNeeded();
+      const g = (typeof window !== 'undefined') ? window.__game : null;
+      if (need && g && typeof g.loadMapAssets === 'function') {
+        return g.loadMapAssets(need).then((rec) => {
+          if (this._server && typeof this._server.registerMap === 'function') this._server.registerMap(need, rec.map);
+          return this._server.handleRequest(kind, payload);
+        }).catch(() => {
+          try { return this._server.handleRequest(kind, payload); } catch (e) { return Promise.reject(e); }
+        });
+      }
+    }
     try { return Promise.resolve(this._server.handleRequest(kind, payload)); }
     catch (e) { return Promise.reject(e); }
   }
@@ -271,7 +305,7 @@ class WebSocketNet extends Net {
       const waiters = this._joinWaiters || [];
       this._joinWaiters = null;
       for (const w of waiters) {
-        w({ ok: true, id: msg.id, name: msg.name, players: msg.players, slotEpoch: msg.slotEpoch });
+        w({ ok: true, id: msg.id, name: msg.name, players: msg.players, slotEpoch: msg.slotEpoch, map: msg.map || null });
       }
       return;
     }

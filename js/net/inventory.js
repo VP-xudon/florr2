@@ -154,8 +154,9 @@ const InventorySystem = {
       // 遇到最高档（eternal 没有下一档）就把整批材料凭空吃掉了 —— 既不结算也不返还。
       if (!target) return fail('bad rarity');
       sess.pendingCraft = null;
-      const p = (typeof CRAFT_CHANCE !== 'undefined' && CRAFT_CHANCE[target] != null)
-        ? CRAFT_CHANCE[target] : 0;
+      // 教程期间（未完成）合成必定成功（维基：合成概率 100%，引导玩家完成第一次合成）。
+      const p = (sess.tutorial && !sess.tutorial.done) ? 1
+        : ((typeof CRAFT_CHANCE !== 'undefined' && CRAFT_CHANCE[target] != null) ? CRAFT_CHANCE[target] : 0);
       let left = m, wins = 0, losses = 0;
       while (left >= 5) {   // 失败剩余继续复用，直到不足 5 张
         if (Math.random() < p) { wins++; left -= 5; }

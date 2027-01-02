@@ -1343,7 +1343,7 @@ PetalFX.register('tomato', {
     const k = Math.min(1, Math.max(0, (b.age || 0) / secs));
     b.growK = k;
     // 碰撞半径随成长放大（基础 PETAL_R × (1 + 1.2k)），与绘制尺寸同一倍率
-    b.cr = (typeof PETAL_R === 'number' ? PETAL_R : 32) * (1 + 1.2 * k);
+    b.cr = (typeof PETAL_R === 'number' ? PETAL_R : 16) * (1 + 1.2 * k);
   },
   damage(ctx, mob, baseDamage) {
     const b = ctx.petal;
@@ -1396,9 +1396,34 @@ PetalFX.register('relic', {});
 //    墙反弹在 Player._syncPetals 的飞行分支里处理）——
 PetalFX.register('carrot', {});
 
-// —— Broccoli：一卡 3 体（subCount=3，卡面 3 颗叠放，见 cards.js BROCCOLI_LAYOUTS）——
-// 每颗都是独立实体、各自有血量，被打碎时逐颗碎裂退场（不再走爆炸投射物）。
-PetalFX.register('broccoli', {});
+// —— Broccoli：官方单瓣（112.svg = 3 个分体不同角度叠放 + 统一边缘）——
+// 被打碎时爆出 3 枚子弹（explodeOnBreak，见 Player._queueBreakShots / _spawnBreakShotsNow）：
+// 飞出去的 3 个分体用从官方素材拆出的单瓣素材 112_p1..p3（角度已按原图烘焙，彼此差异与素材一致），
+// 整体朝向跟随主花瓣当时朝向（drawRot）；主花瓣本身仍按默认贴图绘制整张 112.svg。
+const BROCCOLI_SHOT_SVGS = ['112_p1', '112_p2', '112_p3'];
+PetalFX.register('broccoli', {
+  // 只有爆炸子弹需要直线飞行寿命；主花瓣不在轨/滞留阶段（返回 null 走默认）
+  flight(body) {
+    if (!body || !(body.isShot || (body.stationary && (body.sub || 0) >= 1))) return null;
+    const cfg = (body.card && body.card.type && body.card.type.explodeOnBreak) || {};
+    return { life: cfg.life || 1.2 };
+  },
+  drawBody(ctx2d, body, size, rot) {
+    if (!body || !body.card || !body.card.type) return false;
+    if (!(body.isShot || (body.stationary && (body.sub || 0) >= 1))) return false;
+    const type = body.card.type;
+    const cfg = type.explodeOnBreak || {};
+    const idx = Math.max(0, Math.min(BROCCOLI_SHOT_SVGS.length - 1, (body.sub || 1) - 1));
+    const base = (body.netDrawRot != null) ? body.netDrawRot
+      : (body.drawRot != null ? body.drawRot : 0);
+    const shotSize = size * (cfg.sizeK || 0.62);
+    const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
+      ? (CardRenderer.artCanvas(BROCCOLI_SHOT_SVGS[idx], 128) || CardRenderer.artCanvas(type.svg, 128))
+      : null;
+    if (cv) drawPetalArt(ctx2d, cv, shotSize, 0, 0, base, 1, null);
+    return true;
+  }
+});
 
 // —— Compass：Ultra+ 指向最近的 Super+ 生物（按激活延迟刷新方向）；低档损坏（随机方向）——
 // 指针绘制：在素材之上叠一支白色指针（按 cmpAng 指向世界方向）。

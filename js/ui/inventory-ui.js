@@ -62,7 +62,11 @@ _updateCell(box, card, drop, i, isSub) {
   const pl = (typeof window !== 'undefined' && window.__game) ? window.__game.player : null;
   const coralBroken = !!(drop === 'slot' && card && card.type && card.type.coralSplit
     && pl && pl._coralStage && (pl._coralStage[i] || 0) > 0);
-  const key = card ? (card.type.key + '|' + card.rarity + (coralBroken ? '|B' : '')) : '';
+  // Duplicator：主槽卡面按【实际子体数】画（副槽/背包不参与）；数量进 key，买完天赋立刻重建卡面
+  const bodies = (drop === 'slot' && card && card.type && pl && typeof CardRenderer.petalCountOf === 'function')
+    ? CardRenderer.petalCountOf(pl, card, i) : 0;
+  const key = card ? (card.type.key + '|' + card.rarity + (coralBroken ? '|B' : '')
+    + (bodies > 1 ? '|D' + bodies : '')) : '';
   if (box._cardKey === key) {
     // key 没变 -> 保留现有 DOM（关键：进行中的动画不被打断）。
     // 但必须把可见性复位：拖拽/点击时 _beginPointer 会把源卡临时设成 visibility:hidden，
@@ -87,7 +91,8 @@ _updateCell(box, card, drop, i, isSub) {
     // 碎裂态素材（90_broken）不在花瓣表里，名称必须显式传入，否则卡面文字消失
     name: card.type.name,
     live: drop === 'slot',
-    slot: (drop === 'slot') ? i : null
+    slot: (drop === 'slot') ? i : null,
+    bodies: (bodies > 1) ? bodies : null
   });
   cardEl.style.visibility = '';
   inner.appendChild(cardEl);

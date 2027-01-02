@@ -47,7 +47,13 @@ addSession(id, playerTemplate) {
     // 否则"改完之后客户端那条在途的旧 loadout"会把管理员的修改整份覆盖回去。
     slotEpoch: 0,
     events: [],
-    cpOf: null, cpMax: -1, cpIdx: 0, cpStays: CP_RESPAWN_STAYS, cpAcc: 0,
+    // 跨地图复活点登记：地图名 -> { idx, lv }（在该图已获得的最高价重生区）。
+    // 起手只有默认重生点 spring lv0；进入新地图获得该图 lv0，离开时该图清零（见复活点一节）。
+    respawns: { [RESPAWN_DEFAULT_MAP]: { idx: 0, lv: 0 } },
+    cpAcc: 0,
+    // 新手教程进度：{ step, done }。新会话默认从头开始；applyAccount 会按账户存档覆盖
+    // （老账户视为已完成）。教程未完成时：掉落强制 Common、合成必定成功、死亡留在训练场。
+    tutorial: { step: 'start', done: false },
   };
   // 权威玩家副本：复用 Player 类（移动 + 花瓣 + 装填全都在），
   // 这样战斗判定用的是与服务端完全一致的物理，不需要另写一套。
@@ -77,6 +83,7 @@ addSession(id, playerTemplate) {
   const sk = (typeof STARTER_INV_KEY !== 'undefined') ? STARTER_INV_KEY : null;
   if (sk && !(sk in sess.inventory)) sess.inventory[sk] = 1;
   this.sessions.set(id, sess);
+  this._grantRespawn(sess);       // 入服所在地图获得 lv0 重生点（默认重生点 spring 已在会话里）
   this.players.push(p);
   if (!this.player) this.player = p;
   this.spawnT = 0;
@@ -347,6 +354,25 @@ requestRespawn(sessId) {
   // 【只有死了才能复活】：不校验的话，改过的客户端随时发一条 respawn 就能
   // 满血 + 出生无敌 + 传送到复活点，还能无限刷（顺带把复活点往前推）。
   if (!p.dead) return null;
+  const curName = this._mapName();
+  const tgt = this._bestRespawn(sess);
+  // 最高价重生区在别的地图（默认 spring lv0，或仍保留着更高等级的地图）：
+  // 走传送门同一条跨图通道搬过去，再按重生口径重置玩家。
+  if (tgt && tgt.map !== curName && this.bus && typeof this.bus.ensureWorld === 'function') {
+    const to = this.bus.ensureWorld(tgt.map);
+    const cps = (to && to.map && to.map.checkpoints) || [];
+    if (cps.length) {
+      const cp = cps[Math.max(0, Math.min(tgt.idx, cps.length - 1))];
+      const pos = to.map.checkpointSpawnPoint ? to.map.checkpointSpawnPoint(cp, p.r || 22) : { x: 0, y: 0 };
+      // transfer：旧图摘掉会话/召唤物 -> 新图接回并 p.warpTo(pos) -> 发 warp 事件 -> 更新重生点登记
+      if (this.bus.transfer(sess, { to: tgt.map, toPoint: null }, { x: pos.x, y: pos.y })) {
+        p.resetForSpawn(pos);
+        for (const m of to.ents) if (m.threat) m.threat.length = 0;   // 重生后仇恨豁免
+        to._event(sess, { kind: 'respawned', x: pos.x, y: pos.y, cp: tgt.idx, map: tgt.map });
+        return { x: pos.x, y: pos.y, idx: tgt.idx, map: tgt.map };
+      }
+    }
+  }
   const pos = this._respawnPos(sess);
   // 统一重置：与客户端 Game.respawn 调用同一个方法，字段清单只有一份
   p.resetForSpawn(pos);
@@ -356,53 +382,103 @@ requestRespawn(sessId) {
   return pos;
 },
 
-// ---------------- 复活点（地图 checkpoints 区域） ----------------
-// 地图顺序 = (level 升序, 距原点升序)，也就是由近及远的推进顺序。
-// 复活点是【检查点】（走过就记住位置），不是可"收集"的东西 —— 所以：
-//   · 只有"走到过更远的检查点"才会改变复活策略，而且全程【不弹任何提示】
-//   · 走到更远的检查点 -> 复活点重置为"它的上一个"，并【强制重新保底 3 次】
-//   · 复活落在当前复活点；在该点满 3 次后重新结算：往前推一个（最多推到最远到访点）
-_ensureCheckpoints(sess) {
+// ---------------- 复活点（跨地图的最高价重生区） ----------------
+// 每个会话一份登记表 sess.respawns：地图名 -> { idx, lv }（在该图已获得的最高价重生区）。
+//   · 默认重生点 = spring lv0；所有地图都是 lv0 时回 spring（同分优先 spring，其次当前地图）；
+//   · 进入一张新地图 -> 获得该地图的 lv0（地图没有复活区就不登记）；
+//   · 走进更高等级的复活区域 -> 该图登记升到那个等级（同等级取更靠后的区域）；
+//   · 离开一张地图 -> 该图登记清零回 lv0（见 worlds.js 的 transfer）；
+//   · 死亡重生时在所有地图里取 lv 最高的那个，跨图时走 transfer 同一条通道。
+_mapName() {
+  return this.name || (this.map && this.map.name) || '';
+},
+
+_ensureRespawns(sess) {
+  if (!sess.respawns) {
+    sess.respawns = {};
+    sess.respawns[RESPAWN_DEFAULT_MAP] = { idx: 0, lv: 0 };
+  }
+  return sess.respawns;
+},
+
+// 进入地图：没有登记就获得该地图的 lv0（已有登记保留）
+_grantRespawn(sess) {
+  if (!sess) return;
+  const reg = this._ensureRespawns(sess);
+  const name = this._mapName();
+  if (!name || reg[name]) return;
   const cps = (this.map && this.map.checkpoints) || [];
-  if (sess.cpOf === cps) return;
-  sess.cpOf = cps;
-  sess.cpMax = -1;                        // 走到过的最远检查点下标（-1 = 还没到过）
-  sess.cpIdx = 0;                         // 当前使用的复活点下标
-  sess.cpStays = CP_RESPAWN_STAYS;        // 当前复活点还剩几次保底
-  sess.cpAcc = 0;
+  if (!cps.length) return;
+  reg[name] = { idx: 0, lv: 0 };
+},
+
+// 离开地图：该地图的重生点清零回 lv0
+_clearRespawnOf(sess, name) {
+  if (!sess) return;
+  const reg = this._ensureRespawns(sess);
+  if (!name || !reg[name]) return;
+  reg[name] = { idx: 0, lv: 0 };
+},
+
+// 最高价重生区：lv 最大者胜；同分优先 spring，其次当前地图，再其次先登记的。
+_bestRespawn(sess) {
+  const reg = this._ensureRespawns(sess);
+  const cur = this._mapName();
+  // 教程期间（未完成）人在训练场：死了就回训练场复活，不能被默认 spring 的同分优先抢走
+  if (cur === 'training_grounds' && sess.tutorial && !sess.tutorial.done) {
+    const e = reg[cur] || (reg[cur] = { idx: 0, lv: 0 });
+    return { map: cur, idx: e.idx | 0, lv: e.lv | 0 };
+  }
+  let best = null;
+  for (const name in reg) {
+    const e = reg[name];
+    if (!e) continue;
+    const lv = e.lv | 0;
+    if (!best) { best = { map: name, idx: e.idx | 0, lv }; continue; }
+    if (lv > best.lv) { best = { map: name, idx: e.idx | 0, lv }; continue; }
+    if (lv < best.lv) continue;
+    if (name === RESPAWN_DEFAULT_MAP && best.map !== RESPAWN_DEFAULT_MAP) {
+      best = { map: name, idx: e.idx | 0, lv };
+    } else if (name === cur && best.map !== RESPAWN_DEFAULT_MAP && best.map !== cur) {
+      best = { map: name, idx: e.idx | 0, lv };
+    }
+  }
+  return best;
 },
 
 _checkCheckpoints(sess) {
-  this._ensureCheckpoints(sess);
+  this._ensureRespawns(sess);
   const p = sess.player;
   if (!p || p.dead || !this.map || !this.map.checkpointAt) return;
   const i = this.map.checkpointAt(p.x, p.y);
-  if (i < 0 || i <= sess.cpMax) return;   // 没走进更远的检查点：什么都不做
-  sess.cpMax = i;
-  sess.cpIdx = Math.max(0, i - 1);        // "最远检查点的上一个"
-  sess.cpStays = CP_RESPAWN_STAYS;        // 更远 -> 强制重新保底 3 次
+  if (i < 0) return;
+  const cps = this.map.checkpoints || [];
+  const cp = cps[i];
+  if (!cp) return;
+  const name = this._mapName();
+  let e = sess.respawns[name];
+  if (!e) { e = sess.respawns[name] = { idx: 0, lv: 0 }; }
+  const lv = cp.level | 0;
+  // 走进更高级（同等级更靠后）的复活区域才升级；回头走进低级区域不降级
+  if (lv > e.lv || (lv === e.lv && i > e.idx)) { e.idx = i; e.lv = lv; }
 },
 
 _respawnPos(sess) {
-  this._ensureCheckpoints(sess);
+  this._ensureRespawns(sess);
   const cps = (this.map && this.map.checkpoints) || [];
   if (!cps.length) return { x: 0, y: 0, idx: -1 };
   // 站立半径按玩家本体：复活点必须是"整个人站得下"的位置，而不是只有一个空点。
   const pr = (sess.player && sess.player.r) ? sess.player.r : 22;
-  if (sess.cpMax < 0) {
-    // 还没走到过任何检查点：就在【等级最低的那个复活区域】里随机复活（不固定回原点 0,0）
-    const base = this.map.checkpointSpawnPoint ? this.map.checkpointSpawnPoint(cps[0], pr) : { x: 0, y: 0 };
-    return { x: base.x, y: base.y, idx: 0 };
-  }
-  if (sess.cpStays <= 0) {                // 保底用完 -> 重新结算复活点
-    sess.cpIdx = Math.min(sess.cpIdx + 1, sess.cpMax);
-    sess.cpStays = CP_RESPAWN_STAYS;
-  }
-  sess.cpStays--;
-  const cp = cps[Math.min(sess.cpIdx, cps.length - 1)];
-  // 复活落地：整片检查点区域内【随机】一个能站人的位置（不再固定区域中心）
+  const curName = this._mapName();
+  const tgt = this._bestRespawn(sess);
+  const cur = sess.respawns[curName];
+  // 同图复活用该图登记的区域；跨图失败（目标地图世界没加载）时退回本图登记
+  let idx = (tgt && tgt.map === curName) ? tgt.idx : (cur ? cur.idx : 0);
+  idx = Math.max(0, Math.min(idx, cps.length - 1));
+  const cp = cps[idx];
+  // 复活落地：整片复活区域内【随机】一个能站人的位置
   const pos = this.map.checkpointSpawnPoint ? this.map.checkpointSpawnPoint(cp, pr) : { x: 0, y: 0 };
-  return { x: pos.x, y: pos.y, idx: sess.cpIdx };
+  return { x: pos.x, y: pos.y, idx };
 },
 
 // /tp 确认后调用：只有"真正能站人"的坐标才传送，否则返回错误文案键（不挪人）。

@@ -166,6 +166,74 @@ function mobHitTest(m, cx, cy, cr) {
   return circleVsMobPoly(m, cx, cy, cr);
 }
 
+// ---- 生物轮廓 vs 生物轮廓（SAT，含接触皮肤 pad）----
+// 之前 _pairHit 对两个生物只拿 a.shape 去撞 b 的等面积圆：b 的碰撞箱不参与，
+// 且结果随参数顺序变化（召唤物/长条形生物贴边时像"要贴到中心才算撞上"）。
+// 这里两边都用各自的凸包做分离轴判定，法线统一由 a 指向 b。
+// 凸包抽稀到 ≤16 顶点并缓存在 shape 上（每步 × 每对近邻，顶点太多会拖慢推挤）。
+function _satHull(m) {
+  const poly = m.shape;
+  if (!poly || !poly.pts || poly.pts.length < 3) return null;
+  if (poly._sat) return poly._sat;
+  let h = (m.hull && m.hull.length >= 3) ? m.hull : poly.pts;
+  if (h === poly.pts && typeof convexHull === 'function') {
+    try { const hh = convexHull(h); if (hh && hh.length >= 3) h = hh; } catch (e) { /* 兜底用原点集 */ }
+  }
+  const MAX = 16;
+  let pts = h;
+  if (h.length > MAX) {
+    pts = [];
+    const step = h.length / MAX;
+    for (let i = 0; i < MAX; i++) pts.push(h[Math.floor(i * step)]);
+  }
+  poly._sat = pts;
+  return pts;
+}
+
+function mobVsMobHit(a, b, pad) {
+  const k = pad || 0;
+  const A0 = _satHull(a), B0 = _satHull(b);
+  if (!A0 || !B0) return null;
+  const Da = a.collSize, Db = b.collSize;
+  // _mobRot 返回的是模块内复用对象：必须立刻解构，不能把两次调用存成两个变量
+  const ra = _mobRot(a); const ac = ra.c, as = ra.s;
+  const rb = _mobRot(b); const bc = rb.c, bs = rb.s;
+  const A = new Array(A0.length), B = new Array(B0.length);
+  for (let i = 0; i < A0.length; i++) {
+    const wx = A0[i][0] * Da, wy = A0[i][1] * Da;
+    A[i] = [a.x + wx * ac - wy * as, a.y + wx * as + wy * ac];
+  }
+  for (let i = 0; i < B0.length; i++) {
+    const wx = B0[i][0] * Db, wy = B0[i][1] * Db;
+    B[i] = [b.x + wx * bc - wy * bs, b.y + wx * bs + wy * bc];
+  }
+  let bestSep = -Infinity, bnx = 0, bny = 0;
+  const axesOf = (P) => {
+    for (let i = 0; i < P.length; i++) {
+      const p1 = P[i], p2 = P[(i + 1) % P.length];
+      const ex = p2[0] - p1[0], ey = p2[1] - p1[1];
+      const len = Math.hypot(ex, ey);
+      if (len < 1e-6) continue;
+      const ax = -ey / len, ay = ex / len;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (let j = 0; j < A.length; j++) { const d = A[j][0] * ax + A[j][1] * ay; if (d < a0) a0 = d; if (d > a1) a1 = d; }
+      for (let j = 0; j < B.length; j++) { const d = B[j][0] * ax + B[j][1] * ay; if (d < b0) b0 = d; if (d > b1) b1 = d; }
+      // sep > 0 = 该轴上有间隙；sep < 0 = 重叠（-sep = 重叠量）
+      const sep = Math.max(a0 - b1, b0 - a1);
+      if (sep >= k) return false;                 // 找到分离轴（间隙 ≥ 皮肤）→ 不相交
+      if (sep > bestSep) {
+        bestSep = sep;
+        const sign = ((b0 + b1) >= (a0 + a1)) ? 1 : -1;
+        bnx = ax * sign; bny = ay * sign;
+      }
+    }
+    return true;
+  };
+  if (!axesOf(A)) return null;
+  if (!axesOf(B)) return null;
+  return { nx: bnx, ny: bny, depth: k - bestSep };
+}
+
 // ---- 任意实体（可带自己的多边形外形）vs 生物外形 ----
 // Wax 这类"大块落位实体"的碰撞箱必须严格等于它的形状，不能笼统用外接圆。
 // shapePoly = 归一化顶点数组（相对实体中心，×cr 得到世界尺寸）；不带就退回圆形判定。

@@ -275,6 +275,14 @@ const UI = {
         <button id="dexBtn" class="dockbtn">
           <img src="assets/custom/ui/btn-bee.svg?v=2" alt="">
         </button>
+        <!-- 社区按钮：QQ 群（QQ9 彩底白色企鹅，外链 qm.qq.com）/ 论坛（黑底白蜘蛛，外链 flocn.flarum.cloud；
+             只在未入服时显示 —— 见 #topBtns.mode-game #forumBtn） -->
+        <button id="qqBtn" class="dockbtn" aria-label="QQ">
+          <img src="assets/custom/ui/btn-qq.png?v=1" alt="">
+        </button>
+        <button id="forumBtn" class="dockbtn" aria-label="Forum">
+          <img src="assets/custom/ui/btn-forum-spider.png?v=1" alt="">
+        </button>
         <!-- 退出服务器：外观与窗口右上角的 ✕ 同款，但整颗按钮【一半大小】、排在最右。
              order:99 是必须的 —— 账户齿轮是 AccountUI 之后动态追加的，DOM 顺序保证不了位置。 -->
         <button id="quitBtn" class="dockbtn">
@@ -425,6 +433,7 @@ const UI = {
     const $ = (id) => root.querySelector('#' + id);
     this.refs = {
       bagBtn: $('bagBtn'), talentsBtn: $('talentsBtn'), dexBtn: $('dexBtn'), setBtn: $('setBtn'), quitBtn: $('quitBtn'),
+      qqBtn: $('qqBtn'), forumBtn: $('forumBtn'),
       topBtns: $('topBtns'),
       guildBtn: $('guildBtn'),
       craftBtn: $('craftBtn'),
@@ -466,6 +475,17 @@ const UI = {
         if (typeof GuildUI !== 'undefined' && GuildUI.toggle) GuildUI.toggle();
       });
     }
+    // 社区按钮：新标签页打开外链（悬浮提示只有中文，不走 i18n —— 用户口径）
+    if (this.refs.qqBtn) {
+      this.refs.qqBtn.addEventListener('click', () => {
+        try { window.open('https://qm.qq.com/q/TRWhDOXnuU', '_blank', 'noopener,noreferrer'); } catch (e) { /* ignore */ }
+      });
+    }
+    if (this.refs.forumBtn) {
+      this.refs.forumBtn.addEventListener('click', () => {
+        try { window.open('https://flocn.flarum.cloud/', '_blank', 'noopener,noreferrer'); } catch (e) { /* ignore */ }
+      });
+    }
     // 退出服务器：主动断开、回主界面（走 Game.leaveServer 的完整流程，不是掉线）。
     // 还没入服时点了没意义，直接忽略（准备页上这排按钮也在，别让它把人踢回自己）。
     if (this.refs.quitBtn) {
@@ -479,7 +499,7 @@ const UI = {
     // 硬窗口风格：左下角按钮不接收键盘焦点，避免按空格（reach）误触发其默认 click /
     // 回车等，导致非主动的焦点交互（如空格开关 Mob Gallery）。鼠标点击不受影响。
     [this.refs.bagBtn, this.refs.talentsBtn, this.refs.craftBtn, this.refs.dexBtn, this.refs.setBtn, this.refs.quitBtn,
-      this.refs.guildBtn]
+      this.refs.guildBtn, this.refs.qqBtn, this.refs.forumBtn]
       .forEach(b => { if (b) b.tabIndex = -1; });
     // 按钮悬浮提示：使用与卡牌同款式的 canvas 悬浮框，不用原生 title
     this._bindSimpleTip(this.refs.bagBtn, () => I18N.t('UI/Inventory/Title'));
@@ -488,6 +508,9 @@ const UI = {
     this._bindSimpleTip(this.refs.dexBtn, () => I18N.t('UI/MobGallery/Title'));
     if (this.refs.guildBtn) this._bindSimpleTip(this.refs.guildBtn, () => I18N.t('UI/Guild/Btn'));
     if (this.refs.quitBtn) this._bindSimpleTip(this.refs.quitBtn, () => I18N.t('UI/Quit/Title'));
+    // 社区按钮提示：QQ 群固定中文（用户口径：只有中文，不英化）；论坛走 i18n（en_US / zh_CN 两个语言包各一份）
+    if (this.refs.qqBtn) this._bindSimpleTip(this.refs.qqBtn, () => '加入我们的QQ群！');
+    if (this.refs.forumBtn) this._bindSimpleTip(this.refs.forumBtn, () => I18N.t('UI/Community/Forum'));
     this.setTopBtnsMode('menu');
     this._bindSimpleTip(this.refs.setBtn, () => I18N.t('UI/Settings/Title'));
     this._initSettings();

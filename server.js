@@ -535,8 +535,8 @@ const WORLD_SCRIPTS = [
   'js/net/spawn.js',
   'js/net/combat.js',
   'js/net/ant.js',
-  // ocean 生物周期行为（_oceanMobTick 等 mixin）：sys.js 的 sysMobTraits 每步要调，
-  // 少这一行 = 首个玩家入服第一步就 `this._oceanMobTick is not a function` 整服崩。
+  // ocean 生物周期行为（jellyfish/leech/shell/starfish/hermit 的 onTick/onDeath 钩子）：
+  // sysMobTraits 每步都会调 _oceanMobTick，漏加载会在第一次 step 直接抛异常。
   'js/net/ocean.js',
   'js/net/session.js',
   'js/net/account.js',
@@ -1539,7 +1539,15 @@ const api = new AccountApi({
             if (sess) resumed = true;
           }
         }
-        if (!sess) sess = srv.addSession(nextSessId++, tpl);
+        if (!sess) {
+          // 新账户 / 尚未完成教程的账户：首次入服进训练场（Training Grounds）。
+          // 老账户（库里没有教程记录但已有存档）由 tutorialOf 判定为已完成，照旧进 defaultWorld。
+          if (acc && !resumed && store.tutorialOf) {
+            const tut = store.tutorialOf(acc.id);
+            if (tut && !tut.done) tpl.map = 'training_grounds';
+          }
+          sess = srv.addSession(nextSessId++, tpl);
+        }
         // 旧连接的会话：不是这次要接回来的那个 -> 直接移出世界（主动退出）
         for (const [c2, s2] of stale) {
           if (s2.id != null && s2.id !== sess.id) {
@@ -1591,6 +1599,8 @@ const api = new AccountApi({
           id: sess.id,
           name: sess.name,
           resumed,
+          // 当前所在世界（地图名）：客户端入服后据此切到服务端选定的初始地图（如训练场）
+          map: sess.world || null,
           bin: conn.bin ? 1 : 0,
           rt: sess.resumeToken,
           // 槽位权威版本号：客户端每条 loadout 上行都带回来，低于服务端那份的一律丢弃

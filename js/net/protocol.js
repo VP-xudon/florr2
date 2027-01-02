@@ -25,7 +25,7 @@ const FX_FIELDS = {
 // 【为什么这份清单必须只有一处】：两端各写一份，加字段时漏一边就会静默出错
 //（服务端省了、客户端没补 -> 下游读到 undefined，表现是"血条不见了 / 名字错了"）。
 const SNAP_ENT_THIN = ['typeId', 'rarity', 'level', 'maxHp', 'artSvg', 'segIdx',
-  'lead', 'chainNext',
+  'lead', 'chainNext', 'starArms',
   'plateStyle', 'hpBarTag', 'faction', 'isSummon',
   'pollenShot', 'puff', 'chase', 'dead', 'hp'];
 
@@ -96,7 +96,9 @@ const viewCapOf = (player) => {
 // 以前 _recipients 完全忽略 channel，一律返回全服所有会话，于是"附近聊天"全服可见（C3）。
 // 取值 = 一屏多一点：站在地图中间喊话，隔壁屏幕的人听得见，隔半张图的人听不见。
 const CHAT_LOCAL_R = 1600;
-const CP_RESPAWN_STAYS = 3;         // 每个复活点的保底复活次数
+// 默认/兜底重生点所在的地图：所有地图都是 lv0 时回这里（"重生点改为 spring 地图"）。
+// 会话登记表 sess.respawns 也以它起手（见 net/session.js 的复活点一节）。
+const RESPAWN_DEFAULT_MAP = 'spring';
 const HONEY_PULL_R = 700;           // Honey 吸引仇恨的半径（px）：范围要足够大，否则"只吸引到一只"
 const HONEY_IMMUNE_T = 40;          // 被蜜影响累计满 40s -> 该生物永久免疫所有蜜
 const PETAL_ATTACK_DUR = 0.004;     // 花瓣每次命中(25Hz)按最大耐久比例磨损：攻击也耗耐久，与其它花瓣一视同仁

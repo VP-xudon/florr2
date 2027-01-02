@@ -207,6 +207,29 @@ _spawnShellPearl(m, vx, vy) {
 // 减疗叠满（healMul <= 0.2）则不回血也不逃跑；Super+ 减疗效果减弱。
 _starfishTick(m, dt) {
   const ratio = m.maxHp > 0 ? m.hp / m.maxHp : 1;
+  // ---- 腕的伸缩（服务端权威、随机选腕、一次只变一条）----
+  // 每损失 17% 血量缩短一条腕（共 5 条 → 损失 85% 时全部缩短，最后 15% 血不再操作腕）；
+  // 回血时按同样的档位随机把一条腕长回来。一次只改一条（0.12s 间隔），避免同时变化多条。
+  if (m.starArmMask == null) m.starArmMask = 0;
+  m.starArmCd = (m.starArmCd == null ? 0 : m.starArmCd) - dt;
+  if (m.starArmCd <= 0) {
+    const want = Math.min(5, Math.max(0, Math.floor((1 - ratio) / 0.17 + 1e-6)));
+    let cnt = 0;
+    for (let i = 0; i < 5; i++) if (m.starArmMask & (1 << i)) cnt++;
+    if (cnt !== want) {
+      const shorten = cnt < want;
+      const cand = [];
+      for (let i = 0; i < 5; i++) {
+        const bit = (m.starArmMask >> i) & 1;
+        if (shorten ? !bit : bit) cand.push(i);
+      }
+      if (cand.length) {
+        const pick = cand[(Math.random() * cand.length) | 0];
+        m.starArmMask = shorten ? (m.starArmMask | (1 << pick)) : (m.starArmMask & ~(1 << pick));
+        m.starArmCd = 0.12;
+      }
+    }
+  }
   if (ratio < 0.5 && !m.defensive) m.defensive = true;
   if (!m.defensive) return;
   let hm = (typeof StatusFX !== 'undefined' && StatusFX.healMul) ? StatusFX.healMul(m) : 1;

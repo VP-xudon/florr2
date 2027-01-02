@@ -1047,6 +1047,9 @@
     "UI/Talents/TipMax": "Max level reached",
     "UI/Talents/TipReq": "Requires {0} level {1}",
     "UI/Talents/NotWired": "Data only - this talent's effect is not wired into the engine yet.",
+    "UI/Community/Forum": "Join our community!",
+    "Talents/rigid_body/Name": "Rigid Body",
+    "Talents/rigid_body/Description": "Removes knockback from collisions between mobs.",
     "UI/Talents/Err/NoTP": "Not enough TP",
     "UI/Talents/Err/Prereq": "Prerequisite talent missing",
     "UI/Talents/Err/NoChange": "Nothing to change",
@@ -1147,6 +1150,9 @@
     "UI/Talents/TipMax": "已满级",
     "UI/Talents/TipReq": "需要 {0} 达到 {1} 级",
     "UI/Talents/NotWired": "仅有数据：这个天赋的效果还没接进引擎。",
+    "UI/Community/Forum": "加入我们的论坛！",
+    "Talents/rigid_body/Name": "刚体",
+    "Talents/rigid_body/Description": "不再受到生物之间碰撞的击退。",
     "UI/Talents/Err/NoTP": "天赋点不够",
     "UI/Talents/Err/Prereq": "前置天赋没点",
     "UI/Talents/Err/NoChange": "没有可改变的内容",
@@ -1162,4 +1168,28 @@
   };
   I18N.addPack('en_US', EN_MOVED);
   I18N.addPack('zh_CN', ZH_MOVED);
+
+  // ---- 新手教程步骤文案（官方教程维基的步骤表；主提示 / 副提示走 <n/> 换行标记）----
+  const EN_TUT = {
+    'Tutorial/Step/ach0': 'Use your mouse to move. Your flower will automatically follow your cursor.<n/>You can change to keyboard movement in the settings menu.<n/><n/>Move a little bit to proceed.',
+    'Tutorial/Step/ach1': 'Those insects are your enemies. Destroying them has a chance of dropping new petals.<n/><br>Find one and destroy it.<n/>You might find it helpful to hold down your left mouse button to extend your petals.',
+    'Tutorial/Step/ach2': 'Keep destroying enemies until they drop a petal, then get close to the petal to collect it.',
+    'Tutorial/Step/ach3': "If you have space in your loadout when you collect a petal, it'll go there, otherwise it'll go to your inventory.<n/>Click the petal you just collected to equip it (or use the numeric hotkey for it).",
+    'Tutorial/Step/ach4': 'To level up, just keep destroying some insects.',
+    'Tutorial/Step/ach6': 'Use this new talent point you got to unlock any talent.<n/>Remember you need to click and HOLD to upgrade a talent.',
+    'Tutorial/Step/ach7': 'Now we need to collect 5 of the same Common petals to craft an Unusual petal.<n/>Keep destroying some insects to collect a couple more petals.',
+    'Tutorial/Step/ach8': "Now try to craft your first petal.<n/>Note that you might need to unequip some petals to have enough to do this craft.<n/><br>You need 5 of the same petal.<n/><br>Don't worry, we loaded the dice for this one, it will succeed.",
+  };
+  const ZH_TUT = {
+    'Tutorial/Step/ach0': '用你的鼠标移动。你的花会顺着鼠标指针的方向移动。<n/>你也可以在设置中将操纵方式改为键盘移动。<n/><n/>稍微移动一下来继续。',
+    'Tutorial/Step/ach1': '这些小家伙是你的敌人。杀死它们有概率掉落新花瓣。<n/><br>找到一只虫子并杀掉它。<n/>按住鼠标左键可以张开你的花瓣，这也许对你有帮助。',
+    'Tutorial/Step/ach2': '继续打这些敌人，直到它们掉落花瓣为止，然后靠近这个花瓣，把它捡起来。',
+    'Tutorial/Step/ach3': '如果你的槽位当中有空位，你收集的花瓣将放进那个空槽位，否则会被放进你的背包。<n/>点击你刚刚收集的花瓣，把它装备上（或者按数字键装备）。',
+    'Tutorial/Step/ach4': '不断打虫子来升级。',
+    'Tutorial/Step/ach6': '用你新得到的技能点解锁任意一个技能。<n/>记住，你需要按住你要升级的技能。',
+    'Tutorial/Step/ach7': '现在我们需要收集五张相同的普通花瓣来合成一张罕见花瓣。<n/>继续击杀虫子来获得更多花瓣。',
+    'Tutorial/Step/ach8': '现在来尝试合成你的第一张花瓣。<n/>注意，你可能需要卸下一些花瓣才够这次合成。<n/><br>你需要五张相同的花瓣。<n/><br>不用担心，这次合成一定会成功。',
+  };
+  I18N.addPack('en_US', EN_TUT);
+  I18N.addPack('zh_CN', ZH_TUT);
 })();

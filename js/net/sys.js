@@ -265,6 +265,8 @@ sysPush(dt) {
     for (let i = 0; i < awake.length; i++) {
       const m = awake[i];
       if (m.dead) continue;                    // 休眠生物离玩家很远，不可能接触
+      // 玩家与召唤物（同阵营）之间没有碰撞箱：不推挤、不互相顶开
+      if (sameFaction(m, p)) continue;
       // 距离早退（外接圆都不相交就绝不可能接触）
       const ddx = m.x - p.x, ddy = m.y - p.y;
       const rSum = pR + (m._pbR || 0);
@@ -380,9 +382,8 @@ sysPush(dt) {
     for (const w of waxes) w.static = true;
   }
 
-  // 玩家阵营的召唤物没有任何单独的一段：它就是普通生物，位置分离完全由上面两个
-  // 循环负责（玩家 ↔ 它用 physicsPushMob、它与生物用网格里的 physicsPush），
-  // 接触伤害则在 _combatTick 里与花瓣/花朵本体同一处按阵营结算。
+  // 玩家阵营的召唤物：位置分离由上面【生物↔生物】网格负责（玩家↔召唤物同阵营，
+  // 上面玩家循环已跳过，二者互不碰撞）；跨阵营接触伤害在 _combatTick 的 _mobContactDamage 里统一结算。
 },
 
 // 6) 多节生物【刚性粘合】—— 必须放在所有改坐标的步骤之后。
@@ -678,6 +679,12 @@ _spawnSummon(src, card, def, owner) {
 
 _destroyPetal(b, owner) {
   const p = owner || this.player;
+  // Broccoli 等 explodeOnBreak 花瓣：被击碎时原地爆出子弹（必须在 b.dead 之前，要用原位置/朝向）。
+  // 只登记队列，真正生成在下一帧 Player._syncPetals 开头（避免战斗遍历中途改 petals）。
+  if (p && b && !b.dead && b.card && b.card.type && b.card.type.explodeOnBreak && !b.isShot
+    && typeof p._queueBreakShots === 'function') {
+    p._queueBreakShots(b);
+  }
   // 先问引擎：某些实体"碎了"要留下东西（Web 在飞行途中被打碎 -> 原地立刻张网）。
   // 注意顺序：必须在 b.dead = true 之前（钩子要读它的位置/状态）。
   if (p && b && !b.dead && typeof PetalFX !== 'undefined' && PetalFX.onPop) {
@@ -694,8 +701,11 @@ _destroyPetal(b, owner) {
   if (b.stationary) return;
   // Coral：碎裂分裂（1→2→4）由槽状态机处理，不走普通重装填
   if (c && c.type && c.type.coralSplit) { if (p._coralBreak) p._coralBreak(b); return; }
-  const cnt = (typeof CardRenderer !== 'undefined' && CardRenderer.lightSubCount)
-    ? CardRenderer.lightSubCount(c.type, c.rarity) : 1;
+  // 数量含 Duplicator 加成（与实体/卡面同一口径）：多体卡单个子体碎了各自重装填
+  const cnt = (typeof CardRenderer !== 'undefined' && typeof CardRenderer.petalCountOf === 'function')
+    ? CardRenderer.petalCountOf(p, c, b.slotIndex)
+    : ((typeof CardRenderer !== 'undefined' && CardRenderer.lightSubCount)
+      ? CardRenderer.lightSubCount(c.type, c.rarity) : 1);
   // 内容物型花瓣（Ant Egg）：死亡 -> 原地召唤一只召唤物，
   // 并且【这一个蛋】的重装填被挂起，直到它的召唤物死亡（见 1.5) 段与 _onSummonDead）。
   const summon = c.type && c.type.summon;

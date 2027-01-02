@@ -173,6 +173,16 @@ class WorldSet {
   // epoch = 客户端的槽位权威版本号（原样转给世界，判失效只在 syncLoadout 一处）
   syncLoadout(slots, hold, sessId, sub, epoch) { const w = this.worldOf(sessId); if (w) w.syncLoadout(slots, hold, sessId, sub, epoch); }
   requestRespawn(sessId) { const w = this.worldOf(sessId); return w ? w.requestRespawn(sessId) : null; }
+  // 死亡重生需要、但当前世界表里还没有的跨图目标地图名（本地单机用：客户端先去加载并登记）。
+  respawnWorldNeeded(sessId) {
+    const sess = this.session(sessId);
+    const w = sess && this.worlds.get(sess.world);
+    const p = sess && sess.player;
+    if (!w || !p || !p.dead || typeof w._bestRespawn !== 'function') return null;
+    const tgt = w._bestRespawn(sess);
+    if (!tgt || tgt.map === sess.world || this.worlds.has(tgt.map)) return null;
+    return tgt.map;
+  }
   sendChat(channel, text, sessId, target) { const w = this.worldOf(sessId); if (w) w.sendChat(channel, text, sessId, target); }
   handleRequest(kind, payload, sessId) { const w = this.worldOf(sessId); return w ? w.handleRequest(kind, payload, sessId) : null; }
   applyAccount(sessId, acc) { const w = this.worldOf(sessId); return w ? w.applyAccount(sessId, acc) : null; }
@@ -237,10 +247,10 @@ class WorldSet {
     // （旧的 sess.portalFree 是"走出引力圈才解禁"，门心落地时永远出不去，已废弃）
     sess.portalFree = null;
     if (typeof PORTAL_COOLDOWN === 'number') p.portalFreeT = PORTAL_COOLDOWN;
-    // 复活点按新地图重算（检查点是每张图自己的）
-    sess.cpOf = null; sess.cpMax = -1; sess.cpIdx = 0;
-    sess.cpStays = (typeof CP_RESPAWN_STAYS === 'number') ? CP_RESPAWN_STAYS : 3;
-    sess.cpAcc = 0;
+    // 复活点登记：离开旧地图 -> 旧图清零回 lv0；进入新地图 -> 没有登记就获得该图 lv0
+    // （已有登记保留：跨图复活落回自己的重生区时，该图的高等级不能被清掉）
+    if (from._clearRespawnOf) from._clearRespawnOf(sess, from.name);
+    if (to._grantRespawn) to._grantRespawn(sess);
     // 新地图第一次有人：开始按生成表补人口（分帧补，不卡 tick）
     to._autoInit();
     // 通知客户端：这里只给"目标"，转场动画与地图加载都在客户端（见 game.js）

@@ -295,7 +295,10 @@ _snapPetals(p, buf, has) {
     // 不下发它，客户端只能用"整簇中心方位 + 固定偏移"还原，拿不到簇自转，
     // 各子体朝向就会和位置布局慢慢错开（整簇被拧散）。
     o.dr = (b.drawRot == null) ? null : b.drawRot;
-    if (b.slotIndex >= 0 && b.slotIndex < hasSlot.length) hasSlot[b.slotIndex] = 1;
+    // 只有【主花瓣(sub=0)】才算"这个槽已有记录"：爆炸子弹（sub=1..N）和主花瓣共用槽位，
+    // 若它们把 hasSlot 占住，主花瓣被移除后就不会补 dead 占位记录，客户端本地实体
+    // 匹配不到记录 → 不走 _killPetalBody → 看不到爆炸/不会进装填。
+    if ((b.sub || 0) === 0 && b.slotIndex >= 0 && b.slotIndex < hasSlot.length) hasSlot[b.slotIndex] = 1;
     n++;
   }
   for (let i = 0; i < slots.length; i++) {
@@ -303,10 +306,20 @@ _snapPetals(p, buf, has) {
     if (!c) continue;
     if (hasSlot[i]) continue;   // 该槽已有实体记录（含"已碎但还没被移除"的多体子体）
     // 一卡多体（Light 等）按实体数补齐，否则客户端只杀得掉 sub 0，其余照旧是幽灵。
-    const cnt = (typeof CardRenderer !== 'undefined' && CardRenderer.lightSubCount)
-      ? CardRenderer.lightSubCount(c.type, c.rarity) : 1;
+    // 数量含 Duplicator 加成（与实体/卡面同一口径）。
+    const cnt = (typeof CardRenderer !== 'undefined' && typeof CardRenderer.petalCountOf === 'function')
+      ? CardRenderer.petalCountOf(p, c, i)
+      : ((typeof CardRenderer !== 'undefined' && CardRenderer.lightSubCount)
+        ? CardRenderer.lightSubCount(c.type, c.rarity) : 1);
     const gen = ((p._petalGen && p._petalGen[i]) | 0);
     for (let sub = 0; sub < Math.max(1, cnt); sub++) {
+      // 同槽同子号已经有记录（如爆炸子弹 sub=1..N）就不再补占位，避免同键重复记录
+      let exists = false;
+      for (let j = 0; j < n; j++) {
+        const q = out[j];
+        if (q.slot === i && (q.sub || 0) === sub) { exists = true; break; }
+      }
+      if (exists) continue;
       const o = out[n] || (out[n] = {});
       o.slot = i; o.sub = sub; o.gen = gen;
       o.hp = 0; o.maxHp = 0; o.hurtT = 0; o.dead = true;
@@ -380,6 +393,8 @@ _fillEnts(view) {
     o.lead = (m._lead && !m._lead.dead) ? m._lead.netId : 0;
     o.chainNext = (m._next && !m._next.dead) ? m._next.netId : 0;
     // 名牌显示模式（'classic' 经典 / 'player' 主角血条式），见 sim/mob.js Mob.draw
+    // Starfish 腕状态位图（5 bit，1 = 该腕已缩短）；客户端据此做逐条伸缩动画
+    o.starArms = m.starArmMask | 0;
     o.plateStyle = m.plateStyle || null;
     // 血条下方额外标签（召唤物 = 'Summon'）与阵营：客户端只负责画/选目标，不做玩法判断
     o.hpBarTag = m.hpBarTag || null;

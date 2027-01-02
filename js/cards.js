@@ -200,8 +200,17 @@ const CardRenderer = (function () {
     // 光点之间靠得更近（Mythic 5 个 ≈0.71D 间距、更高稀有度 6 个 ≈0.58D 间距），
     // 单体大小不变，所以只是"挤得更紧"，不会显得变小。
     5: lightRing(5, 0.60, 0.88, -Math.PI / 2),
-    6: lightRing(6, 0.58, 0.88, -Math.PI / 2)
+    6: lightRing(6, 0.58, 0.88, -Math.PI / 2),
+    // 7 / 8：Duplicator 把 Light 等顶档多体（5 个）继续加到 6~8 个时的卡面排布
+    7: lightRing(7, 0.58, 0.82, -Math.PI / 2),
+    8: lightRing(8, 0.58, 0.78, -Math.PI / 2)
   };
+  // 单体花瓣被 Duplicator（Super 级最左侧 +1）变出第二份时的卡面：
+  // 两张略微错位、叠在一起（不是 Light 那种并排留缝）。
+  const DUP_PAIR_LAYOUT = [
+    { x: -0.16, y: -0.10, k: 0.92, rot: -0.10 },
+    { x: 0.16, y: 0.10, k: 0.92, rot: 0.10 }
+  ];
 
   // ---- 阵型型多体（Stinger 起；以后同类花瓣在此登记）----
   // 与 LIGHT_LAYOUTS 的关键区别：每个实例可带【自己的朝向】rot（相对单体朝向的额外旋转），
@@ -238,6 +247,12 @@ const CardRenderer = (function () {
       5: formRing(5, 0.475, 1, -Math.PI / 2, true)
     }
   };
+  // Duplicator 可把 Stinger 变成 2/4/6/7/8 个：卡面与实装按同一规则补齐（实装半径 = 卡面一半）
+  for (const n of [2, 4, 6, 7, 8]) {
+    const r = (n <= 4) ? 0.86 : (0.92 + (n - 5) * 0.04);
+    STINGER_LAYOUTS[n] = formRing(n, r, 1, -Math.PI / 2, true);
+    STINGER_LAYOUTS.entity[n] = formRing(n, r * 0.5, 1, -Math.PI / 2, true);
+  }
   // Peas：4 个绿色小球（单个小球才是实体），排布是【菱形】（上/右/下/左），并非 2×2 网格。
   // 形状完全由原 44.svg 实测复现（tools/analyze_petals.py 量的原始四球素材）：
   //   4 个球心 (67.143,55) (55,67.143) (42.857,55) (55,42.857)，即菱形半径 12.143；
@@ -262,6 +277,12 @@ const CardRenderer = (function () {
   //   现在单球径缩到 23.001（0.7×rose），但菱形间距沿用原始绝对值 12.143
   //   -> r = 12.143 / 23.001 = 0.5279（相邻球心距 = 0.747 球径，仍部分重合，与原图观感一致）
   const PEAS_LAYOUTS = { 4: formDiamond(0.5279, 1) };
+  // Duplicator 加到 5/6/7 颗：环上均匀排布，整体外接半径与 4 颗菱形保持同一量级
+  for (const n of [5, 6, 7]) {
+    const k = (n === 5) ? 0.85 : (n === 6 ? 0.78 : 0.72);
+    const r = k * 0.425 / Math.sin(Math.PI / n);
+    PEAS_LAYOUTS[n] = formRing(n, r, k, -Math.PI / 2, false);
+  }
   // Sand：N 个粒子紧贴排成正 N 边形（相邻中心距 = 1D），4→方形 / 5→五边形 / 6→六边形 / 7→七边形。
   // Duplicator 每级 +1 粒子（4+级数，封顶 7）→ 实体与卡面都按实际粒子数取布局。
   const SAND_LAYOUTS = {};
@@ -272,15 +293,12 @@ const CardRenderer = (function () {
   const ORANGE_LAYOUTS = {
     3: evenlyRotated(formRing(3, 0.58 / Math.sqrt(3), 0.72 * 1.3, -Math.PI / 2, false))
   };
-  // Broccoli：一卡 3 个完整西兰花实体【叠在一起】（官方卡面就是 3 颗叠放）。
-  // 单位同 LIGHT_LAYOUTS：x/y 以单体直径 D 计，k = 相对单体缩放，rot = 各自倾斜。
-  const BROCCOLI_LAYOUTS = {
-    3: [
-      { x: -0.20, y: 0.12, k: 0.86, rot: -0.22 },
-      { x: 0.20, y: 0.08, k: 0.86, rot: 0.20 },
-      { x: 0.0, y: -0.14, k: 0.92, rot: 0 }
-    ]
-  };
+  // Duplicator 加到 4/5/6 瓣（官方上限 6）
+  for (const n of [4, 5, 6]) {
+    const k = (n === 4) ? 0.86 : (n === 5 ? 0.80 : 0.74);
+    const r = k * 0.425 / Math.sin(Math.PI / n);
+    ORANGE_LAYOUTS[n] = evenlyRotated(formRing(n, r, k, -Math.PI / 2, false));
+  }
   // Dandelion：实体是【Light 型】（每体各占一个轨道位，不锁阵型），卡面走【官方口径】。
   // 下面每个数都是从官方卡面逐像素量出来的（wiki 的神话/究极/超级/永恒四张 180px 卡）：
   //   · 每颗绒球按【原大】画（k = 1）：神话卡单颗绒球直径 51px，与普通卡 53px 基本同大，
@@ -343,12 +361,14 @@ const CardRenderer = (function () {
       return out;
     };
   }
-  const DANDELION_LAYOUTS = { 2: dandelionCardLayout(2), 3: dandelionCardLayout(3) };
+  const DANDELION_LAYOUTS = {};
+  // 2/3 为官方卡面；4/5/6 = Duplicator 叠加后的档位（同一套实测环公式）
+  for (const n of [2, 3, 4, 5, 6]) DANDELION_LAYOUTS[n] = dandelionCardLayout(n);
   // 阵型型花瓣的布局总表：slug -> { 实体数: 布局 }。新增此类花瓣只需在这里加一项。
   // 值可以是布局数组，也可以是 () => 布局 的函数（绘制时现算，可读素材实测尺寸）。
   const FORMATION_LAYOUTS = {
     stinger: STINGER_LAYOUTS, peas: PEAS_LAYOUTS, orange: ORANGE_LAYOUTS,
-    dandelion: DANDELION_LAYOUTS, sand: SAND_LAYOUTS, broccoli: BROCCOLI_LAYOUTS
+    dandelion: DANDELION_LAYOUTS, sand: SAND_LAYOUTS
   };
   // 素材"头部"方位（有方向的花瓣才有，如蒲公英的绒球）：只问 PetalFX，不在这里写数值。
   function cardArtTip(t) {
@@ -364,14 +384,60 @@ const CardRenderer = (function () {
     return type.subCount[rarity] || 1;
   }
 
+  // Duplicator 天赋：某张卡的有效子体数（实体 / 卡面 / 快照 / 重装 共用唯一口径）。
+  //   dupLv: 天赋等级 0..4；isLeftmost: 是否主槽最左侧已装备花瓣
+  //   · 不可堆叠 / Coral / Broccoli(dupAffected=false) 不受影响；
+  //   · Lv1/Lv2：基础 >=2 的多体花瓣每级 +1（Sand 等 dupPerLevel 同样每级 +1，封顶 dupMaxCount）；
+  //   · Lv3：最左侧花瓣再 +1（多体再 +1；单体 -> 2 体，卡面画成两张错位叠放）；
+  //   · Lv4：Lv3 的最左加成对 eternal / unique 也生效（Lv3 时它们除外）；
+  //   · 封顶：dupMaxCount（Orange 6 / Sand 7 / Dust 7）或默认 8。
+  function dupCount(type, rarity, dupLv, isLeftmost) {
+    const base = lightSubCount(type, rarity);
+    const lv = dupLv | 0;
+    if (!type || lv <= 0) return base;
+    if (type.stackable === false) return base;
+    if (type.coralSplit || type.dupAffected === false) return base;
+    if (type.dupPerLevel) return Math.min(type.dupMaxCount || 7, base + lv);
+    let n = base;
+    if (base >= 2) n += Math.min(lv, 2);
+    if (lv >= 3 && isLeftmost) {
+      const gated = (rarity === 'eternal' || rarity === 'unique');
+      if (!gated || lv >= 4) n += 1;
+    }
+    return Math.min(type.dupMaxCount || 8, Math.max(base, n));
+  }
+
+  // 主槽里最左侧已装备的花瓣槽位（跳过空槽与饰品；与服务端 _syncPetals 的 equipped[0] 同口径）
+  function leftmostSlot(player) {
+    const slots = (player && player.slots) || [];
+    for (let i = 0; i < slots.length; i++) {
+      const c = slots[i];
+      if (!c || !c.type) continue;
+      if (c.type.accessory) continue;
+      return i;
+    }
+    return -1;
+  }
+
+  // 玩家某槽位这张卡的实际子体数（含 Duplicator）；slotIndex 为空按非最左处理
+  function petalCountOf(player, card, slotIndex) {
+    if (!card || !card.type) return 1;
+    const lv = (player && player.talentDuplicator) | 0;
+    const left = (lv >= 3 && slotIndex != null && slotIndex === leftmostSlot(player));
+    return dupCount(card.type, card.rarity, lv, left);
+  }
+
   // 该花瓣的多体布局（卡面用）；非多体花瓣返回 null。
   // 不再写死 light：任何 lightSubCount > 1 的花瓣（Light、Pollen……）卡面都按
   // 同样的 N 体布局绘制，卡面与实体数量严格一致。
-  function multiLayout(svgId, rarity) {
+  function multiLayout(svgId, rarity, nOverride) {
     const t = (typeof getPetal === 'function') ? getPetal(svgId) : null;
     if (!t) return null;
-    const n = lightSubCount(t, rarity);
+    const baseN = lightSubCount(t, rarity);
+    const n = (nOverride > 0) ? (nOverride | 0) : baseN;
     if (n <= 1) return null;
+    // 单体花瓣被 Duplicator 加出第二份：两张略微错位挤在一起（实体仍各占一个轨道位）
+    if (baseN <= 1 && n === 2) return DUP_PAIR_LAYOUT;
     // 阵型型（Stinger…）：用它【自己的】布局（含每实例朝向），使卡面与实体排布严格一致
     const tab = FORMATION_LAYOUTS[t.slug];
     if (t.formation) {
@@ -402,13 +468,13 @@ const CardRenderer = (function () {
     const tab = type && type.formation ? FORMATION_LAYOUTS[type.slug] : null;
     const entLay = entityLayoutOf(tab, n);
     if (type && type.formationAutoRotate) {
-      const layout = entLay || multiLayout(svgId, rarity);
+      const layout = entLay || multiLayout(svgId, rarity, n);
       return layout ? evenlyRotated(layout.map((part) => ({ ...part, k: 1 }))) : null;
     }
     if (entLay) return entLay;
     // 按【实际实例数】取阵型（Sand 5/6/7 粒子：Duplicator 后数量 > subCount）
     if (tab && tab[n]) return tab[n];
-    return multiLayout(svgId, rarity);
+    return multiLayout(svgId, rarity, n);
   }
 
   // 单个 Light 的直径占素材绘制矩形【宽】的比例：用实测 bbox / 统一窗口宽反推，
@@ -897,7 +963,7 @@ const CardRenderer = (function () {
           // 花瓣本体略微上移（按内板高度取比例），给底部名称文字让位
           oy -= ih * ART_LIFT;
           // 多体花瓣（Light）：按稀有度画 1~5 个相同小圆，布局见 LIGHT_LAYOUTS
-          const lay = multiLayout(st.svg, st.rarity);
+          const lay = multiLayout(st.svg, st.rarity, st.bodies);
           if (lay) {
             // 单体像素直径 = 素材里单体的实际尺寸；布局系数（x/y/k）按同一单位声明，
             // 所以「画多大」完全由素材 + 布局表决定，引擎不再额外缩放。
@@ -1011,6 +1077,7 @@ const CardRenderer = (function () {
       name: o.name ? String(o.name) : null,   // 外部指定名称（碎裂态素材不在花瓣表里时保留文字）
       slot: (o.slot != null) ? o.slot : null, // 装备槽序号（live 卡面据此读取实时状态，如 Tomato 成长）
       count: (o.count != null) ? o.count : null,
+      bodies: (o.bodies != null) ? o.bodies : null,   // 有效子体数覆盖（Duplicator 后的卡面）
       pad: o.pad, radius: o.radius,
       // live = 这张卡"正在装备中"（主卡槽）：可动部件才跟随玩家状态；
       // 背包/副槽/掉落物里的同一张卡必须静止。
@@ -1214,6 +1281,7 @@ const CardRenderer = (function () {
       return sn > 0 ? [sx / sn, sy / sn] : null;
     },
     // 多体花瓣（Light）：卡面布局 / 直径换算 / 通用绘制 / 实体光点数
-    multiLayout, entityFormationLayout, lightDRatio, drawMulti, lightSubCount
+    multiLayout, entityFormationLayout, lightDRatio, drawMulti, lightSubCount,
+    dupCount, leftmostSlot, petalCountOf
   };
 })();

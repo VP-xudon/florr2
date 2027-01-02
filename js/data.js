@@ -286,6 +286,7 @@ function buildPetalTypes() {
       // ---- 新增能力声明（数据驱动；行为层只读字段，不判断 slug）----
       bounce: !!tr.bounce,                        // 发射后撞墙/生物反弹（Carrot）
       blockMul: tr.blockMul || 0,                 // 对投射物的伤害倍率（Plank: 20）
+      hitboxK: (tr.hitboxK != null && tr.hitboxK > 0) ? tr.hitboxK : 1,   // 天然碰撞半径倍率（×PETAL_R；Plank: 1.5）
       armorLossFrac: tr.armorLossFrac || 0,       // 每次受击损失护甲的比例（Bone: 0.5）
       healStance: tr.healStance || null,          // 只在某个姿态下持续回血（Yucca: 'detect'=防御）
       compassTrack: !!tr.compassTrack,            // 指针追踪最近 Super+ 生物（Compass）
@@ -308,6 +309,8 @@ function buildPetalTypes() {
       petalHealthBuff: !!tr.petalHealthBuff,      // 花瓣血量加成 / 装填惩罚（Dead Leaf）
       invisible: !!tr.invisible,                  // 不可见饰品（Air）
       dupPerLevel: !!tr.dupPerLevel,              // Duplicator 每级 +1 实体（Sand：4→5/6/7 粒子）
+      dupMaxCount: tr.dupMaxCount || 0,           // Duplicator 子体数上限（Orange 6 / Sand 7 / Dust 7）
+      dupAffected: tr.dupAffected !== false,      // 是否受 Duplicator 影响（Broccoli / Coral = false）
       brokenSvg: tr.brokenSvg || null,            // 碎裂态素材（Coral：90_broken）
       orbitK: (tr.orbitK != null) ? tr.orbitK : 1,
       fixedReach: tr.fixedReach || null,
@@ -437,6 +440,23 @@ function petalStatsFor(type, rarity) {
     };
   }
   return pick(s);
+}
+
+// 花瓣实体的战斗数值：普通花瓣按卡面稀有度取；爆炸子弹（b.isShot，Broccoli）用官方
+// Missile Health / Missile Damage（tooltip 的 Missiles 三行），伤害类型取 types.missileDmg。
+function petalBodyStats(body) {
+  const card = body && body.card;
+  const st = petalStatsFor(card && card.type, card && card.rarity);
+  if (body && body.isShot && st.missileDmg > 0) {
+    const types = Object.assign({}, st.types || {});
+    types.dmg = types.missileDmg || types.dmg || 'normal';
+    return Object.assign({}, st, {
+      dmg: st.missileDmg,
+      hp: st.missileHp > 0 ? st.missileHp : st.hp,
+      types
+    });
+  }
+  return st;
 }
 
 // 某张卡【按稀有度】的装填秒数 —— 装填计时的唯一入口。

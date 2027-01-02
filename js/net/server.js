@@ -271,6 +271,17 @@ class LocalServer {
       }
       case 'pickup':
         return this.pickup(a.ids, sessId);
+      // 新手教程进度上行（客户端每推进/完成一步就报一次）：只改会话里的 tutorial 并标脏落库。
+      // 客户端不能靠这个绕过什么 —— 它只影响教程期间的掉落/合成口径与新账户开局判定。
+      case 'tutorial': {
+        const sess = this.session(sessId);
+        if (!sess) return null;
+        const tut = (typeof this._normTutorial === 'function') ? this._normTutorial(a) : null;
+        if (!tut) return null;
+        sess.tutorial = tut;
+        if (typeof this.markDirty === 'function') this.markDirty(sessId);
+        return { step: tut.step, done: tut.done };
+      }
       // 天赋：读摘要 / 买（可一次多级）/ 退一级 / 全重置。
       // 全部走 TalentSystem（服务端权威），客户端只发"我想买到第几级"。
       case 'talents': {

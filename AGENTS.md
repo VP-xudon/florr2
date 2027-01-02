@@ -167,11 +167,12 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 - 载入 assets 后 `app.extractMeta()` 自动分析其中已有地图（最多 80 张）：对象类型与参数名 / 取值、`mobs` 里的物种候选、生成区预设（参数组合按频次排序）、`warp` 的 map / warp_point、`checkpoint.level`、地图 / 图层属性等；检查器里用于生成区「套用预设」、物种 chip（追加 `物种:1;`）、datalist 取值联想。新图 tileset 引用按 mapsDirDefault 到 tsjRel 的相对路径计算。
 - 模型（单一 ¼ 格表 + 偏移格编辑，2027-01-01）：每个材质图层只维护一张 ¼ 格表 `pat(W×H)`（每格 4 bit：TL=8 TR=4 BR=2 BL=1）+ 每格变体 + 原始 gid（未改格原样写回）+ 例外表 `extraTiles`；`grid` 只是 `pat` 派生缓存。**没有自动侵蚀、没有模式切换**：编辑单位是**偏移格**（1 个瓦片大小、中心在瓦片角点，偏移半格；每个偏移格覆盖四周 4 个瓦片各 1 象限，地图边界只有图内部分照常编辑），渲染/碰撞/导出由 `layerTileAt()` 按图案动态解析瓦片。
   · 编辑原语 `paintOffsetCell(doc,db,layer,cx,cy,val,variant,outCells,coarseTile)`（cx∈[0,W], cy∈[0,H]，`offsetQuads` 列出 4 象限；整格原子生效）：ground = 清这 4 象限上方所有图层 + 铺地面（整格铺底）；wall = 写这 4 象限 + 清其它非地面图层同象限；overlay = 写这 4 象限 + 清上方叠层同象限（只有整格瓦片的桥/入口落在 coarseTile 整格放置）；橡皮擦当前层这 4 象限（地面/整格叠层整格擦）。`paintQuad` 仍作为单象限底层（油漆桶用），`paintMaterial` 为整格 4 象限批量绘制。
-  · 对角保护：加象限形成 5/10 对角 → 整格跳过并 toast；清象限（擦除/被覆盖）剩对角或该材质无对应图案 → `trimAfterClear` 按相邻同层连接度自动多删一个象限收敛成合法瓦片（只多删不加）。
+  · 对角保护：加象限形成 5/10 对角 → 整格跳过并 toast；清象限（擦除/被覆盖）剩对角或该材质无对应图案 → `trimAfterClear(..., clearedBits)` 在「不含已清象限」的可用图案里按覆盖最多 / 多占最少 / 邻格连通 / 上下半格优先收敛（如沙地 15 清一角 → 半格；半格被切一角 → 换另一半格，让草地露出偏移格形状缺口）。
+  · 不同种地面接壤（2027-01-02）：`snapGroundPat` 给带半格图案的地面（desert/grass2/shipwreck_mahogany/shipwreck_weathered：3/6/9/12/15）做最近图案吸附（覆盖最多 → 多占最少 → 邻格连通 → 上下半格优先；单角补成半格、三格补成 15），笔刷 N×N / 拖拽一步 / 矩形合并成一批走 `paintOffsetCells` 统一吸附（`paintCellQuads` 供油漆桶按格批量）；地面擦除改为只擦偏移格象限再收敛（只有整格的材质才整格擦）。测试 `test/ground-test.js`。
   · 油漆桶 `bucketFillQuad`：¼ 格四邻接连通区域替换，逐格多轮避对角落笔；`bucketFill` 是 tile 坐标包装。
   · 画笔单位 = 偏移格（`state.brushSize` 1..7，笔刷条 1/2/3/5）；网格线画在瓦片中心（偏移格网格）；光标高亮偏移格（裁到地图内）；状态栏 `瓦片 (tx,ty) · 偏移格 (cx,cy) · 世界`。
   · 材质汉化：编辑器读取 assets 的 `static/i18n/zh_CN/materials.txt`（`Materials/<key>/Name=中文`，本项目已补全 67 个可见材质），缺文件退回内置 `MATERIAL_LABELS`。
-  · 非完整材质：`db.js` 给材质加 `mat.complete = kind==='full' || kind==='quad'`；`partial`（图案不足 13 种，如 desert/grass2/ant_hell_shelf/shipwreck_rim_*/breach/foliage 等边缘碎片）不进材质面板与新建地图下拉（`!m.hidden && m.complete`），已有图层仍保留可编辑。
+  · 大材质碎片不显示：`db.js` 用 `mat.fragment`（`shipwreck_rim_*` / `ant_hell_shelf` / `hel_welt` / `shipwreck_breach`，以及 partial 且无 15、非密道叠层 {8,12,13}/{9,12,13} 的零碎单张如 `sewer_entrance2`/`shipwreck_entrance`）+ `mat.complete = !mat.fragment`；碎片不进材质面板与新建地图下拉（`!m.hidden && m.complete`），已有图层仍保留可编辑。完整地面 `desert`(沙地)/`grass2`(苔草=丛林地面)/`shipwreck_mahogany`/`shipwreck_weathered` 与密道叠层 `foliage/vine/seaweed/vent/root/tumbleweed` 正常显示（2027-01-02 修正：此前误把全部 partial 隐藏导致沙地/苔草看不到）。
   · 对象坐标全部自由（1px 精度）：已移除 `state.snap` 与顶栏「吸附」开关，`finishCreateRect` / `finishCreatePoint` / `dragMoveObject` / `dragResize` / `dragResizeDeco` / `placeDecoAt` / create-rect 都不再对齐格点。
   · 材质三类角色（`db.js` `mat.role`）：`ground` 地面（整格地板或 partial 带图案 15）；`wall` 墙体（quad 13 图案）；`overlay` 叠层（桥/入口等整格；树叶/藤蔓/海草/通风叶/树根/风滚草 partial 按 ¼ 格编辑）：叠加在最上面，不清除下方墙体/水体。
   图层插入顺序 地面（最后一个地面层之后）< 墙体（最后一个非叠层瓦片层之后）< 叠层（最上面）；新图默认整张铺满墙体、默认选中地面层。
@@ -1452,6 +1453,13 @@ EntityFX.hurt(ent, dur);
   Antennae 视野按 `1/camZoom` 同步放大（量化到 0.05 档后复用同一套 0.6s 过渡），悬浮热区跟随。
 - 复活落点 `map.checkpointSpawnPoint(cp, r)` 在检查点矩形内随机取 `canStandAt` 为真的位置，
   失败时网格扫描，最后才用中心 + 碰撞推离。
+- 跨地图复活点（`sess.respawns`：地图名 -> `{idx, lv}`，见 `js/net/session.js`）：
+  默认重生点 = spring lv0（`RESPAWN_DEFAULT_MAP`）；进入新地图获得该图 lv0（无复活区的地图不登记）；
+  走进更高级复活区升级（同等级取更靠后的区域），离开地图清零回 lv0（`WorldSet.transfer`）；
+  死亡时在所有地图里取 lv 最高的重生区（同分优先 spring，其次当前地图，再其次先登记的）；
+  跨图重生走 `WorldSet.transfer` 同一条通道（warp 先于 respawned 事件），
+  客户端转场/加载期间把 respawned 挂起，`setMap` 换好图后再套用；本地单机缺目标世界时
+  `LocalNet.request('respawn')` 先加载并 `provideMap` 登记。
 - 蜘蛛本体素材由 `SpiderGait.bodyUrl()` 去掉腿部路径后缓存，红闪与步态同源。
 
 ## 11. UI
@@ -1789,7 +1797,7 @@ https://www.luogu.com/paste/<id>?_contentOnly=1 —— 因为只有 .com 会返�
 ## 2027-01-01 修复批次（二：ocean 生物表现 / 西兰花 / 番茄 / 拾取）
 - **拾取"无法确认"根治**：根因是两端判定口径不一致 —— 客户端按【散开/叠卡后的卡面位置】在进入 `pickR` 时触发，等服务端校验时却拿【死亡点】和飞行 0.26s 后玩家位置比。现在：① 客户端一进入范围立刻发 `pickup`（飞行与回执并行，回执先到也等 `fly>=1` 再退场，`DropCard.claimDone`）；② 服务端认领判定半径 = `pickRange + DROP_CLAIM_PAD`（`constants.js`，260px 覆盖散开/叠卡偏移）。
 - **Shell 珍珠**：`_shellTick` 先转头（`pearlWind` 方向、14rad/s 转到位）再从身体中心吐出（`_spawnShellPearl` 不再偏移出生点）；普通珍珠带初速滑行 0.34s 后停住（`pearlStopT`），Super+ 1.2s 后吸回；珍珠本来画在 mobs 之前 = 图层在扇贝之下。
-- **Jellyfish / Crab / Starfish 保留原素材**（不重画外形）：`mob-fx.js` 新增通用【分件动画】`_partRec/_partParse/_partPoint/_partFrame`（按 `<path>` 拆原 SVG 绕铰链旋转，同 AntArt 管线）。Jellyfish(31) 8 条触手绕根部缓慢摆动（2.43rad/s = 1.35×1.8）；Crab(30) 8 条腿交替摆（相位累积：chasing 时 5.2×3 rad/s，停止/游荡时与移速成正比、停住为 0）+ 螯轻微开合 + `facingLocked` 由 AI 控头朝玩家；Starfish(29) 用原贴图 + 5 腕胶囊裁剪按血量依次变短（圆头补色），本地自转（平时 TAU/16，chasing 时 TAU/s）。
+- **Jellyfish / Crab / Starfish 保留原素材**（不重画外形）：`mob-fx.js` 新增通用【分件动画】`_partRec/_partParse/_partPoint/_partFrame`（按 `<path>` 拆原 SVG 绕铰链旋转，同 AntArt 管线）。Jellyfish(31) 8 条触手绕根部缓慢摆动（2.43rad/s = 1.35×1.8）；Crab(30) 8 条腿交替摆（相位累积：chasing 时 5.2×3 rad/s，停止/游荡时与移速成正比、停住为 0）+ 螯轻微开合 + `facingLocked` 由 AI 控头朝玩家；Starfish(29) 直接用原贴图：解析原 SVG 的 5 段二次曲线轮廓路径，把缩短的腕尖沿腕轴内移（每段仍经过原谷点 V，控制点按 C'=2V-(P0+P1)/2 反推），先用原色（外 #a9403e w10 + 内 #d14f4d w5）描出新轮廓，再把【不缩放的原图】按新轮廓裁剪盖上去 —— 花纹不动、被收缩的边缘覆盖，描边/圆头/边缘连续；本地自转（平时 TAU/16，chasing 时 TAU/s）。腕状态：`_starfishTick` 维护 `starArmMask`（5 bit，1=缩短），每掉 17% 血随机缩短一条、回血随机长回一条（一次只改一条，0.12s 间隔；掉 85% 后最后 15% 血不再操作）；快照 `starArms` 下发，客户端 `_armF` 平滑过渡且一次只动一条。
 - **体型/速度**：jellyfish sizeScale 1.2（先 1.5 后按反馈调为 1.2）、speedK 0.4（0.33×1.2≈0.4，AI chaseSpeed 同步 0.4×）、触手摆速 2.43rad/s；shell/crab/starfish sizeScale 1.3。
 - **Crab AI**：环绕期头朝玩家、左右小幅往返（strafe 0.85×、定期换向、半径 ~260），`orbit → backup(0.3s 后退) → pause(0.5s) → dash(1.8s, 1.95×)`。
 - **Starfish AI**：无目标时静止（只缓慢自转），有目标/防御时移动并快速自转；<50% 仍回血/逃跑。
@@ -1798,3 +1806,115 @@ https://www.luogu.com/paste/<id>?_contentOnly=1 —— 因为只有 .com 会返�
 - **Tomato**：`grow.seconds` 1→2.5（速度 0.4×）；卡面 `skipSprite + overlayAnimated + artOverlay` 按本体实时 `growK` 重画大小（`liveTomatoGrow(card)` 读 `card.slot` 对应的在轨花瓣）。
 - **Broccoli**：恢复为【一卡 3 个完整西兰花叠放】—— `112.svg` 拆成单个西兰花（原备份 `dev/_orig_petals/112.svg`）；`petals.json subCount.broccoli` 全档 3、`formation.slugs` 加 broccoli、`cards.js BROCCOLI_LAYOUTS`（3 个错位叠放）；移除 `explodeOnBreak` 爆炸投射物逻辑（`petal-effects.js` 注册为空）。
 - 版本：util 70 (ASSET_VER 34) / data 158 / cards 121 / petal-effects 102 / mob-fx 70 / ai 53 / mob 106 / drops 11 / constants 88 / combat 30 / ocean 4 / snapshot 16 / protocol 15 / game 253 / game-snap 15 / inventory-ui 36。
+
+## 2027-01-02 花瓣碰撞箱回调
+- **PETAL_R 32 → 16**（`sim/constants.js`）：32 时 F3 圆比花瓣大一大圈、看着隔空命中，且物理分离把花瓣顶在轮廓外 32px 处，吸附（pullMob）被压没。回到 16 后：碰撞圆只略大于花瓣图形，打怪靠进入 `pullRange`（11.25）后弹簧吸到生物轮廓上再接触结算（吸附目标 `near = 距离 - rMean + PETAL_R*0.5`，分离皮肤 2.2 → 花瓣贴在轮廓上揉搓）。Tomato 成长碰撞半径基数随 PETAL_R 同步（满成长 35.2）。
+- **天然大碰撞箱走数据表**：官方导出（`docs/api-offical-data/official/raw/petals.jsonl` / `catalog.json`）没有花瓣 hitbox 数值字段（`radius` 只用于 Web / Moon Rock 的玩法属性）；维基仅定性写了 Plank「large hitbox」（以及 Tomato/Clay 成长放大）。新增 `PETAL_TRAITS.hitboxK`（×PETAL_R，`data.js` 透传；`Player._spawnPetalBody` 按它写 `b.cr`，命中/吸附/受击/F3 同一口径），当前 `plank.hitboxK = 1.5`（半径 24）。
+- 版本：util 72 (ASSET_VER 36) / constants 89 / data 159 / player 143 / petal-effects 103 / combat 31。
+
+## 2027-01-02 新手教程还原 + 训练场开局 + 传送门调整
+- **新手教程（`js/tutorial.js` + `css/style.css` `#tutHint/#tutRing` + `js/i18n-extra.js` `Tutorial/Step/*`）**：
+  按官方维基「教程」条目还原步骤链 `start → ach0 → ach1 → ach2 → ach3 → ach4 → ach6 → ach7 → ach8 → ach9`。
+  · 顶部提示框：主提示 + 无标题副提示（`Tutorial/MustBeInGame` 未入服标 Ready 按钮；`Tutorial/MustBeAlive` 死亡标左上角退出按钮）；
+    主提示里的 `<s val="1.5">`/`<n/>` 由 `Tutorial._fmt` 渲染；`start` 无 Next/副提示（点 Ready 即完成），
+    ach0~ach8 条件达成后显示 `Tutorial/Next`，ach9 显示 `Tutorial/Done` 并结束教程。
+  · 白色光圈：`#tutRing` 纯白边框 + `tut-ring-pulse`（缩放 1→1.06 + box-shadow 扩散，与合成按钮就绪态同一路数，无渐变），
+    每帧跟随目标元素 rect：Ready/退出按钮、快捷栏里刚拾取的那张卡（或背包按钮/画廊卡）、天赋按钮或 `.tal-node.next`、
+    合成按钮 / `#craftGo` / 可合成的 `.craft-cell.on`、Next/Done 按钮。
+  · 完成条件：ach0 累计位移 ≥ `PLAYER_BASE_SPEED*5`（瞬移大跳不计）；ach1 服务端 `dex` 事件（新账户首杀必发）；
+    ach2 拾取回执确认；ach3 槽位签名变化（点副槽卡/数字键换列）；ach4 等级 ≥2；ach6 天赋总等级 > 基准；
+    ach7 `UI._gc` 中任一 `|common` 数量 ≥5；ach8 `craft-ui._craftResolve` 成功合成；ach9 Done。
+  · 进度：localStorage `florrio_tutorial` + 在线会话 `sess.tutorial`（`net/account.js` applyAccount/serializeSession、
+    `server/db.js` sanitizeState 白名单 + `tutorialOf`、`net/server.js` req `'tutorial'` 落库、`server/api.js` withLinks 摘要下发）；
+    离线沙盒以 localStorage 为准（忽略内存新会话默认值）。
+- **新账户首次入服进训练场**：`server.js` join 在 `addSession` 前用 `store.tutorialOf(acc.id)` 判定未完成 → `tpl.map='training_grounds'`，
+  `joined.map` 下发当前世界；`Game.joinServer` 入服后 `_switchToJoinMap` 在展开黑幕下加载并切换；`LocalNet.join` 按 `startMap` 加载/登记地图。
+  老账户（无教程记录但已有存档）视为已完成教程，照旧进 garden。完成后重进回 garden。
+- **教程期间规则**：`combat.js _rollDrops` 掉落强制 Common；`inventory.js` 合成概率 100%；`session.js _bestRespawn`
+  在 training_grounds 且教程未完成时留在训练场复活（不被默认 spring 同分优先抢走）。
+- **地图/传送门**：`training_grounds.tmj` 检查点 `respawn_area` → `checkpoint`(level 0)，右下角门 `to_spring` → `spring/from_training_grounds`；
+  `spring.tmj` 移除 `to_garden` 返回门（原位改 `from_garden` 到达点，新增 `from_training_grounds` 到达点 (10496,14080) tmj，可站立）；
+  `garden.tmj` 的 `to_spring.warp_point` 改为 `from_garden`。
+- **非正方形地图支持**：`js/map.js` 把单一半径 `half` 改为按轴 `halfW/halfH`（碰撞网格/移动钳制/生成区/检查点/传送门/小地图/地形绘制缓存/`isInside`），
+  修复 training_grounds(30×45)、shipwreck(116×56)、crystal_room(6×7) 竖向被裁、下半张图走不到的问题。
+- **服务端 WORLD_SCRIPTS 补 `js/net/ocean.js`**：`sysMobTraits` 调 `_oceanMobTick`，漏加载导致联机服务端首步抛异常。
+- **文案**：`zh_CN/en_US tutorial.txt` 的 `Tutorial/End` 末尾追加“请前往右下角的传送门正式开启你的flocn之旅”。
+- 版本：css 226 / util 73 (ASSET_VER 37) / i18n-extra 86 / map 48 / server 117 / inventory 7 / combat 32 / session 17 / account 10 /
+  client 35 / craft-ui 13 / game 256 / main 66 / tutorial 1；check_versions 0 错 0 警。验证：无头 Edge 在线（41 项）+ 静态 LocalNet（10 项）全过。
+
+## Duplicator 天赋 + 天赋本地化（2027-01-02）
+- 天赋名称/描述走官方 i18n：`assets/data/talents.json` 每个 tier 带 `sid` + `params`（来自 `docs/api-offical-data/official/raw/talents.jsonl`）；
+  `Talents.localizedName(t)` / `Talents.localizedDesc(key, lv)` 取 `Talents/<sid>/Name|Description`，`formatTalentDesc` 支持
+  `{N}` / `{N:tooltip}` / `{N:perc}`（×100 去尾零）/ `{N:rarity}`、params 的 `["pr","eternal"]`、参数替换后的
+  `{#Rarities/{0}/NameColored}` 引用；`<n/>` 保留给悬浮框换行，`<c>` 去标签。`rigidBody` 无官方键，走 `i18n-extra.js` 的 `Talents/rigid_body/*`。
+- Duplicator 已启用（去掉 `disabled`）。有效子体数唯一口径 `CardRenderer.dupCount(type, rarity, dupLv, isLeftmost)` /
+  `petalCountOf(player, card, slotIndex)`（最左侧已装备花瓣 = 主槽第一个非空非饰品，与 `_syncPetals` 的 `equipped[0]` 同口径）：
+  Lv1/Lv2 多体(base≥2)每级 +1；Lv3 最左侧再 +1（单体→2 体）；Lv4 解除 eternal/unique 限制（Lv3 时它们除外）；
+  `dupPerLevel`（Sand）每级 +1；封顶 `dupMaxCount`（orange 6 / sand 7 / dust 7，默认 8）；`stackable=false` / `coralSplit` / `dupAffected=false`（broccoli）不参与。
+- 卡面：`createCard({ bodies })` → `multiLayout(svg, rarity, nOverride)`；单体双份用 `DUP_PAIR_LAYOUT`（两张错位叠放）；
+  `LIGHT_LAYOUTS` 补 7/8，`STINGER/PEAS/ORANGE/DANDELION` 补到 Duplicator 可达档位；阵型实体 `entityFormationLayout(..., nOverride)`
+  与卡面同形（Stinger 实装半径一半）。
+- 卡面刷新/重装：`inventory-ui._updateCell` 的 key 带 `|D<count>`；`talents-ui._apply` 与 `net/talents.js _applyTalents`
+  在 Duplicator 等级变化时 `p._initReloads()`（旧实体退场、按新子体数重新生成），客户端同时 `UI.renderInvBar(p)`。
+- 快照/重装/碎裂判定（`snapshot._snapPetals` / `sys._destroyPetal` / `Player._killPetalBody` / `_syncPetals`）统一用 `petalCountOf`。
+- 验证：`dev/_test/duplicator_test.js`、`dev/_test/duplicator_browser.js` 全 PASS；版本 util 74 (ASSET_VER 38) / i18n-extra 87 /
+  data 160 / talents-data 17 / cards 122 / inventory-ui 37 / player 144 / net/talents 9 / snapshot 18 / sys 20 / talents-ui 79。
+
+## 新手教程提示框样式 / 平滑过渡（2027-01-02）
+- `#tutHint` 改为与花瓣悬浮框（`js/ui/tooltip.js` canvas 面板）同一套观感：`rgba(0,0,0,.58)` 纯黑半透明底 + `::before` 4% 白提亮层、
+  无描边、圆角 6px、`0 4px 13px rgba(0,0,0,.55)` 投影、左对齐加粗 Ubuntu 白字 + 纯黑描边（`text-shadow` 八向纯色，无渐变）；
+  副提示用悬浮框附注色 `#f2c14e`；按钮为浅白叠加底 `rgba(255,255,255,.14)` + 白字黑描边，不再用白底脉冲。
+- 平滑过渡：`Tutorial._applyHintChange(applyFn, wasHidden)` 量旧尺寸 → `tut-measure` 禁过渡下换内容量新尺寸 → 固定旧宽高后过渡到新宽高
+  （`#tutHint` 的 `width/height .22s`，260ms 后恢复 auto 以适配窗口缩放）；按钮/`.tut-actions` 由 `.hidden` 切换改为 `.on`
+  （actions 高度 0→28px、按钮 `tut-btn-in` 淡入上滑），出现继续按钮与窗口变高同时平滑进行。
+- 验证：`dev/_test/tutorial_style_test.js`（计算样式对齐 + 按钮出现中间帧 + 文案变长宽高中间帧 + 过渡后恢复 auto）全 PASS；
+  版本 css 227 / tutorial 2；check_versions 0/0。
+
+## 召唤物碰撞修复（2027-01-02）
+- 玩家 ↔ 召唤物无碰撞：`sysPush` 玩家循环 `if (sameFaction(m, p)) continue;`（不推挤/不被顶开）；
+  `Player.update` 的 `nearMobs` 过滤同阵营（花瓣不吸、不撞、不推自己的召唤物）。同阵营伤害本就在 `_hitMob` 总闸拦掉。
+- 生物 ↔ 生物碰撞用【双方碰撞箱】：`js/sim/mob-shape.js` 新增 `mobVsMobHit(a, b, pad)`（凸包 SAT，`shape._sat` 抽稀 ≤16 顶点缓存，
+  `_mobRot` 返回值必须立刻解构）；`js/sim/physics.js` 的 `_pairHit` 在两个实体都有 `shape` 时走 SAT（与参数顺序无关），
+  只有一方有轮廓才退回「轮廓 vs 圆」，两边都没有才圆 vs 圆。
+- 跨阵营生物接触伤害统一入口 `CombatSystem._mobContactDamage()`（在 `_combatTick()` 里全服每 tick 一次，不再按玩家重复）：
+  任意不同阵营 Mob 对（召唤物=0 / 野生=1 / 生成区 team≥2）走同一套 `_pairHit(..., MOB_CONTACT_SKIN)` + `_dmg` + `_hitMob`，
+  删除 `_combatTickFor` 里的召唤物特判块；同阵营仍由 `_hitMob` 总闸拦住。
+- 服务端轮廓补齐：`tools/gen_ant_body_shape.py` 扩到 AntArt 全族素材 id（5/6/7/8/23/37/38/39/45/46/47/48），
+  重新生成 `assets/data/mob-shapes.js` 的 `*_body` 条目 —— 之前火蚁/白蚁（含 Relic 召唤的 termite_soldier）服务端 `shape` 为 null，
+  碰撞退化成中心圆（"没应用碰撞箱"）。
+- 验证：`dev/_test/summon_collision_test.js`（轮廓存在/SAT 对称/长条敌人差异/玩家无推挤无伤害/双向掉血/多会话不重复/通用阵营/花瓣不撞召唤物）
+  全 PASS；`dev/_test_summon_contact.js` 6/6；`duplicator_test` / `respawn_test` 仍 ALL PASS；版本 mob-shapes 14 / physics 26 / mob-shape 16 /
+  player 145 / combat 33 / sys 21；check_versions 0/0。
+
+## 左上角社区按钮（2027-01-02）
+- `#topBtns` 新增 `#qqBtn`（`assets/custom/ui/btn-qq.svg`：纯色多色块底 + 白色企鹅蒙版剪影）与 `#forumBtn`
+  （`assets/custom/ui/btn-forum-spider.webp`，来自用户下载目录最新 webp；CSS 黑底 #000 + 圆角 8px + overflow hidden）。
+- 点击 `window.open(..., '_blank', 'noopener,noreferrer')`：QQ → `https://qm.qq.com/q/TRWhDOXnuU`，
+  论坛 → `https://flocn.flarum.cloud/`。悬浮提示走 `_bindSimpleTip` 固定文案（不走 i18n）：
+  QQ「加入我们的QQ群！」（只有中文，切换英文也不变）；论坛「加入我们的论坛 Join our community！」。
+- 论坛按钮只在未入服（`#topBtns.mode-menu`）显示：加入 `#topBtns.mode-game #forumBtn` 的收起规则
+  （width 0 / opacity 0 / pointer-events none，与 accBtn 同一套过渡），入服隐藏、退回准备页恢复；QQ 按钮始终显示。
+- 验证：`dev/_test/community_buttons_test.js` 全 PASS；版本 css 228 / ui 237。
+
+## 2027-01-02 西兰花修正（官方素材拆分 + 爆炸分体）
+- **恢复官方合并素材**：`assets/petals/112.svg` 还原为官方原图（3 个西兰花分体不同角度叠放 + 统一深绿边缘，含扇形柄）；上一版误只保留球体、丢掉柄。
+- **拆分三片分体素材**：新增 `assets/petals/112_p1.svg` / `112_p2.svg` / `112_p3.svg`（每片 = 一个球 + 扇形柄，角度按官方素材各自烘焙；外描边用「先画 #2e913b 粗描边路径、再填 #39b54a」保证填充不被描边吃掉）。`main.js` 启动预热时 `CardRenderer.artCanvas` 预解码三片，首次爆炸即可见。
+- **西兰花改回官方单瓣 + 破碎爆炸**：`petals.json` 移除 `subCount.broccoli` / `formation.slugs` 的 broccoli / `multCount`；`traits.broccoli = { sticky:false, stackable:true, dupAffected:false, explodeOnBreak:{ missiles:3, spreadDegrees:120, speedK:1.15, life:1.2, sizeK:0.9 } }`。`cards.js` 移除 `BROCCOLI_LAYOUTS`。
+- **爆炸子弹走同一套花瓣实体通道**：`Player._queueBreakShots(b)`（`_destroyPetal` 服务端 / `_killPetalBody` 客户端本地预测调用；先入队，下一帧 `_syncPetals` 开头 `_spawnBreakShotsNow` 生成，避免战斗遍历中途改 `petals` 被同一只怪同 tick 秒掉）。子弹 `stationary=true`、`isShot=true`、`sub=1..3`、`gen` 同主花瓣、`card` 复用槽位卡引用；3 枚方向 120° 间隔（基角=主花瓣当时朝向），`drawRot` 记录基角；`ignoreMob = b.lastHitMob` 不伤击杀者；`cr = max(6, PETAL_R*0.62)`。
+- **数值**：`data.js` 新增 `petalBodyStats(body)`（`isShot` 时用官方 `missileDmg` / `missileHp`、伤害类型 `types.missileDmg`）；`combat.js` 三处花瓣战斗数值读取改走它。
+- **绘制**：`petal-effects.js` 的 `broccoli` 注册 `flight`（子弹寿命）与 `drawBody`（仅子弹接管：按 `sub` 取 `112_p1..p3`，旋转 = `netDrawRot ?? drawRot`，尺寸 = 实体尺寸 × sizeK；主花瓣仍画整张官方 112.svg）。
+- **快照占位修复**：`snapshot.js _snapPetals` 只把 `sub===0` 记入 `hasSlot`（避免爆炸子弹占住槽位导致主花瓣移除后不补 dead 占位记录、客户端匹配不到记录不走 `_killPetalBody`），占位循环跳过已存在的同槽同 sub 记录。
+- 版本：util 75 (ASSET_VER 39) / data 161 / cards 123 / petal-effects 104 / player 146 / combat 34 / sys 22 / snapshot 18 / main 67。check_versions 0/0；无头 Edge 静态托管验证 14 项全过（单瓣、112 恢复、3 枚子弹 120°、hp 3.333、ignoreMob、客户端同步、Missile Damage 6.25、分体素材齐全）。
+
+### 社区按钮图标修订（2027-01-02）
+- 图标改为 128×128 点阵 PNG（`assets/custom/ui/btn-qq.png`、`assets/custom/ui/btn-forum-spider.png`），外框/圆角内板几何与既有按钮一致
+  （外框 2..62 rx9、内板 5.4..58.6 rx6.5）：QQ = 白底（用户口径）+ QQ 蓝描边 `#2f8cc4` + 下载的企鹅位图（`dev/_shots/qq-penguin.png`，来自用户提供的 image.png / icons8）；
+  论坛 = 黑底 + 深灰描边 `#474747` + 蜘蛛位图（用户 Downloads 最新 webp，源 `dev/_shots/spider-src.webp`）。
+- 生成脚本 `dev/_test/gen_btn_icons.js`（无头 Edge canvas 合成导出 PNG）；`ui.js` 引用 `.png?v=1`；`#forumBtn` 不再需要 CSS 黑底/圆角。
+- 验证：`dev/_test/community_buttons_test.js` 全 PASS；版本 css 229 / ui 238。
+
+### 社区按钮再修（2027-01-02）
+- QQ 按钮也只在未入服显示：`#topBtns.mode-game #qqBtn` 加入收起规则（与 forumBtn 相同；菜单态两颗依次弹出 delay .07/.10s）。
+- QQ 图标描边改淡灰 `#bdbdbd`（`dev/_test/gen_btn_icons.js` 重新生成 `btn-qq.png`；内板仍白底 + 企鹅位图）。
+- 论坛悬浮文案改走 i18n：`UI/Community/Forum`（`i18n-extra.js`：en_US `Join our community!` / zh_CN `加入我们的论坛！`）；QQ 仍固定中文 `加入我们的QQ群！`。
+- 验证：`dev/_test/community_buttons_test.js` 全 PASS；版本 css 230 / ui 239 / i18n-extra 88。

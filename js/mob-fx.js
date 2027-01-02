@@ -1434,8 +1434,66 @@ MobFX.register('crab', {
   }
 });
 
-// Starfish（29.svg）：仍用原贴图（保留斑点/描边），用「5 条腕胶囊」裁剪来表现
-// 腕随血量依次变短（回血依次变长）；平时缓慢自转、追击（chasing）时 1s 一圈。
+// Starfish（29.svg）：直接用官方素材 —— 原图（含固定不动的斑点花纹）按「收缩后的轮廓」
+// 裁剪，轮廓本身由原 SVG 的 5 段二次曲线路径把各腕尖沿腕轴内移得到，再用同色同粗的描边
+// 画出外沿。于是：花纹完全不动、被收缩的边缘覆盖；外沿/圆头/描边连续且与官方一致。
+// 平时缓慢自转、追击（chasing）时 1s 一圈（本地自转，服务端不参与）。
+const _STAR_PATH = { segs: null, tips: null, O: null, Rp: 0, rVp: 0, kMap: null };
+function _starPathData(r) {
+  if (_STAR_PATH.segs) return _STAR_PATH;
+  if (!r || !r.tags || !r.tags[0]) return null;
+  const d = (/\sd="([^"]*)"/.exec(r.tags[0]) || [])[1];
+  if (!d) return null;
+  const toks = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)/g) || [];
+  let i = 0, cmd = '', cur = { x: 0, y: 0 }, start = null;
+  const segs = [];
+  while (i < toks.length) {
+    if (/[a-zA-Z]/.test(toks[i])) cmd = toks[i++];
+    if (cmd === 'M' || cmd === 'm') {
+      let x = +toks[i++], y = +toks[i++];
+      if (cmd === 'm') { x += cur.x; y += cur.y; }
+      cur = { x, y }; start = { x, y };
+      cmd = (cmd === 'M') ? 'L' : 'l';
+    } else if (cmd === 'Q' || cmd === 'q') {
+      let cx = +toks[i++], cy = +toks[i++], x = +toks[i++], y = +toks[i++];
+      if (cmd === 'q') { cx += cur.x; cy += cur.y; x += cur.x; y += cur.y; }
+      segs.push({ p0: { x: cur.x, y: cur.y }, c: { x: cx, y: cy }, p1: { x, y } });
+      cur = { x, y };
+    } else if (cmd === 'L' || cmd === 'l') {
+      let x = +toks[i++], y = +toks[i++];
+      if (cmd === 'l') { x += cur.x; y += cur.y; }
+      segs.push({ p0: { x: cur.x, y: cur.y }, c: { x: (cur.x + x) / 2, y: (cur.y + y) / 2 }, p1: { x, y } });
+      cur = { x, y };
+    } else if (cmd === 'Z' || cmd === 'z') {
+      if (start && (cur.x !== start.x || cur.y !== start.y)) {
+        segs.push({ p0: { x: cur.x, y: cur.y }, c: { x: (cur.x + start.x) / 2, y: (cur.y + start.y) / 2 }, p1: { x: start.x, y: start.y } });
+        cur = { x: start.x, y: start.y };
+      }
+      cmd = '';
+    } else i++;
+  }
+  if (segs.length < 3) return null;
+  // 星心 = 各腕尖的平均（五重对称）
+  let ox = 0, oy = 0;
+  for (const sg of segs) { ox += sg.p1.x; oy += sg.p1.y; }
+  ox /= segs.length; oy /= segs.length;
+  let Rp = 0, rVp = 0;
+  const valleys = [];
+  for (const sg of segs) {
+    Rp += Math.hypot(sg.p1.x - ox, sg.p1.y - oy);
+    // 谷底 = 曲线中点 B(0.5)（收缩腕时保持谷点不动 → 中心花纹不被切入）
+    const vx = 0.25 * sg.p0.x + 0.5 * sg.c.x + 0.25 * sg.p1.x;
+    const vy = 0.25 * sg.p0.y + 0.5 * sg.c.y + 0.25 * sg.p1.y;
+    valleys.push({ x: vx, y: vy });
+    rVp += Math.hypot(vx - ox, vy - oy);
+  }
+  Rp /= segs.length; rVp /= segs.length;
+  _STAR_PATH.segs = segs; _STAR_PATH.O = { x: ox, y: oy };
+  _STAR_PATH.Rp = Rp; _STAR_PATH.rVp = rVp;
+  _STAR_PATH.valleys = valleys;
+  _STAR_PATH.tips = segs.map((sg) => ({ x: sg.p0.x, y: sg.p0.y }));
+  return _STAR_PATH;
+}
 MobFX.register('starfish', {
   init(mob) { _partRec('29'); },
   facingLocked() { return true; },
@@ -1450,51 +1508,84 @@ MobFX.register('starfish', {
     const a = _mobAnimTime(mob);
     if (mob._spinA == null) mob._spinA = ((mob.seed || 0) % 1000) / 1000 * TAU;
     mob._spinA = (mob._spinA + (mob.chasing ? TAU : TAU / 16) * a.dt) % TAU;
-    const ratio = (mob.maxHp > 0)
-      ? Math.max(0, Math.min(1, (mob.hp != null ? mob.hp : mob.maxHp) / mob.maxHp)) : 1;
-    // 原素材 5 条腕：中心 svg(55,55)，尖端半径 30，角度 i*72°-135°，臂半宽（含描边）≈ 5
-    const C = _partPoint(r, 55, 55, size);
-    const a0 = -Math.PI * 3 / 4;
-    const TIP = _partPoint(r, 55 + 30 * Math.cos(a0), 55 + 30 * Math.sin(a0), size);
-    const R0 = Math.hypot(TIP[0] - C[0], TIP[1] - C[1]);
-    const rArm = 0.085 * size;
-    const armLen = (i) => {
-      const hi = 1 - i * 0.2;
-      const lo = Math.max(0, hi - 0.2);
-      const f = Math.max(0.12, Math.min(1, (ratio - lo) / Math.max(1e-6, hi - lo)));
-      return { L: R0 * f, f };
-    };
-    _partFrame(ctx, mob, size, (S) => {
-      // 裁剪遮罩：中心圆 + 5 条腕的胶囊（长度按血量缩短）→ 只保留这些区域的原始贴图
-      ctx.save();
-      ctx.translate(C[0], C[1]);
-      ctx.beginPath();
-      ctx.arc(0, 0, rArm, 0, TAU);
+    // 5 条腕的伸缩由服务端位图 starArms 驱动（随机选腕、每 17% 血一条）；
+    // 客户端平滑过渡，且【一次只动一条腕】：当前这条走到目标长度后再换下一条。
+    const mask = mob.starArms | 0;
+    if (!mob._armF) mob._armF = [1, 1, 1, 1, 1];
+    const SHORT_F = 0.4;
+    const targetOf = (i) => ((mask >> i) & 1) ? SHORT_F : 1;
+    const RATE = 3.2;                       // 每秒变化量（0.4↔1 约 0.19s）
+    let animIdx = -1;
+    if (mob._armAnimIdx != null && Math.abs(mob._armF[mob._armAnimIdx] - targetOf(mob._armAnimIdx)) > 0.002) {
+      animIdx = mob._armAnimIdx;
+    } else {
       for (let i = 0; i < 5; i++) {
-        const ang = a0 + i * TAU / 5;
-        const L = armLen(i).L;
-        const c = Math.cos(ang), s = Math.sin(ang);
-        ctx.moveTo(c * L + s * rArm, s * L - c * rArm);
-        ctx.lineTo(c * L - s * rArm, s * L + c * rArm);
-        ctx.lineTo(-s * rArm, c * rArm);
-        ctx.lineTo(s * rArm, -c * rArm);
-        ctx.closePath();
-        ctx.moveTo(c * L + rArm, s * L);
-        ctx.arc(c * L, s * L, rArm, 0, TAU);
+        if (Math.abs(mob._armF[i] - targetOf(i)) > 0.002) { animIdx = i; break; }
       }
-      ctx.clip();
-      ctx.translate(-C[0], -C[1]);
+    }
+    mob._armAnimIdx = animIdx;
+    if (animIdx >= 0) {
+      const tg = targetOf(animIdx);
+      const cur = mob._armF[animIdx];
+      const step = RATE * a.dt;
+      mob._armF[animIdx] = Math.abs(tg - cur) <= step ? tg : cur + Math.sign(tg - cur) * step;
+    }
+    const fs = mob._armF;
+    const allFull = fs.every((f) => f >= 0.995);
+    const P = allFull ? null : _starPathData(r);
+    _partFrame(ctx, mob, size, (S) => {
+      if (!P) { ctx.drawImage(img, 0, 0, S, S); return; }
+      const O = P.O;
+      const mapPt = (x, y) => _partPoint(r, x, y, S);
+      // 收缩后的轮廓路径：腕尖沿腕轴内移（谷底 → 原腕尖之间按 f 缩短）；
+      // 每段曲线仍严格经过原来的谷点 V（控制点按 C' = 2V - (P0+P1)/2 反推）→
+      // 谷口位置不动、中心花纹不被切入，只有腕的外缘向内收缩。
+      const path = new Path2D();
+      const segs = P.segs;
+      const n = segs.length;
+      const tipNew = [];
+      for (let k = 0; k < n; k++) {
+        const t = P.tips[k];
+        const dx = t.x - O.x, dy = t.y - O.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const L = P.rVp + fs[k] * (P.Rp - P.rVp);
+        tipNew.push({ x: O.x + dx / len * L, y: O.y + dy / len * L });
+      }
+      const p0 = mapPt(tipNew[0].x, tipNew[0].y);
+      path.moveTo(p0[0], p0[1]);
+      for (let k = 0; k < n; k++) {
+        const a = tipNew[k], b = tipNew[(k + 1) % n];
+        const V = P.valleys[k];
+        const cx = 2 * V.x - 0.5 * (a.x + b.x);
+        const cy = 2 * V.y - 0.5 * (a.y + b.y);
+        const c = mapPt(cx, cy);
+        const e = mapPt(b.x, b.y);
+        path.quadraticCurveTo(c[0], c[1], e[0], e[1]);
+      }
+      path.closePath();
+      // 与原素材完全相同的叠层顺序：
+      //   ① 深色外圈描边 width=10（同时给出外轮廓：路径外扩 5 素材单位）
+      //   ② 原图裁剪进新轮廓（花纹不动，只被收缩的边缘裁掉；同时盖住深色描边的内半边）
+      //   ③ 亮色内圈描边 width=5（露出深色外沿厚度 = (10-5)/2 = 2.5 素材单位）
+      const c10 = mapPt(O.x + 10, O.y);
+      const c00 = mapPt(O.x, O.y);
+      const kMap = Math.hypot(c10[0] - c00[0], c10[1] - c00[1]) / 10;
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 10 * kMap;
+      ctx.strokeStyle = '#a9403e';
+      ctx.stroke(path);
+      ctx.lineWidth = 5 * kMap;
+      ctx.strokeStyle = '#d14f4d';
+      ctx.stroke(path);
+      ctx.restore();
+      // 花纹层最后画：原图按新轮廓裁剪后直接盖到轮廓内（贴到轮廓线为止，不再多裁一圈），
+      // 被收缩边缘挡住的斑点切口正好藏在描边下，不会在体内出现悬空断口。
+      ctx.save();
+      ctx.clip(path);
       ctx.drawImage(img, 0, 0, S, S);
       ctx.restore();
-      // 被剪短的腕补回圆头（外圈 #a9403e + 内芯 #d14f4d，与原素材描边同色）
-      for (let i = 0; i < 5; i++) {
-        const al = armLen(i);
-        if (al.f >= 0.995) continue;
-        const ang = a0 + i * TAU / 5;
-        const tx = C[0] + Math.cos(ang) * al.L, ty = C[1] + Math.sin(ang) * al.L;
-        ctx.beginPath(); ctx.arc(tx, ty, rArm, 0, TAU); ctx.fillStyle = '#a9403e'; ctx.fill();
-        ctx.beginPath(); ctx.arc(tx, ty, rArm * 0.5, 0, TAU); ctx.fillStyle = '#d14f4d'; ctx.fill();
-      }
     }, mob._spinA);
     return true;
   }

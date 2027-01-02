@@ -74,6 +74,8 @@ def main(svg_id):
     print('written %s' % path)
 
 
-# 三种蚂蚁：兵蚁/工蚁 = 两个体节，幼蚁 = 一个体节（脚本对路径条数不做假设）
-for sid in ('5', '6', '7'):
+# 蚂蚁 / 火蚁 / 白蚁全族（AntArt.SPECIES 的素材 id）：身体 = 填充块，翅膀/小牙/触角不进碰撞箱。
+# 服务端没有浏览器 SpriteStore，Mob._ensureShape 的 mob<id>_body 轮廓只能从这里读 ——
+# 少了任何一族，服务端该生物/召唤物 shape 为 null，碰撞退化成中心圆（"没应用碰撞箱"）。
+for sid in ('5', '6', '7', '8', '23', '37', '38', '39', '45', '46', '47', '48'):
     main(sid)

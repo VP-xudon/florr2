@@ -410,7 +410,10 @@ function pointInPolygon(x, y, polygon) {
 
 // Create a playable map from Tiled's original compressed layer data and tileset collision objects.
 function createGardenMap(data) {
-  const W = data.width, H = data.height, tile = GARDEN_TILE, half = (W * tile) / 2;
+  const W = data.width, H = data.height, tile = GARDEN_TILE;
+  // 非正方形地图（training_grounds 30×45、shipwreck 116×56、crystal_room 6×7）必须按轴分别取半宽/半高：
+  // 以前 x/y 共用 (W*tile)/2，竖向会被裁到宽度那一半 —— 后半张图不渲染、下半部分走不到。
+  const halfW = (W * tile) / 2, halfH = (H * tile) / 2;
   const FW = W * 2, FH = H * 2, ht = tile / 2;   // 半格(象限)尺寸
   let solid = new Uint8Array(W * H);
   let solidQuad = new Uint8Array(FW * FH);
@@ -436,24 +439,24 @@ function createGardenMap(data) {
   // 出生点/小地图等判定：细网格优先，否则退回四分之一格
   function solidAtPoint(x, y) {
     if (grid) {
-      const gx = Math.floor((x + half) / ss), gy = Math.floor((y + half) / ss);
+      const gx = Math.floor((x + halfW) / ss), gy = Math.floor((y + halfH) / ss);
       if (gx < 0 || gy < 0 || gx >= GW || gy >= GH) return true;
       return grid[gy * GW + gx] === 1;
     }
-    return isSolidQuad(Math.floor((x + half) / ht), Math.floor((y + half) / ht));
+    return isSolidQuad(Math.floor((x + halfW) / ht), Math.floor((y + halfH) / ht));
   }
 
   function circleContact(x, y, r) {
-    const gx0 = Math.max(0, Math.floor((x - r + half) / tile));
-    const gx1 = Math.min(W - 1, Math.floor((x + r + half) / tile));
-    const gy0 = Math.max(0, Math.floor((y - r + half) / tile));
-    const gy1 = Math.min(H - 1, Math.floor((y + r + half) / tile));
+    const gx0 = Math.max(0, Math.floor((x - r + halfW) / tile));
+    const gx1 = Math.min(W - 1, Math.floor((x + r + halfW) / tile));
+    const gy0 = Math.max(0, Math.floor((y - r + halfH) / tile));
+    const gy1 = Math.min(H - 1, Math.floor((y + r + halfH) / tile));
     let deepest = null;
     for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
       const polygons = collisionTiles && collisionTiles[gy * W + gx];
       if (!polygons) continue;
       const boxes = collisionBoxes && collisionBoxes[gy * W + gx];
-      const offsetX = gx * tile - half, offsetY = gy * tile - half;
+      const offsetX = gx * tile - halfW, offsetY = gy * tile - halfH;
       // 圆在【瓦片局部 0..1 坐标】下的中心与半径：AABB 排除与点在多边形内共用同一套坐标，
       // 不再每次现算 (x - offsetX) / tile。
       const lx = (x - offsetX) / tile, ly = (y - offsetY) / tile, lr = r / tile;
@@ -517,14 +520,14 @@ function createGardenMap(data) {
     }
     if (!circleContact(x, y, r)) return [x, y];
 
-    const startX = Math.floor((x + half) / ss), startY = Math.floor((y + half) / ss);
+    const startX = Math.floor((x + halfW) / ss), startY = Math.floor((y + halfH) / ss);
     for (let radius = 1; radius <= 64; radius++) {
       for (let oy = -radius; oy <= radius; oy++) for (let ox = -radius; ox <= radius; ox++) {
         if (Math.max(Math.abs(ox), Math.abs(oy)) !== radius) continue;
         const gx = startX + ox, gy = startY + oy;
         if (gx < 0 || gy < 0 || gx >= GW || gy >= GH) continue;
-        const candidateX = gx * ss - half + ss / 2;
-        const candidateY = gy * ss - half + ss / 2;
+        const candidateX = gx * ss - halfW + ss / 2;
+        const candidateY = gy * ss - halfH + ss / 2;
         if (!circleContact(candidateX, candidateY, r)) return [candidateX, candidateY];
       }
     }
@@ -532,8 +535,8 @@ function createGardenMap(data) {
   }
 
   function moveCircle(x, y, dx, dy, r) {
-    x = clamp(x, -half + r, half - r);
-    y = clamp(y, -half + r, half - r);
+    x = clamp(x, -halfW + r, halfW - r);
+    y = clamp(y, -halfH + r, halfH - r);
     if (!grid) return { x: x + dx, y: y + dy, normals: [] };
     if (circleContact(x, y, r)) [x, y] = recoverEmbedded(x, y, r);
 
@@ -546,8 +549,8 @@ function createGardenMap(data) {
       let remainingX = stepX, remainingY = stepY;
       for (let slide = 0; slide < 4; slide++) {
         if (Math.abs(remainingX) + Math.abs(remainingY) < 1e-5) break;
-        const candidateX = clamp(x + remainingX, -half + r, half - r);
-        const candidateY = clamp(y + remainingY, -half + r, half - r);
+        const candidateX = clamp(x + remainingX, -halfW + r, halfW - r);
+        const candidateY = clamp(y + remainingY, -halfH + r, halfH - r);
         const contact = circleContact(candidateX, candidateY, r);
         if (!contact) {
           x = candidateX; y = candidateY;
@@ -624,10 +627,10 @@ function createGardenMap(data) {
       if (y > maxY) maxY = y;
     }
     // 2) 只遍历与形状 AABB 相交的瓦片 / 多边形（AABB 不相交的不可能包含任何顶点）
-    const gx0 = Math.max(0, Math.floor((minX + half) / tile));
-    const gx1 = Math.min(W - 1, Math.floor((maxX + half) / tile));
-    const gy0 = Math.max(0, Math.floor((minY + half) / tile));
-    const gy1 = Math.min(H - 1, Math.floor((maxY + half) / tile));
+    const gx0 = Math.max(0, Math.floor((minX + halfW) / tile));
+    const gx1 = Math.min(W - 1, Math.floor((maxX + halfW) / tile));
+    const gy0 = Math.max(0, Math.floor((minY + halfH) / tile));
+    const gy1 = Math.min(H - 1, Math.floor((maxY + halfH) / tile));
     let deepest = null;
     for (let gy = gy0; gy <= gy1; gy++) {
       const row = gy * W;
@@ -635,7 +638,7 @@ function createGardenMap(data) {
         const polygons = collisionTiles && collisionTiles[row + gx];
         if (!polygons) continue;
         const boxes = collisionBoxes && collisionBoxes[row + gx];
-        const offsetX = gx * tile - half, offsetY = gy * tile - half;
+        const offsetX = gx * tile - halfW, offsetY = gy * tile - halfH;
         const inv = 1 / tile;
         const bx0 = (minX - offsetX) * inv, by0 = (minY - offsetY) * inv;
         const bx1 = (maxX - offsetX) * inv, by1 = (maxY - offsetY) * inv;
@@ -690,8 +693,8 @@ function createGardenMap(data) {
 
   function moveShape(x, y, dx, dy, poly, scale) {
     const clampR = scale * 0.5;
-    x = clamp(x, -half + clampR, half - clampR);
-    y = clamp(y, -half + clampR, half - clampR);
+    x = clamp(x, -halfW + clampR, halfW - clampR);
+    y = clamp(y, -halfH + clampR, halfH - clampR);
     if (!grid) return { x: x + dx, y: y + dy, normals: [] };
 
     // 起始就嵌在墙里 -> 先原地推出
@@ -711,8 +714,8 @@ function createGardenMap(data) {
       let remainingX = stepX, remainingY = stepY;
       for (let slide = 0; slide < 4; slide++) {
         if (Math.abs(remainingX) + Math.abs(remainingY) < 1e-5) break;
-        const candidateX = clamp(x + remainingX, -half + clampR, half - clampR);
-        const candidateY = clamp(y + remainingY, -half + clampR, half - clampR);
+        const candidateX = clamp(x + remainingX, -halfW + clampR, halfW - clampR);
+        const candidateY = clamp(y + remainingY, -halfH + clampR, halfH - clampR);
         contact = shapeContact(poly, candidateX, candidateY, scale);
         if (!contact) { x = candidateX; y = candidateY; break; }
 
@@ -864,10 +867,10 @@ function createGardenMap(data) {
   function drawCollisionRegion(ctx, rect, scale, color) {
     // 防御：任何一个量为 NaN/Infinity 都会让下面的循环一次都不执行（静默画不出东西 -> 小地图一片白）
     if (!isFinite(rect.x0) || !isFinite(rect.y0) || !isFinite(rect.size) || !(scale > 0)) return 0;
-    const tx0 = Math.max(0, Math.floor((rect.x0 + half) / tile));
-    const ty0 = Math.max(0, Math.floor((rect.y0 + half) / tile));
-    const tx1 = Math.min(W - 1, Math.floor((rect.x0 + rect.size + half) / tile));
-    const ty1 = Math.min(H - 1, Math.floor((rect.y0 + rect.size + half) / tile));
+    const tx0 = Math.max(0, Math.floor((rect.x0 + halfW) / tile));
+    const ty0 = Math.max(0, Math.floor((rect.y0 + halfH) / tile));
+    const tx1 = Math.min(W - 1, Math.floor((rect.x0 + rect.size + halfW) / tile));
+    const ty1 = Math.min(H - 1, Math.floor((rect.y0 + rect.size + halfH) / tile));
     if (tx1 < tx0 || ty1 < ty0) return 0;
     ctx.beginPath();
     let n = 0;
@@ -877,7 +880,7 @@ function createGardenMap(data) {
       // 注意坐标空间：tx*tile 是「地图左上角为原点」的空间(0..W*tile)，
       // 而 rect.x0/rect.y0 是「世界」空间(-half..+half)。必须先 +half 统一，否则会差出
       // 一整个 half（约 10 倍视野），多边形全部画到屏幕外 -> 小地图一片白。
-      const ox = tx * tile - (rect.x0 + half), oy = ty * tile - (rect.y0 + half);
+      const ox = tx * tile - (rect.x0 + halfW), oy = ty * tile - (rect.y0 + halfH);
       for (const poly of polys) {
         for (let i = 0; i < poly.length; i++) {
           const cx = (ox + poly[i][0] * tile) * scale;
@@ -893,12 +896,12 @@ function createGardenMap(data) {
     return n;   // 实际画出的碰撞体数量：0 表示视野内没有墙（调用方可回退到位图，保证不会一片白）
   }
 
-  function isInside(x, y) { return Math.abs(x) <= half && Math.abs(y) <= half; }
+  function isInside(x, y) { return Math.abs(x) <= halfW && Math.abs(y) <= halfH; }
 
   function randomPoint(margin = 0.92) {
     for (let i = 0; i < 200; i++) {
-      const x = (Math.random() * 2 - 1) * half * margin;
-      const y = (Math.random() * 2 - 1) * half * margin;
+      const x = (Math.random() * 2 - 1) * halfW * margin;
+      const y = (Math.random() * 2 - 1) * halfH * margin;
       if (!solidAtPoint(x, y)) return [x, y];
     }
     return [0, 0];
@@ -925,7 +928,7 @@ function createGardenMap(data) {
   const OBJ_SCALE_S = GARDEN_TILE / (data.tile || 512);
   const secretRects = (data.shortcuts || []).map((sc) => {
     const raw = sc.raw || sc;
-    const x0 = raw[0] * OBJ_SCALE_S - half, y0 = raw[1] * OBJ_SCALE_S - half;
+    const x0 = raw[0] * OBJ_SCALE_S - halfW, y0 = raw[1] * OBJ_SCALE_S - halfH;
     return { x0, y0, x1: x0 + raw[2] * OBJ_SCALE_S, y1: y0 + raw[3] * OBJ_SCALE_S };
   }).filter((r) => r.x1 > r.x0 && r.y1 > r.y0);
   // 某世界坐标是否落在密道区块内（矩形区块范围，含边界）
@@ -949,7 +952,7 @@ function createGardenMap(data) {
     return Math.abs(a) / 2;
   }
   const spawnZones = (data.spawnZones || []).map((z) => {
-    const pts = z.raw.map(([px, py]) => [px * OBJ_SCALE - half, py * OBJ_SCALE - half]);
+    const pts = z.raw.map(([px, py]) => [px * OBJ_SCALE - halfW, py * OBJ_SCALE - halfH]);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of pts) {
       if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
@@ -1007,8 +1010,8 @@ function createGardenMap(data) {
     // enabled=false（或纯到达点 destOnly）：不触发、不绘制、不吸人，但仍可被 portalNamed 当落点
     enabled: w.enabled !== false && !w.destOnly,
     destOnly: !!w.destOnly,
-    x: w.raw[0] * OBJ_SCALE - half,
-    y: w.raw[1] * OBJ_SCALE - half,
+    x: w.raw[0] * OBJ_SCALE - halfW,
+    y: w.raw[1] * OBJ_SCALE - halfH,
     coreR: PORTAL_CORE_R,
     pullR: PORTAL_PULL_R,
     phase: (i * 2.1) % TAU          // 外环呼吸的相位：每道门错开，不会整齐划一
@@ -1024,7 +1027,7 @@ function createGardenMap(data) {
   // 顺序 = (level 升序, 距原点升序)：服务端用这个顺序判断"下一个/上一个"复活点。
   const checkpoints = (data.checkpoints || []).map((c) => {
     const px = c.raw[0], py = c.raw[1], pw = c.raw[2], ph = c.raw[3];
-    const x = px * OBJ_SCALE - half, y = py * OBJ_SCALE - half;
+    const x = px * OBJ_SCALE - halfW, y = py * OBJ_SCALE - halfH;
     const w = pw * OBJ_SCALE, h = ph * OBJ_SCALE;
     const cx = x + w / 2, cy = y + h / 2;
     return { level: c.level, x, y, w, h, cx, cy, dist: Math.hypot(cx, cy) };
@@ -1130,7 +1133,7 @@ function createGardenMap(data) {
   }
 
   function slowAt(x, y) {
-    const fx = (x + half) / tile, fy = (y + half) / tile;
+    const fx = (x + halfW) / tile, fy = (y + halfH) / tile;
     const tx = Math.floor(fx), ty = Math.floor(fy);
     if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
     const idx = ty * W + tx;
@@ -1180,8 +1183,8 @@ function createGardenMap(data) {
   // （半径留 0.7 而不是 1.0：让生物的贴图可以稍微压进叶子边缘，但身体不会进去。）
   function mobBlockedAt(x, y, r) {
     const rad = r || 0;
-    const gx0 = Math.floor((x - rad + half) / tile), gx1 = Math.floor((x + rad + half) / tile);
-    const gy0 = Math.floor((y - rad + half) / tile), gy1 = Math.floor((y + rad + half) / tile);
+    const gx0 = Math.floor((x - rad + halfW) / tile), gx1 = Math.floor((x + rad + halfW) / tile);
+    const gy0 = Math.floor((y - rad + halfH) / tile), gy1 = Math.floor((y + rad + halfH) / tile);
     let near = false;
     for (let gy = gy0; gy <= gy1 && !near; gy++) {
       if (gy < 0 || gy >= H) continue;
@@ -1220,13 +1223,13 @@ function createGardenMap(data) {
     return false;
   }
 
-  const poly = [[-half, -half], [half, -half], [half, half], [-half, half]];
+  const poly = [[-halfW, -halfH], [halfW, -halfH], [halfW, halfH], [-halfW, halfH]];
   // Canvas 上下文丢失恢复：小地图位图缓存 / 静态地形缓存作废（下次绘制时按需重建）
   if (typeof CanvasGuard !== 'undefined') {
     CanvasGuard.onRecover(() => { try { _mmCache.clear(); _tileCaches.clear(); } catch (e) { /* ignore */ } });
   }
   return {
-    R: half, half, tile, width: W, height: H, size: data.size, solid, solidQuad, FW, FH, poly,
+    R: Math.max(halfW, halfH), half: Math.max(halfW, halfH), halfW, halfH, tile, width: W, height: H, size: data.size, solid, solidQuad, FW, FH, poly,
     isSolid, solidAtPoint, secretAt, secretRects, collide, move: moveCircle, moveShape, isInside, randomPoint, spawnPointAwayFrom,
     clampTo: (x, y, r) => collide(x, y, r || 22),
     minimapCanvas, drawCollisionRegion,
@@ -1257,10 +1260,10 @@ function createGardenMap(data) {
 
     // 在 pctx 当前变换（世界坐标）下，绘制 [regL, regT, regR, regB] 范围内的瓦片与装饰。
     // 返回贴图尚未就绪的跳过次数（>0 表示缓存不完整，稍后需要重画）。
-    function paintTerrainRegion(pctx, data, stack, half, decoScale, regL, regT, regR, regB, tile, crisp) {
+    function paintTerrainRegion(pctx, data, stack, halfW, halfH, decoScale, regL, regT, regR, regB, tile, crisp) {
       const w = data.width, h = data.height;
-      let tx0 = Math.floor((regL + half) / tile), ty0 = Math.floor((regT + half) / tile);
-      let tx1 = Math.floor((regR + half) / tile), ty1 = Math.floor((regB + half) / tile);
+      let tx0 = Math.floor((regL + halfW) / tile), ty0 = Math.floor((regT + halfH) / tile);
+      let tx1 = Math.floor((regR + halfW) / tile), ty1 = Math.floor((regB + halfH) / tile);
       tx0 = clamp(tx0, 0, w - 1); tx1 = clamp(tx1, 0, w - 1);
       ty0 = clamp(ty0, 0, h - 1); ty1 = clamp(ty1, 0, h - 1);
       let pending = 0;
@@ -1285,9 +1288,9 @@ function createGardenMap(data) {
               if (!cv) { pending++; continue; }
               if (crisp) {
                 // 像素对齐（scale 为 1 / 2 等常见整数倍率）：1:1 拷贝，零重采样、无接缝
-                pctx.drawImage(cv, tx * tile - half, ty * tile - half, tile, tile);
+                pctx.drawImage(cv, tx * tile - halfW, ty * tile - halfH, tile, tile);
               } else {
-                pctx.drawImage(cv, tx * tile - half - 0.5, ty * tile - half - 0.5, tile + 1, tile + 1);  // 重叠 1px：消除缩放/平移下的瓦片缝隙
+                pctx.drawImage(cv, tx * tile - halfW - 0.5, ty * tile - halfH - 0.5, tile + 1, tile + 1);  // 重叠 1px：消除缩放/平移下的瓦片缝隙
               }
             }
           }
@@ -1299,7 +1302,7 @@ function createGardenMap(data) {
             const img = SpriteStore.get('tile' + o.name);
             if (!img || !img.complete || !img.naturalWidth) { pending++; continue; }
             const dw = o.w * decoScale, dh = o.h * decoScale;
-            const ax = o.x * decoScale - half, ay = o.y * decoScale - half;
+            const ax = o.x * decoScale - halfW, ay = o.y * decoScale - halfH;
             // 视口剔除：锚点离视口超过对象外接圆半径就不画
             const reach = Math.hypot(dw, dh) + 2;
             if (ax < regL - reach || ax > regR + reach || ay < regT - reach || ay > regB + reach) continue;
@@ -1325,7 +1328,7 @@ function createGardenMap(data) {
 
     function drawGardenTiles(ctx, data, camX, camY, viewW, viewH) {
       const tile = GARDEN_TILE;
-      const half = (data.width * tile) / 2;
+      const halfW = (data.width * tile) / 2, halfH = (data.height * tile) / 2;
       const left = camX - viewW / 2, top = camY - viewH / 2;
       const right = camX + viewW / 2, bottom = camY + viewH / 2;
       let stack = data.renderStack;
@@ -1338,13 +1341,14 @@ function createGardenMap(data) {
       const viewPx = (viewW * scale) * (viewH * scale);
       if (!scale || viewPx > TILE_CACHE_MAX_PX) {
         // 无变换信息 / 超大视口：逐格直接画（旧路径）
-        paintTerrainRegion(ctx, data, stack, half, decoScale, left, top, right, bottom, tile, false);
+        paintTerrainRegion(ctx, data, stack, halfW, halfH, decoScale, left, top, right, bottom, tile, false);
         return;
       }
       // 瓦片边界是否落在整数设备像素上（scale=1/2 等常见情况）：是则 1:1 拷贝，无接缝也无需 +1 重叠
       const crisp = Math.abs(tile * scale - Math.round(tile * scale)) < 0.01
-        && Math.abs(half * scale - Math.round(half * scale)) < 0.01;
-      const mL = -half, mT = -half, mR = half, mB = half;
+        && Math.abs(halfW * scale - Math.round(halfW * scale)) < 0.01
+        && Math.abs(halfH * scale - Math.round(halfH * scale)) < 0.01;
+      const mL = -halfW, mT = -halfH, mR = halfW, mB = halfH;
       const eps = 2 / scale;
       const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
       let c = _tileCaches.get(data);
@@ -1385,7 +1389,7 @@ function createGardenMap(data) {
         cctx.clearRect(0, 0, pw, ph);
         cctx.imageSmoothingQuality = 'high';
         cctx.setTransform(scale, 0, 0, scale, -cLeft * scale, -cTop * scale);
-        const pending = paintTerrainRegion(cctx, data, stack, half, decoScale, cLeft, cTop, cRight, cBottom, tile, crisp);
+        const pending = paintTerrainRegion(cctx, data, stack, halfW, halfH, decoScale, cLeft, cTop, cRight, cBottom, tile, crisp);
         c.left = cLeft; c.top = cTop; c.w = cRight - cLeft; c.h = cBottom - cTop;
         c.scale = scale; c.stack = stack; c.pending = pending; c.t = now;
       }

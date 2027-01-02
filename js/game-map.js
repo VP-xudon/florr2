@@ -215,6 +215,12 @@ const GameMapSystem = {
       const rec = await this.loadMapAssets(name);
       // ③ 换图
       this.setMap(name, rec, x, y);
+      // 跨图重生：respawned 事件早于地图加载完成时挂起，换图后在这里套用（满血/清状态/出生无敌）
+      if (this._pendingRespawn) {
+        const rv = this._pendingRespawn;
+        this._pendingRespawn = null;
+        this.respawned(rv, true);
+      }
       // ③.5 黑屏期间把新地图所有门的目标图也预加载完：tmj 解析 / 碰撞构建 / 瓦片预热
       //      都是同步重活，放在这里做完再散开，进新地图后就不会再卡。
       try { await this._preloadAllTargets(); } catch (e) { /* 预加载失败不影响本次换图 */ }

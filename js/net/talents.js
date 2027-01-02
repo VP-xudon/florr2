@@ -201,10 +201,15 @@ const TalentSystem = {
     sess.talentLoadouts[act] = Object.assign({}, sess.talents);
     const p = sess.player;
     if (p) {
+      const oldDup = p.talentDuplicator | 0;
       p.talents = sess.talents;
       // 天赋影响 recompute 的字段（血量/伤害/距离/视野/转速…），必须立刻重算，
       // 否则要等下一次换装才生效。
       if (typeof p.recompute === 'function') p.recompute();
+      // Duplicator 等级变化：所有槽重新装载（_syncPetals 会把旧实体退场，按新子体数重新生成）
+      if ((p.talentDuplicator | 0) !== oldDup && typeof p._initReloads === 'function') {
+        p._initReloads();
+      }
       // 【Loadout 即时加槽】：天赋等级一变，主槽/副槽数组立刻按新数量补齐。
       // 只增不减（缩小会把已装备的卡丢掉，那是有损操作）。
       // 客户端在 Game._resizeSlots 里有同一份逻辑，两边口径一致。

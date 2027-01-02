@@ -351,21 +351,30 @@ Object.assign(UI, {
       },
 
     // 特殊属性倍率：按当前悬浮框里出现的非 normal 类型分组。
-    // 每个类型一节："<类型> vs:" + 非 1 的倍率条目（体质类型列受到的伤害类型；伤害类型列打到的体质类型）。
+    // 体质（Health / Missile Health，受击方）与伤害（Damage / Missile Damage，攻击方）是两套独立属性：
+    // 即使类型同名（如都是 Soft）也必须分节，不能合并。
+    // 标题走官方模板：受击方 "vs Soft:"（Attribute/DamageTakenVs），攻击方 "Pierce vs:"（Attribute/DamageDealtVs）。
     _sideSections(t) {
       const types = t.types || {};
       if (typeof combatTypeMul !== 'function') return [];
       const out = [];
-      const byType = {};
+      const byKey = {};
       const mulColor = (m) => (m > 1 ? '#9be09b' : (m < 1 ? '#ecdc94' : '#ee9a9a'));
+      // 官方模板的引用在 I18N.tf 里先于参数解析，{0} 替换后会残留 {#Attribute/.../<type>}，这里再解一次。
+      const sideHeader = (key, type, fallback) => String(I18N.tf(key, { 0: type }, fallback))
+        .replace(/\{#([^{}#]+)\}/g, (m, k) => I18N.t(k, k));
       const push = (type, isBody) => {
         if (!type || type === 'normal') return;
-        let sec = byType[type];
+        const secKey = (isBody ? 'body:' : 'dmg:') + type;   // 同名类型按 受击/攻击 两套分开
+        let sec = byKey[secKey];
         if (!sec) {
-          const nm = isBody
-            ? I18N.t('Attribute/BodyTypeName/' + type, type)
-            : I18N.t('Attribute/DamageTypeName/' + type, type);
-          sec = byType[type] = { type, header: nm + ' vs:', headerColor: combatTypeColor(type), items: [], names: {} };
+          sec = byKey[secKey] = {
+            type,
+            header: isBody
+              ? sideHeader('Attribute/DamageTakenVs', type, 'vs {0}:')
+              : sideHeader('Attribute/DamageDealtVs', type, '{0} vs:'),
+            headerColor: combatTypeColor(type), items: [], names: {}
+          };
           out.push(sec);
         }
         if (isBody) {

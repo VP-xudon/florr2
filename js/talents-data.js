@@ -67,4 +67,54 @@ const Talents = {
     for (const t of TALENTS) for (const x of t.tiers) sum += (x.cost || 0);
     return sum;
   },
+  // ---- 本地化：官方语言包 Talents/<sid>/Name|Description + {N:fmt} 参数 ----
+  // tiers[].sid / params 来自官方天赋导出（见 assets/data/talents.json）：
+  //   · {N:tooltip} / {N}：原样数字，最多保留两位小数（0.30000000000000004 -> 0.3）
+  //   · {N:perc}：比例转百分数（0.3 -> 30，模板自己带 % 号）
+  //   · {N:rarity}：稀有度键（rarity 名由模板里的 {#Rarities/{0}/NameColored} 引用取）
+  //   · params 里的 ["pr","eternal"] = 花瓣稀有度键，取第二项
+  // 没有 sid 的天赋（如本地自加的 rigidBody）走 assets/data/talents.json 里的英文 desc / 本地 i18n。
+  localizedName(t) {
+    if (!t) return '';
+    const first = (t.tiers && t.tiers[0]) || null;
+    const sid = (first && first.sid) || t.key;
+    if (typeof I18N !== 'undefined') {
+      const v = I18N.opt('Talents/' + sid + '/Name', '');
+      if (v) return v;
+    }
+    return t.name || '';
+  },
+  localizedDesc(key, level) {
+    const t = (typeof key === 'string') ? this.byKey(key) : key;
+    const tier = t && t.tiers[level - 1];
+    if (!tier) return '';
+    const fallback = String(tier.desc || '');
+    if (!tier.sid || typeof I18N === 'undefined') return fallback;
+    const tpl = I18N.opt('Talents/' + tier.sid + '/Description', '');
+    if (!tpl) return fallback;
+    return formatTalentDesc(tpl, tier.params || []);
+  },
 };
+
+// 官方天赋描述里的 {N:fmt} 参数格式化 + {#...} 引用解析（纯文本；<n/> 留给悬浮框换行）。
+function _talentParamText(p, fmt) {
+  if (Array.isArray(p)) return String(p[1] != null ? p[1] : p[0]);
+  if (typeof p !== 'number' || !isFinite(p)) return String(p == null ? '' : p);
+  const v = (fmt === 'perc') ? p * 100 : p;
+  return String(Math.round(v * 100) / 100);
+}
+function formatTalentDesc(tpl, params) {
+  let s = String(tpl || '');
+  s = s.replace(/\{(\d+)(?::([a-z]+))?\}/g, (m, n, fmt) => {
+    const i = parseInt(n, 10);
+    if (!params || i >= params.length) return '';
+    return _talentParamText(params[i], fmt);
+  });
+  // 参数替换后才成形的引用（如 {#Rarities/{0}/NameColored} -> {#Rarities/eternal/NameColored}）
+  for (let pass = 0; pass < 4 && s.indexOf('{#') >= 0; pass++) {
+    const before = s;
+    s = s.replace(/\{#([^{}#]+)\}/g, (m, k) => I18N.opt(k, '') || m);
+    if (s === before) break;
+  }
+  return s.replace(/<c\b[^>]*>/gi, '').replace(/<\/c>/gi, '');
+}

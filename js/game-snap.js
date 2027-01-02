@@ -346,6 +346,7 @@ _applySnap(snap) {
     // 链节连接（Leech 整条平滑绘制用）：0 = 无
     v.leadId = e.lead || 0;
     v.chainNextId = e.chainNext || 0;
+    v.starArms = e.starArms | 0;         // Starfish 腕状态位图（5 bit）
     if (e.plateStyle) v.plateStyle = e.plateStyle;   // 名牌显示模式（头节经典 / 其余主角血条式）
     v.hpBarTag = e.hpBarTag || null;                 // 血条下方额外标签（召唤物 = 'Summon'）
     v.faction = factionOf(e);                        // 阵营 0/1/2（客户端只用于表现，不参与判定）

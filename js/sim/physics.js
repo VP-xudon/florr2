@@ -75,12 +75,17 @@ function _pairHit(a, b, pad) {
   if (a && a.shapePoly && a.shapePoly.length >= 3 && typeof polyVsCircle === 'function') {
     return polyVsCircle(a.shapePoly, a.x, a.y, a.cr || a.r || 1, b.x, b.y, (b.r || 0) + k);
   }
-  if (a && a.shape && a.shape.pts && a.shape.pts.length >= 3
-    && typeof mobHitTest === 'function') {
+  const aShape = !!(a && a.shape && a.shape.pts && a.shape.pts.length >= 3);
+  const bShape = !!(b && b.shape && b.shape.pts && b.shape.pts.length >= 3);
+  // ②a 两个生物都有轮廓：轮廓 vs 轮廓（双方碰撞箱都生效、与参数顺序无关）
+  if (aShape && bShape && typeof mobVsMobHit === 'function') {
+    return mobVsMobHit(a, b, k);
+  }
+  // ②b 只有一方有轮廓：轮廓 vs 另一方的圆（对方没有矢量外形时的兜底）
+  if (aShape && typeof mobHitTest === 'function') {
     return mobHitTest(a, b.x, b.y, (b.r || 0) + k);
   }
-  if (b && b.shape && b.shape.pts && b.shape.pts.length >= 3
-    && typeof mobHitTest === 'function') {
+  if (bShape && typeof mobHitTest === 'function') {
     const h = mobHitTest(b, a.x, a.y, (a.r || 0) + k);
     return h ? { nx: -h.nx, ny: -h.ny, depth: h.depth } : null;
   }

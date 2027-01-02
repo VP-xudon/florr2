@@ -772,6 +772,10 @@ _craftResolve() {
   if (!ans || !k) return;
   const wins = ans.wins || 0, losses = ans.losses || 0;
   const target = ans.target || st.target;
+  // 新手教程：成功合成（ach8 完成条件 = 第一次成功合成）
+  if (wins > 0 && typeof Tutorial !== 'undefined' && Tutorial.notify) {
+    Tutorial.notify('craft', { target, wins });
+  }
   // 服务端说最后只剩几张就显示几张（1~4），均摊由 _craftSyncCards 负责。
   st.count = Math.max(0, ans.left);
   st.answer = null;

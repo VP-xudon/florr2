@@ -698,8 +698,14 @@ const TalentsUI = {
         if (level > 0) owned[t.key] = level;
       }
       if (JSON.stringify(p.talents || {}) !== JSON.stringify(owned)) {
+        const oldDup = p.talentDuplicator | 0;
         p.talents = owned;
         if (typeof p.recompute === 'function') p.recompute();
+        if ((p.talentDuplicator | 0) !== oldDup) {
+          // Duplicator 等级变化：所有槽重新装载（旧实体退场，按新子体数重新生成）+ 卡面立即更新
+          if (typeof p._initReloads === 'function') p._initReloads();
+          if (typeof UI !== 'undefined' && UI.renderInvBar) UI.renderInvBar(p);
+        }
         if (typeof this.game._resizeSlots === 'function') this.game._resizeSlots();
       }
     }
@@ -1003,11 +1009,11 @@ const TalentsUI = {
     this._tipKey = t.key + ':' + lv;
     UI._tipSticky = true;          // 见 tooltip.js 的 _hideTip：天赋的框不被重排干掉
     UI._tip = {
-      name: t.name,
+      name: (typeof Talents.localizedName === 'function') ? Talents.localizedName(t) : t.name,
       rarity: tier.rarity,
       rarityColor: this._rarityColor(tier.rarity),
       rarityName: '',
-      desc: String(tier.desc || ''),
+      desc: (typeof Talents.localizedDesc === 'function') ? Talents.localizedDesc(t.key, lv) : String(tier.desc || ''),
       stats: [],
       anchor: el,
     };

@@ -91,6 +91,10 @@ body {
 }
 /* 生物图鉴按钮：原 32.4px × 1.4 = 45.36px */
 #dexBtn { width: 45.36px; height: 45.36px; }
+/* 社区按钮：与图鉴/设置同级（QQ 群：白底企鹅蓝描边；论坛：黑底白蜘蛛灰描边；
+   描边/圆角内板与其它按钮同几何，已烘焙进 PNG 位图） */
+#qqBtn { width: 45.36px; height: 45.36px; }
+#forumBtn { width: 45.36px; height: 45.36px; }
 /* 设置按钮：与图鉴同级；内联 SVG 便于单独转动中间齿轮 */
 #setBtn { width: 45.36px; height: 45.36px; }
 /* 退出服务器按钮：比设置/图鉴小一档（27.22 = 45.36 × 0.6），图标整颗铺满按钮 */
@@ -2085,7 +2089,9 @@ body.touch-ui .chat-float { max-width: 46vw; }
 }
 #topBtns.mode-menu #guildBtn,
 #topBtns.mode-menu #dexBtn,
-#topBtns.mode-game #accBtn {
+#topBtns.mode-game #accBtn,
+#topBtns.mode-game #forumBtn,
+#topBtns.mode-game #qqBtn {
   width: 0 !important;
   margin-left: -3px;                      /* 抵掉 flex 的 gap，收起后不留空缝 */
   opacity: 0;
@@ -2096,6 +2102,8 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #topBtns.mode-game #guildBtn { transition-delay: .04s; }
 #topBtns.mode-game #dexBtn { transition-delay: .09s; }
 #topBtns.mode-menu #accBtn { transition-delay: .06s; }
+#topBtns.mode-menu #qqBtn { transition-delay: .07s; }
+#topBtns.mode-menu #forumBtn { transition-delay: .10s; }
 /* ================= 天赋窗口（js/ui/talents-ui.js） =================
    它是一个【标准窗口】：#talents 带 .window / .win-head / .win-close，
    入场方向、互斥、点空白关闭、叉叉位置全部继承 .window 那一套（见文件上方）。
@@ -2343,3 +2351,114 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tal-tip-req.bad { color: #ff8a8a; }
 .tal-tip-max { font-size: 12px; font-weight: 800; }
 .tal-tip-warn { margin-top: 6px; font-size: 11px; font-weight: 700; color: #ffd27a; }
+
+/* ===== 新手教程（顶部提示框 + 白色脉冲光圈；纯色，无渐变） ===== */
+/* 提示框与花瓣悬浮框（js/ui/tooltip.js 的 canvas 面板）同一套观感：
+   半透明纯黑底 + 4% 白提亮层、无描边、圆角 6px、大投影、加粗 Ubuntu 白字 + 纯黑描边。 */
+#tutHint {
+  --tut-outline: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+    -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000;
+  position: fixed;
+  left: 50%;
+  top: calc(10px * var(--ui-k, 1));
+  transform: translateX(-50%);
+  z-index: 710;
+  box-sizing: border-box;
+  max-width: min(720px, 92vw);
+  width: max-content;
+  padding: 11px 13px;
+  overflow: hidden;
+  font-size: calc(14px * var(--ui-k, 1));
+  line-height: 1.45;
+  font-family: Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(0, 0, 0, .58);
+  border: 0;
+  border-radius: 6px;
+  box-shadow: 0 4px 13px rgba(0, 0, 0, .55);
+  text-align: left;
+  pointer-events: none;
+  transition: width .22s ease, height .22s ease;
+}
+/* 4% 白提亮层（与 canvas 面板里的纯色叠加一致，不是渐变） */
+#tutHint::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, .04);
+  pointer-events: none;
+}
+#tutHint > * { position: relative; }
+#tutHint .tut-text {
+  white-space: normal;
+  word-break: break-word;
+  color: #fff;
+  text-shadow: var(--tut-outline);
+}
+#tutHint .tut-big { font-weight: 700; line-height: 1.2; }
+#tutHint .tut-sub {
+  margin-top: 4px;
+  font-size: .92em;
+  color: #f2c14e;
+  text-shadow: var(--tut-outline);
+}
+/* 继续按钮：默认收起（高度 0 + 透明），出现时随窗口展开并淡入上滑 */
+#tutHint .tut-actions {
+  margin-top: 0;
+  height: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+#tutHint .tut-actions.on { height: 28px; margin-top: 8px; }
+.tut-btn {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  cursor: pointer;
+  font: 700 .95em/1 Ubuntu, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  color: #fff;
+  background: rgba(255, 255, 255, .14);
+  border: 0;
+  border-radius: 6px;
+  text-shadow: var(--tut-outline);
+  opacity: 0;
+  transform: translateY(-5px);
+  transition: background-color .15s ease;
+}
+.tut-btn.on {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  animation: tut-btn-in .22s ease;
+}
+@keyframes tut-btn-in {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: none; }
+}
+.tut-btn.on:hover { background: rgba(255, 255, 255, .24); }
+.tut-btn.on:active { transform: scale(.96); }
+/* 测量目标尺寸时禁用过渡（由 tutorial.js 的平滑缩放流程临时挂上） */
+#tutHint.tut-measure, #tutHint.tut-measure * { transition: none !important; }
+/* 白色光圈：与合成按钮就绪态同一路数 —— 纯白边框 + box-shadow 脉冲 + 轻微缩放 */
+#tutRing {
+  position: fixed;
+  z-index: 720;
+  pointer-events: none;
+  border: 3px solid #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 0 0 0 rgba(255, 255, 255, .6);
+  transform-origin: 50% 50%;
+  animation: tut-ring-pulse 1.2s ease-in-out infinite;
+}
+@keyframes tut-ring-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, .6); }
+  50% { transform: scale(1.06); box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }
+}

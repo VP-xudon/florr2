@@ -8,6 +8,33 @@
 // 单机（LocalNet）没有数据库，这些方法就是纯内存操作。
 
 const AccountSystem = {
+  // 教程步骤 id（与客户端 js/tutorial.js、server/db.js 的 TUTORIAL_STEPS 同一份清单）
+  TUTORIAL_STEPS: ['start', 'ach0', 'ach1', 'ach2', 'ach3', 'ach4', 'ach6', 'ach7', 'ach8', 'ach9', 'done'],
+
+  // 归一化教程进度：非法步骤回退 'start'；'done' 与 done=true 等价。
+  _normTutorial(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const list = this.TUTORIAL_STEPS || [];
+    const step = (typeof raw.step === 'string' && list.indexOf(raw.step) >= 0) ? raw.step : 'start';
+    const done = !!raw.done || step === 'done';
+    return { step: done ? 'done' : step, done };
+  },
+
+  // 空存档判定（与 server/db.js 的 isFreshAccountState 同一口径）：
+  // 库里没有教程记录时，新账户从 start 开始，老账户视为已完成教程。
+  _isFreshAccountState(st, acc) {
+    if (acc && ((Number(acc.level) || 1) > 1 || (Number(acc.xp) || 0) > 0)) return false;
+    if (!st || typeof st !== 'object') return true;
+    const hasKeys = (o) => !!o && typeof o === 'object' && Object.keys(o).length > 0;
+    if (hasKeys(st.inventory) || hasKeys(st.taken) || hasKeys(st.dex) || hasKeys(st.talents)) return false;
+    if (Array.isArray(st.slots) && st.slots.some((c) => c)) return false;
+    if (Array.isArray(st.subSlots) && st.subSlots.some((c) => c)) return false;
+    if (Array.isArray(st.invBar) && st.invBar.length) return false;
+    if (Array.isArray(st.backpack) && st.backpack.length) return false;
+    if (st.pendingCraft || st.pendingResult) return false;
+    return true;
+  },
+
   // 账户摘要（id/name/kind/isAdmin/level/xp/state）灌进一个已存在的会话。
   // 必须在 addSession 之后调用：addSession 已经建好玩家实体与初始装备，
   // 这里只做"用存档覆盖初始值"。
@@ -32,6 +59,13 @@ const AccountSystem = {
     // 重新灌入存档时保留未入槽的取卡预留；签名从权威槽位重建。
     sess.slotSig = '';
     let repairedState = false;
+    // 教程进度：存档里有就用存档；没有记录时新账户（空存档）从 start 开始，老账户视为已完成。
+    const prevTutorial = sess.tutorial ? (sess.tutorial.step + '|' + (sess.tutorial.done ? 1 : 0)) : '';
+    const tutRaw = st && st.tutorial;
+    sess.tutorial = tutRaw
+      ? (this._normTutorial(tutRaw) || { step: 'start', done: false })
+      : (this._isFreshAccountState(st, acc) ? { step: 'start', done: false } : { step: 'done', done: true });
+    if ((sess.tutorial.step + '|' + (sess.tutorial.done ? 1 : 0)) !== prevTutorial) repairedState = true;
     if (st) {
       const normKey = (k) => (typeof this._invNormKey === 'function' ? this._invNormKey(String(k)) : String(k));
       const restoreCounts = (src, normalize) => {
@@ -202,6 +236,8 @@ const AccountSystem = {
         talents: sess.talents || {},
         talentLoadout: sess.talentLoadout | 0,
         talentLoadouts: (Array.isArray(sess.talentLoadouts) ? sess.talentLoadouts : []).map((x) => (x ? Object.assign({}, x) : null)),
+        // 新手教程进度（换设备 / 重连 / 判新账户都靠它）
+        tutorial: sess.tutorial ? { step: sess.tutorial.step, done: !!sess.tutorial.done } : null,
       },
     };
   },

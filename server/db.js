@@ -184,6 +184,31 @@ function sanitizeCardArray(arr, limit) {
   return out;
 }
 
+// 新手教程进度：{ step, done }。step 是客户端教程状态机里的步骤 id；
+// 不在白名单里的脏值一律回退到 'start'（与客户端 STEPS 同一份清单）。
+const TUTORIAL_STEPS = new Set(['start', 'ach0', 'ach1', 'ach2', 'ach3', 'ach4', 'ach6', 'ach7', 'ach8', 'ach9', 'done']);
+function sanitizeTutorial(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const step = (typeof raw.step === 'string' && TUTORIAL_STEPS.has(raw.step)) ? raw.step : 'start';
+  const done = !!raw.done || step === 'done';
+  return { step: done ? 'done' : step, done };
+}
+
+// 空存档判定：新游客的 data 是 '{}'（sanitizeState 后只剩空数组/空对象）。
+// 库里没有教程记录时，用它区分"新账户"（从教程开始）与"老账户"（视为已完成教程）。
+function isFreshAccountState(st, level, xp) {
+  if ((Number(level) || 1) > 1 || (Number(xp) || 0) > 0) return false;
+  if (!st || typeof st !== 'object') return true;
+  const hasKeys = (o) => !!o && typeof o === 'object' && Object.keys(o).length > 0;
+  if (hasKeys(st.inventory) || hasKeys(st.taken) || hasKeys(st.dex) || hasKeys(st.talents)) return false;
+  if (Array.isArray(st.slots) && st.slots.some((c) => c)) return false;
+  if (Array.isArray(st.subSlots) && st.subSlots.some((c) => c)) return false;
+  if (Array.isArray(st.invBar) && st.invBar.length) return false;
+  if (Array.isArray(st.backpack) && st.backpack.length) return false;
+  if (st.pendingCraft || st.pendingResult) return false;
+  return true;
+}
+
 function sanitizeState(raw) {
   const s = (raw && typeof raw === 'object') ? raw : {};
   const inv = {};
@@ -273,6 +298,8 @@ function sanitizeState(raw) {
     talents,
     talentLoadout,
     talentLoadouts,
+    // 教程进度必须进白名单：sanitizeState 会丢掉未列出的字段，少了它每次落库教程都会重置。
+    tutorial: sanitizeTutorial(s.tutorial),
   };
 }
 
@@ -1380,6 +1407,17 @@ class AccountStore {
       xp: Number(r.xp) || 0,
       rev: Number(r.rev) || 0,
     };
+  }
+
+  // 教程进度（给 /api/auth 摘要与 join 选初始地图用）：
+  // 有记录按记录；没有记录时新账户（空存档）从 start 开始，老账户视为已完成。
+  tutorialOf(id) {
+    const st = this.loadState(id);
+    if (!st) return { step: 'start', done: false };
+    const raw = st.state && st.state.tutorial;
+    if (raw) return sanitizeTutorial(raw) || { step: 'start', done: false };
+    if (isFreshAccountState(st.state, st.level, st.xp)) return { step: 'start', done: false };
+    return { step: 'done', done: true };
   }
 
   // expectRev 省略 = 无条件写（管理端改库、初始化等"我就是权威"的场合）。

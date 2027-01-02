@@ -53,6 +53,8 @@ async function boot() {
     game.start();
     game.syncInventory();   // 初始渲染卡槽（花朵下方快捷栏常驻显示）
     window.__game = game;   // 供 UI 取玩家数据（如物品栏落点）
+    // 新手教程：提示框/光圈/状态机先就位（start 步要在准备页标注 Ready 按钮）
+    if (typeof Tutorial !== 'undefined' && Tutorial.init) Tutorial.init(game);
     // 账户鉴权与素材预热并行：它只是一次 HTTP 往返，不该让 Loading 多等。
     // 结果在准备页之前 await（见下方 Account.init 的等待点）。
     if (typeof Account !== 'undefined') {
@@ -76,6 +78,10 @@ async function boot() {
     //    同时也消除了第一次打开背包/合成时的集中卡顿。
     if (typeof CardRenderer !== 'undefined' && typeof CardRenderer.prewarm === 'function') {
       await CardRenderer.prewarm(PETAL_TYPES.map((p) => String(p.svg)), yieldFrame);
+    }
+    // Broccoli 爆炸子弹的三片分体素材（112_p1..p3）：提前解码，第一次爆炸时立即可见
+    if (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas) {
+      for (const id of ['112_p1', '112_p2', '112_p3']) CardRenderer.artCanvas(id, 128);
     }
     await yieldFrame();
     // 2) 生物派生素材：Hornet 空壳 / 无触角身体 / Pollen，以及蜘蛛步态与蚂蚁分件。
@@ -151,6 +157,8 @@ async function boot() {
   if (window.GARDEN_DATA) {
     // 账户先就位：准备页要显示玩家名，按钮也要按"是否有账户系统"决定出不出来
     if (window.__accountP) { try { await window.__accountP; } catch (e) { /* ignore */ } }
+    // 教程进度按账户摘要对齐（新账户 start / 老账户 done / 中途进度），再决定准备页提示
+    if (typeof Tutorial !== 'undefined' && Tutorial.syncAccount) Tutorial.syncAccount();
     // 封禁：整屏提示直接盖住一切，【不建准备页也不入服】——
     // 封禁期间玩家不该看到任何游戏内容（准备页背景就是游戏地图）。
     // 到期由 BanScreen 自己重新鉴权 + 重载页面，所以这里直接 return。

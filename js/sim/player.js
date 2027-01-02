@@ -978,8 +978,71 @@ class Player {
     if (UI.renderInvBar) UI.renderInvBar(this);
   }
 
+  // Broccoli 等声明 explodeOnBreak 的花瓣：被击碎时排队爆出 N 枚子弹。
+  // 【不能当场 push 进 this.petals】：服务端此时正 for..of 遍历花瓣结算伤害，新子弹会被同一只怪
+  // 在同一 tick 立刻再判定一次（刚出膛就被秒）。统一在下一帧 _syncPetals 开头生成。
+  _queueBreakShots(b) {
+    const type = b && b.card && b.card.type;
+    const cfg = type && type.explodeOnBreak;
+    if (!cfg || b.isShot) return;
+    const slot = b.slotIndex;
+    if (!(slot >= 0) || !this.slots || !this.slots[slot]) return;
+    const q = this._breakShotQ || (this._breakShotQ = []);
+    q.push({
+      card: b.card,
+      slot,
+      gen: (b.gen != null) ? (b.gen | 0) : ((this._petalGen && this._petalGen[slot]) | 0),
+      x: b.x, y: b.y,
+      drawRot: (b.drawRot != null) ? b.drawRot : (b.selfRot || 0),
+      lastHitMob: b.lastHitMob || null,
+      cfg,
+    });
+  }
+
+  // 真正生成爆炸子弹（在 _syncPetals 开头调用）：
+  // 子弹走【同一套花瓣实体】：stationary + 直线速度 + 独立血量，靠 sub=1..N 与主花瓣(sub=0)区分；
+  // card 必须复用槽位上的同一张卡（stationary 分支按 card 引用判断是否还在装备）。
+  // 血量/伤害取官方 Missile Health / Missile Damage（combat 里经 petalBodyStats 覆盖）。
+  _spawnBreakShotsNow(d) {
+    if (!d || !d.card || !this.slots || this.slots[d.slot] !== d.card) return 0;
+    const type = d.card.type;
+    const cfg = d.cfg || (type && type.explodeOnBreak) || {};
+    const st = petalStatsFor(type, d.card.rarity);
+    const count = Math.max(1, Math.floor(cfg.missiles || st.missiles || 3));
+    const spread = ((cfg.spreadDegrees != null) ? cfg.spreadDegrees : 120) * Math.PI / 180;
+    const speed = (cfg.speedK || 1.1) * PLAYER_BASE_SPEED;
+    const hp = Math.max(1, st.missileHp || Math.max(1, (st.hp || 10) / count));
+    const base = d.drawRot || 0;
+    const cr0 = (typeof PETAL_R === 'number') ? PETAL_R : 16;
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      const body = this._spawnPetalBody(d.card, d.slot, i + 1, d.gen | 0, hp, hp);
+      body.stationary = true;
+      body.isShot = true;
+      body.shotIdx = i;
+      body.x = d.x; body.y = d.y;
+      const dir = base + i * spread;
+      body.vx = Math.cos(dir) * speed;
+      body.vy = Math.sin(dir) * speed;
+      body.life = 0;
+      // 分体素材 112_p1..p3 已按官方素材里的角度烘焙；整体再跟随主花瓣当时朝向，
+      // 三片之间的角度差与素材完全一致（见 petal-effects.js 的 broccoli.drawBody）。
+      body.drawRot = base;
+      body.ignoreMob = d.lastHitMob || null;   // 不伤击杀西兰花的那只生物
+      body.cr = Math.max(6, cr0 * 0.62);
+      this.petals.push(body);
+      n++;
+    }
+    return n;
+  }
+
   _killPetalBody(b) {
     if (b.dead) return;
+    // 客户端本地预测：Broccoli 被击碎时立刻排 3 枚子弹（与服务端 _destroyPetal 同一份规则）。
+    // 远端玩家不在这里生成：服务端快照里的子弹记录由 _mirrorNetPetalBodies 建出来。
+    if (!this.isRemote && !this._srv && b.card && b.card.type && b.card.type.explodeOnBreak && !b.isShot) {
+      this._queueBreakShots(b);
+    }
     // 先问引擎（与服务端同一套语义）：飞行途中的 Web 被打碎要立刻成网
     if (typeof PetalFX !== 'undefined' && PetalFX.onPop) PetalFX.onPop(b, this);
     b.dead = true;
@@ -993,7 +1056,9 @@ class Player {
     // Coral：碎裂分裂（1→2→4）由槽状态机处理，不走普通重装填
     if (c && c.type && c.type.coralSplit) { this._coralBreak(b); return; }
     const dur = this.reloadTimeOf(c);
-    const cnt = (CardRenderer.lightSubCount) ? CardRenderer.lightSubCount(c.type, c.rarity) : 1;
+    const cnt = (typeof CardRenderer.petalCountOf === 'function')
+      ? CardRenderer.petalCountOf(this, c, b.slotIndex)
+      : ((CardRenderer.lightSubCount) ? CardRenderer.lightSubCount(c.type, c.rarity) : 1);
     if (cnt > 1) {
       // 多实体卡：只有这一个实体进入自己的重装填（服务端权威计时），卡片【不】进入
       // reload —— 所以卡面不会出现扇形阴影；同槽其它实体照常飞舞。
@@ -1285,6 +1350,11 @@ class Player {
       armor: st.armor || 0,
       kbT: 0,                   // 传能冷却（伤害没有冷却：每 tick 都结算）
     };
+    // 天然大碰撞箱（数据表 traits.hitboxK，如 Plank 1.5×）：显式写 b.cr，
+    // 所有命中/吸附/受击/F3 都读 b.cr || PETAL_R，客户端与服务端同一工厂同口径。
+    if (card.type.hitboxK > 1) {
+      body.cr = (typeof PETAL_R === 'number' ? PETAL_R : 16) * card.type.hitboxK;
+    }
     // Coral：记录当前碎裂阶段；碎裂块用更小的不完整素材（formK 缩放）
     if (card.type.coralSplit) {
       const cst = (this._coralStage && this._coralStage[slotIndex]) || 0;
@@ -1793,6 +1863,11 @@ class Player {
       if (this.burrowT <= 0) this._endBurrow();
       else return;                       // 遁地期间：不生成、不更新任何花瓣实体
     }
+    // 爆炸子弹队列（Broccoli 被击碎时登记）：统一在这里生成，避免在战斗遍历中改 this.petals
+    if (this._breakShotQ && this._breakShotQ.length) {
+      const q = this._breakShotQ.splice(0);
+      for (let i = 0; i < q.length; i++) this._spawnBreakShotsNow(q[i]);
+    }
     // 装填完成 + 处于 burrow.mode 指定的模式 -> 立即遁地。
     // 判定放在实体生成【之前】：那一片铲子直接被"用掉"，不会先飞出去再消失。
     if (!this.dead) {
@@ -1820,38 +1895,34 @@ class Player {
 
     // Light 多体：一个槽由 N 个独立光点组成（等同装了 N 个单体 Light），
     // 每个光点各占一个轨道位 —— 所以轨道总数 = Σ 各槽光点数。
-    // 【Duplicator 天赋】多体花瓣额外多一份副本（wiki：≥2 副本的花瓣 +1 份）。
+    // 【Duplicator 天赋】有效子体数唯一口径 = CardRenderer.dupCount（卡面/快照/重装同源）：
+    //   Lv1/Lv2 多体每级 +1；Lv3 最左侧花瓣再 +1（单体变 2 体）；Lv4 解除 eternal/unique 限制。
     // baseOf 是不含天赋的基础副本数（血量仍按它均分，新增那份不摊薄原副本血量）；
-    // cntOf 是实际生成的实体数。Super 级（3）起最左槽也 +1（super/eternal 需 Eternal 级解除）。
+    // cntOf 是实际生成的实体数。
     const dupLv = this.talentDuplicator | 0;
+    const leftmostIdx = equipped.length ? equipped[0] : -1;
     const baseOf = (card) => (card && CardRenderer.lightSubCount)
       ? CardRenderer.lightSubCount(card.type, card.rarity) : 1;
-    const cntOf = (card, isLeftmost) => {
-      const base = baseOf(card);
-      if (!(dupLv > 0) || !card || !card.type) return base;
-      if (card.type.stackable === false) return base;        // 不可堆叠花瓣不参与
-      // Sand：Duplicator 每级 +1 粒子（4 → 5/6/7，封顶 7）
-      if (card.type.dupPerLevel) return Math.min(7, base + dupLv);
-      if (base >= 2) return base + 1;
-      if (dupLv >= 3 && isLeftmost) {
-        const hi = (card.rarity === 'super' || card.rarity === 'eternal');
-        if (!hi || dupLv >= 4) return base + 1;
+    const cntOf = (card, slotIndex) => {
+      if (!card || !card.type) return 1;
+      if (typeof CardRenderer.dupCount === 'function') {
+        return CardRenderer.dupCount(card.type, card.rarity, dupLv, slotIndex === leftmostIdx);
       }
-      return base;
+      return baseOf(card);
     };
     // 【阵型多体】：整坨共享中心角；formationOrbitSpots 可额外预留角位（Orange 用于避让邻瓣）。
     // 其余一卡多体（Light / Pollen）仍然是每个实体各占一个轨道位、各自独立飞。
     // Coral（一卡多体 + 分裂）：槽内实体数 = 1 / 2 / 4（按 _coralStage），不受 Duplicator 影响
-    const cntOfSlot = (card, slotIndex, isLeftmost) => {
+    const cntOfSlot = (card, slotIndex) => {
       if (card && card.type && card.type.coralSplit) {
         return 1 << ((this._coralStage && this._coralStage[slotIndex]) || 0);
       }
-      return cntOf(card, isLeftmost);
+      return cntOf(card, slotIndex);
     };
-    const spotOf = (card, isLeftmost, slotIndex) => (card && card.type && card.type.formation)
-      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOfSlot(card, slotIndex, isLeftmost);
+    const spotOf = (card, slotIndex) => (card && card.type && card.type.formation)
+      ? Math.max(1, card.type.formationOrbitSpots || 1) : cntOfSlot(card, slotIndex);
     let totalSpots = 0;
-    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]], k === 0, equipped[k]);
+    for (let k = 0; k < n; k++) totalSpots += spotOf(this.slots[equipped[k]], equipped[k]);
     const spotStep = totalSpots > 0 ? TAU / totalSpots : 0;
 
     // 同步实体列表：同一张卡保留其运动状态；新出现的实体从人物中心出生。
@@ -1921,9 +1992,9 @@ class Player {
     for (let k = 0; k < n; k++) {
       const slotIndex = equipped[k];
       const card = this.slots[slotIndex];
-      const cnt = cntOfSlot(card, slotIndex, k === 0);
+      const cnt = cntOfSlot(card, slotIndex);
       const baseCnt = baseOf(card);
-      const nSpot = spotOf(card, k === 0, slotIndex);   // 本槽占用几个轨道位（阵型型恒为 1）
+      const nSpot = spotOf(card, slotIndex);   // 本槽占用几个轨道位（阵型型恒为 1）
       const myBase = spotBase;      // 该槽占用的第一个轨道位（装填中也照占，保持排布稳定）
       spotBase += nSpot;
       if (!this.reloadDone(slotIndex)) continue;    // 装填中：占位但不生成
@@ -2164,6 +2235,8 @@ class Player {
       const extra = oc ? ((oc.cr || 0) + baseReach * 2) : 0;
       for (const m of mobs) {
         if (!m || m.dead) continue;
+        // 同阵营（自己的召唤物）：玩家与召唤物没有碰撞/引力 —— 花瓣不吸、不撞、不推
+        if (sameFaction(m, this)) continue;
         const dx = m.x - cx0, dy = m.y - cy0;
         const reach = pullR + (m.r || 0) + extra;
         if (dx * dx + dy * dy > reach * reach) continue;
