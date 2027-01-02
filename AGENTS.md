@@ -168,7 +168,7 @@ python dev/check_versions.py   # 引用、重名、i18n、版本号、跨文件�
 - 模型（单一 ¼ 格表 + 偏移格编辑，2027-01-01）：每个材质图层只维护一张 ¼ 格表 `pat(W×H)`（每格 4 bit：TL=8 TR=4 BR=2 BL=1）+ 每格变体 + 原始 gid（未改格原样写回）+ 例外表 `extraTiles`；`grid` 只是 `pat` 派生缓存。**没有自动侵蚀、没有模式切换**：编辑单位是**偏移格**（1 个瓦片大小、中心在瓦片角点，偏移半格；每个偏移格覆盖四周 4 个瓦片各 1 象限，地图边界只有图内部分照常编辑），渲染/碰撞/导出由 `layerTileAt()` 按图案动态解析瓦片。
   · 编辑原语 `paintOffsetCell(doc,db,layer,cx,cy,val,variant,outCells,coarseTile)`（cx∈[0,W], cy∈[0,H]，`offsetQuads` 列出 4 象限；整格原子生效）：ground = 清这 4 象限上方所有图层 + 铺地面（整格铺底）；wall = 写这 4 象限 + 清其它非地面图层同象限；overlay = 写这 4 象限 + 清上方叠层同象限（只有整格瓦片的桥/入口落在 coarseTile 整格放置）；橡皮擦当前层这 4 象限（地面/整格叠层整格擦）。`paintQuad` 仍作为单象限底层（油漆桶用），`paintMaterial` 为整格 4 象限批量绘制。
   · 对角保护：加象限形成 5/10 对角 → 整格跳过并 toast；清象限（擦除/被覆盖）剩对角或该材质无对应图案 → `trimAfterClear(..., clearedBits)` 在「不含已清象限」的可用图案里按覆盖最多 / 多占最少 / 邻格连通 / 上下半格优先收敛（如沙地 15 清一角 → 半格；半格被切一角 → 换另一半格，让草地露出偏移格形状缺口）。
-  · 不同种地面接壤（2027-01-02）：`snapGroundPat` 给带半格图案的地面（desert/grass2/shipwreck_mahogany/shipwreck_weathered：3/6/9/12/15）做最近图案吸附（覆盖最多 → 多占最少 → 邻格连通 → 上下半格优先；单角补成半格、三格补成 15），笔刷 N×N / 拖拽一步 / 矩形合并成一批走 `paintOffsetCells` 统一吸附（`paintCellQuads` 供油漆桶按格批量）；地面擦除改为只擦偏移格象限再收敛（只有整格的材质才整格擦）。测试 `test/ground-test.js`。
+  · 不同种地面接壤（2027-01-02）：`snapGroundPat` 给带半格图案的地面（desert/grass2/shipwreck_mahogany/shipwreck_weathered：3/6/9/12/15）做最近图案吸附（`2*覆盖-2*多占+方向偏好`，再比邻格连通）；**方向感知**：地面图层另存 `raw` 期望占位（用户真正画过的象限，`pat` 是吸附后显示图案），竖着画（竖向拖拽 / 竖着连续点击 / 竖长矩形，dir='v'）落左右半格 9/6、横着画（dir='h'）落上下半格 12/3、单点默认上下半格；`app.js` 连续点击相邻格 / 拖拽每一步把上一格一起重算并传 `dir`（`_lastClick`、`strokeTo`）。笔刷 N×N / 拖拽一步 / 矩形合并成一批走 `paintOffsetCells`（`paintCellQuads` 供油漆桶按格批量）；清除/擦除按显示图案 `pat` 收敛并把 `raw` 同步为结果（沙地 15 清一角 → 半格；半格被切一角 → 换另一半格）。测试 `test/ground-test.js`（含竖向拖拽/竖向点击/横向拖拽）。
   · 油漆桶 `bucketFillQuad`：¼ 格四邻接连通区域替换，逐格多轮避对角落笔；`bucketFill` 是 tile 坐标包装。
   · 画笔单位 = 偏移格（`state.brushSize` 1..7，笔刷条 1/2/3/5）；网格线画在瓦片中心（偏移格网格）；光标高亮偏移格（裁到地图内）；状态栏 `瓦片 (tx,ty) · 偏移格 (cx,cy) · 世界`。
   · 材质汉化：编辑器读取 assets 的 `static/i18n/zh_CN/materials.txt`（`Materials/<key>/Name=中文`，本项目已补全 67 个可见材质），缺文件退回内置 `MATERIAL_LABELS`。
@@ -488,10 +488,15 @@ util.js → assets.js → i18n(en_US/zh_CN) → lang.js → i18n-extra.js
   `mode`（眼睛形状）、`poison`（中毒脸色强度）、`burrow`（遁地开关）。
   **凡是远端要播的动画，都必须有对应的快照字段** —— 远端不走 `Player.update`，
   没有字段的计时会永远停在第一帧。
-- 远处生物瘦身：近处仍发完整对象 + `FX_FIELDS`；**远处的只发一个 `farTotal` 计数，坐标一律不下发**。
-  以前整张远处表（2600 条 `[id,typeId,rarity,level,x,y]`、每份约 31KB）跟着快照走 —— 客户端只有 F3
-  小地图在用，等于白送一份全图生物雷达（作弊器拿它蹲 rare/eternal）。现在客户端只建视野内的视图，
-  `_farN` 恒为 0；下行从 ~190KB/s 降到 ~26KB/s。
+- 远处生物瘦身：近处发完整对象 + `FX_FIELDS`；**远处的只发扁平坐标 `farMobs: [x0,y0,…]` + `farTotal` 计数**。
+  客户端只给近处建视图，远处坐标收进 `_farX/_farY/_farN`，供 F3 小地图全图显示与 F3 人口/休眠统计；
+  服务端视野内但超出客户端近视图半径的那一圈由客户端自己补进 `_farX/_farY`。
+- 全图预装：`WorldSet.addWorld` 创建世界时立即 `_autoInit(true)` → `initMap()` 一次铺满全图
+  （开服时所有地图一起铺，LocalNet 在 `registerMap` 时铺）；不再等玩家进图、也不再分帧懒铺
+  （旧 `_bootFill` / `bootFill` 已废弃）。`initMap` 失败残留的缺口由维持逻辑补足。
+- 人口维持：`sysSpawn` 每 `SPAWN_INTERVAL`(0.1s) 调 `spawnOne()`，按各区缺口补人口，
+  缺口大时单轮最多补 `SPAWN_BATCH_MAX`(32) 只（全图被清空也能几秒内补满）；
+  **没有玩家的世界 `step()` 也会跑 `sysSpawn`**，空世界照样补足（AI 仍冻结）。
 - 事件：`dmg`、`kill`、`hurt`、`chat`、`sys`、`respawned`、`teleported`。
 - 客户端差分镜像：新 `netId` 建视图，消失的播放退场后回收；`px/tx/blend` 插值。
 - 远处生物休眠：半径**不是固定值** —— 客户端每帧把可视半径（视口半对角线 + 相机偏移，
@@ -1478,6 +1483,13 @@ EntityFX.hurt(ent, dur);
 - 聊天四频道 `local/squad/guild/whisper`，只有 Local 可发送；系统消息红色。
 - 聊天指令：`/local /global /map /guild /squad /whisper(/w) /reply(/r) /help /rot-speed /speed
   /print-players /unblock /unblock-all /give /tp /sure /init /resphere /summon /kill /kill-mob`。
+- 玩家等级成长（wiki 口径，`js/sim/constants.js` 的 `flowerLevelStatK/flowerBaseHpForLevel/flowerBodyDmgForLevel`）：
+  Lv1 基础生命 200、体伤 25；每级基础生命与基础体伤都 ×1.0565；**54 级封顶**（2025-12-15 更新后，
+  此前 75 级）。`Player.recompute()` 按 `this.level` 重算 `baseMaxHp`（再叠 Health 天赋/Soil/Relic/Sponge）
+  与 `bodyDmg`（再乘 Sharp Edges）；升级（`_grantXp`）/`/set-level`/入服灌存档都会调用它。
+- `/set-level <等级>`：**仅限静态模式（LocalNet，无账户库）**，联机服拒绝（`Chat/Command/set-level/StaticOnly`）。
+  设等级 + 本级经验归零 → 立刻 `p.recompute()` 同步基础生命/体伤 → 发 `talentsSync` 事件携带最新
+  `talentsInfo`（天赋点由等级派生），客户端收到即刷新天赋面板与本地副本属性。
 - `/summon <mob_id> <rarity>[<k=v,...>] <count>`，多节生物支持 `type=normal|long`。
 - 悬浮框只显示存在的属性；生物属性：Health / Damage / Armor / Poison（总量 + 每秒）。
 - 触控层只对粗指针设备创建；摇杆写 `game.touchDir`，`A`/`B` 写 `game.keys.mouse1/2`。
@@ -1928,3 +1940,144 @@ https://www.luogu.com/paste/<id>?_contentOnly=1 —— 因为只有 .com 会返�
   `_updateRing` 写 `z-index = layer + 1`（对准左下按钮 45→46、准备页按钮 48→49、窗口内元素 100→101、提示框内按钮 710→711），
   与按钮同层，窗口/弹窗/死亡界面按各自层级正常遮挡它。
 - 验证：`dev/_test/layering_test.js` 全 PASS；版本 css 232 / tutorial 3 / admin-modal 13；check_versions 0/0。
+
+## 转向对账修复（2027-01-02）
+- 问题：联机（服务端权威）下 90° 转向时视野/画面一抽、移速忽快忽慢，静态 LocalNet 正常。
+  根因：`_reconcile` 拿"当前预测位置"直接减"服务端权威位置"；服务端输入有延迟，权威位置天然落在
+  客户端几百毫秒前走过的轨迹上 —— 直行时是沿速度方向的滞后（旧逻辑已特殊处理），转向后旧轨迹方向
+  与当前速度垂直，滞后全落到"垂直走偏"上：被按 RECONCILE_RATE 往回拽，超过 RECONCILE_SNAP(120px)
+  直接硬吸附（高速 /speed / Bubble 时每份快照硬吸附一次）。
+- 修复（`js/game-snap.js`）：保留客户端最近 0.75s 预测轨迹 `_predHist`（位置+速度+时间，`_predT` 为模拟时间基准，
+  在 `Game.update` 里累加），`_reconcile` 先把当前预测点并入轨迹，再用 `_nearestOnPredHist` 把权威位置投影到
+  轨迹上（逐段三次 Hermite 还原转向弧线，再细分 4 段做线段投影）：
+  纯网络延迟 → 权威点就在轨迹上，误差≈0 不校正；真走偏（推挤/击退/撞墙/状态减速）→ 距离即误差，按速率补到
+  当前位置并把整条轨迹平移同样量（不重复校正）；离轨迹 > RECONCILE_HARD(400) → 硬吸附并清空轨迹。
+  移除 `RECONCILE_SNAP` 垂直硬吸附阈值；所有 `_netPos = null` 的传送/复活/换图/重连/退出站点同时清空 `_predHist`，
+  `_resetPlayer` 重置 `_predHist/_predT`。
+- 验证：`dev/_test/turn_reconcile_test.js`（60Hz 客户端/服务端 + 60ms 上行 + 30ms 下行 + 12.5Hz 快照：
+  默认速度与 /speed 10 的 90° 转向：旧对账每帧拽 1.37px / 硬吸附 338px，新对账 0.00px；真推挤 60px 仍收敛；
+  脱节 >400px 仍硬吸附）全 PASS；respawn/duplicator/summon_collision/community_buttons 回归 PASS；
+  版本 game 257 / game-snap 18；check_versions 0/0。
+
+## Jungle 全部实装（2027-01-02）
+- **数据**：`mobs.json` 新增 spawnable/groups.jungle（默认权重 `leafbug 3 / mantis 2 / bush 2 / firefly 1 / wasp 1 / centipede_evil 1 / ladybug_dark 1`，Golden Leafbug `leafbug_shiny` 作为独立稀有物种权重 **0.01**（其他生物的 0.01 倍，不再做概率替换））与 traits：`mantis{mantis:true}`、`bush{immovable,onHurt:'bushHurt'}`、`firefly{contactLightning,aggroMinRarity:'rare'}`、`wasp`、`centipede_evil{sizeScale1.4,hugeChain,chainArt 14_h/14_b}`、`termite_mound{invincible,immovable,mound,moundMaps 按稀有度 ant_hole1..5}`；`petals.json` 启用 13 个花瓣（root/golden_leaf/bur/cotton/monstera/bulb/battery/blood_stinger/iris/grapes/dahlia/yin_yang/rubber），`data.js` 的 `buildPetalTypes/petalStatsFor` 补对应字段。
+- **状态**：`StatusFX 'armor_down'`（破甲，可叠、可为负）+ `effectiveArmor(ent)`（基础护甲+状态修正，全伤害公式统一走它）；`i18n-extra` 补键。Mantis 豌豆 1.1×玩家移速、三连发、第 2/3 发预判、命中挂 armor_down(-4 / 10s 档位随稀有度)。
+- **花瓣机制**：Root 叠层护甲（每 interval 一层，受伤扣一层）、Golden Leaf 装填缩减 `goldenReloadMul`、Bur 破甲、Cotton/Rubber 伤害吸收（`Player._absorbByPetal(dmg,dtype)`，Rubber 仅 lightning）、Monstera 320 半径衰减回血光环、Bulb 拉仇恨、Battery 受击放电（chargesLeft 耗尽销毁）、Blood Stinger 生成自伤、Yin Yang 旋向反转 + 列×层排布、Dahlia 三体回血、Grapes 四向发射 + 毒、Iris 毒、Firefly 接触放电（低档被动）与 Bush Super+ 受伤召唤。
+- **表现**：Leafbug/Golden Leafbug 8 腿摆动（path 0..7，牙 8/9 静止）、Mantis 6 腿摆动（0..5），腿速均 `sp * 0.07`（与移动速度成正比）；Wasp 复用 Hornet 的挂载尾针子实体 + 瞄准/转体/蓄力/发射/重装逻辑（`MobFX.register('wasp')` 指向 `HORNET_DEF` 的 init/tick/step/draw，独有尾针素材 `mob56_sting` + `56_missile` CRB + 曲线参数 `missileCurve{amp:0.85,freq:0.6}` / `missileSpeedK:1.4`）；`curve{baseAng,speed,amp,freq,t}` 在 `world.js _tickHornetProjectiles` 按正弦偏航更新；Mantis/Firefly/Wasp AI 在 `js/ai.js`；`MobFX._superSpecial` 通用 Super+ 状态机（召唤 2 只低一档子体 / 旋转弹幕），Wasp 与 Hornet 共用；`mob-shapes.js` 补 8 个形状与 14_h/14_b；新增 `assets/mobs/14_h.svg / 14_b.svg` 紫色蜈蚣。
+- **白蚁丘实例世界**：`js/net/jungle.js`（mixin，已进 `server.js WORLD_SCRIPTS`）`_jungleTick` 检测踩踏 → `_enterTermiteMound` 用 `WorldSet.createInstance(base+'@'+netId)` + `transfer(..., instant=true)`（客户端 `warpTo(..., instant)` 跳过黑幕）；内部 40 只（1 overmind / 26 soldier / 8 worker / 5 baby），清场或 600s 超时 `_finishMound` 结算送回并 `removeWorld`；`worldNames()` 过滤 `@`；`game-map.js` 在 `setMap` 后立刻 `_preloadMoundMaps()` 预取 ant_hole1..5。
+- **tooltip**：`ui.js` 补 Jungle 花瓣/生物字段；`tooltip.js` 新增行：花瓣 FlowerArmor/Limit/ReloadPerc/ArmorDebuff/Poison/SelfDamage（+已有 Interval/Charges/FlowerKnockback/Radius/Heal），生物 MantisPeaHealth/Damage/ArmorDebuff/Duration/Lightning/Bounces；Monstera 治疗显示 /s。
+- 验证：`dev/_tmp_jungle_full.js` / `_extra.js` / `_tip.js` 全通过（白蚁丘进入/40 只/清场回收、螳螂 1.1× + 破甲、各花瓣、Super+ 召唤/弹幕、Wasp 曲线弹道、tooltip 16 项）；`check_versions.py` 0 错 0 警；真实 Node 服务端 24 图启动正常。
+
+## Sewers 内容实装（2027-01-02）
+
+### 数据 / 生成
+- `assets/data/mobs.json`：`spawnable` 加入 `fly / roach / moth / silverfish / garbage`；`groups.sewers = roach:1, moth:1, silverfish:1, garbage:1`
+  （fly 不自然生成，仅由 Garbage 产出）；traits：fly `aggroR:600 / sightR:20000`，roach `sightR:20000`，
+  moth `hostility:'passive', bulbProvoked:true`，silverfish `onTick/onDeath`，garbage `speed:0, immovable:true, hostility:'passive', onTick/onDeath`。
+  `data.js buildMobTypes` 支持 traits.hostility 覆盖，新增 `aggroR / bulbProvoked`；`Mob` 读取 `rs.evasion` 与 `type.aggroR`。
+- `assets/data/petals.json`：启用 `poo / dust / clay / talisman / lotus`（bulb/battery/rubber 已在启用表）；
+  `formation.slugs` 加 `dust`；traits：`poo(poo)`、`dust(dust+dupPerLevel+dupMaxCount7)`、`clay(clay)`、`talisman(talisman)`、`lotus(lotus+noHealth+noDamage)`。
+  `behaviors-mobs.json` 5 种生物 `local.aiKey=slug/spawnable=true`，`behaviors-petals.json` 8 花瓣 `local.enabled=true`。
+- 新 `js/net/sewers.js`（服务端/本地单机共用 mixin，已登记 server.js WORLD_SCRIPTS 与 index.html）：`_evadeText` 闪避白字、
+  Garbage/Silverfish 周期行为、Battery 完整口径（覆盖原 jungle.js 简版并已删除旧实现）。
+
+### 5 种生物（`js/ai.js` 注册 + `js/net/sewers.js`）
+- **fly**：Garbage 产出；正弦 S 型追击（amp 1.0 / freq 3.0），被动 S 型游荡（amp 0.5 / freq 2.0）；
+  aggroR 600（含目标半径），sightR 20000 保留目标；有巢时离巢 >1200 回巢（550/333≈1.65×）并清仇恨，≤600 恢复；
+  巢（Garbage）死后无巢无限追击。闪避 0.6（官方导出 `evasion`，物理伤害；毒/电无视）。
+- **roach**：中立；被激怒后追击速度 = `(0.75 + 1.5·sqrt(hp/maxHp)) × 玩家基础速`（满血 2.25×），游荡 0.36×。
+- **moth**：被动永不反击；被玩家/召唤物打伤后沿 S 型路线逃跑（背离方向 + sin(t·3.2)·1.0），
+  挑衅者死亡/离开视线（canSee 失败）后停止；被蜜或灯泡挑衅（threat 带 bulb/honey 或 tgt.honey）时主动靠近。
+- **silverfish**：首次激活抱同稀有度 Garbage（`heldGarbage`/`carriedBy`，子实体不计人口）；抱时 turnRate 2、速度 0.636×，
+  Garbage 绕身前随朝向旋转（主要伤害碰撞箱，immovable+清状态）；Garbage 被毁/丢失后逃跑 4s，再找表面距离 ≤320 的同稀有度
+  Garbage（容差 1.1×半径和），没有则恢复普通追击；死亡释放 Garbage。
+- **garbage**：静止障碍（immovable）；Common~Ultra 每 10s 产 1 只同稀有度 Fly（同时存活 ≤3、累计 ≤6，死亡 50% 再放一只）；
+  Super+ 每掉 1% 生命产 1 只 Ultra Fly（最多 100 只，无存活上限）；被 Silverfish 抱起时跟随并忽略击退/状态。
+
+### 8 种花瓣（`js/data.js` 属性 + `js/petal-effects.js` + `js/sim/player.js` + `js/net/combat.js`）
+- **poo**：`Player.update` 按存活 Poo 取最大 `mobAggroRange` 缩减（不叠加）写 `aggroRangeMul`；`Mob.canSee` 按倍率缩放视距，
+  花瓣被毁后恢复 1（附近敌对生物立刻可重新索敌）。
+- **bulb**：`_combatTickFor` 末尾按最大半径吸引中立/敌对及 `bulbProvoked` 被动（Moth），排除 passive/障碍/无敌；
+  过 `activationTicks/TICK_HZ` 才生效（注意函数内局部 `TICK_DT=SNAP_DT` 不可用）；离开范围/失效时移除 bulb 仇恨标记。
+- **rubber**：`Player.recompute` 把 `flowerKnockback` 加进 `knockbackMul`（装备即生效/被毁仍在）；`Player._absorbByPetal` 用其血量
+  吸收闪电伤害，溢出/被毁后转花朵。
+- **battery**：`sewers.js _batteryTrigger/_batteryDischarge`：按槽位顺序、仅体伤触发；初始目标中心→边缘 ≤600，后续跳跃边缘→边缘 ≤300；
+  无目标不耗充能；每次消耗 1 充能，3 发后 `_destroyPetal` 进重装填（复活恢复 3 充能）。
+- **dust**：3 粒子多体；`formation` + `DUST_LAYOUTS`（3~7 紧贴环），`Player._syncPetals` 按 `mode==='reach'` 动态切轨道位与 formOff：
+  normal/detect 聚成一簇（同轨道位），reach 散开成弧（各占轨道位）；Duplicator 每级 +1（封顶 7）。
+- **clay**：PetalFX passive tick 按玩家实际位移累计成长（传送不计），伤害 1→20× 基础、碰撞半径 PETAL_R→30（`growK` 同步视觉），
+  复活清零。
+- **talisman**：`Player.recompute` 按装备槽（被毁仍生效）乘法叠乘 `evasion = 1-∏(1-flowerEvasion)`（<100%）；`Player.hurt` 对物理伤害
+  掷骰闪避（毒/电/Sponge 不闪），闪避返回 false 并弹白色 Evade。
+- **lotus**：`recompute` 加法累计 `poisonResist`；`_tickPoison` 先 `dps = rec.value - poisonResist`（≤0 免疫）；noHealth/noDamage 不可被毁。
+- 闪避统一：`_hitMob` 对 `m.evasion>0` 的物理伤害掷骰（毒/电传 `dmgType` 绕过），被闪避直接返回 false（不扣血、不进 `pendDmg`/不弹数值），
+  调 `_evadeText` 弹白色 `Evade`（en_US `UI/Damage/Evade`，0.25s 节流）；玩家闪避走 `Player.hurt` 同一 `_evadeText`。
+- 悬浮框：`ui.js _showTip/_showMobTip` + `tooltip.js` 新增 Mob Evasion、Poo Mob Aggro Range、Talisman Flower Evasion、
+  Lotus Poison Resistance、Battery Charges、Rubber Flower Knockback 行。
+- 验证：`dev/_test/sewers_test.js` 全 PASS（数据/生成组、Moth S 型逃跑、Fly/玩家闪避与白字/无伤害数字、Poo/Lotus/Clay/Dust/Battery、
+  Garbage/Fly/Silverfish、Bulb）；duplicator/respawn/turn_reconcile/summon_collision/community_buttons 回归 PASS；check_versions 0/0。
+  版本：util 77 (ASSET_VER 41) / data 163 / cards 125 / ui 241 / tooltip 44 / ai 56 / petal-effects 106 / player 148 / mob 109 / combat 36 / sewers 1。
+
+## 传送门：饰品随本体旋转 + 小地图传送门点（2027-01-02）
+- `js/sim/player.js Player.draw`：`_drawAccessories` 在 `portalSpin` 时套用与 `drawFace` 完全相同的
+  平移→旋转→挤压→回平移变换，Third Eye / Antennae / Starowo 等饰品在传送门里与本体一起转。
+- `js/ui/minimap.js drawMinimap`：在地形之后、玩家点之前画传送门点：颜色取 `RARITIES.mythic.color`
+  （#1FDBDE 天青色，兜底同色），半径 `max(2.2, dotR*0.9)`；只画可通行/会绘制的门
+  （跳过 `enabled===false`、`destOnly`、`map.portalOff(pt)`，与 `drawPortals` 同口径）。
+- 验证：`dev/_test/portal_minimap_accessory_test.js`（无头 Edge：饰品绘制变换 = 本体旋转/挤压矩阵；
+  小地图启用门像素为 [31,219,222]，disabled / destOnly 不画）全 PASS；版本 player 149 / minimap 41。
+
+## 花瓣手感/表现修正（2027-01-02 下午）
+- **Carrot**：`orientOutward` + `artTip=0.6155`（57.svg 橙色根尖相对内容框中心）；墙反弹改用 `map.move` 真实碰撞法线做镜面反射 `v' = v - 2(v·n)n`（旧实现按 x/y 轴翻转，斜墙/墙角角度错），半径取碰撞半径；飞行 `flightRot` 每帧按速度更新 → 尖端朝外/尖端飞行。
+- **Broccoli**：加入 `reachImmune` + `orientOutward` + `artTip=-1.3208`（112.svg 花球方向）；爆炸子弹 112_p1..p3 各自 `shotTips = [-90°, -81.6°, -35.8°]`，`PetalFX.artTipOf(body)` 统一按分体取尖端角（`_spawnBreakShotsNow` / `_applyNetPetalStates` / 飞行朝向更新 / `drawBody` 全部用速度方向 − 分体尖端角）。
+- **素材拆分**：`keepSvgPaths(txt, keep)` + `artVariant` 把官方多体素材拆成单体：`10`（葡萄 4→1，[0,1]）、`38`（大丽花 3→1，[0,1]）、`111`（尘埃 3→1，[0]）；`cards.js` `FORMATION_LAYOUTS` 用官方实测排布：葡萄菱形 r=0.5D、大丽花三角 `(0.4414,0.0001)/(-0.4410,0.5095)/(-0.4410,-0.5092)`、尘埃三角 `(0.5330,-0.0030)/(-0.5312,0.6179)/(-0.5372,-0.6140)`，5~8 颗（葡萄）/4~6（大丽花）/4~7（尘埃）补紧凑环。D 由拆分后单件内容宽决定。
+- **Blood Stinger**：加入 `formation.slugs` 并复用 `STINGER_LAYOUTS`（与普通刺完全同排布）。
+- **Reach 免疫**：`reachImmune` 增加 `broccoli / bulb / root / poo / shell`（plank 原本已在）。
+- **Bulb 光圈**：`drawBody` + `artOverlay`（skipSprite/overlayAnimated）画半透明黄色纯色圆 `#ffe51c`（alpha 0.28），半径 `size*0.70*(1+sin(t*2.4)*0.07)` 微微脉动。
+- **Monstera 放置型**：traits 加 `detachAfter:0.5` + `reloadText:"2.5s + 0.5s"`（同 Pollen 脱轨留原地）；`combat._monsteraTick` 改为收集所有玩家活着的 Monstera 实体、按**落点位置**给 R=320 内玩家衰减回血、同一目标取最强一份（不叠加），数值乘主人 healBonus。
+- **Pearl**：tether `{leash:300}`；按住攻击时从花心朝外飞到 300 停住；松手留原地（不再拉回回收）；只有距离 >300 才以玩家当前移速朝玩家跟随（步长钳到 dist-300，等价 300 隐形圆墙刮着走）；路径被墙挡住仍销毁重装；补了飞行寿命到期处理。
+- **Clay**：成长依据按用户最终口径保持为**玩家移动距离**（与 wiki 一致；曾试改实体位移后已回退）；碰撞半径 `b.cr` 动态、卡面走 Tomato 同款 `skipSprite + overlayAnimated + artOverlay(drawGrowOverlay)`（`liveGrowK` 同时认 grow/clay）。
+- 验证：无头 Edge 综合测试 40 项全过（素材拆分/布局/实体阵型/reach 免疫/胡萝卜尖端与斜墙反射/灯泡光圈像素/龟背竹放置与落点治疗/珍珠 300 跟随/粘土/西兰花子弹朝向）；check_versions 0/0；版本 util 79 (ASSET_VER 43) / cards 126 / petal-effects 108 / player 151 / combat 37。
+
+## /goto-map 指令 + 静态模式教程修复（2027-01-02）
+- **`/goto-map <地图>`**（管理员，与 `/tp` 同权限闸门）：立即换到指定地图，无转场黑幕。
+  - 服务端：`chat-server.js` `_handleCommand` 新增分支，走 `bus.transferTo(sess, mapName, undefined, undefined, true)`；`worlds.js transferTo` 增加第 5 参 `instant` 透传给 `transfer(..., instant)`；同图返回 `SameMap`、失败 `BadMap`。
+  - 客户端：`chat.js` 新增 `_gotoMap`（静态 LocalNet 下目标地图未加载时先 `loadMapAssets` + `provideMap` 再上行指令，否则直接上行）；`ADMIN_CMDS` / `ADMIN_COMMANDS` 均加入；`i18n-extra.js` 补 EN/ZH 文案（Args/Description/Usage/Done/SameMap/BadMap），指令提示自动列出。
+- **静态托管教程卡在合成步**：静态/离线模式 `Account.offline=true` → 库存"无限卡"（`_invCount` 恒 Infinity、`_invSet` 不落库存），`UI._gc` 永远只有初始 1 张，`Tutorial._checkAch7` 的 `gc[k] >= 5` 永远不成立。修复：`_checkAch7` 改走 `UI._galleryCount(key)`（在线读 `_gc` 同旧口径；离线返回 Infinity 直接满足）。
+- 验证：无头静态 LocalNet 9 项全过（ach7/ach8 推进 + 完成落库；/goto-map 从 training_grounds 到 jungle 且未触发 `Transition.beginWarp`、同图/坏图提示正确）；check_versions 0/0；版本 chat 43 / tutorial 4 / i18n-extra 91 / net/worlds 10 / net/chat-server 14。
+
+## 丛林/生物调优：Wasp 子实体化 + Mantis/Carrot/腿速（2027-01-02）
+- **Mantis**：`traits.mantis.chaseMult = 0.85`；`MobAI.register('mantis').init` 的 `chaseSpeed = 0.85 × PLAYER_BASE_SPEED`。
+- **Carrot**：`traits.carrot.launch.speedK = 1.8`（脱轨初速 1.8× 玩家基础移速，`petal-effects` 默认 detach 读同一字段）。
+- **Wasp 改为 Hornet 同款子实体**：
+  - `MobFX.register('wasp')` 复用 `HORNET_DEF` 的 `facingLocked/draw/init/tick/step`，声明 `tailKey:'wasp' / projKind:'wasp' / missileSpeedK:1.4 / missileCurve:{amp:0.85, freq:0.6}`；`artSvgOf = '56_empty'`。
+  - 尾针独有三角形：`prepareAssets` 把 `56.svg` 前两条 path 拆成 `mob56_sting`（viewBox 以并集包围盒中心、边长 `max(32.858,w,h)` 的正方形）与 `mob56_empty`；`MobFX.waspTail{dx,dy,axis,tipAngle,size,artKey}` 并内置实测兜底（dx 0.33778 / dy 0.33066 / tip 0.85879 / size 0.35910，服务端同样生效）；`hornetTail` 同样预置 `HORNET_TAIL_FALLBACK`。
+  - 碰撞箱：`tools/gen_wasp_sting_crb.py` → `assets/custom/crbs/mobs/56_missile.crb`（24 点，r 0.62827），`CRB.MOB_FILES` 加 `'56_missile'`；`MobFX.missileCrbId/missileTipAngle` 按 `kind` 分派，`createMissile` 写 `kind`、`snapshot` 的挂载/飞行快照都带 `kind`，`combat.js` 花瓣对尾针判定与 `game.js` F3 按 `kind` 取对应 CRB/尖端角。
+  - 导弹：`HORNET_DEF.step` 发射速度读 `def.missileSpeedK`，有 `def.missileCurve` 时挂 `curve`；`spawnShooterProjectile` 对 wasp 默认生成同参数 curve；`world.js` 仍按 `baseAng + sin(t·freq)·amp` 推进。Wasp `shootCd = common..epic 1.4s / legendary..eternal 1.0s`（Hornet 原档位不变）。
+  - 参数口径：摆动频率 0.6（原 3.0 的 0.2×）、速度 1.4×（原 2.0× 的 0.7×）。
+- **腿摆动**：Mantis（6 腿）/ Leafbug、Golden Leafbug（8 腿）`rate = sp * 0.07`（原 `3.5 + min(9, sp*0.05)`；0.05×1.4=0.07，速度 0 时停）。
+- 验证：`dev/_test/jungle_tuning_test.js` 19 项全 PASS（数据/CRB/尾针 shape/collSize/挂点/同一实体/速度 1.4×/曲线 freq 0.6 amp 0.85/冷却 1.4·1.0/Hornet 基线/腿速静态核验）；sewers/duplicator/respawn/turn_reconcile/summon_collision/attr_side 回归 PASS；check_versions 0/0。
+  版本：util 80 (ASSET_VER 44) / ai 57 / mob-fx 76 / sim/crb 7 / snapshot 20 / combat 38 / world 10 / game 259。
+
+## 垃圾袋↔蠹虫绑定 + 下水道生物表现（2027-01-02）
+- **垃圾袋必带蠹虫**：`mobs.json` 新增 `garbage.spawnWith = {slug:'silverfish', bind:'carry'}`、`silverfish.boundTo = 'garbage'`；`groups.sewers` 移除 silverfish（roach1 / moth1 / garbage1）。`data.js` buildMobTypes 透传 `spawnWith/boundTo`；`parseSpawnMobs` 遇到 `boundTo` 物种直接剔除（不占权重、不留空槽，其他物种密度不变；`spawnable` 保留蠹虫以便图鉴正常显示）。
+- **唯一生成通道**：`world.js _addEnt` 在实体入表时若 `type.spawnWith` 且未配对，调用 `sewers.js _spawnMobWith(host)` —— 在宿主旁生成同稀有度伙伴（`isSubEntity=true` 不占人口、同阵营），`bind:'carry'` 时建立 `host.carriedBy = sf` / `sf.heldGarbage = host` 并置 `sf.sfState='carry'`。自然生成 / 兜底生成 / `/summon` 全部覆盖。
+- **蠹虫不再自造垃圾袋**：删除 `_spawnSilverfishGarbage` 及其在 `silverfishTick` 首次激活时的调用；独立出现的蠹虫（如 `/summon 80`）空手 `normal`，丢失垃圾袋后仍走既有 `flee → seek 同稀有度垃圾袋` 逻辑。
+- **MobFX**：`fly`(42) 翅膀 path 2/3、`moth`(53) 翅膀 path 6/7 绕翅根高频反相扑扇（`_wingFlapDraw`：fly 38rad/s ±0.38、moth 32rad/s ±0.34，用 `mob.seed` 错相）；`silverfish`(80) 6 条腿 path 0..5 绕 (55,55) 摆动 `sin(ph + i*0.7)*0.2`，相位按 `sp*0.07` 累积（与 Mantis 同系数，速度 0 停摆，与移动速度成正比）。
+- 验证：无头 Edge 16 项全过（生成表无独立蠹虫、下水道 388 袋↔388 虫全部配对、/summon garbage +1 袋 +1 抱持虫、/summon silverfish 不造袋、三张分件就绪、苍蝇/飞蛾帧间像素变化、蠹虫静止不动/移动摆动且相位随速度推进）；check_versions 0/0；版本 util 81 (ASSET_VER 45) / data 165 / mob-fx 77 / net/world 11 / net/sewers 2。
+
+## 换卡锁（2027-01-02）
+- 官方口径：换卡后一段时间内不能再切换该卡槽（点按主/副槽、数字键 1~0 被忽略）；R 整排互换只要任意一列在锁定期就整体忽略（不换、不播动画）。时长 = 官方「换卡后最低装填时间」：基础 2.5s（63 tick），Reload 天赋逐级缩短（L1 2.0s/50、L2 1.5s/38、L3 1.0s/25、L4 0.5s/13、L5+ 0；取 `Talents.tier('reload', lv).params[2]`）。
+- `Player`：新增 `swapLock[]`（每列剩余 tick）与 `swapLockDur`（在 `recompute` 按 Reload 等级算），`update` 按 `dt*TICK_HZ` 衰减，`_initReloads`/`resetForSpawn` 清零，`slotsAuth`/`_resizeSlots` 同步长度；`SWAP_LOCK_TICKS_BASE = 63`。
+- `Game`：`_slotSwapLocked/_anySlotSwapLocked/_lockSlotSwap`；`swapSlotColumn` 锁定期内返回 false；`swapSlotRows` 任一列锁定返回 false，成功则锁全部列；`moveSlotCard`/`moveSlotToSlot` 两列任一锁定拒绝、成功锁两列；装备入槽（`moveInvToSlot`/`moveBagToSlot`/`addGalleryCard`/`moveInvToSub`/`moveBagToSub`/`moveSubToSub`）也会给该列上锁。
+- 验证：无头 Edge 13 项全过（默认 63 tick、锁定期忽略、计时衰减、到期恢复、R 全列锁/任一锁整体忽略、Reload L0~L6 = 63/50/38/25/13/0/0、L5 连续切换、装备入槽上锁、拖拽跨行受限）；check_versions 0/0；版本 sim/player 153 / game 261。
+
+## Wasp 尾针拆分修复 + F3 弹射物碰撞箱分派（2027-01-02 下午）
+- **根因**：`svgPathPoints` 之前定义在 Hornet 解析的内层 `try` 里，`56.svg` 的解析块引用不到（ReferenceError 被 `catch` 吞掉）→ `mob56_sting` / `mob56_empty` 从未生成：Wasp 本体退回整张 `56`（原尾针还在），尾针绘制因 `SpriteStore.artCanvas('mob56_sting')` 为 null 退回花瓣 9（挂载 Hornet 导弹）。
+  - 修复：`svgPathPoints` 提到 `prepareAssets` 外层 try 之前共用；56 解析的 `catch` 改为 `console.warn`；`bb56` 改为全 path `getBBox` 并集（原取嵌套 `<svg>.getBBox()` 得到整视口 0.28..99.6 的错误框）。
+  - 56.svg 共 7 条 path：0/1 = 尾针三角 + 圆角描边，2..6 = 身体；`mob56_sting` 只留 0/1、`mob56_empty` 只留 2..6 + 不可见占位矩形。
+  - 实测几何（浏览器 `getBBox`）：尾针并集包围盒 69.675..99.604 × 69.674..99.605，中心 (84.6395,84.6395)，side 32.858，tipAngle π/4；`WASP_TAIL_FALLBACK` 同步为 dx 0.32392 / dy 0.33583 / tip π/4 / size 0.35910。`tools/fit_mob_viewbox.py path_points` 修正：`m` 后多对坐标是隐式 lineto，不能每对都重置子路径起点（否则 `z` 后相对 `m` 偏移）；`tools/gen_wasp_sting_crb.py` 重生成 `56_missile.crb`（24 点，r 0.59804）。
+  - `MobFX.drawMissileAt`：Wasp 素材缺失时画同形状纯色三角兜底，**不再回落到花瓣 9**；`game-net._tickMobViews` 挂点尺寸兜底用 `tailOf(m)`。
+- **F3 弹射物碰撞箱**：`game.js _drawHitboxes` 之前对所有非 puff 的 `hornetProjectiles` 都调 `drawStinger`（→ `11_missile`）。改为只有 `kind === 'hornet' || 'wasp'` 走各自 CRB，其余（pea / pearl / puff 等）画圆形（`radius`）；`drawStinger` 与 `combat.js _stingerCrbFor` 去掉跨种类 `|| CRB.get('11_missile')` 回落，缺失时走圆形兜底。
+- 验证：`dev/_test/wasp_visual_test.js`（无头 Edge）全 PASS：mob56_sting/empty 加载与内容、viewBox 中心/边长、waspTail 几何、Wasp 本体 56_empty、绘制素材分派（wasp→mob56_sting / hornet→花瓣 9）、F3 仅 hornet/wasp 画 24 点多边形、pea/pearl/puff 画 3 个 r=8 圆；`jungle_tuning_test.js` 全 PASS；check_versions 0/0。
+  版本：util 82 (ASSET_VER 46) / mob-fx 78 / combat 40 / game 262 / game-net 6。
