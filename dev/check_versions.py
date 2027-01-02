@@ -296,6 +296,31 @@ def check_engine_rules(scripts: list[Path]) -> None:
                 warn(f"{rel}:{ln} 手写了外推上限，请改用 KMAX: {line.strip()}")
 
 
+def check_world_scripts() -> None:
+    """服务端 WORLD_SCRIPTS 必须覆盖所有给 LocalServer.prototype 挂方法的模块。
+
+    少一行 = 客户端正常、服务端首个玩家入服第一步就
+    `TypeError: this._xxx is not a function` 整服崩（2026-12-27 js/net/ocean.js 事故）。
+    """
+    srv = ROOT / "server.js"
+    if not srv.is_file():
+        return
+    text = read(srv)
+    m = re.search(r"const WORLD_SCRIPTS\s*=\s*\[(.*?)\];", text, re.S)
+    if not m:
+        return
+    listed = set(re.findall(r"'([^']+)'", m.group(1)))
+    html = read(ROOT / "index.html")
+    for sm in re.finditer(r'src="(js/[^"?]+)(?:\?v=[^"]*)?', html):
+        rel = sm.group(1)
+        p = ROOT / rel
+        if not p.is_file():
+            continue
+        src = read(p)
+        if "Object.assign(LocalServer.prototype" in src and rel not in listed:
+            err(f"server.js WORLD_SCRIPTS 漏了 {rel}（它给 LocalServer.prototype 挂方法，服务端不加载会崩）")
+
+
 def check_asset_ver() -> None:
     util = ROOT / "js" / "util.js"
     if not util.is_file():
@@ -343,6 +368,7 @@ def main() -> int:
     check_i18n(scripts)
     check_contracts(scripts)
     check_engine_rules(scripts)
+    check_world_scripts()
     check_asset_ver()
     check_git()
 

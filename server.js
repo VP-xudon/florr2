@@ -535,6 +535,9 @@ const WORLD_SCRIPTS = [
   'js/net/spawn.js',
   'js/net/combat.js',
   'js/net/ant.js',
+  // ocean 生物周期行为（_oceanMobTick 等 mixin）：sys.js 的 sysMobTraits 每步要调，
+  // 少这一行 = 首个玩家入服第一步就 `this._oceanMobTick is not a function` 整服崩。
+  'js/net/ocean.js',
   'js/net/session.js',
   'js/net/account.js',
   // 天赋系统（服务端权威）：给 LocalServer.prototype 挂 talentsBuy/Refund/Reset/Info，
