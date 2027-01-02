@@ -38,7 +38,7 @@ const CHAT_NAME_COLOR = '#ffe763';
 // 管理员指令：普通玩家的指令提示里【根本不列出】，真发出去也只会收到"没有权限"。
 // 客户端这一层只负责体验，真正的闸门在服务端（js/net/chat-server.js 的 ADMIN_COMMANDS）。
 const ADMIN_CMDS = new Set(['init', 'resphere', 'rot-speed', 'speed', 'reload', 'give',
-  'tp', 'summon', 'kill', 'kill-mob', 'map', 'global', 'print-players', 'set-level', 'petal-hp']);
+  'tp', 'goto-map', 'summon', 'kill', 'kill-mob', 'map', 'global', 'print-players', 'set-level', 'petal-hp']);
 
 const Chat = {
   channel: 'local',       // 当前发送范围：local / global / map / whisper
@@ -194,6 +194,13 @@ const Chat = {
     if (typeof Account === 'undefined') return true;
     return Account.isAdmin();
   },
+  // 是否静态模式（连不上联机服、回退 LocalNet / 纯静态托管）：/set-level 仅在此模式可用。
+  _isStaticMode() {
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    if (g && (g.netLocal || (g.net && g.net.isLocal))) return true;
+    if (typeof Account !== 'undefined' && Account.offline) return true;
+    return false;
+  },
 
   // 网络层后补绑定：聊天必须走 Net 上行（服务器全局设定），不允许本地直插
   bindNet(net) { if (net) this._net = net; },
@@ -298,6 +305,7 @@ const Chat = {
     }
     return Array.from(names)
       .filter((n) => admin || !ADMIN_CMDS.has(n))
+      .filter((n) => n !== 'set-level' || this._isStaticMode())
       .sort();
   },
   // 在历史区位置渲染匹配的指令：一条指令一个小半透明栏 = "/名 参数 - 介绍"
@@ -329,6 +337,8 @@ const Chat = {
     const cmd = parts[0].replace(/^\//, '').toLowerCase();
     const args = parts.slice(1);
     if (ADMIN_CMDS.has(cmd) && !this._isAdmin()) { this._sys('Chat/CommandError/NoPermission'); return; }
+    // /set-level 仅限静态模式（联机服由服务端同样拒绝）
+    if (cmd === 'set-level' && !this._isStaticMode()) { this._sys('Chat/Command/set-level/StaticOnly'); return; }
     // 公会 / 小队的子指令（/guild-create、/squad-invite、/guild-accept …）：
     // 状态机全在服务端（server.js 的 cmdGuildSquad），客户端【原样上行】由它权威处理。
     if (/^(squad|guild)-/.test(cmd)) { this.send(text); return; }
@@ -376,6 +386,7 @@ const Chat = {
         else this.send(text);
         break;
       case 'sure': this._sure(); break;            // /sure：确认当前【多步骤指令】
+      case 'goto-map': this._gotoMap(args); break; // /goto-map <map>：立即换图（无黑幕）
       case 'init': this.send(text); break;        // /init <map>：交服务端按生成表初始化地图
       case 'resphere': this.send(text); break;   // 交服务端
       case 'set-level': this.send(text); break;  // 管理员指令：交服务端权威设置等级与经验
@@ -385,6 +396,26 @@ const Chat = {
       case 'kill-mob': this.send(text); break;    // 交服务端
       default: this._sys('Chat/Command/Unknown');
     }
+  },
+  // /goto-map <map>：立即换到指定地图。真正换图仍由服务端权威执行（transfer instant=true），
+  // 这里只负责静态托管（LocalNet）下的地图懒加载：进程内服务端的世界靠客户端加载后
+  // provideMap 登记，目标图还没加载过就先加载并登记，再把指令原样上行。
+  _gotoMap(args) {
+    const name = String(args[0] || '').trim().toLowerCase();
+    if (!name) { this._sys('Chat/Command/goto-map/Usage'); return; }
+    const g = (typeof window !== 'undefined') ? window.__game : null;
+    if (!g || !g.net) { this._sys('Chat/CommandError/InternalError'); return; }
+    if (g.net.isLocal && typeof g.loadMapAssets === 'function'
+      && !(g.mapCache && g.mapCache.has(name))) {
+      g.loadMapAssets(name).then((rec) => {
+        if (rec && rec.map && typeof g.net.provideMap === 'function') g.net.provideMap(name, rec.map);
+        this.send('/goto-map ' + name);
+      }).catch(() => {
+        this._sys(I18N.tf('Chat/Command/goto-map/BadMap', { 0: name }, 'Cannot go to {0}.'));
+      });
+      return;
+    }
+    this.send('/goto-map ' + name);
   },
   // /tp <x> <y>：先"标点"不传送 —— 地图上出现红点 + 红字提示，由 /sure 真正执行。
   _tp(args) {

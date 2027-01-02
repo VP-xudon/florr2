@@ -38,6 +38,9 @@ class WorldSet {
     w.flushDirty = this.flushDirty;
     w.adminCheck = this.adminCheck;   // 权限判定也要跟着进地图（见构造函数里的注释）
     w.attach(map, null);              // 真服务端不建会话；LocalNet 走 addSession
+    // 预装全图生物：世界一创建就按生成表 initMap 铺满（不等玩家进图、不分帧懒铺）。
+    // 开服时所有地图一起铺；本地单机在 registerMap 时铺。
+    w._autoInit(true);
     // 这道门通不通 = 目标地图有没有对应的世界。谓词读的是【实时】的 worlds，
     // 所以后加的图会自动把前面那张图上的门点亮，不需要回填一遍。
     // 少了它，地图上画着但还没实装的门会照样把人吸进去、读条读满、然后什么也不发生。
@@ -80,8 +83,34 @@ class WorldSet {
   // 已实装的地图名（快照头下发给客户端，用来决定"哪几道门是通的"）。
   // 缓存一份：快照 12.5Hz × N 人，每次都新建数组纯属浪费。
   worldNames() {
-    if (!this._names) this._names = Array.from(this.worlds.keys());
+    if (!this._names) this._names = Array.from(this.worlds.keys()).filter((n) => !String(n).includes('@'));
     return this._names;
+  }
+
+  // 按需创建一个【实例世界】（白蚁丘等）：复用基地图（只读地形），独立实体表与会话表。
+  createInstance(key, map) {
+    if (!key || !map) return null;
+    if (this.worlds.has(key)) return this.worlds.get(key);
+    const w = new LocalServer();
+    w.name = key;
+    w.bus = this;
+    w.accountsEnabled = this.accountsEnabled;
+    w.loadAccountState = this.loadAccountState;
+    w.flushDirty = this.flushDirty;
+    w.adminCheck = this.adminCheck;
+    w.attach(map, null);
+    map.portalOff = (pt) => !this.worlds.has(pt.to);
+    this.worlds.set(key, w);
+    this._names = null;
+    return w;
+  }
+  removeWorld(key) {
+    if (!key) return false;
+    const w = this.worlds.get(key);
+    if (!w) return false;
+    this.worlds.delete(key);
+    this._names = null;
+    return true;
   }
 
   // sessId 为空时退回"唯一/第一个会话"—— 本地单机（LocalNet）从不传 sessId，
@@ -194,7 +223,7 @@ class WorldSet {
   // 【唯一入口】。旧世界把玩家实体整个拿掉（不是死亡：不留尸体、不掉花瓣），
   // 新世界把同一个会话接进来，落点是目标地图里对应那道门的外侧。
   // pos 可选：给了就直接用这个落点（管理端 /tp 跨图传送），不给才走"对应那道门的外推点"。
-  transfer(sess, pt, explicitPos) {
+  transfer(sess, pt, explicitPos, instant) {
     if (!sess || !pt || !sess.player) return false;
     const from = this.worlds.get(sess.world);
     const to = this.ensureWorld(pt.to);
@@ -254,19 +283,19 @@ class WorldSet {
     // 新地图第一次有人：开始按生成表补人口（分帧补，不卡 tick）
     to._autoInit();
     // 通知客户端：这里只给"目标"，转场动画与地图加载都在客户端（见 game.js）
-    to._event(sess, { kind: 'warp', map: to.name, x: pos.x, y: pos.y, from: from.name });
+    to._event(sess, { kind: 'warp', map: to.name, x: pos.x, y: pos.y, from: from.name, instant: !!instant });
     console.info('[warp] ' + (sess.name || ('#' + sess.id)) + '：' + from.name + ' -> ' + to.name);
     return true;
   }
 
   // 管理端 /tp 跨图搬运：和传送门【同一条路】（同一个 transfer，只是落点由调用方给）。
   // 返回 true = 已经换图了；false = 名字不对 / 已经在那张图（调用方自己走同图传送）。
-  transferTo(sess, mapName, x, y) {
+  transferTo(sess, mapName, x, y, instant) {
     if (!sess || !sess.player || !mapName) return false;
     const name = String(mapName);
     const from = this.worlds.get(sess.world);
     const to = this.ensureWorld(name);
     if (!from || !to || from === to) return false;
-    return this.transfer(sess, { to: name, toPoint: null }, { x, y });
+    return this.transfer(sess, { to: name, toPoint: null }, { x, y }, instant);
   }
 }

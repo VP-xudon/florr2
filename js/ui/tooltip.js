@@ -64,8 +64,31 @@ Object.assign(UI, {
           if (t.hp > 0) rows.push({ label: statLabel('Mob/Attribute/Health', 'Health:'), value: t.hp, labelColor: STAT_LABEL_COLORS.health, type: (t.types && t.types.hp) || null, bodyType: true });
           if (t.dmg > 0) rows.push({ label: statLabel('Mob/Attribute/Damage', 'Damage:'), value: t.dmg, labelColor: STAT_LABEL_COLORS.damage, type: (t.types && t.types.dmg) || null });
           if (t.armor > 0) rows.push({ label: statLabel('Mob/Attribute/Armor', 'Armor:'), value: t.armor, labelColor: STAT_LABEL_COLORS.armor });
+          if (t.evasion > 0) {
+            const es = statParts('Mob/Attribute/Evasion', 'Evasion: {0:perc}%', [Math.round(t.evasion * 100)]);
+            rows.push({ label: es.label, value: es.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
           if (t.missileHp > 0) rows.push({ label: statLabel('UI/Mob/MissileHealth', 'Missile Health:'), value: t.missileHp, labelColor: STAT_LABEL_COLORS.health, type: (t.types && t.types.missileHp) || null, bodyType: true });
           if (t.missileDmg > 0) rows.push({ label: statLabel('UI/Mob/MissileDamage', 'Missile Damage:'), value: t.missileDmg, labelColor: STAT_LABEL_COLORS.damage, type: (t.types && t.types.missileDmg) || null });
+          // ---- Jungle 生物属性行（官方模板拆分）----
+          if (t.mantisPeaHp > 0) rows.push({ label: statLabel('Mob/Attribute/MantisPeaHealth', 'Pea Health:'), value: t.mantisPeaHp, labelColor: STAT_LABEL_COLORS.health, type: (t.types && t.types.mantisPeaHealth) || null, bodyType: true });
+          if (t.mantisPeaDmg > 0) rows.push({ label: statLabel('Mob/Attribute/MantisPeaDamage', 'Pea Damage:'), value: t.mantisPeaDmg, labelColor: STAT_LABEL_COLORS.damage, type: (t.types && t.types.mantisPeaDamage) || null });
+          if (t.armorDebuff) {
+            const ad = statParts('Mob/Attribute/ArmorDebuff', 'Armor Debuff: {0:tooltip}', [fmtNum(t.armorDebuff)]);
+            rows.push({ label: ad.label, value: ad.value, labelColor: STAT_LABEL_COLORS.armor });
+          }
+          if (t.duration > 0) {
+            const du = statParts('Mob/Attribute/Duration', 'Duration: {0:tooltipTime}', [fmtNum(t.duration)]);
+            rows.push({ label: du.label, value: du.value, labelColor: STAT_LABEL_COLORS.duration });
+          }
+          if (t.lightning > 0) {
+            const ls = statParts('Mob/Attribute/Lightning', 'Lightning: {0:tooltip}', [fmtNum(t.lightning)]);
+            rows.push({ label: ls.label, value: ls.value, labelColor: '#36ffe7' });
+          }
+          if (t.bounces > 0) {
+            const bs = statParts('Mob/Attribute/Bounces', 'Bounces: {0:tooltip}', [fmtNum(t.bounces)]);
+            rows.push({ label: bs.label, value: bs.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
           // 中毒（Poison）：官方模板是 "Poison: {0:tooltip} ({1:tooltip}/s)" ——
           // 标签与数值一起拆出来，单位（/s 还是 /秒）跟着语言走。
           if (t.poison > 0) {
@@ -267,6 +290,52 @@ Object.assign(UI, {
           if (t.reloadPercInc > 0) {
             const rs3 = statParts('Petal/Attribute/ReloadPercInc', 'Reload: +{0:perc}%', [Math.round(t.reloadPercInc * 100)]);
             rows.push({ label: rs3.label, value: rs3.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          // ---- Sewers 扩展属性行（官方模板拆分）----
+          if (t.mobAggroRange > 0) {
+            const ms2 = statParts('Petal/Attribute/MobAggroRange', 'Mob Aggro Range: -{0:perc}%', [Math.round(t.mobAggroRange * 100)]);
+            rows.push({ label: ms2.label, value: ms2.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          if (t.flowerEvasion > 0) {
+            const es = statParts('Petal/Attribute/FlowerEvasion', 'Flower Evasion: +{0:perc}%', [Math.round(t.flowerEvasion * 100)]);
+            rows.push({ label: es.label, value: es.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          if (t.poisonResistance > 0) {
+            const pr = statParts('Petal/Attribute/PoisonResistance', 'Poison Resistance: {0:tooltip}/s', [fmtNum(t.poisonResistance)]);
+            rows.push({ label: pr.label, value: pr.value, labelColor: MOB_POISON_COLOR });
+          }
+          if (t.charges > 0) {
+            const cs = statParts('Petal/Attribute/Charges', 'Charges: {0:tooltip}', [fmtNum(t.charges)]);
+            rows.push({ label: cs.label, value: cs.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          if (t.flowerKnockback > 0) {
+            const fk = statParts('Petal/Attribute/FlowerKnockback', 'Flower Knockback: +{0:tooltip}', [fmtNum(t.flowerKnockback)]);
+            rows.push({ label: fk.label, value: fk.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          // ---- Jungle 扩展属性行（官方模板拆分）----
+          if (t.armorDebuff) {
+            const ad = statParts('Petal/Attribute/ArmorDebuff', 'Armor Debuff: {0:tooltip}', [fmtNum(t.armorDebuff)]);
+            rows.push({ label: ad.label, value: ad.value, labelColor: STAT_LABEL_COLORS.armor });
+          }
+          if (t.flowerArmor > 0) {
+            const fa = statParts('Petal/Attribute/FlowerArmor', 'Flower Armor: +{0:tooltip}', [fmtNum(t.flowerArmor)]);
+            rows.push({ label: fa.label, value: fa.value, labelColor: STAT_LABEL_COLORS.armor });
+          }
+          if (t.limit > 0) {
+            const lm = statParts('Petal/Attribute/Limit', 'Limit: {0:tooltip}', [fmtNum(t.limit)]);
+            rows.push({ label: lm.label, value: lm.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          if (t.reloadPerc > 0) {
+            const rp = statParts('Petal/Attribute/ReloadPerc', 'Reload: -{0:perc}%', [Math.round(t.reloadPerc * 100)]);
+            rows.push({ label: rp.label, value: rp.value, labelColor: STAT_LABEL_COLORS.bonus });
+          }
+          if (t.poison > 0) {
+            const ps = statParts('Petal/Attribute/Poison', 'Poison: {0:tooltip} ({1:tooltip}/s)', [fmtNum(t.poison), fmtNum(t.poisonRate || 0)]);
+            rows.push({ label: ps.label, value: ps.value, labelColor: MOB_POISON_COLOR });
+          }
+          if (t.selfDamage > 0) {
+            const sd = statParts('Petal/Attribute/SelfDamage', 'Self Damage: {0:tooltip}', [fmtNum(t.selfDamage)]);
+            rows.push({ label: sd.label, value: sd.value, labelColor: STAT_LABEL_COLORS.damage });
           }
           // 损坏（Compass 低档）：整行红字提示
           if (t.broken) {

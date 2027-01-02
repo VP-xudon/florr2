@@ -382,10 +382,21 @@ const Tutorial = {
 
   _checkAch7(joined, dead) {
     if (!joined || dead || this._condDone) return;
-    const gc = (typeof UI !== 'undefined') ? UI._gc : null;
-    if (!gc) return;
-    for (const k in gc) {
-      if (gc[k] >= 5 && /\|common$/.test(k)) { this._markCond(); return; }
+    if (typeof UI === 'undefined' || !UI._galleryCount) return;
+    // 在线：真实库存镜像（UI._gc）里任意一种普通花瓣 >= 5 张。
+    // 静态托管/离线是"无限卡"（_galleryCount 恒为 Infinity）：直接视为满足 ——
+    // 否则 _gc 永远只有初始 1 张，教程会永远卡在这一步。
+    const gc = UI._gc || null;
+    if (gc) {
+      for (const k in gc) {
+        if (gc[k] >= 5 && /\|common$/.test(k)) { this._markCond(); return; }
+      }
+    }
+    if (typeof PETAL_TYPES !== 'undefined') {
+      for (let i = 0; i < PETAL_TYPES.length; i++) {
+        const t = PETAL_TYPES[i];
+        if (t && UI._galleryCount(t.key + '|common') >= 5) { this._markCond(); return; }
+      }
     }
   },
 

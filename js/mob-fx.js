@@ -38,6 +38,13 @@
 // 尾针绘制尺寸按它换算：size = 尾针长度 / (MISSILE_DART_LEN × 素材窗口单位)，
 // 于是画出来的飞针和贴图里那截尾针【一样长】。
 const MISSILE_DART_LEN = 0.82230;
+// Wasp 尾针（56.svg 独有的三角形）：单独拆成 mob56_sting 素材绘制；
+// 窗口口径与花瓣实体一致（Basic 内容包围盒 32.858），尖端角相对窗口中心。
+const STING_ART_REF = 32.858;
+// Wasp 曲线导弹参数（用户口径：原摆动频率 3.0 → 0.2x = 0.6；原速度 2.0× → 0.7x = 1.4×）
+const WASP_MISSILE_SPEED_K = 1.4;
+const WASP_CURVE_AMP = 0.85;
+const WASP_CURVE_FREQ = 0.6;
 // SpriteStore 裁剪比例尚未标定时的兜底（与 _cropRatio 的标定值一致）
 const HORNET_TAIL_CROP_FALLBACK = 0.99602;
 // 素材解析失败时的兜底挂点 —— 与 11.svg 解析出来的【同一组数】：
@@ -45,10 +52,20 @@ const HORNET_TAIL_CROP_FALLBACK = 0.99602;
 // 这样无论素材何时就绪，第一枚与之后每一枚尾针的位置/大小都完全一致
 //（旧兜底是 0.45/0/0.3，和解析值差了 60%，表现为"发射一次后新针变小又跑位"）。
 const HORNET_TAIL_FALLBACK = { dx: 0.27829, dy: 0.27829, axis: Math.PI / 4, size: 0.26454 };
+// Wasp 尾针（56.svg 前两条 path）的实测几何兜底 —— 与 prepareAssets 解析出来的一致：
+// 并集包围盒 69.675..99.604 × 69.674..99.605、中心 (84.6395, 84.6395)、
+// 边长 side = max(32.858, 29.929, 29.931) = 32.858、尖端 (96.896, 96.896) → tipAngle = π/4。
+// 服务端（无 DOM，不跑 prepareAssets）与首帧都靠它拿到与客户端一致的挂点/碰撞尺寸。
+const WASP_TAIL_FALLBACK = {
+  dx: 0.32392, dy: 0.33583, axis: Math.PI / 4, tipAngle: Math.PI / 4,
+  size: 0.35910, artKey: 'mob56_sting'
+};
 
 const MobFX = {
   defs: {},        // slug -> 物种特性声明
   fields: {},      // kind -> 场地实体种类（怎么造）
+  hornetTail: HORNET_TAIL_FALLBACK,
+  waspTail: WASP_TAIL_FALLBACK,
   _projectileSeq: 1,
 
   async prepareAssets() {
@@ -66,6 +83,35 @@ const MobFX = {
         return r.ok ? await r.text() : null;
       } catch (e) { return null; }
       finally { if (timer) clearTimeout(timer); }
+    };
+    // SVG path 的 M/L/H/V 顶点解析（11.svg 与 56.svg 的尾针三角形共用）：
+    // 必须放在外层 try 之前 —— 之前它定义在 hornet 的内层 try 里，
+    // 56.svg 的解析块引用不到（ReferenceError 被 catch 吞掉），导致
+    // mob56_sting / mob56_empty 从未生成（Wasp 退回花瓣 9 飞针 + 整张 56 贴图）。
+    const svgPathPoints = (d) => {
+      const out = [];
+      const re = /([MmLlHhVv])\s*([-\d.eE+\s]*)/g;
+      let m, x = 0, y = 0;
+      while ((m = re.exec(d || ''))) {
+        const c = m[1];
+        const a = (m[2].match(/-?\d*\.?\d+(?:[eE][-+]?\d+)?/g) || []).map(Number);
+        if (c === 'M' || c === 'm') {
+          for (let i = 0; i + 1 < a.length; i += 2) {
+            if (c === 'M') { x = a[i]; y = a[i + 1]; } else { x += a[i]; y += a[i + 1]; }
+            out.push([x, y]);                       // 每一对坐标都入队（三角形 3 个顶点都要）
+          }
+        } else if (c === 'L' || c === 'l') {
+          for (let i = 0; i + 1 < a.length; i += 2) {
+            if (c === 'L') { x = a[i]; y = a[i + 1]; } else { x += a[i]; y += a[i + 1]; }
+            out.push([x, y]);
+          }
+        } else if (c === 'H' || c === 'h') {
+          for (const v of a) { x = (c === 'H') ? v : x + v; out.push([x, y]); }
+        } else {
+          for (const v of a) { y = (c === 'V') ? v : y + v; out.push([x, y]); }
+        }
+      }
+      return out;
     };
     try {
     const raw = await fetchText('assets/mobs/11.svg?v=' + ASSET_VER);
@@ -101,32 +147,6 @@ const MobFX = {
       //   · 挂点（针与身体相连处）= 底边中点
       //   · 轴向 = 挂点 -> 尖端
       //   · 长度 = |尖端 - 挂点|（导弹本体的可见长度）
-      const svgPathPoints = (d) => {
-        const out = [];
-        const re = /([MmLlHhVv])\s*([-\d.eE+\s]*)/g;
-        let m, cmd = 'M', x = 0, y = 0;
-        while ((m = re.exec(d || ''))) {
-          const c = m[1];
-          const a = (m[2].match(/-?\d*\.?\d+(?:[eE][-+]?\d+)?/g) || []).map(Number);
-          if (c === 'M' || c === 'm') {
-            for (let i = 0; i + 1 < a.length; i += 2) {
-              if (c === 'M') { x = a[i]; y = a[i + 1]; } else { x += a[i]; y += a[i + 1]; }
-              out.push([x, y]);                       // 每一对坐标都入队（三角形 3 个顶点都要）
-            }
-            cmd = (c === 'M') ? 'L' : 'l';
-          } else if (c === 'L' || c === 'l') {
-            for (let i = 0; i + 1 < a.length; i += 2) {
-              if (c === 'L') { x = a[i]; y = a[i + 1]; } else { x += a[i]; y += a[i + 1]; }
-              out.push([x, y]);
-            }
-          } else if (c === 'H' || c === 'h') {
-            for (const v of a) { x = (c === 'H') ? v : x + v; out.push([x, y]); }
-          } else {
-            for (const v of a) { y = (c === 'V') ? v : y + v; out.push([x, y]); }
-          }
-        }
-        return out;
-      };
       const ps = measure.lastElementChild.querySelectorAll('path');
       const tri = (ps[0] ? svgPathPoints(ps[0].getAttribute('d') || '') : []);
       if (tri.length >= 3) {
@@ -207,6 +227,105 @@ const MobFX = {
     const serialize = (node) => 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(node));
     // 派生素材必须等真正解码好：否则 Hornet 首帧会退回整张贴图（尾针显示两遍）。
     await SpriteStore.load('mob11_empty', serialize(emptyRoot));
+    // Wasp（56.svg）：同样拆出尾针（前两条 path）→ 56_empty + waspTail 几何
+    try {
+      const raw56 = await fetchText('assets/mobs/56.svg?v=' + ASSET_VER);
+      if (raw56) {
+        let src56 = raw56;
+        const c56 = src56.indexOf('-->');
+        if (src56.trim().startsWith('<!--') && c56 >= 0) src56 = src56.slice(c56 + 3).trim();
+        const doc56 = parser.parseFromString(src56, 'image/svg+xml');
+        const root56 = doc56.documentElement;
+        const g56 = root56.querySelector('g');
+        const ps56 = g56 ? Array.from(g56.children).filter((n) => n.localName === 'path') : [];
+        if (g56 && ps56.length >= 2) {
+          const m56 = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          m56.setAttribute('viewBox', root56.getAttribute('viewBox') || '0 0 110 110');
+          m56.setAttribute('width', '200'); m56.setAttribute('height', '200');
+          m56.style.cssText = 'position:absolute;left:-9999px;top:0';
+          m56.appendChild(document.importNode(root56, true));
+          document.body.appendChild(m56);
+          const ps56b = Array.from(m56.lastElementChild.querySelectorAll('path'));
+          // 全图并集包围盒（含尾针）：只作为 56_empty 的不可见占位矩形，保持与原图相同的裁剪/居中口径
+          let bb56 = null;
+          {
+            let ux0 = Infinity, uy0 = Infinity, ux1 = -Infinity, uy1 = -Infinity;
+            for (const node of ps56b) {
+              if (!node.getBBox) continue;
+              const q = node.getBBox();
+              ux0 = Math.min(ux0, q.x); uy0 = Math.min(uy0, q.y);
+              ux1 = Math.max(ux1, q.x + q.width); uy1 = Math.max(uy1, q.y + q.height);
+            }
+            if (isFinite(ux0) && ux1 > ux0) bb56 = { x: ux0, y: uy0, w: ux1 - ux0, h: uy1 - uy0 };
+          }
+          // 尾针并集包围盒（前两条 path：实心三角 + 同位置圆角描边）
+          let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+          for (const node of [ps56b[0], ps56b[1]]) {
+            if (!node || !node.getBBox) continue;
+            const q = node.getBBox();
+            bx0 = Math.min(bx0, q.x); by0 = Math.min(by0, q.y);
+            bx1 = Math.max(bx1, q.x + q.width); by1 = Math.max(by1, q.y + q.height);
+          }
+          const tri56 = ps56b[0] ? svgPathPoints(ps56b[0].getAttribute('d') || '') : [];
+          let tip56 = null, base56 = null;
+          if (tri56.length >= 3) {
+            const ccx = bb56 ? bb56.x + bb56.w / 2 : 55, ccy = bb56 ? bb56.y + bb56.h / 2 : 55;
+            let bestD = -1;
+            for (const q of tri56) { const d = Math.hypot(q[0] - ccx, q[1] - ccy); if (d > bestD) { bestD = d; tip56 = q; } }
+            const rest = tri56.filter((q) => q !== tip56);
+            base56 = [(rest[0][0] + (rest[1] || rest[0])[0]) / 2, (rest[0][1] + (rest[1] || rest[0])[1]) / 2];
+          }
+          m56.remove();
+          if (tip56 && base56 && isFinite(bx0)) {
+            const vb56 = (root56.getAttribute('viewBox') || '0 0 110 110').trim().split(/[\s,]+/).map(Number);
+            const vbW56 = vb56[2] || 110, vbH56 = vb56[3] || 110;
+            const vbCx56 = (vb56[0] || 0) + vbW56 / 2, vbCy56 = (vb56[1] || 0) + vbH56 / 2;
+            const ratio56 = (typeof SpriteStore !== 'undefined' && SpriteStore._cropRatio)
+              ? (SpriteStore._cropRatio() || HORNET_TAIL_CROP_FALLBACK) : HORNET_TAIL_CROP_FALLBACK;
+            const drawWin56 = ratio56 * vbW56;
+            const cx56 = (bx0 + bx1) / 2, cy56 = (by0 + by1) / 2;
+            const bw56 = bx1 - bx0, bh56 = by1 - by0;
+            const side56 = Math.max(STING_ART_REF, bw56, bh56);
+            const tailLen56 = Math.hypot(tip56[0] - base56[0], tip56[1] - base56[1]);
+            // 尾针独立素材的尖端方向 = 并集包围盒中心 -> 三角尖端（与本体里那截尾针同姿态）
+            const tipAng56 = Math.atan2(tip56[1] - cy56, tip56[0] - cx56);
+            this.waspTail = {
+              dx: (cx56 - vbCx56) / drawWin56,
+              dy: (cy56 - vbCy56) / drawWin56,
+              axis: tipAng56,
+              tipAngle: tipAng56,
+              // 独立素材按 side56 正方形窗口绘制；size = 窗口边长 / 本体窗口边长（同像素/素材单位比例）
+              size: (tailLen56 / drawWin56) / (tailLen56 / side56),
+              artKey: 'mob56_sting'
+            };
+            // 独立尾针素材：只保留前两条 path（#333 实心三角 + 同位置圆角描边），
+            // viewBox 改成以并集包围盒中心、边长 side56 的正方形，绘制时中心/尺寸与本体尾针一致。
+            const sting56 = root56.cloneNode(true);
+            const sg56 = sting56.querySelector('g');
+            if (sg56) {
+              Array.from(sg56.children).filter((n) => n.localName === 'path').slice(2).forEach((n) => n.remove());
+            }
+            sting56.setAttribute('viewBox',
+              (cx56 - side56 / 2) + ' ' + (cy56 - side56 / 2) + ' ' + side56 + ' ' + side56);
+            await SpriteStore.load('mob56_sting', serialize(sting56));
+          }
+          const empty56 = root56.cloneNode(true);
+          const eg56 = empty56.querySelector('g');
+          Array.from(eg56.children).filter((n) => n.localName === 'path').slice(0, 2).forEach((n) => n.remove());
+          if (bb56) {
+            const keep = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            keep.setAttribute('x', bb56.x); keep.setAttribute('y', bb56.y);
+            keep.setAttribute('width', bb56.w); keep.setAttribute('height', bb56.h);
+            keep.setAttribute('fill', 'none'); keep.setAttribute('stroke', 'none');
+            eg56.appendChild(keep);
+          }
+          await SpriteStore.load('mob56_empty', serialize(empty56));
+        }
+      }
+    } catch (e) { console.warn('[MobFX] wasp 56.svg split failed:', e); }
+    if (!this.waspTail) {
+      this.waspTail = WASP_TAIL_FALLBACK;
+    }
     // Bumble Bee 尾部产出的 Pollen 走【生物实体】链路（有碰撞箱/红闪/退场/F3），
     // 所以要把 Pollen 花瓣的素材也注册进 SpriteStore 的 mob 键空间，否则它既画不出来、
     // 也提取不到轮廓（mobHitTest 直接返回 null -> 打不到玩家、花瓣也打不到它）。
@@ -308,16 +427,32 @@ const MobFX = {
     return this.defs[slug];
   },
 
+  // 取某个射击型生物（Hornet/Wasp）的尾针挂点几何
+  tailOf(mob) {
+    const def = this.defOf(mob);
+    return (def && def.tailKey === 'wasp') ? this.waspTail : this.hornetTail;
+  },
+  // 尾针素材/尖端角/碰撞箱按投射物种类区分（Hornet=花瓣 9 飞针；Wasp=56.svg 独有的三角形）
+  missileTipAngle(kind) {
+    if (kind === 'wasp') return (this.waspTail && this.waspTail.tipAngle != null) ? this.waspTail.tipAngle : WASP_TAIL_FALLBACK.tipAngle;
+    return MISSILE_TIP_ANGLE;
+  },
+  missileCrbId(kind) { return (kind === 'wasp') ? '56_missile' : '11_missile'; },
+
   createMissile(mob) {
     const stats = (mob.type.rarityStats && mob.type.rarityStats[mob.rarity]) || {};
     const mTypes = ((typeof combatTypeActive === 'function' && combatTypeActive(mob.rarity)) && stats.types) ? stats.types : {};
-    // 尾针也是实体：碰撞箱同样来自硬编码 .crb（11_missile），
+    const def = this.defOf(mob) || {};
+    const kind = def.projKind || 'hornet';
+    const tail = this.tailOf(mob) || this.hornetTail;
+    // 尾针也是实体：碰撞箱来自硬编码 .crb（Hornet=11_missile / Wasp=56_missile 独有三角形），
     // 走与生物/花瓣完全相同的 shape/collSize 接口，F3 才能画出一致的轮廓。
-    const crb = (typeof CRB !== 'undefined' && CRB.get) ? CRB.get('11_missile') : null;
+    const crb = (typeof CRB !== 'undefined' && CRB.get) ? CRB.get(this.missileCrbId(kind)) : null;
     const missile = {
       shape: crb || null,
-      collSize: crb ? (mob.drawSize * (this.hornetTail ? this.hornetTail.size : 0.3)) : 0,
+      collSize: crb ? (mob.drawSize * (tail ? tail.size : 0.3)) : 0,
       artRot: 0,
+      kind,
       id: mob.netId + ':missile:' + (this._projectileSeq++),
       parentId: mob.netId, x: mob.x, y: mob.y, facing: mob.facing + Math.PI,
       vx: 0, vy: 0, hp: stats.missileHp || 1, maxHp: stats.missileHp || 1,
@@ -327,8 +462,7 @@ const MobFX = {
       flight: false, dead: false,
       radius: mob.drawSize * 0.12,
       // 视觉尺寸随【母体稀有度】固定：发射前挂在尾巴上、发射后在飞，都是同一个实体。
-      drawSize: (this.hornetTail ? mob.drawSize * this.hornetTail.size : mob.drawSize * 0.3)
-        // 与挂载态同尺寸：发射前后是同一个实体
+      drawSize: tail ? mob.drawSize * tail.size : mob.drawSize * 0.3
     };
     // 尾针也是完整实体：出场/退场/红闪统一由引擎维护。
     EntityFX.spawn(missile, 'projectile');
@@ -368,7 +502,7 @@ const MobFX = {
   //     横向分量为 0 —— 不存在"横向偏移"这个参数，也就不会再偏。
   //   · 朝向 = 同一旋转角 + 素材里尾针的中轴角。
   hornetTailPoint(mob, size) {
-    const ht = this.hornetTail;
+    const ht = this.tailOf(mob) || this.hornetTail;
     const rot = mob.facing + (mob.artRot || 0);
     const c = Math.cos(rot), s = Math.sin(rot);
     const lx = (ht ? ht.dx : 0) * mob.drawSize;
@@ -453,25 +587,50 @@ const MobFX = {
     // 挂载态与飞行态是同一条曲线（装载好的新针会像其它实体一样弹出，不再"凭空出现"）。
     const fx = EntityFX.visual(missile);
     const a = (parentAlpha == null ? 1 : parentAlpha) * fx.alpha;
-    // 【矢量】优先：128px 位图放大到高稀有度尺寸会糊成"千疮百孔"的一团
-    const art = CardRenderer.artImage('9') || CardRenderer.artCanvas('9', 128);
+    const kind = missile.kind || 'hornet';
+    const tip = this.missileTipAngle(kind);
+    // 素材：Hornet = 花瓣 9 飞针；Wasp = 从 56.svg 拆出的独有三角形（mob56_sting）。
+    // 两者绝不混用：Wasp 素材没就绪时画同形状的纯色三角兜底，不退回 Hornet 飞针。
+    let art = null;
+    if (kind === 'wasp') {
+      const key = (this.waspTail && this.waspTail.artKey) || 'mob56_sting';
+      art = (typeof SpriteStore !== 'undefined' && SpriteStore.artCanvas)
+        ? SpriteStore.artCanvas(key, 128) : null;
+      if (!art) {
+        const crb = (typeof CRB !== 'undefined' && CRB.get) ? CRB.get('56_missile') : null;
+        if (crb) {
+          const sc = size * fx.scale;
+          ctx.save();
+          ctx.globalAlpha = a;
+          ctx.translate(x, y);
+          ctx.rotate(facing - tip);
+          ctx.beginPath();
+          crb.pts.forEach(([px, py], i) => { if (i === 0) ctx.moveTo(px * sc, py * sc); else ctx.lineTo(px * sc, py * sc); });
+          ctx.closePath();
+          ctx.fillStyle = '#333333';
+          ctx.fill();
+          ctx.restore();
+        }
+        return;
+      }
+    } else {
+      art = CardRenderer.artImage('9') || CardRenderer.artCanvas('9', 128);
+    }
     if (!art) return;
     // 尖端始终对准朝向（挂载/飞行同一条口径）；位置由素材实测的挂点决定。
-    drawPetalArt(ctx, art, size * fx.scale, x, y, facing - MISSILE_TIP_ANGLE, 1, a);
-    // 红闪：【碰撞箱形状】—— 碰撞箱来自硬编码 CRB（11_missile），归一化坐标以
-    // 【素材窗口中心】为原点，所以必须套用与贴图完全相同的变换
+    drawPetalArt(ctx, art, size * fx.scale, x, y, facing - tip, 1, a);
+    // 红闪：【碰撞箱形状】—— 碰撞箱来自硬编码 CRB（Hornet=11_missile / Wasp=56_missile），
+    // 归一化坐标以【素材窗口中心】为原点，所以必须套用与贴图完全相同的变换
     //（平移到 (x,y) → 旋转 facing - 尖端角 → 缩放 size）再填多边形。
-    // 客户端快照不带 shape 字段，这里直接查同一份离线 CRB；
-    // 缺失时才退回圆 —— 挂载态 / 飞行态 / F3 因此永远是同一个轮廓。
     const hurtA = EntityFX.hurtAlpha(missile);
     if (hurtA > 0) {
       const crb = missile.shape
-        || ((typeof CRB !== 'undefined' && CRB.get) ? CRB.get('11_missile') : null);
+        || ((typeof CRB !== 'undefined' && CRB.get) ? CRB.get(this.missileCrbId(kind)) : null);
       const sc = (missile.collSize || size) * fx.scale;
       ctx.save();
       ctx.globalAlpha = a;
       ctx.translate(x, y);
-      ctx.rotate(facing - MISSILE_TIP_ANGLE);
+      ctx.rotate(facing - tip);
       EntityFX.drawHurtShape(ctx, missile, 0, 0,
         (crb && crb.pts) || null, sc, size * 0.32 * fx.scale);
       ctx.restore();
@@ -681,7 +840,8 @@ function hornetArcPoint(tgt, T, w) {
 }
 
 function hornetAimPoint(mob, st, tgt, dt) {
-  const speed = HORNET_MISSILE_SPEED_K * PLAYER_BASE_SPEED;
+  const d0 = (typeof MobFX !== 'undefined' && MobFX.defOf) ? (MobFX.defOf(mob) || {}) : {};
+  const speed = (d0.missileSpeedK || HORNET_MISSILE_SPEED_K) * PLAYER_BASE_SPEED;
   hornetTrackOmega(st, tgt, dt);
   const w = clamp(st.omega || 0, -HORNET_OMEGA_MAX, HORNET_OMEGA_MAX);
   let T = Math.hypot(tgt.x - mob.x, tgt.y - mob.y) / Math.max(1, speed);
@@ -698,7 +858,10 @@ function hornetAimPoint(mob, st, tgt, dt) {
   return p;
 }
 
-MobFX.register('hornet', {
+const HORNET_DEF = MobFX.register('hornet', {
+  tailKey: 'hornet',
+  projKind: 'hornet',
+  missileSpeedK: HORNET_MISSILE_SPEED_K,
   // 【回退 a5deaba】本体永远用【去掉尾针】的贴图：尾针不是画死在图里的，而是一个跟随的子实体
   //（见 draw）。这样发射前后是同一个实体、同一张素材、同一尺寸，不会"一发射就变样"。
   artSvgOf(mob) {
@@ -717,7 +880,7 @@ MobFX.register('hornet', {
     if (!missile || (missile.dead && !missile.exiting)) return;
     // 已经发射：挂载态尾针不再画（飞出去的那枚由 hornetProjectiles 独立绘制）
     if (missile.flight) return;
-    const ht = MobFX.hornetTail || { dx: 0.45, dy: 0, axis: 0, size: 0.3 };
+    const ht = MobFX.tailOf(mob) || MobFX.hornetTail || { dx: 0.45, dy: 0, axis: 0, size: 0.3 };
     const size = missile.drawSize || (mob.drawSize * ht.size);
     // 挂在尾巴上：位置每帧由本体姿态推出（客户端视图不走 tick 也能跟随）。
     // p.a 已经是【最终旋转角】（含素材尖端方向补偿），drawMissileAt 内部再抵消
@@ -750,7 +913,8 @@ MobFX.register('hornet', {
     if (!hasLiveMissile && st.cooldown <= 0) {
       st.missile = MobFX.createMissile(mob);
       // 新针必须出现在【尾巴】位置，而不是本体中心，保证每根针发射前位置一致。
-      const sz = st.missile.drawSize || mob.drawSize * ((MobFX.hornetTail && MobFX.hornetTail.size) || 0.3);
+      const _tl = MobFX.tailOf(mob) || MobFX.hornetTail;
+      const sz = st.missile.drawSize || mob.drawSize * ((_tl && _tl.size) || 0.3);
       const pt = MobFX.hornetTailPoint(mob, sz);
       st.missile.x = pt.x;
       st.missile.y = pt.y;
@@ -762,7 +926,8 @@ MobFX.register('hornet', {
       if (EntityFX.done(missile)) st.missile = null;
       if (!missile.flight && !missile.exiting) {
         // 与 def.draw 用同一个挂点函数：F3 / 受击判定 / 绘制位置三者永远一致
-        const sz = missile.drawSize || mob.drawSize * ((MobFX.hornetTail && MobFX.hornetTail.size) || 0.3);
+        const _tl2 = MobFX.tailOf(mob) || MobFX.hornetTail;
+        const sz = missile.drawSize || mob.drawSize * ((_tl2 && _tl2.size) || 0.3);
         const pt = MobFX.hornetTailPoint(mob, sz);
         missile.x = pt.x;
         missile.y = pt.y;
@@ -776,6 +941,18 @@ MobFX.register('hornet', {
       launchAngle: 0, reloadT: 0, cooldown: 0
     });
     const spinRate = TAU * 3;
+    const def = MobFX.defOf(mob) || {};
+    // Super+ 特殊技（召唤 / 旋转弹幕）：进行中直接接管
+    if (st.special) return MobFX._superSpecial(mob, st, dt, player) || { x: 0, y: 0 };
+    if (typeof RARITY_ORDER !== 'undefined' && RARITY_ORDER.indexOf(mob.rarity) >= RARITY_ORDER.indexOf('super')) {
+      if (st.specialCd == null) st.specialCd = rand(10, 15);
+      st.specialCd -= dt;
+      if (st.specialCd <= 0 && !st.spinPhase) {
+        st.specialKind = (st.specialKind === 'summon') ? 'spin' : 'summon';
+        st.special = { kind: st.specialKind, phase: 'windup', t: 0 };
+        return { x: 0, y: 0 };
+      }
+    }
     if (st.spinPhase === 'return') {
       // 射击后转身面对玩家：目标角 = 发射角 + π（尾针指向玩家）
       const back = MobAI._util.angNorm(wrapAngle(st.launchAngle) - mob.facing);
@@ -806,11 +983,19 @@ MobFX.register('hornet', {
       // ③ 发射：用的就是原来挂在尾部的【同一个实体】，只切 flight 标记
       const missile = st.missile;
       if (missile && !missile.dead && !missile.exiting) {
-        const speed = HORNET_MISSILE_SPEED_K * PLAYER_BASE_SPEED;
+        const speed = (def.missileSpeedK || HORNET_MISSILE_SPEED_K) * PLAYER_BASE_SPEED;
         missile.flight = true;
         missile.facing = st.launchAngle;
         missile.vx = Math.cos(st.launchAngle) * speed;
         missile.vy = Math.sin(st.launchAngle) * speed;
+        // Wasp 曲线导弹：正弦偏航参数（周期/速度按用户口径）；Hornet 无曲线
+        if (def.missileCurve) {
+          missile.curve = {
+            baseAng: st.launchAngle, speed,
+            amp: def.missileCurve.amp, freq: def.missileCurve.freq,
+            t: 0, x0: missile.x, y0: missile.y
+          };
+        } else missile.curve = null;
         missile.life = (mob.type.rarityStats[mob.rarity] || {}).missileDur || 2;
         (st.projectiles || (st.projectiles = [])).push(missile);
         st.missile = null;
@@ -1660,7 +1845,255 @@ MobFX.register('leech', {
   }
 });
 
+// ============================================================================
+// 射击型生物（Hornet / Wasp）的 Super+ 特殊技（共享状态机）
+//   · 召唤：蓄力 0.8s → 在身后召出至多 2 只低一档的同种生物（跟随母体）
+//   · 旋转弹幕：蓄力 2s → 顺时针 3rad/s 绕大圈 5s，期间持续发射低一档导弹
+// ============================================================================
+MobFX._superSpecial = function (mob, st, dt, player) {
+  const sp = st.special;
+  if (!sp) return null;
+  sp.t += dt;
+  const def = this.defOf(mob) || {};
+  if (sp.phase === 'windup') {
+    const wind = (sp.kind === 'summon') ? 0.8 : 2.0;
+    if (sp.t < wind) return { x: 0, y: 0 };
+    sp.phase = 'run'; sp.t = 0; sp.fireT = 0;
+    if (sp.kind === 'summon') {
+      const kids = (mob.children || []).filter((c) => c && !c.dead);
+      const need = Math.max(0, 2 - kids.length);
+      const ri = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf(mob.rarity) : -1;
+      const cr = (ri > 0) ? RARITY_ORDER[ri - 1] : mob.rarity;
+      for (let i = 0; i < need; i++) {
+        (mob.pendingSummons || (mob.pendingSummons = [])).push({ slug: mob.type.slug, rarity: cr });
+      }
+    }
+    return { x: 0, y: 0 };
+  }
+  if (sp.kind === 'summon') {
+    if (sp.t >= 0.4) { st.special = null; st.specialCd = rand(10, 15); }
+    return { x: 0, y: 0 };
+  }
+  // 旋转弹幕
+  mob.facing = wrapAngle((mob.facing || 0) + 3 * dt);
+  const ri = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf(mob.rarity) : -1;
+  const cr = (ri > 0) ? RARITY_ORDER[ri - 1] : mob.rarity;
+  sp.fireT = (sp.fireT || 0) + dt;
+  if (sp.fireT >= 0.12) {
+    sp.fireT -= 0.12;
+    const ang = mob.facing + rand(-0.15, 0.15);
+    this.spawnShooterProjectile(mob, {
+      kind: def.projKind || 'hornet', rarity: cr, dir: ang,
+      speed: 1.6 * PLAYER_BASE_SPEED, radius: 8, drawSize: mob.drawSize * 0.3, life: 3.2,
+      x: mob.x + Math.cos(ang) * (mob.r || 16) * 0.6,
+      y: mob.y + Math.sin(ang) * (mob.r || 16) * 0.6
+    });
+  }
+  if (sp.t >= 5) { st.special = null; st.specialCd = rand(10, 15); return { x: 0, y: 0 }; }
+  const spd = 2.2 * PLAYER_BASE_SPEED;
+  return { x: Math.cos(mob.facing) * spd, y: Math.sin(mob.facing) * spd };
+};
+
+// 生成一枚射击型投射物（Hornet 尾针 / Wasp 曲线导弹 / 特殊技的低一档导弹）
+MobFX.spawnShooterProjectile = function (mob, opts) {
+  const o = opts || {};
+  const rarity = o.rarity || mob.rarity;
+  const stats = (mob.type.rarityStats && mob.type.rarityStats[rarity]) || {};
+  const mTypes = ((typeof combatTypeActive === 'function' && combatTypeActive(rarity)) && stats.types) ? stats.types : {};
+  const kind = o.kind || (this.defOf(mob) && this.defOf(mob).projKind) || 'hornet';
+  const dir = (o.dir != null) ? o.dir : 0;
+  const speed = o.speed || (1.3 * PLAYER_BASE_SPEED);
+  const p = {
+    id: mob.netId + ':' + kind + ':' + (this._projectileSeq++),
+    parentId: mob.netId,
+    kind,
+    x: (o.x != null) ? o.x : mob.x, y: (o.y != null) ? o.y : mob.y,
+    facing: dir,
+    vx: Math.cos(dir) * speed, vy: Math.sin(dir) * speed,
+    hp: stats.missileHp || 1, maxHp: stats.missileHp || 1,
+    dmg: stats.missileDmg || 0, armor: mob.armor || 0,
+    dmgType: mTypes.missileDmg || mTypes.dmg || 'normal',
+    hpType: mTypes.missileHp || 'normal',
+    flight: true, dead: false, age: 0,
+    radius: o.radius || 8, drawSize: o.drawSize || (mob.drawSize * 0.3),
+    life: o.life || 2,
+    curve: o.curve || ((kind === 'wasp') ? {
+      baseAng: dir, speed, amp: WASP_CURVE_AMP, freq: WASP_CURVE_FREQ, t: 0, x0: (o.x != null) ? o.x : mob.x, y0: (o.y != null) ? o.y : mob.y
+    } : null)
+  };
+  if (typeof EntityFX !== 'undefined' && EntityFX.spawn) EntityFX.spawn(p, 'projectile');
+  (mob.pendingProjectiles || (mob.pendingProjectiles = [])).push(p);
+  return p;
+};
+
+// Wasp（56.svg）：与 Hornet 完全相同的【挂载尾针子实体 + 瞄准/转体/蓄力/发射/重装】逻辑；
+// 差异只在：尾针用 56.svg 独有的三角形（mob56_sting / 56_missile），飞行走正弦曲线，
+// 速度 0.7x、摆动频率 0.2x（见 WASP_MISSILE_SPEED_K / WASP_CURVE_FREQ）。
+MobFX.register('wasp', {
+  tailKey: 'wasp',
+  projKind: 'wasp',
+  missileSpeedK: WASP_MISSILE_SPEED_K,
+  missileCurve: { amp: WASP_CURVE_AMP, freq: WASP_CURVE_FREQ },
+  artSvgOf() { return '56_empty'; },
+  facingLocked: HORNET_DEF.facingLocked,
+  draw: HORNET_DEF.draw,
+  init: HORNET_DEF.init,
+  tick: HORNET_DEF.tick,
+  step: HORNET_DEF.step
+});
+
+// Leafbug / Golden Leafbug（43 / 73）：8 条腿摆动，螯（牙）保持静止
+function _leafbugDraw(svgId) {
+  return function (ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec(svgId);
+    if (!r.ready) return false;
+    const cvs = [];
+    for (let i = 0; i < r.tags.length; i++) { const cv = _partCanvas(r, i, size); if (!cv) return false; cvs.push(cv); }
+    const anim = _mobAnimTime(mob);
+    if (mob._legPhase == null) mob._legPhase = ((mob.seed || 0) % 1000) / 1000 * TAU;
+    const sp = Math.hypot(mob.vx || 0, mob.vy || 0);
+    // 腿摆动与移动速度成正比（速度为 0 时腿停住）；系数 0.07 = 原 0.05 × 1.4
+    const rate = sp * 0.07;
+    mob._legPhase = (mob._legPhase + rate * anim.dt) % 1000;
+    const ph = mob._legPhase;
+    _partFrame(ctx, mob, size, (S) => {
+      const drawRot = (idx, pivotIdx, ang) => {
+        const p = r.pivots[pivotIdx] || [60.893, 60.893];
+        const q = _partPoint(r, p[0], p[1], S);
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (ang) ctx.rotate(ang);
+        ctx.drawImage(cvs[idx], -q[0], -q[1], S, S);
+        ctx.restore();
+      };
+      for (let i = 0; i < 8; i++) drawRot(i, i, Math.sin(ph + i * 0.55) * 0.2);
+      for (let i = 8; i < cvs.length; i++) ctx.drawImage(cvs[i], 0, 0, S, S);
+    });
+    return true;
+  };
+}
+MobFX.register('leafbug', { init(mob) { _partRec('43'); }, drawBody: _leafbugDraw('43') });
+MobFX.register('leafbug_shiny', { init(mob) { _partRec('73'); }, drawBody: _leafbugDraw('73') });
+
+// Mantis（44）：6 条腿摆动，螯/牙保持静止
+MobFX.register('mantis', {
+  init(mob) { _partRec('44'); },
+  facingLocked() { return true; },
+  drawBody(ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec('44');
+    if (!r.ready) return false;
+    const cvs = [];
+    for (let i = 0; i < r.tags.length; i++) { const cv = _partCanvas(r, i, size); if (!cv) return false; cvs.push(cv); }
+    const anim = _mobAnimTime(mob);
+    if (mob._legPhase == null) mob._legPhase = ((mob.seed || 0) % 1000) / 1000 * TAU;
+    const sp = Math.hypot(mob.vx || 0, mob.vy || 0);
+    // 腿摆动与移动速度成正比（速度为 0 时腿停住）；系数 0.07 = 原 0.05 × 1.4
+    const rate = sp * 0.07;
+    mob._legPhase = (mob._legPhase + rate * anim.dt) % 1000;
+    const ph = mob._legPhase;
+    _partFrame(ctx, mob, size, (S) => {
+      const drawRot = (idx, pivotIdx, ang) => {
+        const p = r.pivots[pivotIdx] || [59.714, 59.714];
+        const q = _partPoint(r, p[0], p[1], S);
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (ang) ctx.rotate(ang);
+        ctx.drawImage(cvs[idx], -q[0], -q[1], S, S);
+        ctx.restore();
+      };
+      for (let i = 0; i < 6; i++) drawRot(i, i, Math.sin(ph + i * 0.7) * 0.2);
+      for (let i = 6; i < cvs.length; i++) ctx.drawImage(cvs[i], 0, 0, S, S);
+    });
+    return true;
+  }
+});
+
 // Shell：吐珍珠的转头动作期间锁定朝向（不让引擎按移动方向覆盖 AI 设定的朝向）
 MobFX.register('shell', {
   facingLocked(mob) { return !!(mob && mob.pearlWind); },
+});
+
+// ============================================================================
+// Sewers 生物表现（Fly / Moth 翅膀快速扑扇；Silverfish 6 条腿摆动）
+// ============================================================================
+// Fly（42）/ Moth（53）：翅膀绕翅根铰链高频扑扇（左右翅对称于素材对角线，反相摆动）。
+function _wingFlapDraw(svgId, wingIdx, cfg) {
+  return function (ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec(svgId);
+    if (!r.ready) return false;
+    const cvs = [];
+    for (let i = 0; i < r.tags.length; i++) { const cv = _partCanvas(r, i, size); if (!cv) return false; cvs.push(cv); }
+    const anim = _mobAnimTime(mob);
+    const seed = ((mob.seed || 0) % 1000) / 1000 * TAU;
+    const ph = anim.now * (cfg.rate || 36) + seed;
+    const amp = cfg.amp || 0.35;
+    _partFrame(ctx, mob, size, (S) => {
+      const drawRot = (idx, ang) => {
+        const p = r.pivots[idx] || [55, 55];
+        const q = _partPoint(r, p[0], p[1], S);
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (ang) ctx.rotate(ang);
+        ctx.drawImage(cvs[idx], -q[0], -q[1], S, S);
+        ctx.restore();
+      };
+      for (let i = 0; i < cvs.length; i++) {
+        const wi = wingIdx.indexOf(i);
+        if (wi < 0) { ctx.drawImage(cvs[i], 0, 0, S, S); continue; }
+        drawRot(i, Math.sin(ph) * amp * (wi === 0 ? 1 : -1));
+      }
+    });
+    return true;
+  };
+}
+MobFX.register('fly', {
+  init(mob) { _partRec('42'); },
+  drawBody: _wingFlapDraw('42', [2, 3], { rate: 38, amp: 0.38 })
+});
+MobFX.register('moth', {
+  init(mob) { _partRec('53'); },
+  drawBody: _wingFlapDraw('53', [6, 7], { rate: 32, amp: 0.34 })
+});
+
+// Silverfish（80）：6 条腿（path 0..5）绕身体中心摆动 —— 与 Mantis 同一套相位/幅度，
+// 频率与移动速度成正比（速度为 0 时腿停住）；其余部件（身体/触角/尾须）原样绘制。
+MobFX.register('silverfish', {
+  init(mob) { _partRec('80'); },
+  drawBody(ctx, mob) {
+    const size = mob.drawSize || 32;
+    if (!(size > 1)) return false;
+    const r = _partRec('80');
+    if (!r.ready) return false;
+    const cvs = [];
+    for (let i = 0; i < r.tags.length; i++) { const cv = _partCanvas(r, i, size); if (!cv) return false; cvs.push(cv); }
+    const anim = _mobAnimTime(mob);
+    if (mob._legPhase == null) mob._legPhase = ((mob.seed || 0) % 1000) / 1000 * TAU;
+    const sp = Math.hypot(mob.vx || 0, mob.vy || 0);
+    // 与 Mantis 同一系数（0.07）：腿摆动速度与移动速度成正比（速度为 0 时腿停住）
+    const rate = sp * 0.07;
+    mob._legPhase = (mob._legPhase + rate * anim.dt) % 1000;
+    const ph = mob._legPhase;
+    _partFrame(ctx, mob, size, (S) => {
+      const drawRot = (idx, ang) => {
+        const p = r.pivots[idx] || [55, 55];
+        const q = _partPoint(r, p[0], p[1], S);
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        if (ang) ctx.rotate(ang);
+        ctx.drawImage(cvs[idx], -q[0], -q[1], S, S);
+        ctx.restore();
+      };
+      for (let i = 0; i < cvs.length; i++) {
+        if (i < 6) drawRot(i, Math.sin(ph + i * 0.7) * 0.2);
+        else ctx.drawImage(cvs[i], 0, 0, S, S);
+      }
+    });
+    return true;
+  }
 });

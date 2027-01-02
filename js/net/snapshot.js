@@ -204,9 +204,9 @@ snapshot(dt, sessId) {
     // 场级实体（网）：玩家的网 + 蜘蛛自铺/大招的网，全部下发。
     // 客户端只渲染这里下发的网；玩家网与蜘蛛网共用同一套生成 / 到期 / 退场流程。
     webs: this._snapWebs(view),
-    // 【只下发看得见的个体】：远处的不发坐标，只报个数（farTotal）给小地图人口数。
-    // 全量下发等于白送一份"全图生物雷达"，作弊器拿它就能蹲点 —— 顺带还是最大的 CPU 开销。
+    // 近处个体下发完整记录；远处个体只下发坐标（farMobs），供 F3 小地图全图显示。
     ents: this._fillEnts(view),
+    farMobs: this._farBuf || [],
     farTotal: this._farEnts || 0,
     projectiles: this._fillHornetProjectiles(view)
   };
@@ -364,16 +364,17 @@ _snapWebs(view) {
 // ---- 快照里的生物数组 ----
 // 复用同一批对象，避免每次快照创建数千个新对象。
 // 快照在本步内被同步消费；远端实现会先序列化，都不会保留到下一个快照。
-// view = _snapView() 的结果：给了就【只组装视野内的个体】，远处只记个数（this._farEnts）。
-// 这是整套优化里最值钱的一处：全图 2700 只、每人只需 100 来只，
-// 以前"组装全图再筛掉 96%"等于把 96% 的字段拷贝白做了一遍（实测占快照 CPU 的 73%）。
+// view = _snapView() 的结果：给了就【只给视野内的个体组装完整记录】，
+// 远处个体只把坐标写进 this._farBuf（扁平 [x0,y0,x1,y1,…]，F3 小地图全图显示用）。
 _fillEnts(view) {
   const src = this.ents;
   const buf = this._entBuf || (this._entBuf = []);
+  const farBuf = this._farBuf || (this._farBuf = []);
+  farBuf.length = 0;
   let n = 0, far = 0;
   for (let i = 0; i < src.length; i++) {
     const m = src[i];
-    if (!this._inView(view, m.x, m.y, m.rarity)) { far++; continue; }
+    if (!this._inView(view, m.x, m.y, m.rarity)) { far++; farBuf.push(m.x, m.y); continue; }
     let o = buf[n];
     if (!o) o = buf[n] = {};
     o.id = m.netId; o.typeId = m.type.id; o.rarity = m.rarity; o.level = m.level;
@@ -417,12 +418,13 @@ _fillEnts(view) {
       mo.hurtT = hm.hurtT || 0; mo.age = hm.age || 0;
       mo.exiting = !!hm.exiting; mo.exitT = hm.exitT || 0;
       mo.dead = !!hm.dead; mo.radius = hm.radius || 0; mo.drawSize = hm.drawSize || 0;
+      mo.kind = hm.kind || null;   // 挂载尾针种类（Hornet / Wasp：客户端据此画对应素材/尖端角）
     }
     o.hornetMissile = mo;
     n++;
   }
   buf.length = n;
-  this._farEnts = far;      // 只报个数（F3 的人口数）：坐标一律不下发
+  this._farEnts = far;      // 远处个体数量（farBuf 里是它们的坐标，F3 小地图用）
   return buf;
 },
 

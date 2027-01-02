@@ -28,6 +28,12 @@ _applyMobPoison(m, total, durSec, p) {
   if (p && p.talentConcPoison) { dps *= 1.2; dur *= (1 - 0.167); }
   const durTicks = Math.max(1, Math.round(dur * TICK_HZ));
   if (m.poisonBy !== p) m.poisonBy = p;               // 结算时用来把伤害记在施加者头上
+  // 维基：同一来源的毒不叠加，重复命中只把数值刷新为【较高者】并重置时长
+  if (p && m.status && m.status.length) {
+    for (const e of m.status) {
+      if (e.id === 'poison' && e.src === p && (e.value || 0) > dps) { dps = e.value; break; }
+    }
+  }
   return StatusFX.add(m, 'poison', { durTicks, value: dps, src: p || null });
 },
 
@@ -43,7 +49,8 @@ _tickMobPoison(m, dt) {
   if (!(dmg > 0)) return;
   // 来源玩家：m.poisonBy（多次施加可能是不同玩家，取最后一次；同源层合并后数值已累计）
   const from = (m.poisonBy && !m.poisonBy.dead) ? m.poisonBy : (m.poisonBy || null);
-  this._hitMob(m, dmg, from);
+  // 毒是毒伤害类型：传 dmgType，避免被生物的物理闪避（Fly）误判
+  this._hitMob(m, dmg, from, false, 'poison');
 },
 
 sysCombat(dt) {
@@ -164,7 +171,7 @@ _saltReflect(p, dmg, src, dmgType) {
   // 保留伤害类型：反射伤害走同一套类型倍率、无视护甲
   const reflect = this._dmg(raw, 0, dmgType || 'normal', src.hpType || 'normal');
   if (!(reflect > 0)) return;
-  if (src.type) this._hitMob(src, reflect, p, true);
+  if (src.type) this._hitMob(src, reflect, p, true, dmgType || 'normal');
   else if (typeof src.hurt === 'function') src.hurt(reflect, p);
 },
 
@@ -208,13 +215,23 @@ _chainLightning(first, p, dmg, bounces, radius) {
 
 _hitMob(m, toMob, src, skipPsionic, dmgType) {
   if (toMob <= 0) return false;
-  if (dmgType === 'lightning') m.pendDmgLightning = true;
   const from = src || this.player;
   // 【阵营总闸】同阵营一律不结算伤害 —— 不管调用方是花瓣、花朵本体、召唤物还是
   // 生成区 team=2 的生物。放在这里而不是各调用点，是为了让"谁能打谁"只有一处口径。
   if (from && sameFaction(from, m)) return false;
   // 共享血量链（Leech）：任一节受伤都转给链头结算（链头死了则只打这一节）
   if (m.chainShared && m.chainHead && m.chainHead !== m && !m.chainHead.dead) m = m.chainHead;
+  // 闪避（Fly 等）：物理伤害有概率被完全闪避 —— 不掉血、不记伤害飘字、不记仇恨；
+  // 毒 / 电（非物理）无视闪避。被闪避时弹白色 Evade（与玩家闪避同一条通道）。
+  const _dt = dmgType || 'normal';
+  if (m.evasion > 0) {
+    const phys = (typeof combatTypeIsPhysical === 'function') ? combatTypeIsPhysical(_dt) : true;
+    if (phys && Math.random() < m.evasion) {
+      if (typeof this._evadeText === 'function') this._evadeText(m);
+      return false;
+    }
+  }
+  if (dmgType === 'lightning') m.pendDmgLightning = true;
   // 灵能连接（Psionic Connection）：带连接的实体受击时，伤害与 2000 半径内同阵营的
   // 其他连接者均摊（返回自己这一份；其他人这一份在这里直接结算，skipPsionic 防递归）。
   if (!skipPsionic) toMob = this._psionicApply(m, toMob, from);
@@ -510,7 +527,11 @@ _grantXp(p, m) {
   p.xpNext = n.xpNext;
   const up = p.level - before;
   if (p.sess) this.markDirty(p.sess.id);                        // 经验/等级要落库
-  if (up > 0) this._event(p.sess, { kind: 'levelUp', level: p.level, up });
+  // 升级后基础生命/体伤按等级成长（wiki：每级 ×1.0565，54 级封顶）：立刻重算，快照下一帧就带上新属性。
+  if (up > 0) {
+    if (typeof p.recompute === 'function') p.recompute();
+    this._event(p.sess, { kind: 'levelUp', level: p.level, up });
+  }
 },
 
 // Super / Eternal 生物被击杀 -> 全服系统公告：
@@ -585,10 +606,53 @@ _petalContactR(b) {
 },
 
 _combatTick() {
+  // Monstera 群体治疗光环（按 tick 均摊）
+  this._monsteraTick(SNAP_DT);
   // 跨阵营生物接触伤害（含玩家召唤物 vs 野生生物）：全服每 tick 结算一次
   this._mobContactDamage();
   for (const sess of this.sessions.values()) {
     if (sess.player && !sess.detachedAt) this._combatTickFor(sess.player);
+  }
+},
+
+// Monstera 治疗光环（放置型，类似 Pollen）：每片活着的 Monstera 花瓣以【自身位置】为圆心，
+// 给半径 R 内的玩家（含主人与其他玩家）持续回血，效果随距离衰减；多个 Monstera 覆盖同一
+// 玩家时只取最强的一份（不叠加）。数值按 petal 主人的 Basil 增疗放大。
+_monsteraTick(dt) {
+  const R = 320, R2 = R * R;
+  const petals = [];
+  for (const s of this.sessions.values()) {
+    const p = s.player;
+    if (!p || p.dead || s.detachedAt || !p.petals) continue;
+    const bonus = 1 + (p.healBonus || 0);
+    for (const b of p.petals) {
+      if (!b || b.dead || !b.card || !b.card.type || !b.card.type.monstera) continue;
+      const st = petalStatsFor(b.card.type, b.card.rarity);
+      if (!st || !(st.heal > 0)) continue;
+      petals.push({ x: b.x, y: b.y, rate: st.heal * bonus });
+    }
+  }
+  if (!petals.length) return;
+  for (const s of this.sessions.values()) {
+    const q = s.player;
+    if (!q || q.dead || s.detachedAt) continue;
+    let best = 0;
+    for (let i = 0; i < petals.length; i++) {
+      const pt = petals[i];
+      const dx = q.x - pt.x, dy = q.y - pt.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= R2) continue;
+      const v = pt.rate * (1 - Math.sqrt(d2) / R);
+      if (v > best) best = v;
+    }
+    if (!(best > 0)) continue;
+    const mul = (typeof StatusFX !== 'undefined' && StatusFX.healMul) ? StatusFX.healMul(q) : 1;
+    const n = best * dt * mul;
+    if (!(n > 0)) continue;
+    const before = q.hp;
+    q.hp = Math.min(q.maxHp, before + n);
+    const over = n - (q.hp - before);
+    if (over > 0 && typeof q._convertOverheal === 'function') q._convertOverheal(over);
   }
 },
 
@@ -616,14 +680,14 @@ _mobContactDamage() {
       const rr = aR + _pairBoundR(b) + MOB_CONTACT_SKIN * 2;
       if (dx * dx + dy * dy > rr * rr) continue;
       if (!_pairHit(a, b, MOB_CONTACT_SKIN)) continue;
-      let toB = this._dmg(a.dmg || 0, b.armor || 0, a.dmgType, b.hpType);
+      let toB = this._dmg(a.dmg || 0, effectiveArmor(b), a.dmgType, b.hpType);
       if (b.type && b.type.immuneNonPhysical && typeof combatTypeIsPhysical === 'function'
         && !combatTypeIsPhysical(a.dmgType)) toB = 0;
-      let toA = this._dmg(b.dmg || 0, a.armor || 0, b.dmgType, a.hpType);
+      let toA = this._dmg(b.dmg || 0, effectiveArmor(a), b.dmgType, a.hpType);
       if (a.type && a.type.immuneNonPhysical && typeof combatTypeIsPhysical === 'function'
         && !combatTypeIsPhysical(b.dmgType)) toA = 0;
-      if (toB > 0) this._hitMob(b, toB, a);
-      if (!a.dead && toA > 0) this._hitMob(a, toA, b);
+      if (toB > 0) this._hitMob(b, toB, a, false, a.dmgType);
+      if (!a.dead && toA > 0) this._hitMob(a, toA, b, false, b.dmgType);
       if (a.dead) break;
     }
   }
@@ -712,15 +776,21 @@ _combatTickFor(p) {
       StatusFX.add(p, 'heal_down', { durTicks: hd.durTicks || 750, value: hd.amount || 0.2 });
       this._event(p.sess, { kind: 'healDown', amount: hd.amount || 0.2, durTicks: hd.durTicks || 750 });
     }
-    let damage = this._dmg(projectile.dmg, p.armor, projectile.dmgType, 'normal');
+    let damage = this._dmg(projectile.dmg, effectiveArmor(p), projectile.dmgType, 'normal');
     this._saltReflect(p, damage, owner, projectile.dmgType);
     damage = this._psionicApply(p, damage, owner);
-    if (damage > 0 && p.hurt(damage, owner)) {
+    if (damage > 0 && p.hurt(damage, owner, projectile.dmgType)) {
       const d = Math.hypot(dx, dy) || 1;
       const share = (KNOCKBACK_SHARE[(owner && owner.rarity) || 'common'] || KNOCKBACK_SHARE.common)[0];
-      const total = FLOWER_KNOCKBACK * p.r * 2 * share;
+      const total = FLOWER_KNOCKBACK * p.r * 2 * share * (p.knockbackMul || 1);
       applyKnockback(p, dx / d, dy / d, total);
       this._event(p.sess, { kind: 'hurt', ux: dx / d, uy: dy / d, total, shake: true });
+    }
+    // 护甲削弱（Mantis 豌豆）：命中给玩家挂增伤状态（多只螳螂可叠加）
+    if (projectile.armorDebuff && typeof StatusFX !== 'undefined' && !p.dead) {
+      const durTicks = projectile.debuffTicks || Math.round(10 * TICK_HZ);
+      StatusFX.add(p, 'armor_down', { durTicks, value: projectile.armorDebuff, src: projectile.parentId || 'shooter' });
+      this._event(p.sess, { kind: 'armorDown', value: projectile.armorDebuff, durTicks });
     }
     projectile.dead = true;
     EntityFX.despawn(projectile);
@@ -736,11 +806,16 @@ _combatTickFor(p) {
   // 跳过它们等于省掉全图 4500+ 只 × 花瓣数 × 25Hz 的轮廓判定。
   const awake = this._awake || this.ents;
   // 尾针是"可被花瓣伤害的实体"，和生物一样走【同一套结算链路】：
-  //   · 碰撞判定用实体自己的 shape（11_missile.crb）
+  //   · 碰撞判定用实体自己的 shape（Hornet=11_missile / Wasp=56_missile 独有三角形）
   //   · 伤害 = 花瓣 dmg - 目标 armor（this._dmg）
   //   · 扣血 / 红闪 / 飘字 / 退场 全部交给 MobFX.hurtStinger + EntityFX
   // 发射前（st.missile）和发射后（st.projectiles）都算 —— 它们是同一个实体。
-  const stingerCrb = (typeof CRB !== 'undefined') ? CRB.get('11_missile') : null;
+  const _stingerCrbFor = (s) => {
+    if (typeof CRB === 'undefined') return null;
+    // 按种类各取各的：Wasp=56_missile / Hornet=11_missile；缺失就返回 null 走圆形兜底，
+    // 绝不跨种类回落成另一种尾针的碰撞箱。
+    return CRB.get((s && s.kind === 'wasp') ? '56_missile' : '11_missile');
+  };
   for (const m of awake) {
     if (m.dead) continue;
     // 【阵营总闸】与这名玩家同阵营的实体，不参与本轮的任何一个结算分支：
@@ -754,10 +829,12 @@ _combatTickFor(p) {
     for (const stinger of stingers) {
       if (!stinger || stinger.dead || stinger.exiting) continue;
       const radius = stinger.radius || 8;
-      const sc = stinger.shape || stingerCrb;
+      const sc = stinger.shape || _stingerCrbFor(stinger);
       // CRB 的归一化坐标是【素材坐标系】（未旋转）：判定必须套用与贴图相同的旋转，
       // 否则 F3 画的（旋转后）与实际判定（未旋转）不是一个形状。
-      const sRot = (stinger.facing || 0) - MISSILE_TIP_ANGLE;
+      const sTip = (typeof MobFX !== 'undefined' && MobFX.missileTipAngle)
+        ? MobFX.missileTipAngle(stinger.kind || 'hornet') : MISSILE_TIP_ANGLE;
+      const sRot = (stinger.facing || 0) - sTip;
       const sC = Math.cos(sRot), sS = Math.sin(sRot);
       const sPts = (sc && sc.pts) ? sc.pts.map(([vx, vy]) => [
         vx * sC - vy * sS, vx * sS + vy * sC,
@@ -808,14 +885,14 @@ _combatTickFor(p) {
       const hitPlayer = p.burrowT <= 0
         && pdx * pdx + pdy * pdy <= (radius + p.r) * (radius + p.r);
       if (stinger.flight && hitPlayer) {
-        let damage = this._dmg(stinger.dmg, p.armor, stinger.dmgType, 'normal');
+        let damage = this._dmg(stinger.dmg, effectiveArmor(p), stinger.dmgType, 'normal');
         this._saltReflect(p, damage, m, stinger.dmgType);
         damage = this._psionicApply(p, damage, m);
         if (damage > 0) {
-          const hurt = p.hurt(damage, m);
+          const hurt = p.hurt(damage, m, stinger.dmgType);
           if (hurt) {
             const d = Math.hypot(pdx, pdy) || 1;
-            const total = FLOWER_KNOCKBACK * p.r * 2;
+            const total = FLOWER_KNOCKBACK * p.r * 2 * (p.knockbackMul || 1);
             const share = (KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common)[0];
             applyKnockback(p, pdx / d, pdy / d, total * share);
             this._event(p.sess, { kind: 'hurt', ux: pdx / d, uy: pdy / d, total: total * share, shake: true });
@@ -897,7 +974,7 @@ _combatTickFor(p) {
       const ignoreThisMob = !!(b.ignoreMob && b.ignoreMob === m);   // Broccoli 子弹不伤击杀它的生物
       const attack = ignoreThisMob ? 0 : PetalFX.damageOf(b, m, p, st.dmg);
       const stTypes = (typeof petalTypesAt === 'function') ? petalTypesAt(st, b.card && b.card.rarity) : (st.types || {});
-      let toMob = ignoreThisMob ? 0 : this._dmg(attack, m.armor, stTypes.dmg, m.hpType);
+      let toMob = ignoreThisMob ? 0 : this._dmg(attack, effectiveArmor(m), stTypes.dmg, m.hpType);
       // Claw：额外伤害部分无视护甲（基础伤害照常减护甲；额外伤害完整生效、不吃类型倍率）
       if (!ignoreThisMob && st.extraDamage > 0 && m.maxHp > 0) {
         const hr = (m.hp != null ? m.hp : m.maxHp) / m.maxHp;
@@ -905,7 +982,7 @@ _combatTickFor(p) {
           const baseOnly = Math.max(attack - st.extraDamage, 0);
           const mul = (typeof combatTypeMul === 'function') ? combatTypeMul(stTypes.dmg, m.hpType) : 1;
           const phys = (typeof combatTypeIsPhysical === 'function') ? combatTypeIsPhysical(stTypes.dmg) : true;
-          const armor = phys ? (m.armor || 0) : 0;
+          const armor = phys ? effectiveArmor(m) : 0;
           toMob = Math.max(baseOnly * mul - armor, 0) + st.extraDamage;
         }
       }
@@ -939,6 +1016,17 @@ _combatTickFor(p) {
       // Fang：按实际造成的伤害回血（走 _healBy：含增疗/减疗/过量转盾）
       if (dealtToMob > 0 && st.damageHealed > 0 && typeof p._healBy === 'function') {
         p._healBy(dealtToMob * st.damageHealed);
+      }
+      // Bur：命中施加护甲削弱（同源 'bur' 只刷新不叠加，持续 3s）
+      if (!ignoreThisMob && !m.dead && st.armorDebuff < 0 && typeof StatusFX !== 'undefined') {
+        StatusFX.add(m, 'armor_down', {
+          durTicks: Math.max(1, Math.round((st.duration || 3) * TICK_HZ)),
+          value: st.armorDebuff, src: 'bur'
+        });
+      }
+      // Iris / Grapes：命中施加中毒（不叠加，重复命中取较高值并重置时长）
+      if (!ignoreThisMob && !m.dead && st.poison > 0 && st.poisonRate > 0 && typeof this._applyMobPoison === 'function') {
+        this._applyMobPoison(m, st.poison, st.poison / st.poisonRate, p);
       }
       // 减疗（Dandelion）：命中叠一层 —— 加号叠加（+20%/+40%…）、上限由数据表声明。
       // 【一次攻击 ≠ 一 tick】：接触伤害是每 tick 结算的，直接每 tick 叠会在一瞬间顶满 100%，
@@ -981,19 +1069,19 @@ _combatTickFor(p) {
     const phit = mobHitTest(m, p.x, p.y, p.r + 0.5);
     if (phit) {
       // 体伤（出手）：与花瓣同口径 —— 每 tick 结算一次完整面板值。
-      const toMob = this._dmg(p.bodyDmg, m.armor, 'normal', m.hpType);
+      const toMob = this._dmg(p.bodyDmg, effectiveArmor(m), 'normal', m.hpType);
       // 体伤（挨打）：同样给面板值；真正的节流在花朵自己身上
       //（Player.hurt → hurtInvuln 受伤无敌帧），全项目唯一带无敌帧的实体。
-      let toFlower = this._dmg(m.dmg, p.armor, m.dmgType, 'normal');
+      let toFlower = this._dmg(m.dmg, effectiveArmor(p), m.dmgType, 'normal');
       this._saltReflect(p, toFlower, m, m.dmgType);
       toFlower = this._psionicApply(p, toFlower, m);
-      if (toMob > 0) this._hitMob(m, toMob, p);
+      if (toMob > 0) this._hitMob(m, toMob, p, false, 'normal');
       // Body Toxicity 天赋：碰撞时额外造成 0.6×体伤的毒，持续 1 秒（wiki 口径）
       if (!m.dead && p.talentBodyToxicity > 0) {
         this._applyMobPoison(m, p.bodyDmg * p.talentBodyToxicity, 1, p);
       }
       if (toFlower > 0) {
-        const hurt = p.hurt(toFlower, m);
+        const hurt = p.hurt(toFlower, m, m.dmgType);
         // 中毒（蜘蛛等）：命中花朵就把该稀有度的中毒总量施加给玩家。
         // 总量 / 每秒速率 = 本次中毒的持续时长；扣血由 Player._tickPoison 每帧均摊。
         // 只在【真的造成了伤害】时施加（被无敌帧挡掉的那一下不应挂毒）。
@@ -1014,7 +1102,7 @@ _combatTickFor(p) {
           // 击退总位移 = FLOWER_KNOCKBACK × 主角直径，按稀有度份额在双方之间分配。
           const total = FLOWER_KNOCKBACK * p.r * 2;
           const sh = KNOCKBACK_SHARE[m.rarity] || KNOCKBACK_SHARE.common;
-          const playerKb = total * sh[0];
+          const playerKb = total * sh[0] * (p.knockbackMul || 1);
           if (!m.dead) applyKnockback(m, -ux, -uy, total * sh[1]);
           applyKnockback(p, ux, uy, playerKb);
           // poison 一并带给客户端：状态效果不进快照，客户端靠这条事件给自己挂毒
@@ -1023,6 +1111,12 @@ _combatTickFor(p) {
             kind: 'hurt', ux, uy, total: playerKb, shake: true, poison,
             healDown: bodyHd ? { amount: bodyHd.amount || 0.2, durTicks: bodyHd.durTicks || 750 } : null
           });
+          // Firefly：身体接触花朵时放电（链式闪电）
+          if (m.type && m.type.contactLightning && (m.lightning || 0) > 0 && typeof this._fireflyDischarge === 'function') {
+            this._fireflyDischarge(m, p);
+          }
+          // Battery：受到生物体伤时放电（消耗一次充能）
+          if (typeof this._batteryTrigger === 'function') this._batteryTrigger(p);
         }
       }
     }
@@ -1056,6 +1150,44 @@ _combatTickFor(p) {
     if (m.honeyT >= HONEY_IMMUNE_T) {
       m.honeyImmune = true;
       m.threat = m.threat.filter((t) => !(t.ent && t.ent.honey));
+    }
+  }
+
+  // —— Bulb 的仇恨吸引 ——
+  // 范围内可感应（中立/敌对，以及 Moth 这类被灯泡挑衅的被动生物）被吸引去追玩家；
+  // 被动/障碍/无生命不吸引。不叠加（取最大半径）；离开范围或花瓣失效/被毁时移除标记。
+  for (const sess of this.sessions.values()) {
+    const q = sess.player;
+    if (!q || q.dead || sess.detachedAt || !q.petals) continue;
+    let R = 0;
+    for (const b of q.petals) {
+      if (!b || b.dead || b.exiting || !b.card || !b.card.type || !b.card.type.bulb) continue;
+      const st = petalStatsFor(b.card.type, b.card.rarity);
+      if (!st || !(st.radius > 0)) continue;
+      // 注意：本函数内局部 const TICK_DT = SNAP_DT（0.08），不是全局 1/TICK_HZ；
+      // activationTicks 是 25Hz tick 数，必须除以 TICK_HZ 换算成秒。
+      const act = ((st.activationTicks != null ? st.activationTicks : 13) / TICK_HZ);
+      if ((b.age || 0) < act) continue;
+      if (st.radius > R) R = st.radius;
+    }
+    const R2 = R * R;
+    for (const m of this.ents) {
+      if (!m || m.dead || !m.threat) continue;
+      const hasBulb = m.threat.length > 0 && m.threat.some((t) => t && t.ent === q && t.bulb);
+      if (!(R > 0) && !hasBulb) continue;
+      let pull = false;
+      if (R > 0 && !m.sleeping && !m.obstacle && !m.invincible) {
+        const passive = (m.hostility || '') === 'passive';
+        if (!passive || (m.type && m.type.bulbProvoked)) {
+          const dx = m.x - q.x, dy = m.y - q.y;
+          if (dx * dx + dy * dy <= R2) pull = true;
+        }
+      }
+      if (pull) {
+        if (!hasBulb) m.threat.push({ ent: q, dmg: 1e8, bulb: true });
+      } else if (hasBulb) {
+        m.threat = m.threat.filter((t) => !(t && t.ent === q && t.bulb));
+      }
     }
   }
 

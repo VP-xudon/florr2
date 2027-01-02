@@ -12,10 +12,13 @@ step(dt) {
   // 掉落认领回收不依赖活跃玩家：空世界仍持续清理有限期限记录，
   // 防止玩家离开后永久保留过期 Map 项。实现放在掉落系统，不影响模拟行为。
   if (typeof this.sysDropClaims === 'function') this.sysDropClaims(dt);
-  if (!this.sessions.size || !this.map) return;
+  if (!this.map) return;
+  // 没有玩家的世界：生物冻结不跑 AI，但人口维持照常跑 —— 被清掉的区/初始化残留的缺口
+  // 会在空世界继续补足，不会等下一个玩家进来才开始补。
+  if (!this.sessions.size) { this.sysSpawn(dt); return; }
   // 掉线超时的会话在这里清掉（放在系统之前：这一步起就不再参与快照/推挤）
   this.purgeDetached();
-  if (!this.sessions.size) return;
+  if (!this.sessions.size) { this.sysSpawn(dt); return; }
   for (let i = 0; i < STEP_SYSTEMS.length; i++) this[STEP_SYSTEMS[i]](dt);
   // 广播事件（聊天 / 伤害飘字 / 系统公告）在一步结束时复制进每个会话，
   // 这样多会话各自 drain 都不会漏收，也不会互相拿到别人的定向事件。
@@ -222,6 +225,11 @@ sysMobs(dt) {
       }
       m.pendingProjectiles.length = 0;
     }
+    // 射击型生物 Super+ 召唤请求：由服务端生成绑定的低一档子体
+    if (m.pendingSummons && m.pendingSummons.length) {
+      const reqs = m.pendingSummons; m.pendingSummons = [];
+      for (const req of reqs) if (typeof this._spawnShooterSummon === 'function') this._spawnShooterSummon(m, req);
+    }
     // 蒲公英：10 颗绒球从出生就是独立实体（挂载态），每步同步位置 + 跑发射节拍
     if (m.type && m.type.puffSalvo && typeof MobFX !== 'undefined' && MobFX.tickPuffs) {
       MobFX.ensurePuffs(m);
@@ -402,7 +410,7 @@ sysFields(dt) { this._fieldTick(dt); },
 // 8) 生物特性（Bumble Bee 每 0.6s 在尾部生一颗同等级 Pollen）。
 // 放在【最后】：前面任何一步早退（玩家死亡等）都不该让它停产；
 // 而且生成位置要用本步定稿后的坐标。
-sysMobTraits(dt) { this._bumbleTick(dt); this._queenAntTick(dt); this._antHoleTick(dt); this._overmindTick(dt); this._oceanMobTick(dt); },
+sysMobTraits(dt) { this._bumbleTick(dt); this._queenAntTick(dt); this._antHoleTick(dt); this._overmindTick(dt); this._oceanMobTick(dt); if (this._jungleTick) this._jungleTick(dt); },
 
 // 场地实体产出用的"原语"：MobFX 认识要什么（蛛网 / 倍率），服务器只管怎么造。
 // 建一次复用（每帧 new 对象是纯浪费）。

@@ -50,7 +50,8 @@ function petalNetKey(slot, sub, gen) { return slot + '|' + (sub || 0) + '|' + (g
 // 全图人口是上千只（garden 满员 2700+），而一个玩家真正看得见的只有一百来只。
 // 过去快照是"先全量组装、再在 server.js 里按距离筛掉 96%"——筛是筛了，
 // 但组装那一趟 O(全图人口) 的字段拷贝已经付掉了：实测 8 人时组装占快照 CPU 的 73%。
-// 现在把判据前移：组装时就直接跳过远处个体，只把"远处有多少只"记成一个数（farTotal）。
+// 现在把判据前移：组装时直接跳过远处个体的完整记录，只把坐标写进 farMobs（F3 小地图全图显示），
+// 数量记在 farTotal（F3 人口数）。
 //   SNAP_NEAR_MIN：裁剪半径下限（px）。窗口很小 / 客户端还没上报视野时的兜底。
 //   SNAP_NEAR_PAD：在客户端上报的视野半径外多留一圈 ——
 //     生物要能从视野边缘外"走"进来，而不是贴着边缘凭空出现。
@@ -65,7 +66,8 @@ const DENSITY_SCALE = 15.0;         // 整体密度倍率（唯一调参入口�
 const PER_ZONE_MAX = Math.round(6 * DENSITY_SCALE);              // 90：单区目标上限
 const SPAWN_PER_TILE = 0.012 * DENSITY_SCALE;                    // 0.18：每格面积贡献的目标数量
 const GLOBAL_MAX_MOBS = Math.round(110 * DENSITY_SCALE);         // 1650：全图存活上限
-const SPAWN_INTERVAL = 0.1;         // 每 0.1s 补 1 只（总量变大，补缺口也要更快）
+const SPAWN_INTERVAL = 0.1;         // 每 0.1s 补一轮人口（缺口大时一轮多补几只，见 spawnOne）
+const SPAWN_BATCH_MAX = 32;         // 单轮最多补几只（全图被清空后也能在几秒内补足）
 // ---- 醒/睡半径（AI 计算范围）----
 // 不再是"玩家周围一个固定半径"：客户端每帧把【它实际能看到的范围】上报给服务端
 // （上行 input.viewR = 视口半对角线，含相机偏移与缩放），服务端按 viewR + PAD 决定谁醒着。

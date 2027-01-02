@@ -538,6 +538,11 @@ const WORLD_SCRIPTS = [
   // ocean 生物周期行为（jellyfish/leech/shell/starfish/hermit 的 onTick/onDeath 钩子）：
   // sysMobTraits 每步都会调 _oceanMobTick，漏加载会在第一次 step 直接抛异常。
   'js/net/ocean.js',
+  // Jungle 生物周期行为（Bush/Firefly/Battery 钩子 + 白蚁丘实例）：
+  // sysMobTraits 每步调 _jungleTick，漏加载会在第一次 step 直接抛异常。
+  'js/net/jungle.js',
+  // Sewers 生物周期行为（Garbage 产 Fly / Silverfish 抱 Garbage / 闪避白字）：
+  'js/net/sewers.js',
   'js/net/session.js',
   'js/net/account.js',
   // 天赋系统（服务端权威）：给 LocalServer.prototype 挂 talentsBuy/Refund/Reset/Info，
@@ -979,8 +984,8 @@ const store = new AccountStore(dbFile).open({});
   const { ctx, sandbox } = loadWorld();
   await vm.runInContext('CRB.loadAll()', ctx);
   // 多地图：一张地图 = 一个 LocalServer 世界，统一由 WorldSet 管理。
-  // 启动时只【解析】所有传送门可达的地图（碰撞体 + 生成区 + 门表），不铺怪 ——
-  // 新地图的人口在第一个玩家进入时按 tick 分批铺满（见 LocalServer._autoInit）。
+  // 启动时解析所有地图（碰撞体 + 生成区 + 门表），并且每张图都在 addWorld 里
+  // 立即 initMap 预装全图生物（不再等玩家进图，也不分帧懒铺）。
   vm.runInContext('window.__srv = new WorldSet()', ctx);
   const srv = vm.runInContext('window.__srv', ctx);
   // 接上账户库：is_admin 仅作客户端摘要缓存；权威权限通过下方 adminCheck 按 config.json 现判。
@@ -1021,11 +1026,7 @@ const store = new AccountStore(dbFile).open({});
   // 等级<->经验换算的唯一实现（js/sim/level.js，与客户端同一份）。
   // 管理端写库必须走它，否则会出现「改了等级经验没变」这种互不一致的行。
   const LevelMath = vm.runInContext('LevelMath', ctx);
-  // 预生成起始地图：首次入服会同步铺满全图（1~2s+），放在启动阶段做，
-  // 否则第一个玩家会卡在“Connecting”上，甚至被客户端 4s 握手超时误判成连不上。
-  // 其它地图不预生成：第一次有人走进传送门时按 tick 分批铺（不会卡住所有人）。
-  srv.addSession(0, { name: 'world-init' });
-  srv.removeSession(0);
+  // 所有世界都在 addWorld 时预装好了全图生物（initMap），这里不需要再触发一次。
   console.log('[server] 世界就绪：' + (map.name || 'map') + '，' + (map.spawnZones || []).length + ' 个生成区'
     + '，共 ' + srv.worlds.size + ' 张地图');
 
@@ -2365,8 +2366,8 @@ const api = new AccountApi({
 
 // 快照瘦身：定点量化 + 按值省略字段。
 // 【距离裁剪不在这里】—— 已经在 LocalServer.snapshot() 组装时就做了（js/net/snapshot.js
-// 的 _snapView/_inView）。这里再筛一遍只是把 O(全图人口) 的遍历又付一次钱，而且
-// 快照里已经没有远处个体了。farTotal 也由那边写好，这里不碰。
+// 的 _snapView/_inView）：近处下发完整记录，远处只下发 farMobs 坐标（F3 小地图用）。
+// farTotal 也由那边写好，这里不碰。
 function compactSnapshot(snap, srv, sessId, conn) {
   const sess = srv.session(sessId);
   const p = sess && sess.player;
@@ -2376,6 +2377,7 @@ function compactSnapshot(snap, srv, sessId, conn) {
   //    四张表都要过一遍 —— 以前只量化了生物，花瓣/投射物/远端玩家照样是 18 位小数，
   //    那才是快照里最大的那块"没必要的字"。
   quantEnts(snap.ents);
+  quantFarMobs(snap.farMobs);
   quantPetals(snap.petals);
   quantPlayers(snap.players);
   quantProjectiles(snap.projectiles);
@@ -2411,6 +2413,12 @@ function quantEnts(list) {
       hm.exitT = q2(hm.exitT);
     }
   }
+}
+
+// 远处生物坐标（扁平 [x0,y0,x1,y1,…]）：只给 F3 小地图画点，量化到 0.1px 足够。
+function quantFarMobs(list) {
+  if (!list) return;
+  for (let i = 0; i < list.length; i++) list[i] = q1(list[i]);
 }
 
 function quantPetals(list) {

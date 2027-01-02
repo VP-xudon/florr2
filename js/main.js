@@ -21,6 +21,9 @@ ASSET_LIST.push(['mob3ring', 'assets/custom/entities/3_ring.svg?v=' + ASSET_VER]
 // 蜈蚣（多节生物）：头节带触角 / 身体节两套贴图（图鉴仍用 mobs/12.svg）
 ASSET_LIST.push(['mob12_h', 'assets/mobs/12_h.svg?v=' + ASSET_VER]);
 ASSET_LIST.push(['mob12_b', 'assets/mobs/12_b.svg?v=' + ASSET_VER]);
+// 丛林蜈蚣（centipede_evil）：紫色头/身两套贴图
+ASSET_LIST.push(['mob14_h', 'assets/mobs/14_h.svg?v=' + ASSET_VER]);
+ASSET_LIST.push(['mob14_b', 'assets/mobs/14_b.svg?v=' + ASSET_VER]);
 
 // 运行参数：?magician / ?mode / ?lang / ?touch 等调试开关（?hp=N 已移除，血量走 Health 天赋）。
 // 语言 / 移动方式 / 调试模式由设置窗口管理，存 Cookie（见 util.js -> Settings）。

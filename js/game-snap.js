@@ -50,49 +50,98 @@ function fillPetalThin(q, cst, key) {
 
 const GameSnapSystem = {
 // 预测位置 -> 权威位置的软校正。
-// 客户端预测"自主移动 + 击退"（零延迟手感），接触推挤由服务端权威结算，
+// 客户端预测"自主移动 + 击退"（零延迟手感），服务端权威副本在收到上行输入后才推进；
 // 两者每帧相差几像素；按速率收敛把这个偏差吃掉，只有极端偏差才直接吸附。
 //
-// 【沿速度方向不硬拉】：服务端用的是"上行延迟之后"的输入（1~2 帧），
-// 所以权威位置永远比客户端预测【落后一点】。这个落后量 ∝ 速度：
-// 1 帧 @ 232px/s ≈ 4px，@ 2320px/s（/speed 10）≈ 39px。
-// 以前对所有方向一视同仁地收敛，高速时等于"每帧被往回拽 39×21% ≈ 8px"，
-// 每帧拽一次就是"一卡一卡、位置突然变换"。沿运动方向的那个偏差不是错误，是延迟。
-// 正确做法：只校正【垂直于速度】的分量（那才是真走偏：被推挤 / 撞墙 / 击退），
-// 沿速度方向只留极小的收敛量，防止长期漂移。
+// 【按预测轨迹对账，而不是拿"现在的预测"直接减"过去的权威"】：
+// 服务端拿到的输入有延迟（上行 + 下行），所以它的位置天然落在客户端几百毫秒前走过的
+// 轨迹上 —— 直行时这是沿速度方向的滞后（旧逻辑已特殊处理），但【一转向】，旧轨迹方向
+// 与当前速度方向垂直，这段滞后就完全落到"垂直走偏"上：旧逻辑会把角色朝旧方向拽回去、
+// 超过阈值还硬吸附（联机表现：转弯时视野/画面突然一抽、移速忽快忽慢；静态 LocalNet
+// 零延迟所以完全没有）。这里保留最近的预测轨迹，把权威位置投影到轨迹折线上找最近点：
+//   · 权威点就在轨迹上 = 纯网络延迟 -> 误差≈0，不校正（转向再快也不拽）
+//   · 权威点偏离轨迹 = 真误差（推挤 / 击退 / 撞墙 / 状态减速）-> 距离就是误差量，
+//     按速率补到当前位置上（并把轨迹整体平移同样的量，避免重复校正）
+//   · 离整条轨迹都超过 RECONCILE_HARD = 脱节/漏了传送事件 -> 直接吸附并清空轨迹
 _reconcile(dt) {
-  const p = this.player, t = this._netPos;
-  if (!t || p.dead) return;
-  const dx = t.x - p.x, dy = t.y - p.y;
-  const d2 = dx * dx + dy * dy;
-  if (d2 < 0.0025) return;                       // <0.05px：视为重合，省掉无意义的写入
-  // 极端脱节（漏了传送/复活事件等）：直接吸附。阈值必须远大于"高速下的快照滞后"
-  // （/speed 10 = 2320px/s × 80ms 快照间隔 ≈ 186px，再加上网络延迟更大），
-  // 否则高速时每份快照都会触发一次硬吸附 = "位置突然卡一下 / 瞬移一下"。
-  if (d2 > RECONCILE_HARD * RECONCILE_HARD) { p.x = t.x; p.y = t.y; return; }
-  const k = 1 - Math.exp(-RECONCILE_RATE * dt);
-  const sp = Math.hypot(p.vx || 0, p.vy || 0);
-  let cx, cy;
-  if (sp > 1) {
-    const ux = p.vx / sp, uy = p.vy / sp;
-    const along = dx * ux + dy * uy;             // 沿运动方向的偏差（服务端快照滞后 / 输入延迟）
-    const perpX = dx - along * ux;               // 垂直分量（真正的走偏：撞墙 / 推挤 / 击退方向差）
-    const perpY = dy - along * uy;
-    // 垂直走偏过大：直接对齐（真错位，不是延迟）
-    if (perpX * perpX + perpY * perpY > RECONCILE_SNAP * RECONCILE_SNAP) { p.x = t.x; p.y = t.y; return; }
-    // 【沿运动方向只做极轻的收敛】：它天然存在（快照 12.5Hz：v×80ms；Bubble 弹射 / /speed
-    // 高速时上百 px）。以前按 0.12 往回拽，每份快照把角色往后拉一截、下一份快照又推回去，
-    // 就是"位置突然卡一下/瞬移一下"。现在只留 0.02 防长期漂移，高速时几乎感知不到。
-    cx = perpX * k + along * ux * k * 0.02;
-    cy = perpY * k + along * uy * k * 0.02;
-  } else {
-    cx = dx * k; cy = dy * k;
+  const p = this.player;
+  if (!p) return;
+  const now = this._predT || 0;
+  const hist = this._predHist || (this._predHist = []);
+  const t = this._netPos;
+  if (!t || p.dead) {
+    // 没有权威点 / 已死亡：只记录当前位置（轨迹照常累积，第一份快照到达时
+    // 服务端位置往往还在轨迹起点之前，不能把刚走过的轨迹清掉）
+    hist.push({ t: now, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0 });
+    while (hist.length > 2 && (now - hist[0].t > PRED_HIST_S || hist.length > PRED_HIST_MAX)) hist.shift();
+    return;
   }
+  // 把本帧预测位置（连同速度）并入轨迹：轨迹包含当前点，且用 Hermite 曲线拟合转向弧线
+  //（只连折线的话，高速转向时弧线被弦替代会有十几像素的误差，仍然会被当成"真误差"去拽）
+  hist.push({ t: now, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0 });
+  while (hist.length > 2 && (now - hist[0].t > PRED_HIST_S || hist.length > PRED_HIST_MAX)) hist.shift();
+  const near = this._nearestOnPredHist(hist, t.x, t.y);
+  let errX = t.x - near.x, errY = t.y - near.y;
+  const e2 = errX * errX + errY * errY;
+  if (e2 > RECONCILE_HARD * RECONCILE_HARD) {
+    p.x = t.x; p.y = t.y;
+    hist.length = 0;
+    hist.push({ t: now, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0 });
+    return;
+  }
+  if (e2 < 0.0025) return;                       // <0.05px：视为重合，省掉无意义的写入
+  const k = 1 - Math.exp(-RECONCILE_RATE * dt);
+  let cx = errX * k, cy = errY * k;
   // 限速：一帧最多修 maxStep 像素（≈900px/s 的追上速度）→ 平滑滑过去，不瞬移
   const maxStep = Math.max(4, 900 * dt);
   const cm = Math.hypot(cx, cy);
   if (cm > maxStep) { const s = maxStep / cm; cx *= s; cy *= s; }
   p.x += cx; p.y += cy;
+  // 轨迹跟着平移：下次量到的是"剩余误差"，不会把同一份偏差重复补一遍
+  for (let i = 0; i < hist.length; i++) { hist[i].x += cx; hist[i].y += cy; }
+},
+
+// 权威位置在预测轨迹上的最近点：逐段用【三次 Hermite】还原转向弧线（端点位置 + 速度），
+// 再对细分折线做投影。纯延迟 = 权威点正好落在曲线上 -> 距离≈0，不受帧率/速度影响。
+// hist 按时间升序，至少 1 个点；返回 { x, y }。
+_nearestOnPredHist(hist, x, y) {
+  const n = hist.length;
+  let bx = hist[0].x, by = hist[0].y, bd = Infinity;
+  const SEG = 4;
+  const proj = (ax, ay, bx2, by2) => {
+    const ex = bx2 - ax, ey = by2 - ay;
+    const l2 = ex * ex + ey * ey;
+    if (l2 < 1e-9) return;
+    let u = ((x - ax) * ex + (y - ay) * ey) / l2;
+    if (u < 0) u = 0; else if (u > 1) u = 1;
+    const px = ax + ex * u, py = ay + ey * u;
+    const dx = x - px, dy = y - py;
+    const d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; bx = px; by = py; }
+  };
+  for (let i = 0; i < n; i++) {
+    const a = hist[i];
+    proj(a.x, a.y, a.x, a.y);
+    if (i === 0) continue;
+    const b = hist[i - 1];
+    const dt = a.t - b.t;
+    if (!(dt > 1e-6)) { proj(b.x, b.y, a.x, a.y); continue; }
+    let px0 = b.x, py0 = b.y;
+    for (let s = 1; s <= SEG; s++) {
+      let px, py;
+      if (s === SEG) { px = a.x; py = a.y; }
+      else {
+        const u = s / SEG, u2 = u * u, u3 = u2 * u;
+        const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u;
+        const h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+        px = h00 * b.x + h10 * dt * (b.vx || 0) + h01 * a.x + h11 * dt * (a.vx || 0);
+        py = h00 * b.y + h10 * dt * (b.vy || 0) + h01 * a.y + h11 * dt * (a.vy || 0);
+      }
+      proj(px0, py0, px, py);
+      px0 = px; py0 = py;
+    }
+  }
+  return { x: bx, y: by };
 },
 
 // ---------------- 快照 / 事件：客户端与"服务端"的唯一下行入口 ----------------
@@ -141,9 +190,17 @@ _applySnap(snap) {
       p.portalFreeT = sp.portalFreeT;
     }
     // 经验 / 等级：服务端权威，左上角状态框的等级条读这三个字段
+    const prevLevel = p.level;
     if (Number.isFinite(sp.level)) p.level = sp.level;
     if (Number.isFinite(sp.xp)) p.xp = sp.xp;
     if (Number.isFinite(sp.xpNext)) p.xpNext = sp.xpNext;
+    // 等级变化（正常升级 / /set-level）→ 立刻重算本地副本的基础生命与体伤，并刷新天赋面板
+    // （TP 由等级派生）。服务端权威的 maxHp/hp 已在上面写入，重算只对齐派生字段。
+    if (p.level !== prevLevel) {
+      if (typeof p.recompute === 'function') p.recompute();
+      if (typeof TalentsUI !== 'undefined' && TalentsUI.refresh) TalentsUI.refresh();
+    }
+    if (Number.isFinite(sp.bodyDmg)) p.bodyDmg = sp.bodyDmg;
     // 客户端不跑 hurt()/die()，死亡这一刻要在这里补一次：花瓣转退场幽灵 + 尸体旋转。
     // 少了它花瓣会"啪一下消失"，且 _petalGen 只有在 die() 里才会与实体一起清空。
     // 死亡瞬间也要抖屏（服务端致死一击不会发带 shake 的 hurt 事件，这里补上）。
@@ -232,8 +289,21 @@ _applySnap(snap) {
   // 相机缩放会平滑变化，因此每份快照都重算；不能缓存未缩放时的半径。
   const nearR = this._nearR = this.viewRadius() + 300;
   const nearR2 = nearR * nearR;
-  // 【远处个体的坐标服务端不再下发】（那是一份全图雷达，作弊器拿它就能蹲点）。
-  // 快照里只有 near 名单 + farTotal 一个数字，所以这里没有 far 坐标要收集。
+  // 远处个体不建视图（省内存/GC），只把坐标收进 _farX/_farY（扁平数组）：
+  // F3 小地图要显示全图生物、F3 面板也要统计全图数量。
+  // 坐标来源两处：① 服务端下发的 farMobs（视野外的个体）；② 服务端视野内、但超出本端
+  // 近视图半径的那一圈（服务端裁剪半径比客户端近视图大一圈）。
+  let farN = 0;
+  let farX = this._farX || (this._farX = new Float32Array(1024));
+  let farY = this._farY || (this._farY = new Float32Array(1024));
+  const pushFar = (fx, fy) => {
+    if (farN >= farX.length) {
+      const nx = new Float32Array(farX.length * 2), ny = new Float32Array(farY.length * 2);
+      nx.set(farX); ny.set(farY);
+      farX = this._farX = nx; farY = this._farY = ny;
+    }
+    farX[farN] = fx; farY[farN] = fy; farN++;
+  };
   this._mobTotal = snap.ents.length + (snap.farTotal || 0);
   // 服务端把"和上一帧一样"的字段省掉了（server.js 的 thinMobConst）。
   // 这里用上一份补回：下游（建视图 / 绘制 / Boss 血条）继续按"字段永远齐全"处理，
@@ -252,7 +322,7 @@ _applySnap(snap) {
     const dx = e.x - px, dy = e.y - py;
     // Super / Eternal 永远建视图：Boss 血条要按稀有度挑它们（哪怕在视野边缘外）。
     const boss = e.rarity === 'super' || e.rarity === 'eternal';
-    if (!boss && dx * dx + dy * dy > nearR2) continue;   // 视野外的个体：不建视图、不记坐标
+    if (!boss && dx * dx + dy * dy > nearR2) { pushFar(e.x, e.y); continue; }   // 视野外的个体：不建视图，只记坐标给小地图
     seen.add(e.id);
     let v = this.mobViews.get(e.id);
     if (!v) {
@@ -375,8 +445,12 @@ _applySnap(snap) {
   //   snap.players[].gt = 名牌右侧的公会标签
   this._applySocial(snap);
 
-  // 消失：服务端已回收的个体 -> 播放完退场渐隐再移除
-  this._farN = 0;   // 服务端不再下发远处坐标，F3 小地图只画视野内的
+  // 服务端视野外个体的坐标（扁平 [x0,y0,x1,y1,…]）：全部并入远端坐标表，F3 小地图全图可见。
+  const fm = snap.farMobs;
+  if (fm && fm.length) {
+    for (let i = 0; i + 1 < fm.length; i += 2) pushFar(fm[i], fm[i + 1]);
+  }
+  this._farN = farN;
   // 恒定字段缓存同样只留本帧名单：这批 id 与服务端 conn.mobConst 的键完全一致，
   // 两端一起忘掉同一只生物，它下次再进视野时服务端会重发完整记录。
   if (eCst.size > eIds.size || eCst.size !== eIds.size) {

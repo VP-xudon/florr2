@@ -345,6 +345,25 @@ Object.assign(UI, {
       }
     }
 
+    // 传送门：mythic 天青色点（颜色取稀有度表 mythic，缺失兜底 #1FDBDE）。
+    // 只画当前地图可通行/会绘制的门（enabled=false、纯到达点、目标图未实装的门跳过，与 drawPortals 同口径）。
+    {
+      const portals = (map && map.portals) || [];
+      const pcol = (typeof RARITIES !== 'undefined' && RARITIES.mythic && RARITIES.mythic.color)
+        ? RARITIES.mythic.color : '#1FDBDE';
+      const pr = Math.max(2.2, dotR * 0.9);
+      for (const pt of portals) {
+        if (!pt || pt.enabled === false || pt.destOnly) continue;
+        if (typeof map.portalOff === 'function' && map.portalOff(pt)) continue;
+        const mx = x0 + (pt.x - vx) / span * S, my = y0 + (pt.y - vy) / span * S;
+        if (mx < x0 - pr || mx > x0 + S + pr || my < y0 - pr || my > y0 + S + pr) continue;
+        ctx.beginPath();
+        ctx.arc(mx, my, pr, 0, TAU);
+        ctx.fillStyle = pcol;
+        ctx.fill();
+      }
+    }
+
     // 玩家小点：Common 等级的草绿色 + 灰色描边（与 common 稀有度色 #7EEF6D 一致）
     const px = x0 + (player.x - vx) / span * S, py = y0 + (player.y - vy) / span * S;
     ctx.beginPath();

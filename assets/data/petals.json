@@ -58,14 +58,37 @@
     "starfish",
     "salt",
     "conch",
-    "dead_leaf"
+    "dead_leaf",
+    "root",
+    "golden_leaf",
+    "bur",
+    "cotton",
+    "monstera",
+    "bulb",
+    "battery",
+    "blood_stinger",
+    "iris",
+    "grapes",
+    "dahlia",
+    "yin_yang",
+    "rubber",
+    "poo",
+    "dust",
+    "clay",
+    "talisman",
+    "lotus"
   ],
   "reachImmune": [
     "rose",
     "peas",
     "missile",
     "carrot",
-    "plank"
+    "plank",
+    "broccoli",
+    "bulb",
+    "root",
+    "poo",
+    "shell"
   ],
   "subCount": {
     "light": {
@@ -238,7 +261,11 @@
       "stinger",
       "peas",
       "orange",
-      "sand"
+      "sand",
+      "grapes",
+      "dahlia",
+      "dust",
+      "blood_stinger"
     ]
   },
   "statDisplay": {
@@ -482,6 +509,7 @@
       "sticky": false,
       "stackable": true,
       "dupAffected": false,
+      "orientOutward": true,
       "explodeOnBreak": {
         "missiles": 3,
         "spreadDegrees": 120,
@@ -495,11 +523,12 @@
       "launchMode": "reach",
       "launch": {
         "count": 1,
-        "speedK": 1.3,
+        "speedK": 1.8,
         "life": 3.5
       },
       "launchRadial": true,
       "noReach": true,
+      "orientOutward": true,
       "bounce": true
     },
     "plank": {
@@ -609,8 +638,7 @@
       "launchRadial": true,
       "noReach": true,
       "tether": {
-        "leash": 260,
-        "speedK": 1.6
+        "leash": 300
       }
     },
     "shell": {
@@ -646,7 +674,102 @@
       "petalHealthBuff": true
     },
     "dust": {
-      "dupMaxCount": 7
+      "dupMaxCount": 7,
+      "dust": true,
+      "dupPerLevel": true
+    },
+    "root": {
+      "sticky": false,
+      "stackable": false,
+      "noHealth": true,
+      "noDamage": true,
+      "noPush": true,
+      "rootArmor": true
+    },
+    "golden_leaf": {
+      "sticky": false,
+      "stackable": true,
+      "goldenReload": true
+    },
+    "bur": {
+      "sticky": false,
+      "stackable": true,
+      "burDebuff": true
+    },
+    "cotton": {
+      "sticky": false,
+      "stackable": true,
+      "cotton": true
+    },
+    "monstera": {
+      "sticky": false,
+      "stackable": false,
+      "reloadText": "2.5s + 0.5s",
+      "detachAfter": 0.5,
+      "monstera": true,
+      "noDamage": true
+    },
+    "bulb": {
+      "sticky": false,
+      "stackable": false,
+      "bulb": true
+    },
+    "battery": {
+      "sticky": false,
+      "noHealth": true,
+      "noDamage": true,
+      "battery": true
+    },
+    "blood_stinger": {
+      "sticky": false
+    },
+    "iris": {
+      "sticky": false
+    },
+    "grapes": {
+      "sticky": false,
+      "detachAfter": 0.05,
+      "launch": {
+        "count": 4,
+        "speedK": 1.3,
+        "life": 2
+      }
+    },
+    "dahlia": {
+      "sticky": false,
+      "dupMaxCount": 6
+    },
+    "yin_yang": {
+      "sticky": false,
+      "stackable": true,
+      "yinYang": true
+    },
+    "rubber": {
+      "sticky": false,
+      "stackable": true,
+      "rubber": true
+    },
+    "poo": {
+      "sticky": false,
+      "stackable": false,
+      "poo": true
+    },
+    "clay": {
+      "sticky": false,
+      "stackable": true,
+      "clay": true
+    },
+    "talisman": {
+      "sticky": false,
+      "stackable": true,
+      "talisman": true
+    },
+    "lotus": {
+      "sticky": false,
+      "stackable": true,
+      "noHealth": true,
+      "noDamage": true,
+      "lotus": true
     }
   },
   "list": [

@@ -63,10 +63,12 @@ addSession(id, playerTemplate) {
   sess.player = p;
   p.slots = (tpl && tpl.slots) ? tpl.slots : this._starterSlots();
   p.name = sess.name;
-  // 血量上限由服务端按【基础 100 × Health 天赋 + Soil】统一计算；客户端模板里的
+  // 血量上限由服务端按【等级基础血量 × Health 天赋 + Soil】统一计算；客户端模板里的
   // maxHp 可能带着旧天赋/旧版本算出来的放大值，直接拿来当 baseMaxHp 会在恢复天赋时再乘一遍。
-  // 模板只保留出生坐标/名字/初始槽位，血量一律从基础值起算。
-  const baseHp = (typeof FLOWER_BASE_HP === 'number') ? FLOWER_BASE_HP : 100;
+  // 模板只保留出生坐标/名字/初始槽位，血量一律从基础值起算（新会话 Lv1 = 200）。
+  const baseHp = (typeof flowerBaseHpForLevel === 'function')
+    ? flowerBaseHpForLevel(p.level)
+    : ((typeof FLOWER_BASE_HP === 'number') ? FLOWER_BASE_HP : 200);
   p.maxHp = baseHp;
   p.hp = baseHp;
   p.baseMaxHp = baseHp;

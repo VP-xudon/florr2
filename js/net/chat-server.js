@@ -8,7 +8,7 @@
 // /tp 的三种写法都在这里一道闸：/tp <玩家>（对方传到我脚下）、/tp <玩家> me（同上，显式）、
 // /tp me <玩家>（我传到对方脚下）、/tp <x> <y>（我传到坐标）；参数语义见 _tpCommand。
 const ADMIN_COMMANDS = new Set(['/init', '/speed', '/rot-speed', '/summon', '/kill', '/kill-mob',
-  '/reload', '/resphere', '/tp', '/give', '/set-level', '/petal-hp']);
+  '/reload', '/resphere', '/tp', '/goto-map', '/give', '/set-level', '/petal-hp']);
 
 // /kill-mob 的"这一击伤害"。不能用 Infinity：_hitMob 只给【有限数】记伤害榜
 // （Number.isFinite(toMob)），Infinity 会被跳过 -> dmgByPlayer 空 -> _distributeDrops 一份都发不出来
@@ -245,8 +245,13 @@ _handleCommand(raw, channel, sess) {
     if (!Number.isFinite(n) || n < 0.1 || n > 1) return;
     p.rotScale = n;
   } else if (cmd === '/set-level') {
-    // /set-level <level>：管理员把自己的等级直接设为指定级，本级经验进度归零。
-    // 与「管理端只填等级」同一口径：level = N、xp = 0、xpNext = xpForLevel(N)（满级为 0）。
+    // /set-level <level>：仅限静态模式（LocalNet，无账户库）的调试指令 —— 联机服拒绝。
+    // 把当前等级直接设为指定级、本级经验归零，并立刻重算主人物属性（等级基础生命/体伤）
+    // 与天赋点（TP 由等级派生），最后推一份 talentsSync 让客户端 UI 立刻同步。
+    if (this.accountsEnabled) {
+      this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/set-level/StaticOnly' });
+      return;
+    }
     const maxLv = (typeof XP_MAX_LEVEL === 'number') ? XP_MAX_LEVEL : 300;
     const raw = parts[1];
     const lv = Number(raw);
@@ -263,8 +268,15 @@ _handleCommand(raw, channel, sess) {
     p.level = n.level;
     p.xp = n.xp;
     p.xpNext = (n.level >= maxLv) ? 0 : n.xpNext;
-    // 等级/经验属于持久状态：标脏后走既有写穿路径落库；客户端由下一份快照同步 level/xp/xpNext。
+    // 立刻重算主人物属性：基础生命/体伤按新等级成长（wiki 口径，54 级封顶），
+    // 并保持当前血量百分比；天赋点由等级实时派生（talentPointsForLevel）。
+    if (typeof p.recompute === 'function') p.recompute();
+    // 等级/经验属于持久状态：标脏后走既有写穿路径落库（静态模式无库，markDirty 为 no-op 或写本地）。
     if (typeof this.markDirty === 'function') this.markDirty(sess.id);
+    // 立刻同步天赋点与属性面板：带一份最新 talentsInfo，客户端收到即刷新（不等 1.5s 轮询）。
+    if (typeof this.talentsInfo === 'function') {
+      this._event(sess, { kind: 'talentsSync', info: this.talentsInfo(sess.id) });
+    }
     this._event(sess, {
       kind: 'sys', channel,
       text: I18N.tf('Chat/Command/set-level/Done', { 0: p.level }, 'Level set to {0}.'),
@@ -437,6 +449,28 @@ _handleCommand(raw, channel, sess) {
   } else if (cmd === '/tp') {
     // /tp <玩家> | /tp <玩家> me | /tp me <玩家> | /tp <x> <y> | /tp <地图> <x> <y>（管理员）
     this._tpCommand(nargs, channel, sess);
+  } else if (cmd === '/goto-map') {
+    // /goto-map <地图>：立刻换到指定地图（无转场黑幕；走与传送门同一条 transfer，
+    // 只是带 instant=true —— 客户端 warpTo 跳过黑幕动画/预加载，直接加载目标图落地）。
+    const mapName = String(parts[1] || '').trim().toLowerCase();
+    if (!mapName) {
+      this._event(sess, { kind: 'sys', channel, text: 'Chat/Command/goto-map/Usage' });
+      return;
+    }
+    const cur = String(sess.world || '');
+    if (cur && cur.toLowerCase() === mapName) {
+      this._event(sess, { kind: 'sys', channel,
+        text: I18N.tf('Chat/Command/goto-map/SameMap', { 0: mapName }, 'You are already on {0}.') });
+      return;
+    }
+    const ok = !!(this.bus && this.bus.transferTo && this.bus.transferTo(sess, mapName, undefined, undefined, true));
+    if (!ok) {
+      this._event(sess, { kind: 'sys', channel,
+        text: I18N.tf('Chat/Command/goto-map/BadMap', { 0: mapName }, 'Cannot go to {0}.') });
+      return;
+    }
+    this._event(sess, { kind: 'sys', channel,
+      text: I18N.tf('Chat/Command/goto-map/Done', { 0: mapName }, 'Went to {0}.') });
   } else if (cmd === '/reload') {
     // /reload <done|redo|pause>：只改【自己】带装填属性的花瓣计时。
     // 静默执行：回执统一由客户端 chat.js 打一条，服务端不再重复发系统消息。

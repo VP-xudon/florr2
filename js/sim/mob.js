@@ -32,6 +32,9 @@ class Mob {
     // 各稀有度数值：有表就整表取用（hp/dmg），否则退回基础值
     const rs = type.rarityStats && type.rarityStats[this.rarity];
     const baseHp = rs ? (rs.hp || 0) : type.hp;
+    // Bush 等生命为随机区间的生物：每只个体在 [hpMin, hpMax] 内掷一次上限
+    const rollHp = (rs && rs.hpMin != null && rs.hpMax != null)
+      ? rand(rs.hpMin, rs.hpMax) : baseHp;
     const baseDmg = rs ? (rs.dmg || 0) : type.dmg;
     // 视觉直径 = 稀有度倍率 × 等级缩放 × 该物种的等比体型倍数（数据表 MOB_TRAITS.sizeScale）
     // × 【体型档位偏移】(sizeTier)：±1 档 = ×/÷ MOB_DIAM_STEP（整族一起平移一档，
@@ -60,7 +63,7 @@ class Mob {
     this.walkSize = this.collSize;
     this.walkHull = null;
     this.x = x; this.y = y; this.vx = 0; this.vy = 0;
-    this.maxHp = baseHp; this.hp = baseHp;
+    this.maxHp = rollHp; this.hp = rollHp;
     this.dmg = baseDmg;
     // 障碍型生物（registry type=障碍型生物 或 speed=0）：几乎不可移动
     // 速度标记解析：type.speed === 'player' = "与玩家基础移速相同"（data.js 执行时
@@ -124,7 +127,9 @@ class Mob {
     // 未登记例外的贴图一律走通用默认 +135°）。
     this.artRot = mobArtRot(this.artSvg || this.svg);
     this.seed = (Math.random() * 0x7fffffff) | 0;
-    this.dots = (svgKey === '3') ? this._makeDots() : null;   // 瓢虫：程序化随机斑点
+    this.dots = (svgKey === '3' || svgKey === '19') ? this._makeDots() : null;   // 瓢虫：程序化随机斑点
+    this.dotColor = (svgKey === '19') ? '#c0392b' : '#111';    // 丛林瓢虫：浅红斑点
+    this.hasRing = (svgKey === '3');
     this.hostility = (rs && rs.hostility) || type.hostility || 'neutral';   // 仇恨按稀有度（瓢虫 common/unusual 被动、rare+ 中立）
     // 阵营：默认 FACTION.WILD(1) = 普通生物；生成区写了 team 的由生成逻辑改成那个数，
     // 玩家阵营的召唤物是 FACTION.PLAYER(0)。AI 的目标按阵营选取，见 _pickTarget。
@@ -162,11 +167,18 @@ class Mob {
     // 护甲（armor）：registry 有就整表取用，否则按稀有度默认表；攻击结算 = max(攻-甲, 0)
     this.armor = (rs && rs.armor != null) ? rs.armor
       : (type.armor != null) ? type.armor : (MOB_ARMOR[this.rarity] || 0);
+    // 闪避（Fly 等）：物理伤害有概率被完全闪避（毒/电无视），见 combat._hitMob
+    this.evasion = (rs && rs.evasion > 0) ? rs.evasion : 0;
+    // 仇恨半径覆盖（Fly：aggroRadius 600 + 目标半径，而不是通用 sightR）
+    this.aggroR = type.aggroR || 0;
     this.xpVal = rs ? (rs.exp || 0) : (4 + type.tier * 4);
     // 中毒（蜘蛛等）：命中玩家后施加【总量 poison】的中毒，按每秒 poisonRate 均摊扣完。
     // 结算在 LocalServer._combatTick（施加）与 Player 的状态推进（扣血），这里只是携带数值。
     this.poison = (rs && rs.poison) || 0;
     this.poisonRate = (rs && rs.poisonRate) || 0;
+    // 接触放电（Firefly）：闪电伤害与弹跳次数（来自数据表 rarityStats）
+    this.lightning = (rs && rs.lightning) || 0;
+    this.bounces = (rs && rs.bounces) || 0;
     // 生物护盾（Shell 生物：护盾 = 初始血量，先吸收伤害，无伤一段时间后再生）
     this.shield = type.mobShield ? baseHp : 0;
     this.shieldHitT = -999;
@@ -252,6 +264,12 @@ class Mob {
   // "尾巴"按【当前】形态判断（后面没有活着的节），所以断了半截之后新露出的尾节同样适用。
   noteThreat(src, amount) {
     if (!src || this.hostility === 'passive') return;
+    // 低稀有度保持被动（Firefly：common/unusual 不会因受伤而追人）
+    if (this.type && this.type.aggroMinRarity) {
+      const idx = (typeof RARITY_ORDER !== 'undefined') ? RARITY_ORDER.indexOf(this.rarity) : -1;
+      const mi = RARITY_ORDER.indexOf(this.type.aggroMinRarity);
+      if (idx >= 0 && mi >= 0 && idx < mi) return;
+    }
     // 同阵营不记仇：召唤物绝不恨自己的主人，同一方的召唤物之间也互不算账，
     // 生成区 team=2 的机械生物之间同理。（阵营就是实体上的一个数字，通用规则，无物种特判。）
     if (sameFaction(src, this)) return;
@@ -293,7 +311,9 @@ class Mob {
     // 遁地（Shovel）：隐身 —— 视觉/追击/仇恨判定全部看不见（仇恨记录保留，出来后自动恢复）
     if (ent.stealth) return false;
     const dx = ent.x - this.x, dy = ent.y - this.y;
-    const sr = this.sightR || MOB_SIGHT_R;
+    let sr = (this.aggroR > 0) ? (this.aggroR + (ent.r || 0)) : (this.sightR || MOB_SIGHT_R);
+    // Poo：玩家的生物仇恨距离缩减（只对玩家本体生效；花瓣被毁后倍率恢复 1，附近敌对生物立刻重新索敌）
+    if (ent && ent.aggroRangeMul != null) sr *= ent.aggroRangeMul;
     if (dx * dx + dy * dy > sr * sr) return false;
     return !this._losBlocked(ent);
   }
@@ -806,15 +826,15 @@ class Mob {
         ctx.beginPath();
         ctx.arc(0, 0, 0.48 * this.drawSize, 0, TAU);
         ctx.clip();
-        ctx.fillStyle = '#111';   // 斑点恒为黑色；受击由整体红色滤镜统一表现
+        ctx.fillStyle = this.dotColor || '#111';   // 斑点颜色（瓢虫黑 / 丛林瓢虫浅红）；受击由整体红色滤镜统一表现
         for (const d of this.dots) {
           ctx.beginPath();
           ctx.arc(d.x * this.drawSize, d.y * this.drawSize, d.r * this.drawSize, 0, TAU);
           ctx.fill();
         }
         ctx.restore();
-        // 描边圈盖回（与本体同变换，按对齐矩形落位）
-        const ring = SpriteStore.getImage(LADYBUG_RING_KEY);
+        // 描边圈盖回（与本体同变换，按对齐矩形落位；仅普通瓢虫有独立描边圈素材）
+        const ring = this.hasRing ? SpriteStore.getImage(LADYBUG_RING_KEY) : null;
         if (ring) {
           ctx.save();
           ctx.rotate(rot);

@@ -246,6 +246,17 @@ const PetalFX = {
     // 可为常量（Missile）或函数（Dandelion：要等素材实测出绒球方位）
     return (typeof def.artTip === 'function') ? def.artTip(type) : def.artTip;
   },
+  // 实体版尖端角：分体子弹（Broccoli 的 112_p1..p3 各自烘焙了不同朝向）用 shotTips[sub-1]，
+  // 其余走 artTip(type)。飞行朝向与退出朝向统一走这里，避免子弹被整体 artTip 覆盖。
+  artTipOf(body) {
+    const type = body && body.card && body.card.type;
+    const def = this.defOf(type);
+    if (def && def.shotTips && body && (body.isShot || (body.stationary && (body.sub || 0) >= 1))) {
+      const i = Math.max(0, Math.min(def.shotTips.length - 1, (body.sub || 1) - 1));
+      return def.shotTips[i];
+    }
+    return this.artTip(type);
+  },
 
   // 脱轨计划：返回 null = 不脱轨，否则 { vx, vy, holdReload }。
   // 默认实现按能力字段生成：有 launch 的喷射出去（Peas），否则保留一点惯性滑行（Pollen / Honey）。
@@ -1320,18 +1331,49 @@ PetalFX.register('triangle', {
   }
 });
 
-// —— Tomato：生成后 2.5 秒内从基础伤害长到 14 倍（尺寸/碰撞同步放大；伤害随当前血量缩放）——
+// ---- 多体素材拆分：从官方整张 SVG 里只保留指定的 <path>（按出现顺序的下标）----
+// 葡萄(10.svg 4 颗) / 大丽花(38.svg 3 朵) / 尘埃(111.svg 3 粒) 的官方素材把 N 个完全相同的
+// 单体画在一张图里；这里在读取素材时只留 1 个单体，再按 FORMATION_LAYOUTS 里的官方实测
+// 排布把它们摆回原样 —— 卡面、世界实体、红闪剪影、幽灵全部走同一条改写。
+function keepSvgPaths(txt, keep) {
+  let i = 0;
+  return String(txt).replace(/<path\b[^>]*\/>/g, (m) => (keep.indexOf(i++) >= 0 ? m : ''));
+}
+
+// —— Tomato / Clay：成长型（尺寸/碰撞/卡面同步放大）——
 // 卡面（装备槽 live 卡）实时显示成长大小：跳过底层素材，由 artOverlay 按本体当前 growK 重画。
-function liveTomatoGrow(card) {
+function liveGrowK(card) {
   if (!card || card.slot == null) return 0;
   const g = (typeof window !== 'undefined') ? window.__game : null;
   const p = g && g.player;
   if (!p || p.dead || !p.petals) return 0;
   for (const b of p.petals) {
     if (!b || b.dead || b.slotIndex !== card.slot) continue;
-    if (b.card && b.card.type && b.card.type.grow) return b.growK || 0;
+    const t = b.card && b.card.type;
+    if (t && (t.grow || t.clay)) return b.growK || 0;
   }
   return 0;
+}
+// 成长卡面的统一重画（Tomato / Clay 共用）：按当前 growK 把单体素材放大重画。
+function drawGrowOverlay(ctx2d, svgId, box, card) {
+  if (!box) return false;
+  const svg = String(svgId);
+  const k = liveGrowK(card);
+  const scale = 1 + 1.2 * k;
+  const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
+    ? CardRenderer.artCanvas(svg, 128) : null;
+  if (!cv) return true;                 // 素材未就绪：保持空白，动态队列下一帧重画
+  // 素材从"卡面窗口"换成"实体窗口"（内容贴边）后要按内容占比折回原卡面大小
+  let f = 0.82;
+  const win = CardRenderer.artWindow ? CardRenderer.artWindow(svg) : null;
+  const cb = CardRenderer.contentBox ? CardRenderer.contentBox(svg) : null;
+  if (win && cb && win[2] > 0) f = Math.max(cb[2], cb[3]) / win[2];
+  const S = Math.min(box.w, box.h) * f * scale;
+  ctx2d.save();
+  ctx2d.imageSmoothingQuality = 'high';
+  ctx2d.drawImage(cv, box.x + box.w / 2 - S / 2, box.y + box.h / 2 - S / 2, S, S);
+  ctx2d.restore();
+  return true;
 }
 PetalFX.register('tomato', {
   passive: true,
@@ -1356,24 +1398,7 @@ PetalFX.register('tomato', {
   skipSprite: true,
   overlayAnimated: true,
   artOverlay(ctx2d, svgId, look, box, card) {
-    if (!box) return false;
-    const svg = String(svgId);
-    const k = liveTomatoGrow(card);
-    const scale = 1 + 1.2 * k;
-    const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
-      ? CardRenderer.artCanvas(svg, 128) : null;
-    if (!cv) return true;                 // 素材未就绪：保持空白，动态队列下一帧重画
-    // 素材从"卡面窗口"换成"实体窗口"（内容贴边）后要按内容占比折回原卡面大小
-    let f = 0.82;
-    const win = CardRenderer.artWindow ? CardRenderer.artWindow(svg) : null;
-    const cb = CardRenderer.contentBox ? CardRenderer.contentBox(svg) : null;
-    if (win && cb && win[2] > 0) f = Math.max(cb[2], cb[3]) / win[2];
-    const S = Math.min(box.w, box.h) * f * scale;
-    ctx2d.save();
-    ctx2d.imageSmoothingQuality = 'high';
-    ctx2d.drawImage(cv, box.x + box.w / 2 - S / 2, box.y + box.h / 2 - S / 2, S, S);
-    ctx2d.restore();
-    return true;
+    return drawGrowOverlay(ctx2d, svgId, box, card);
   }
 });
 
@@ -1393,15 +1418,25 @@ PetalFX.register('amulet', {});
 PetalFX.register('relic', {});
 
 // —— Carrot：发射与弹跳（launch/launchMode/launchRadial/bounce 由能力字段驱动；
-//    墙反弹在 Player._syncPetals 的飞行分支里处理）——
-PetalFX.register('carrot', {});
+//    墙反弹在 Player._syncPetals 的飞行分支里按法线镜面反射）——
+// 尖端角：57.svg 橙色根部离内容框中心最远的点（55,55 -> 76.77,70.40），
+// 公转时 orientOutward 让它尖端朝外，飞行时 flightRot 让尖端对准速度方向。
+const CARROT_TIP_ANGLE = 0.6155;
+PetalFX.register('carrot', { artTip: CARROT_TIP_ANGLE });
 
 // —— Broccoli：官方单瓣（112.svg = 3 个分体不同角度叠放 + 统一边缘）——
 // 被打碎时爆出 3 枚子弹（explodeOnBreak，见 Player._queueBreakShots / _spawnBreakShotsNow）：
 // 飞出去的 3 个分体用从官方素材拆出的单瓣素材 112_p1..p3（角度已按原图烘焙，彼此差异与素材一致），
 // 整体朝向跟随主花瓣当时朝向（drawRot）；主花瓣本身仍按默认贴图绘制整张 112.svg。
 const BROCCOLI_SHOT_SVGS = ['112_p1', '112_p2', '112_p3'];
+// 112.svg 的花球（#226e2d 包围盒中心）相对内容框中心的方向：-75.7°，公转时 orientOutward 花球朝外。
+const BROCCOLI_TIP_ANGLE = -1.3208;
+// 三片分体素材各自的花球相对其内容框中心的方向（112_p1..p3 实测）：-90° / -81.6° / -35.8°。
+// 爆炸子弹按各自速度方向 − 该角度旋转，于是每片都"尖端（花球）朝前飞行"。
+const BROCCOLI_SHOT_TIPS = [-Math.PI / 2, -1.4246, -0.6250];
 PetalFX.register('broccoli', {
+  artTip: BROCCOLI_TIP_ANGLE,
+  shotTips: BROCCOLI_SHOT_TIPS,
   // 只有爆炸子弹需要直线飞行寿命；主花瓣不在轨/滞留阶段（返回 null 走默认）
   flight(body) {
     if (!body || !(body.isShot || (body.stationary && (body.sub || 0) >= 1))) return null;
@@ -1420,7 +1455,10 @@ PetalFX.register('broccoli', {
     const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
       ? (CardRenderer.artCanvas(BROCCOLI_SHOT_SVGS[idx], 128) || CardRenderer.artCanvas(type.svg, 128))
       : null;
-    if (cv) drawPetalArt(ctx2d, cv, shotSize, 0, 0, base, 1, null);
+    // 飞行朝向：速度方向 − 该分体的花球尖端角（尖端朝前）。无速度时退回整簇基准角。
+    const vx = body.vx || 0, vy = body.vy || 0;
+    const drawRot = (vx || vy) ? (Math.atan2(vy, vx) - BROCCOLI_SHOT_TIPS[idx]) : base;
+    if (cv) drawPetalArt(ctx2d, cv, shotSize, 0, 0, drawRot, 1, null);
     return true;
   }
 });
@@ -1611,3 +1649,184 @@ PetalFX.register('conch', {
 
 // —— Dead Leaf：花瓣血量加成 + 装填惩罚（Player.recompute 处理）——
 PetalFX.register('dead_leaf', {});
+
+// —— Dahlia：3 颗迷你玫瑰（同 Rose 的贴脸回血，每颗按自身 heal 各自结算）——
+PetalFX.register('dahlia', {
+  // 官方 38.svg 是 3 朵同款迷你玫瑰（每朵 = 底色圆 + 高光圆两条 path）：只保留第 1 朵，
+  // 由 FORMATION_LAYOUTS.dahlia 按官方实测位置排回三角（卡面与实体同一份素材/布局）。
+  artVariant(svgId, txt) {
+    return (String(svgId) === '38') ? keepSvgPaths(txt, [0, 1]) : null;
+  },
+  detect(ctx) {
+    const b = ctx.petal;
+    const waitT = ((ctx.stats && ctx.stats.activationTicks) || 38) * TICK_DT;
+    const waited = (b.age || 0) >= waitT;
+    const p = ctx.player;
+    const canOverheal = (typeof p.overhealRate === 'function') && p.overhealRate() > 0;
+    return waited && ctx.popped() && (ctx.stats.heal || 0) > 0 && (p.hp < p.maxHp || canOverheal);
+  },
+  start(ctx) {
+    ctx.petal.fxState = { t: 0, vx: 0, vy: 0 };
+  },
+  update(ctx, dt) {
+    const s = ctx.petal.fxState;
+    s.t += dt;
+    const p = ctx.player;
+    const px = ctx.petal.x, py = ctx.petal.y;
+    const dx = p.x - px, dy = p.y - py;
+    const dist = Math.hypot(dx, dy) || 1e-6;
+    const PULL = 1600;
+    s.vx += (dx / dist) * PULL * dt;
+    s.vy += (dy / dist) * PULL * dt;
+    const damp = Math.exp(-2.6 * dt);
+    s.vx *= damp; s.vy *= damp;
+    ctx.petal.x += s.vx * dt;
+    ctx.petal.y += s.vy * dt;
+    if (dist <= (p.r || 0) + 4 || s.t >= 1.5) {
+      const got = ctx.heal(ctx.stats.heal);
+      if (got > 0) {
+        ctx.floatText(String(Math.round(got)), HEAL_TEXT_COLOR, p.x, p.y - (p.r || 0) - 6);
+      }
+      ctx.consumePetal();
+      return true;
+    }
+    return false;
+  }
+});
+
+// —— Jungle 其余花瓣：能力字段驱动的注册占位（Root/GoldenLeaf/Rubber 在 Player.recompute；
+//    Bur/Iris/Grapes 在 combat 命中；Cotton/Rubber 吸收在 Player._absorbByPetal；
+//    Monstera 放置型（detachAfter，类似 Pollen）在 combat._monsteraTick 按落点位置治疗；
+//    Bulb 在 combat 吸引；Battery 在 jungle._batteryTrigger；
+//    Blood Stinger 自伤在 _spawnPetalBody；Yin Yang 在 Player._syncPetals）——
+PetalFX.register('root', {});
+PetalFX.register('golden_leaf', {});
+PetalFX.register('bur', {});
+PetalFX.register('cotton', {});
+PetalFX.register('monstera', {});
+PetalFX.register('battery', {});
+PetalFX.register('blood_stinger', {});
+PetalFX.register('iris', {});
+// Grapes：官方 10.svg 是 4 颗同款葡萄（每颗 = 底色圆 + 高光圆两条 path）：只保留第 1 颗，
+// 由 FORMATION_LAYOUTS.grapes 按官方实测菱形排回原样。
+PetalFX.register('grapes', {
+  artVariant(svgId, txt) {
+    return (String(svgId) === '10') ? keepSvgPaths(txt, [0, 1]) : null;
+  }
+});
+PetalFX.register('yin_yang', {});
+PetalFX.register('rubber', {});
+
+// ============================================================================
+// Sewers 花瓣（Poo / Bulb / Rubber / Battery / Dust / Clay / Talisman / Lotus）
+// ============================================================================
+// —— Poo：缩小生物对玩家的仇恨距离（Player.update 计算 aggroRangeMul；不叠加、仅存活生效）——
+PetalFX.register('poo', {});
+
+// —— Bulb：吸引附近中立/敌对生物（combat.js 的仇恨块处理；Moth 等被动但可挑衅生物也吃）——
+// 视觉：周围一圈半透明黄色光圈，半径微微脉动（纯色填充、无渐变）；世界实体与 live 卡面共用。
+function drawBulbGlow(ctx2d, cx, cy, R, t) {
+  const pulse = 1 + Math.sin(t * 2.4) * 0.07;
+  ctx2d.save();
+  ctx2d.globalAlpha = 0.28;
+  ctx2d.fillStyle = '#ffe51c';
+  ctx2d.beginPath();
+  ctx2d.arc(cx, cy, R * pulse, 0, TAU);
+  ctx2d.fill();
+  ctx2d.restore();
+}
+PetalFX.register('bulb', {
+  skipSprite: true,
+  overlayAnimated: true,
+  drawBody(ctx2d, body, size, rot) {
+    const svg = (body && body.card && body.card.type) ? String(body.card.type.svg) : '55';
+    const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
+      ? CardRenderer.artCanvas(svg, 128) : null;
+    drawBulbGlow(ctx2d, 0, 0, size * 0.70, body.age || 0);
+    if (cv) drawPetalArt(ctx2d, cv, size, 0, 0, 0, 1, null);
+    return true;
+  },
+  artOverlay(ctx2d, svgId, look, box) {
+    if (!box) return false;
+    const svg = String(svgId);
+    const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
+      ? CardRenderer.artCanvas(svg, 128) : null;
+    if (!cv) return true;
+    let f = 0.82;
+    const win = CardRenderer.artWindow ? CardRenderer.artWindow(svg) : null;
+    const cb = CardRenderer.contentBox ? CardRenderer.contentBox(svg) : null;
+    if (win && cb && win[2] > 0) f = Math.max(cb[2], cb[3]) / win[2];
+    const S = Math.min(box.w, box.h) * f;
+    const t = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) / 1000;
+    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    drawBulbGlow(ctx2d, cx, cy, S * 0.70, t);
+    ctx2d.save();
+    ctx2d.imageSmoothingQuality = 'high';
+    ctx2d.drawImage(cv, cx - S / 2, cy - S / 2, S, S);
+    ctx2d.restore();
+    return true;
+  }
+});
+
+// —— Rubber：增加受到的击退（Player.recompute 的 knockbackMul）+ 吸收闪电（_absorbByPetal）——
+PetalFX.register('rubber', {});
+
+// —— Battery：体伤触发放电（combat._batteryTrigger；充能次数由实体 chargesLeft 记录）——
+PetalFX.register('battery', {});
+
+// —— Dust：3 粒子多体；中性/防御聚成一簇（Sand 式），进攻（reach）散成弧（Light 式）。
+// 布局/轨道位由 Player._syncPetals 的 dustSpread 动态选择，这里不额外改位置。
+// 官方 111.svg 是 3 颗正六边形（旋转对称，60° 步进完全相同）：只保留第 1 颗，
+// 由 FORMATION_LAYOUTS.dust 按官方实测三角排回原样。
+PetalFX.register('dust', {
+  artVariant(svgId, txt) {
+    return (String(svgId) === '111') ? keepSvgPaths(txt, [0]) : null;
+  }
+});
+
+// —— Clay：随【玩家移动距离】成长（与官方 wiki 一致：按花朵本体位移累计，速度增益会加快成长；
+//    伤害最高 20× 基础、碰撞半径最大 30；达上限距离 = (30-PETAL_R)/0.025）。
+//    卡面与 Tomato 同一套动态成长（skipSprite + artOverlay 按 growK 实时放大）。
+PetalFX.register('clay', {
+  passive: true,
+  tick(ctx, dt) {
+    const b = ctx.petal, p = ctx.player, st = ctx.stats || {};
+    if (!b || !p) return;
+    if (b._clayGen !== (b.gen | 0) || b.age < 0.05 || b._clayPX == null) {
+      b._clayGen = b.gen | 0;
+      b.clayTravel = 0;
+      b._clayPX = p.x; b._clayPY = p.y;
+    }
+    const dx = p.x - b._clayPX, dy = p.y - b._clayPY;
+    b._clayPX = p.x; b._clayPY = p.y;
+    const moved = Math.hypot(dx, dy);
+    if (moved > 0 && moved < 200) b.clayTravel = (b.clayTravel || 0) + moved;   // 传送大跳不计
+    const baseR = (typeof PETAL_R === 'number') ? PETAL_R : 16;
+    const maxR = 30;
+    const travel = b.clayTravel || 0;
+    const rad = Math.min(maxR, baseR + travel * 0.025);
+    b.cr = rad;
+    const maxMul = (st.damageRangeMax > 0 && st.damageRange > 0) ? (st.damageRangeMax / st.damageRange) : 20;
+    const maxTravel = Math.max(1, (maxR - baseR) / 0.025);
+    const k = Math.min(1, travel / maxTravel);
+    b.clayMul = 1 + (maxMul - 1) * k;
+    // 视觉同步放大（与 Tomato 同一个 growK 口径：artSize = size × (1 + 1.2·growK)）
+    const scale = rad / baseR;
+    b.growK = Math.max(0, (scale - 1) / 1.2);
+  },
+  damage(ctx, mob, baseDamage) {
+    const b = ctx.petal;
+    return baseDamage * ((b && b.clayMul > 0) ? b.clayMul : 1);
+  },
+  skipSprite: true,
+  overlayAnimated: true,
+  artOverlay(ctx2d, svgId, look, box, card) {
+    return drawGrowOverlay(ctx2d, svgId, box, card);
+  }
+});
+
+// —— Talisman：花朵闪避（Player.recompute 计算 evasion，Player.hurt 判定并弹白字）——
+PetalFX.register('talisman', {});
+
+// —— Lotus：每秒毒伤减免（Player.recompute 计算 poisonResist，Player._tickPoison 扣减）——
+PetalFX.register('lotus', {});

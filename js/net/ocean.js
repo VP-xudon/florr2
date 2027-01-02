@@ -50,9 +50,9 @@ _jellyfishTick(m, dt) {
       for (const ts of targets) {
         const p = ts.player;
         if (!p || p.dead) continue;
-        let dmg = this._dmg(st.lightning, p.armor, 'lightning', 'normal');
+        let dmg = this._dmg(st.lightning, effectiveArmor(p), 'lightning', 'normal');
         dmg = this._psionicApply(p, dmg, m);
-        if (dmg > 0 && p.hurt(dmg, m)) {
+        if (dmg > 0 && p.hurt(dmg, m, 'lightning')) {
           p.vx = 0; p.vy = 0;
           this._event(ts, { kind: 'hurt', ux: 0, uy: 0, total: 0, shake: true });
           if (this._events) this._events.push({ kind: 'bolt', x1: m.x, y1: m.y, x2: p.x, y2: p.y });
@@ -97,7 +97,7 @@ _leechTick(m, dt) {
     m.leechCd = 1.0;
     const base = st.lifesteal || 0;
     if (base > 0) {
-      let dmg = this._dmg(base, p.armor, 'pierce', 'normal');
+      let dmg = this._dmg(base, effectiveArmor(p), 'pierce', 'normal');
       dmg = this._psionicApply(p, dmg, m);
       if (dmg > 0 && p.hurt(dmg, m)) m.hp = Math.min(m.maxHp, m.hp + dmg);
     }

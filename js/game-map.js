@@ -90,8 +90,10 @@ const GameMapSystem = {
     // 同一张图可能被"靠近预取"和"真的穿门"同时点名：只跑一次，后来者等同一份。
     const inflight = this._loading.get(name);
     if (inflight) return inflight;
+    // 实例世界（白蚁丘）的名字形如 ant_hole3@<moundNetId>：文件与素材用 @ 前的基名
+    const baseName = String(name).includes('@') ? String(name).split('@')[0] : name;
     const job = (async () => {
-      const data = await loadGardenData('assets/static/maps/' + name + '.tmj');
+      const data = await loadGardenData('assets/static/maps/' + baseName + '.tmj');
       if (typeof SpriteStore !== 'undefined') {
         try { await SpriteStore.loadAll(data.assets || []); } catch (e) { console.error('[map assets]', e); }
       }
@@ -166,8 +168,9 @@ const GameMapSystem = {
     // 小地图：尺寸/位图/名字都跟着换（位图缓存在 map 实例上，天然按图分开）
     if (typeof UI !== 'undefined' && UI.refs && UI.refs.mmName) {
       const nmEl = UI.refs.mmName;
-      nmEl._mapKey = 'Maps/' + name + '/Name';   // 与 _mmTick 的判据保持一致，避免它再写一次 DOM
-      nmEl.textContent = I18N.t(nmEl._mapKey, name);
+      const baseName = String(name).includes('@') ? String(name).split('@')[0] : name;
+      nmEl._mapKey = 'Maps/' + baseName + '/Name';   // 与 _mmTick 的判据保持一致，避免它再写一次 DOM
+      nmEl.textContent = I18N.t(nmEl._mapKey, baseName);
     }
     this._mmKey = null;
     // 本地单机：把新地图交给进程内服务端（它没有 fs，只能由客户端喂）
@@ -200,7 +203,7 @@ const GameMapSystem = {
 
   // 传送门触发（服务端下发 warp 事件）：黑屏收圆 -> 加载 -> 换图 -> 黑屏散开。
   // 【幂等】：同一帧收到两条 warp 只认第一条。
-  async warpTo(name, x, y) {
+  async warpTo(name, x, y, instant) {
     if (this._warping) return;
     if (!name) return;
     this._warping = true;
@@ -209,12 +212,15 @@ const GameMapSystem = {
     if (typeof this.closeAllWindows === 'function') this.closeAllWindows();
     try {
       // ① 收圆：黑幕从四周合拢到主角身上（圆内还是旧地图，圆外全黑）
+      // instant（白蚁丘等瞬间传送）：跳过黑幕动画
       const c0 = this._playerScreen();
-      if (typeof Transition !== 'undefined') await Transition.beginWarp(c0.x, c0.y);
+      if (!instant && typeof Transition !== 'undefined') await Transition.beginWarp(c0.x, c0.y);
       // ② 黑屏期间加载目标地图（第一次进某张图时是唯一的等待点）
       const rec = await this.loadMapAssets(name);
       // ③ 换图
       this.setMap(name, rec, x, y);
+      // 进入丛林时立刻后台预取白蚁丘实例地图（本地单机的进程内服务端需要地图对象）
+      if (String(name).split('@')[0] === 'jungle') this._preloadMoundMaps();
       // 跨图重生：respawned 事件早于地图加载完成时挂起，换图后在这里套用（满血/清状态/出生无敌）
       if (this._pendingRespawn) {
         const rv = this._pendingRespawn;
@@ -223,18 +229,35 @@ const GameMapSystem = {
       }
       // ③.5 黑屏期间把新地图所有门的目标图也预加载完：tmj 解析 / 碰撞构建 / 瓦片预热
       //      都是同步重活，放在这里做完再散开，进新地图后就不会再卡。
-      try { await this._preloadAllTargets(); } catch (e) { /* 预加载失败不影响本次换图 */ }
+      if (!instant) {
+        try { await this._preloadAllTargets(); } catch (e) { /* 预加载失败不影响本次换图 */ }
+      }
       // ④ 散开：从主角在新地图里的位置把黑幕推开
       const c1 = this._playerScreen();
-      if (typeof Transition !== 'undefined') await Transition.endWarp(c1.x, c1.y);
+      if (!instant && typeof Transition !== 'undefined') await Transition.endWarp(c1.x, c1.y);
     } catch (e) {
       console.error('[warp]', e);
-      if (typeof Transition !== 'undefined') {
+      if (!instant && typeof Transition !== 'undefined') {
         const c = this._playerScreen();
         await Transition.endWarp(c.x, c.y).catch(() => {});
       }
     } finally {
       this._warping = false;
+    }
+  },
+
+  // 预取白蚁丘实例用的地图（ant_hole1..5）：加载后交给本地单机服务端登记。
+  _preloadMoundMaps() {
+    if (!(this.net && this.net.isLocal)) return;
+    for (let i = 1; i <= 5; i++) {
+      const nm = 'ant_hole' + i;
+      if (this.mapCache.has(nm)) {
+        if (this.net.provideMap) this.net.provideMap(nm, this.mapCache.get(nm).map);
+        continue;
+      }
+      this.loadMapAssets(nm).then((rec) => {
+        if (this.net && this.net.provideMap) this.net.provideMap(nm, rec.map);
+      }).catch(() => {});
     }
   },
 

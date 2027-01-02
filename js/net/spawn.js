@@ -10,7 +10,8 @@ const SpawnSystem = {
 // 生成表是【地图/服务端数据】，不围绕玩家转：
 //   · 每个 spawn_mobs 区有自己的目标数量 = 面积(格) × density × SPAWN_PER_TILE（单区封顶）
 //   · 全图总和超过 GLOBAL_MAX_MOBS 时按比例缩减（保持各区相对比例）
-//   · /init <map> 一次性把全图补到目标；之后每 SPAWN_INTERVAL 秒补最缺的那一只
+//   · 世界创建时（开服 / 进图注册）就 initMap 一次性把全图铺满；之后每 SPAWN_INTERVAL 秒
+//     按缺口补足（缺口大时一次多补几只，见 spawnOne）
 //   · 稀有度由该区 difficulty 决定；位置在区多边形内随机（不挑玩家附近）
 //   · 远处生物休眠（只保留位置，不跑 AI），所以全图人口不等于全图负载
 aliveMobs() {
@@ -430,7 +431,7 @@ initMap(mapName) {
     if (alive >= GLOBAL_MAX_MOBS) break;
     zone.nextTry = 0;
     let fails = 0;
-    while (counts.get(zone) < want && fails < 3) {
+    while (counts.get(zone) < want && fails < 8) {
       if (this._spawnInZone(zone)) {
         spawned++; alive++; progress = true;
         counts.set(zone, counts.get(zone) + 1);
@@ -485,40 +486,20 @@ _ensureStructureSpawns() {
   }
 },
 
-// 分帧铺满：每次最多补 budget 只；全部区都达标（或连续空转）返回 true。
-// 与 initMap 同一套目标/选点/贴墙判定，只是把 for 循环拆到多个 tick 里。
-// 【为什么需要】：一次 initMap 会同步刷 1600 只生物，把整个进程卡住 1~2s。
-// 多地图之后那不是"开服慢一点"，而是"所有地图上的人一起掉帧"。
-bootFill(budget) {
+// 分帧铺满已废弃：世界创建时 initMap 一次性预装全图，之后交给 spawnOne 补足。
+// （保留函数名只为兼容旧调用方：直接走一次性 initMap。）
+bootFill() {
   if (!this.map) return true;
-  const { map: targets } = this.zoneTargets();
-  if (!targets.size) return true;
-  let alive = this.aliveMobs();
-  if (alive >= GLOBAL_MAX_MOBS) return true;
-  const counts = new Map();
-  for (const m of this.ents) {
-    if (m.dead || !m.spawnZone) continue;
-    counts.set(m.spawnZone, (counts.get(m.spawnZone) || 0) + 1);
-  }
-  let n = 0, full = true;
-  for (const [zone, want] of targets) {
-    const have = counts.get(zone) || 0;
-    if (have >= want) continue;
-    full = false;
-    if (n >= budget) continue;
-    if (zone.nextTry && zone.nextTry > (this.t || 0)) continue;
-    if (this._spawnInZone(zone)) { n++; alive++; }
-  }
-  if (full) { this._ensureStructureSpawns(); return true; }
-  // 空转兜底：整张图取不到落点（全墙 / 素材还没就绪）时别无限空转
-  this._bootIdle = n > 0 ? 0 : (this._bootIdle || 0) + 1;
-  return this._bootIdle > 400;
+  if (!this._inited) this.initMap();
+  return true;
 },
 
-// 维持：每秒若干次，挑"缺口最大"的区补 1 只（全图轮转，不偏袒玩家附近）
-spawnOne() {
-  if (!this.map || !this.sessions.size) return false;
-  if (this.aliveMobs() >= GLOBAL_MAX_MOBS) return false;
+// 维持：每 SPAWN_INTERVAL 秒按缺口补人口（全图轮转，不偏袒玩家附近）。
+// 一次调用可以补多只：缺口越大补得越多（上限 SPAWN_BATCH_MAX），保证被清空的区能迅速补足；
+// 所有区都达标就什么都不做。空世界（没有玩家）也会由 step 驱动这里，人口不会停在残缺口。
+spawnOne(maxN) {
+  if (!this.map || !this._inited) return 0;
+  if (this.aliveMobs() >= GLOBAL_MAX_MOBS) return 0;
   const { map: targets } = this.zoneTargets();
   // 单趟统计各区现存数量（避免 "每区都扫一遍 ents" 的 O(区×生物)）
   const counts = new Map();
@@ -526,33 +507,52 @@ spawnOne() {
     if (m.dead || !m.spawnZone) continue;
     counts.set(m.spawnZone, (counts.get(m.spawnZone) || 0) + 1);
   }
-  let bestZone = null, bestGap = 0;
-  for (const [zone, want] of targets) {
-    if (zone.nextTry && zone.nextTry > (this.t || 0)) continue;   // 冷却中的区（整块是墙）
-    const gap = want - (counts.get(zone) || 0);
-    if (gap > bestGap) { bestGap = gap; bestZone = zone; }
+  if (targets.size > 0) {
+    let totalGap = 0;
+    for (const [zone, want] of targets) {
+      const gap = want - (counts.get(zone) || 0);
+      if (gap > 0) totalGap += gap;
+    }
+    if (totalGap <= 0) return 0;
+    const limit = (maxN != null) ? Math.max(1, maxN) : Math.max(1, Math.min(SPAWN_BATCH_MAX, totalGap));
+    let spawned = 0;
+    while (spawned < limit && this.aliveMobs() < GLOBAL_MAX_MOBS) {
+      let bestZone = null, bestGap = 0;
+      const now = this.t || 0;
+      for (const [zone, want] of targets) {
+        if (zone.nextTry && zone.nextTry > now) continue;   // 冷却中的区（整块是墙 / 空槽）
+        const gap = want - (counts.get(zone) || 0);
+        if (gap > bestGap) { bestGap = gap; bestZone = zone; }
+      }
+      if (!bestZone) break;
+      if (this._spawnInZone(bestZone)) {
+        spawned++;
+        counts.set(bestZone, (counts.get(bestZone) || 0) + 1);
+      } else {
+        // 失败路径没记冷却（例如唯一物种已满）：补一个短冷却，避免同一轮反复撞墙
+        if (!bestZone.nextTry || bestZone.nextTry <= now) bestZone.nextTry = now + 0.2;
+      }
+    }
+    return spawned;
   }
-  if (bestZone) return this._spawnInZone(bestZone);
-  // 所有区都达标：不再额外补（★ 不能"玩家附近兜底"，那就是偏袒玩家、会持续超量）。
   // 只有地图本身没有生成区（如简易圆形地图）时，才在玩家周围保底生成。
-  if (targets.size > 0) return false;
   const p = this.player;
-  if (!p) return false;
+  if (!p) return 0;
   const a = Math.random() * TAU;
   const d = 420 + Math.random() * 480;
   const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
-  if (this.map.solidAtPoint && this.map.solidAtPoint(x, y)) return false;
+  if (this.map.solidAtPoint && this.map.solidAtPoint(x, y)) return 0;
   const pick = this._pickSpawnType(null);
-  if (!pick || !pick.type) return false;
+  if (!pick || !pick.type) return 0;
   const m = new Mob(pick.type, x, y, 1, this._rollSpawnRarity(x, y, 0));
   m.x = x; m.y = y;
   m._ensureShape();
   // 与区生成同一口径：半径内压墙就不生成（下一帧换个角度再来）。
-  if (!this._canSpawnAt(x, y, m.r)) return false;
+  if (!this._canSpawnAt(x, y, m.r)) return 0;
   m.spawnZone = null;
   m.netId = this.nextEntityId();
   this._addEnt(m);
-  return true;
+  return 1;
 }
 };
 

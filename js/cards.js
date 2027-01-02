@@ -366,9 +366,48 @@ const CardRenderer = (function () {
   for (const n of [2, 3, 4, 5, 6]) DANDELION_LAYOUTS[n] = dandelionCardLayout(n);
   // 阵型型花瓣的布局总表：slug -> { 实体数: 布局 }。新增此类花瓣只需在这里加一项。
   // 值可以是布局数组，也可以是 () => 布局 的函数（绘制时现算，可读素材实测尺寸）。
+  // Grapes：官方 10.svg 是 4 颗葡萄按菱形排列（单颗直径 D=24.286，中心距 12.143 = 0.5D）。
+  // 单颗素材由 artVariant 从 10.svg 拆出，这里按官方实测排布还原菱形（上/右/下/左）。
+  const GRAPES_LAYOUTS = { 4: formDiamond(0.5, 1) };
+  for (const n of [5, 6, 7, 8]) {
+    const k = (n === 5) ? 0.85 : (n === 6 ? 0.78 : (n === 7 ? 0.72 : 0.66));
+    const r = k * 0.5 / Math.sin(Math.PI / n);
+    GRAPES_LAYOUTS[n] = formRing(n, r, k, -Math.PI / 2, false);
+  }
+  // Dahlia：官方 38.svg 是 3 朵迷你玫瑰（单朵直径 D=24.286）按等边三角排列：
+  // 实测圆心相对素材内容框中心（单位 D）：右(0.4414,0)、左下(-0.4410,0.5095)、左上(-0.4410,-0.5092)。
+  const DAHLIA_LAYOUTS = {
+    3: [
+      { x: 0.4414, y: 0.0001, k: 1, rot: 0 },
+      { x: -0.4410, y: 0.5095, k: 1, rot: 0 },
+      { x: -0.4410, y: -0.5092, k: 1, rot: 0 }
+    ],
+    4: formDiamond(0.5, 1)
+  };
+  for (const n of [5, 6]) {
+    const k = (n === 5) ? 1 : 0.86;
+    const r = k * 0.5 / Math.sin(Math.PI / n);
+    DAHLIA_LAYOUTS[n] = formRing(n, r, k, -Math.PI / 2, false);
+  }
+  // Dust：官方 111.svg 是 3 颗正六边形粒子（单颗宽 D=20.1）按三角排列：
+  // 实测中心相对内容框中心（单位 D）：右(0.5330,-0.0030)、左下(-0.5312,0.6179)、左上(-0.5372,-0.6140)。
+  // Duplicator 加到 4~7 颗时排成紧凑正 N 边形（相邻中心距 = 1D）。
+  const DUST_LAYOUTS = {
+    3: [
+      { x: 0.5330, y: -0.0030, k: 1, rot: 0 },
+      { x: -0.5312, y: 0.6179, k: 1, rot: 0 },
+      { x: -0.5372, y: -0.6140, k: 1, rot: 0 }
+    ]
+  };
+  for (const n of [4, 5, 6, 7]) {
+    const r = 0.5 / Math.sin(Math.PI / n);
+    DUST_LAYOUTS[n] = formRing(n, r, 1, 0, false);
+  }
   const FORMATION_LAYOUTS = {
-    stinger: STINGER_LAYOUTS, peas: PEAS_LAYOUTS, orange: ORANGE_LAYOUTS,
-    dandelion: DANDELION_LAYOUTS, sand: SAND_LAYOUTS
+    stinger: STINGER_LAYOUTS, blood_stinger: STINGER_LAYOUTS,
+    peas: PEAS_LAYOUTS, orange: ORANGE_LAYOUTS,
+    dandelion: DANDELION_LAYOUTS, sand: SAND_LAYOUTS,
+    grapes: GRAPES_LAYOUTS, dahlia: DAHLIA_LAYOUTS, dust: DUST_LAYOUTS
   };
   // 素材"头部"方位（有方向的花瓣才有，如蒲公英的绒球）：只问 PetalFX，不在这里写数值。
   function cardArtTip(t) {

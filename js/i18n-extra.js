@@ -70,6 +70,7 @@
     'Chat/Command/set-level/Description': 'Set your level (XP progress resets to 0)',
     'Chat/Command/set-level/Usage': 'Usage: /set-level <level> (1-{0})',
     'Chat/Command/set-level/Done': 'Level set to {0}.',
+    'Chat/Command/set-level/StaticOnly': 'Only available in static mode (LocalNet).',
 
     // ---- /petal-hp <slot> <hp>（测试用）----
     'Chat/Command/petal-hp/Args': '<slot> <hp>',
@@ -113,6 +114,8 @@
     'Status/HealDown/Short': '−',
     'Status/Slowed/Name': 'Slowed by petals',
     'Status/Slowed/Short': '↓',
+    'Status/ArmorDown/Name': 'Armor Debuff',
+    'Status/ArmorDown/Short': '破',
     // 蒲公英花瓣与（尚未实装的）生物词条补齐，缺了会回落英文键
     'Petals/dandelion/Description': 'A puffy petal. Its hits weaken the healing of whatever it touches.',
     'Mobs/rock/Description': 'A rock. It doesn\'t do much.',
@@ -552,6 +555,7 @@
     'Chat/Command/set-level/Description': '将自身等级设为指定等级（本级经验归零）',
     'Chat/Command/set-level/Usage': '用法：/set-level <等级>（1-{0}）',
     'Chat/Command/set-level/Done': '等级已设为 {0} 级。',
+    'Chat/Command/set-level/StaticOnly': '该指令仅限静态模式使用。',
 
     // ---- /petal-hp <槽位> <耐久>（测试用）----
     'Chat/Command/petal-hp/Args': '<槽位> <耐久>',
@@ -595,6 +599,8 @@
     'Status/HealDown/Short': '−',
     'Status/Slowed/Name': '被花瓣减速',
     'Status/Slowed/Short': '↓',
+    'Status/ArmorDown/Name': '护甲削弱',
+    'Status/ArmorDown/Short': '破',
     'Petals/dandelion/Description': '蓬松的花瓣。它击中什么，什么受到的疗程就会变得更差。',
     'Mobs/rock/Description': '一块石头。它做不了什么。',
     // Starowo：位图素材的饰品花瓣（无战斗效果，装备后换掉主人物本体）
@@ -1019,6 +1025,13 @@
     "Chat/Command/tp/ToMap": "Teleported to {0}.",
     "Chat/Command/tp/SameMap": "You are already on {0}.",
     "Chat/Command/tp/BadMap": "Cannot teleport to {0}.",
+    // 立即换图（/goto-map <地图>）
+    "Chat/Command/goto-map/Args": "<map>",
+    "Chat/Command/goto-map/Description": "Immediately go to the specified map (no transition)",
+    "Chat/Command/goto-map/Usage": "Usage: /goto-map <map>",
+    "Chat/Command/goto-map/Done": "Went to {0}.",
+    "Chat/Command/goto-map/SameMap": "You are already on {0}.",
+    "Chat/Command/goto-map/BadMap": "Cannot go to {0}.",
     "Chat/CommandError/GiveInvalidCount": "Count must be a positive integer (1-999).",
     "Chat/CommandError/GiveInvalidPetal": "Unknown petal id: {0}",
     "Chat/CommandError/GiveInvalidRarity": "Unknown rarity: {0}. Valid: {1}",
@@ -1122,6 +1135,13 @@
     "Chat/Command/tp/ToMap": "已传送到 {0}。",
     "Chat/Command/tp/SameMap": "你已经就在 {0} 了。",
     "Chat/Command/tp/BadMap": "无法传送到 {0}。",
+    // 立即换图（/goto-map <地图>）
+    "Chat/Command/goto-map/Args": "<地图名>",
+    "Chat/Command/goto-map/Description": "立即前往指定地图（无转场动画）",
+    "Chat/Command/goto-map/Usage": "用法：/goto-map <地图名>",
+    "Chat/Command/goto-map/Done": "已前往 {0}。",
+    "Chat/Command/goto-map/SameMap": "你已经就在 {0} 了。",
+    "Chat/Command/goto-map/BadMap": "无法前往 {0}。",
     "Chat/CommandError/GiveInvalidCount": "数量必须为正整数（1-999）。",
     "Chat/CommandError/GiveInvalidPetal": "未知的花瓣ID：{0}",
     "Chat/CommandError/GiveInvalidRarity": "未知的稀有度：{0}。可用值：{1}",

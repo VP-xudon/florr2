@@ -915,3 +915,369 @@ for (const slug of ['hermit_crab', 'ant_soldier_diver']) {
     facing(ai) { return Math.atan2(ai.dirY, ai.dirX); },
   });
 }
+
+// ============================================================================
+// Jungle 新生物 AI：Mantis（螳螂）/ Firefly（萤火虫）/ Wasp（黄蜂，驱动在 MobFX）
+// ============================================================================
+MobAI.register('mantis', {
+  init(mob) {
+    mob.chaseSpeed = 0.85 * PLAYER_BASE_SPEED;
+    mob.wanderSpeed = (MOB_WANDER_MULT * PLAYER_BASE_SPEED
+      * rand(MOB_WANDER_RANGE[0], MOB_WANDER_RANGE[1])) * MOB_WANDER_SCALE;
+    mob.speed = mob.wanderSpeed;
+  },
+  create() {
+    return {
+      kind: 'mantis',
+      burst: null,          // 进行中的三连发 { i, t, tx, ty, tvx, tvy }
+      burstCd: rand(0.5, 1.4),
+      strafeDir: Math.random() < 0.5 ? 1 : -1,
+      strafeT: 0
+    };
+  },
+  step(ai, dt, mob, player) {
+    const U = MobAI._util;
+    if (ai.burstCd > 0) ai.burstCd = Math.max(0, ai.burstCd - dt);
+    const tgt = mob.topThreat();
+    if (!tgt || !mob.canSee(tgt)) {
+      ai.burst = null;
+      return MobAI.defs.wander.step(ai, dt, mob, player);
+    }
+    const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const wantF = Math.atan2(dy, dx);
+    mob.facing = wrapAngle(lerpAngle(mob.facing || 0, wantF, clamp(dt * 12, 0, 1)));
+    const scale = PLAYER_BASE_SPEED / 300;
+    const standoff = 500 * scale + mob.r + (tgt.r || 0);
+    const strafeSp = 50 * scale;
+
+    // 三连发进行中：每 0.36s 射出一颗豌豆
+    if (ai.burst) {
+      ai.burst.t -= dt;
+      if (ai.burst.t <= 0) {
+        const b = ai.burst;
+        const i = b.i;
+        const rs = (mob.type.rarityStats && mob.type.rarityStats[mob.rarity]) || {};
+        const peaSpeed = 1.1 * PLAYER_BASE_SPEED;   // 用户口径：螳螂导弹 = 1.1× 玩家移速
+        const T = Math.hypot(b.tx - mob.x, b.ty - mob.y) / Math.max(1, peaSpeed);
+        const moving = Math.hypot(b.tvx, b.tvy) > 20;
+        let ax = b.tx, ay = b.ty;
+        if (moving && i === 1) { ax += b.tvx * T; ay += b.tvy * T; }
+        else if (moving && i === 2) { ax -= b.tvx * T; ay -= b.tvy * T; }
+        const dir = Math.atan2(ay - mob.y, ax - mob.x);
+        const mTypes = ((typeof combatTypeActive === 'function' && combatTypeActive(mob.rarity)) && rs.types) ? rs.types : {};
+        const pr = {
+          id: mob.netId + ':pea:' + (MobFX._projectileSeq++),
+          parentId: mob.netId, kind: 'pea',
+          x: mob.x + Math.cos(dir) * (mob.r || 16) * 0.7,
+          y: mob.y + Math.sin(dir) * (mob.r || 16) * 0.7,
+          facing: dir,
+          vx: Math.cos(dir) * peaSpeed, vy: Math.sin(dir) * peaSpeed,
+          hp: rs.mantisPeaHealth || 1, maxHp: rs.mantisPeaHealth || 1,
+          dmg: rs.mantisPeaDamage || 0, armor: 0,
+          dmgType: mTypes.mantisPeaDamage || 'soft',
+          hpType: mTypes.mantisPeaHealth || 'soft',
+          flight: true, dead: false, age: 0,
+          radius: 8, drawSize: 16, life: 2.5,
+          armorDebuff: rs.armorDebuff || 0,
+          debuffTicks: Math.max(1, Math.round((rs.duration || 10) * TICK_HZ))
+        };
+        if (typeof EntityFX !== 'undefined' && EntityFX.spawn) EntityFX.spawn(pr, 'projectile');
+        (mob.pendingProjectiles || (mob.pendingProjectiles = [])).push(pr);
+        if (typeof applyKnockback === 'function') applyKnockback(mob, -Math.cos(dir), -Math.sin(dir), 26);
+        b.i++;
+        if (b.i >= 3) { ai.burst = null; ai.burstCd = 3.3333; }
+        else b.t = 0.36;
+      }
+    } else if (ai.burstCd <= 0 && d <= standoff + 140) {
+      ai.burst = { i: 0, t: 0, tx: tgt.x, ty: tgt.y, tvx: tgt.vx || 0, tvy: tgt.vy || 0 };
+    }
+
+    // 走位：超出站桩距离就靠近；否则横向环绕并微调距离
+    if (d > standoff + 18) {
+      const a = U.steer(mob, ai, Math.atan2(dy, dx), dt);
+      return { x: Math.cos(a) * mob.chaseSpeed, y: Math.sin(a) * mob.chaseSpeed };
+    }
+    ai.strafeT = (ai.strafeT || 0) + dt;
+    if (ai.strafeT > 2.5) { ai.strafeT = 0; ai.strafeDir = -(ai.strafeDir || 1); }
+    const sd = ai.strafeDir || 1;
+    const rad = clamp((d - standoff) / 120, -1, 1);
+    return {
+      x: (-dy / d) * sd * strafeSp + (dx / d) * rad * strafeSp,
+      y: (dx / d) * sd * strafeSp + (dy / d) * rad * strafeSp
+    };
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai, mob) { return mob.facing; }
+});
+
+MobAI.register('firefly', {
+  init(mob) {
+    mob.sPath = true;
+    mob.sAmp = 0.7;
+    mob.sHz = 0.85;
+    mob.chaseSpeed = 1.2083 * PLAYER_BASE_SPEED;   // 362.5 / 300 × 玩家基准速度
+    mob.wanderSpeed = 0.42 * PLAYER_BASE_SPEED;    // 被动时缓慢曲线游荡
+    mob.speed = mob.wanderSpeed;
+  },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'firefly';
+    ai.sT = rand(0, 1);
+    return ai;
+  },
+  step(ai, dt, mob, player) {
+    const v = MobAI.defs.wander.step(ai, dt, mob, player);
+    if (!v.x && !v.y) return v;
+    ai.sT = (ai.sT || 0) + dt;
+    const a = Math.sin(ai.sT * 0.85 * TAU) * 0.7;
+    const c = Math.cos(a), s = Math.sin(a);
+    return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); }
+});
+
+MobAI.register('wasp', {
+  init(mob) {
+    mob.chaseSpeed = 0.95 * PLAYER_BASE_SPEED;
+    mob.wanderSpeed = (MOB_WANDER_MULT * PLAYER_BASE_SPEED
+      * rand(MOB_WANDER_RANGE[0], MOB_WANDER_RANGE[1])) * MOB_WANDER_SCALE;
+    mob.speed = mob.wanderSpeed;
+  },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'wasp';
+    return ai;
+  },
+  step(ai, dt, mob, player) {
+    const sp = MobFX.stepMob(mob, dt, player);
+    if (sp) return sp;
+    return MobAI.defs.wander.step(ai, dt, mob, player);
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai, mob) { return mob.facing; }
+});
+
+// ============================================================================
+// Sewers 生物 AI（fly / roach / moth / silverfish）
+//   · fly：Garbage 产出的苍蝇，正弦 S 型追击；有巢时离巢 >1200 回巢并脱战；
+//     无巢（Garbage 已毁）时无限追击。
+//   · roach：中立；被激怒后直线追击，速度随剩余血量开方衰减（满血最快）。
+//   · moth：被动，永不反击；第一次被玩家打伤后沿 S 型路线逃跑，
+//     挑衅者死亡/离开视线后回到被动；被蜜或灯泡吸引时主动靠近。
+//   · silverfish：敌对；默认抱着同稀有度 Garbage 慢速转向追击；Garbage 碎了
+//     先逃跑一段时间，再找附近同稀有度 Garbage 捡起来；找不到就恢复普通追击。
+// ============================================================================
+const SEWERS_FLY_IDLE_K = 0.9;          // 苍蝇被动游荡 = 0.9×玩家基础速（calibration 300 / 333）
+const SEWERS_FLY_CHASE_K = 1.6875;      // 苍蝇追击 = 1.6875×（calibration 562.5 / 333）
+const SEWERS_FLY_RETURN_K = 1.65;       // 回巢速度（calibration 550 / 333）
+const SEWERS_FLY_SINE_AMP = 1.0;        // 追击 S 型摆幅（rad）
+const SEWERS_FLY_SINE_FREQ = 3.0;       // 追击 S 型角速度（rad/s；约 2.1s 一个周期）
+const SEWERS_FLY_IDLE_AMP = 0.5;
+const SEWERS_FLY_IDLE_FREQ = 2.0;
+const SEWERS_FLY_LEASH = 1200;          // 离巢超过该距离就回巢
+const SEWERS_FLY_HOME_STOP = 600;       // 回到离巢该距离内即解除回巢
+
+MobAI.register('fly', {
+  init(mob) {
+    mob.chaseSpeed = SEWERS_FLY_CHASE_K * PLAYER_BASE_SPEED;
+    mob.wanderSpeed = SEWERS_FLY_IDLE_K * PLAYER_BASE_SPEED;
+    mob.speed = mob.wanderSpeed;
+    mob.turnRate = 0;
+  },
+  create() {
+    return {
+      kind: 'fly',
+      sT: rand(0, 2.2),
+      dirA: rand(0, TAU),
+      dirX: 0, dirY: 0,
+      phaseT: rand(4, 8),
+      returning: false,
+      blockedT: 0
+    };
+  },
+  step(ai, dt, mob) {
+    const U = MobAI._util;
+    ai.sT = (ai.sT || 0) + dt;
+    // 巢（Garbage）：死了就没有巢，苍蝇无限追击
+    const home = mob.home;
+    if (home && home.dead) mob.home = null;
+    if (mob.home) {
+      const hdx = mob.home.x - mob.x, hdy = mob.home.y - mob.y;
+      const hd = Math.hypot(hdx, hdy) || 1;
+      if (!ai.returning && hd > SEWERS_FLY_LEASH) {
+        ai.returning = true;
+        if (mob.threat && mob.threat.length) mob.threat.length = 0;   // 回巢途中脱战
+      }
+      if (ai.returning) {
+        if (hd <= SEWERS_FLY_HOME_STOP) {
+          ai.returning = false;
+          ai.phaseT = rand(4, 8);
+        } else {
+          const sp = SEWERS_FLY_RETURN_K * PLAYER_BASE_SPEED;
+          ai.dirX = hdx / hd; ai.dirY = hdy / hd;
+          return { x: ai.dirX * sp, y: ai.dirY * sp };
+        }
+      }
+    } else {
+      ai.returning = false;
+    }
+    const tgt = mob.topThreat ? mob.topThreat() : null;
+    if (tgt && !tgt.dead) {
+      // 追击：朝目标方向叠加正弦左右摆动（S 型路径）
+      const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+      const baseA = Math.atan2(dy, dx);
+      const a = baseA + Math.sin(ai.sT * SEWERS_FLY_SINE_FREQ) * SEWERS_FLY_SINE_AMP;
+      ai.dirX = Math.cos(a); ai.dirY = Math.sin(a);
+      return { x: ai.dirX * mob.chaseSpeed, y: ai.dirY * mob.chaseSpeed };
+    }
+    // 被动：无停顿曲线游荡（每 4~8s 换一次基准方向，叠加较弱的 S 摆）
+    ai.phaseT -= dt;
+    if (ai.phaseT <= 0) {
+      ai.phaseT = rand(4, 8);
+      ai.dirA = wrapAngle(ai.dirA + rand(-Math.PI, Math.PI));
+    }
+    const a = ai.dirA + Math.sin(ai.sT * SEWERS_FLY_IDLE_FREQ) * SEWERS_FLY_IDLE_AMP;
+    ai.dirX = Math.cos(a); ai.dirY = Math.sin(a);
+    return { x: ai.dirX * mob.wanderSpeed, y: ai.dirY * mob.wanderSpeed };
+  },
+  notifyMoved(ai, d, mob, dt) {},
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); }
+});
+
+MobAI.register('roach', {
+  init(mob) {
+    mob.wanderSpeed = 0.36 * PLAYER_BASE_SPEED;
+    mob.chaseSpeed = 2.25 * PLAYER_BASE_SPEED;
+    mob.speed = mob.wanderSpeed;
+  },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'roach';
+    return ai;
+  },
+  step(ai, dt, mob, player) {
+    // 速度与剩余血量开方成正比：满血 2.25×，空血 0.75×（250 + 500*sqrt(hp/maxHp) 的归一化）
+    const ratio = (mob.maxHp > 0) ? clamp(mob.hp / mob.maxHp, 0, 1) : 1;
+    mob.chaseSpeed = (0.75 + 1.5 * Math.sqrt(ratio)) * PLAYER_BASE_SPEED;
+    return MobAI.defs.wander.step(ai, dt, mob, player);
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); }
+});
+
+MobAI.register('moth', {
+  init(mob) {
+    mob.chaseSpeed = 1.5 * PLAYER_BASE_SPEED;       // calibration 500 / 333
+    mob.wanderSpeed = 0.36 * PLAYER_BASE_SPEED;     // calibration 120 / 333
+    mob.speed = mob.wanderSpeed;
+  },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'moth';
+    ai.sT = rand(0, 2);
+    return ai;
+  },
+  onHurt(mob, src) {
+    if (!src || mob.dead) return;
+    // 只有玩家（或玩家召唤物）打伤才会触发逃跑；被动生物本身不记仇
+    if (!(src.sess || src.isSummon)) return;
+    mob.mothFleeSrc = src;
+  },
+  step(ai, dt, mob, player) {
+    const U = MobAI._util;
+    ai.sT = (ai.sT || 0) + dt;
+    // ---- 逃跑：背离挑衅者，沿 S 型（正弦）路线 ----
+    const src = mob.mothFleeSrc;
+    if (src) {
+      if (src.dead || !mob.canSee(src)) {
+        mob.mothFleeSrc = null;
+      } else {
+        const dx = mob.x - src.x, dy = mob.y - src.y;
+        const baseA = Math.atan2(dy, dx);
+        const a = baseA + Math.sin(ai.sT * 3.2) * 1.0;
+        const wantA = U.steer(mob, ai, a, dt);
+        ai.dirX = Math.cos(wantA); ai.dirY = Math.sin(wantA);
+        return { x: ai.dirX * mob.chaseSpeed, y: ai.dirY * mob.chaseSpeed };
+      }
+    }
+    // ---- 被蜜 / 灯泡挑衅时主动靠近 ----
+    const tgt = mob.topThreat ? mob.topThreat() : null;
+    if (tgt && !tgt.dead && mob.threat) {
+      let provoked = false;
+      for (let i = 0; i < mob.threat.length; i++) {
+        const t = mob.threat[i];
+        if (t && t.ent === tgt && (t.bulb || t.honey || tgt.honey)) { provoked = true; break; }
+      }
+      if (provoked) {
+        const dx = tgt.x - mob.x, dy = tgt.y - mob.y;
+        const baseA = Math.atan2(dy, dx);
+        const a = baseA + Math.sin(ai.sT * 2.0) * 0.5;
+        const wantA = U.steer(mob, ai, a, dt);
+        ai.dirX = Math.cos(wantA); ai.dirY = Math.sin(wantA);
+        return { x: ai.dirX * mob.chaseSpeed, y: ai.dirY * mob.chaseSpeed };
+      }
+    }
+    // ---- 被动游荡：缓慢弧线 + 停顿（通用 wander），叠加轻微曲线 ----
+    const v = U.wanderStep(ai, dt, mob);
+    if (!v.x && !v.y) return v;
+    const a = Math.sin(ai.sT * 2.0) * 0.5;
+    const c = Math.cos(a), s = Math.sin(a);
+    return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); }
+});
+
+MobAI.register('silverfish', {
+  init(mob) {
+    mob.wanderSpeed = 0.36 * PLAYER_BASE_SPEED;
+    mob.chaseSpeed = 0.9 * PLAYER_BASE_SPEED;
+    mob.speed = mob.wanderSpeed;
+  },
+  create() {
+    const ai = MobAI.defs.wander.create();
+    ai.kind = 'silverfish';
+    return ai;
+  },
+  step(ai, dt, mob, player) {
+    const U = MobAI._util;
+    const carrying = !!(mob.heldGarbage && !mob.heldGarbage.dead);
+    mob.turnRate = carrying ? 2 : 4;                // 抱着 Garbage 时转向很慢（carryTurnRate 2）
+    const st = mob.sfState || 'normal';
+    if (st === 'flee') {
+      const src = mob.sfFleeSrc;
+      if (src && !src.dead) {
+        const dx = mob.x - src.x, dy = mob.y - src.y;
+        const d = Math.hypot(dx, dy) || 1;
+        mob.chaseSpeed = 0.9 * PLAYER_BASE_SPEED;
+        ai.dirX = dx / d; ai.dirY = dy / d;
+        return { x: ai.dirX * mob.chaseSpeed, y: ai.dirY * mob.chaseSpeed };
+      }
+      mob.sfState = 'normal';
+    }
+    if (mob.sfState === 'seek') {
+      const g = mob.sfSeek;
+      if (g && !g.dead && !g.carriedBy) {
+        const dx = g.x - mob.x, dy = g.y - mob.y;
+        const wantA = U.steer(mob, ai, Math.atan2(dy, dx), dt);
+        mob.chaseSpeed = 0.9 * PLAYER_BASE_SPEED;
+        if (mob.turnRate > 0) {
+          if (ai.heading == null) ai.heading = wantA;
+          ai.heading = U.turnToward(ai.heading, wantA, mob.turnRate * dt);
+          ai.dirX = Math.cos(ai.heading); ai.dirY = Math.sin(ai.heading);
+        } else { ai.dirX = Math.cos(wantA); ai.dirY = Math.sin(wantA); }
+        return { x: ai.dirX * mob.chaseSpeed, y: ai.dirY * mob.chaseSpeed };
+      }
+      mob.sfState = 'normal';
+    }
+    // 抱 Garbage 时追击速度更慢（calibration 212 / 333）；空手恢复 0.9×
+    mob.chaseSpeed = (carrying ? 0.636 : 0.9) * PLAYER_BASE_SPEED;
+    const chase = U.chase(mob, ai, dt);
+    if (chase) return chase;
+    return U.wanderStep(ai, dt, mob);
+  },
+  notifyMoved(ai, d, mob, dt) { MobAI.defs.wander.notifyMoved(ai, d, mob, dt); },
+  facing(ai) { return Math.atan2(ai.dirY, ai.dirX); }
+});

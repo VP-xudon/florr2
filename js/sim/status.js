@@ -286,3 +286,29 @@ StatusFX.register('heal_down', {
   healDown: true,
   text: (e) => '-' + Math.round((e.value || 0) * 100) + '%'
 });
+// ---- 内置效果：护甲削弱 / 增伤（Mantis 豌豆、Bur 花瓣）----
+// value = 护甲增量（负值：-4 表示护甲 -4）。可叠加（不同来源各占一层；同源刷新）。
+// 结算：effectiveArmor(ent) = ent.armor + 本效果聚合值（可把护甲压到负数 → 增伤）。
+StatusFX.register('armor_down', {
+  nameKey: 'Status/ArmorDown/Name',
+  shortKey: 'Status/ArmorDown/Short',
+  color: '#d9534f',
+  bandColor: '#f5c6c4',
+  glyph: '破',
+  numeric: true,
+  stack: 'add',
+  text: (e) => (typeof fmtNum === 'function') ? fmtNum(e.value || 0) : String(e.value || 0)
+});
+
+// 实体当前【有效护甲】：基础护甲 + 状态修正（护甲削弱可为负）。
+// 所有伤害公式读取护甲都走这里（花瓣/生物/投射物同一口径）。
+function effectiveArmor(ent) {
+  if (!ent) return 0;
+  let a = ent.armor || 0;
+  if (ent.status && ent.status.length && typeof StatusFX !== 'undefined') {
+    const r = StatusFX.get(ent, 'armor_down');
+    if (r && r.value) a += r.value;
+  }
+  return a;
+}
+

@@ -168,8 +168,26 @@ const MOB_WALK_LOOKAHEAD = ((typeof GARDEN_TILE === 'number') ? GARDEN_TILE : 28
 const MOB_WALK_STEP_A = Math.PI / 12;
 
 // 花朵本体数值（体伤 / 血量 / 受击保护）。集中在此，避免散落的魔法数。
-const FLOWER_BASE_HP     = 100;   // 花朵基础血量（装备花瓣不再额外增加 maxHp）
-const FLOWER_BODY_DMG    = 20;    // 花朵本体伤害（体伤）基础值
+// wiki 口径（Flower / Levels）：
+//   · Lv1 基础：200 生命、25 体伤；
+//   · 每升一级，基础生命与基础体伤都 ×1.0565（同一成长系数）；
+//   · 2025-12-15 平衡更新后成长在 54 级封顶（此前为 75 级封顶）——
+//     即 Lv≥54 时按 Lv54 的数值（200×1.0565^53 / 25×1.0565^53），再升级不再提升。
+const FLOWER_BASE_HP     = 200;   // Lv1 花朵基础血量（装备花瓣不再额外增加 maxHp）
+const FLOWER_BODY_DMG    = 25;    // Lv1 花朵本体伤害（体伤）基础值
+const FLOWER_LEVEL_GROWTH = 1.0565;        // 每级基础生命/体伤的成长倍率
+const FLOWER_LEVEL_STAT_CAP = 54;          // 成长封顶等级（达到该级后不再增长）
+// 等级 -> 成长倍率（1 级 = 1）：唯一入口，客户端与服务端共用同一份公式。
+function flowerLevelStatK(level) {
+  const lv = Math.max(1, Math.min(FLOWER_LEVEL_STAT_CAP, Math.floor(Number(level) || 1)));
+  return Math.pow(FLOWER_LEVEL_GROWTH, lv - 1);
+}
+function flowerBaseHpForLevel(level) {
+  return FLOWER_BASE_HP * flowerLevelStatK(level);
+}
+function flowerBodyDmgForLevel(level) {
+  return FLOWER_BODY_DMG * flowerLevelStatK(level);
+}
 // 受伤后的无敌帧：只挡掉「同一 tick 里多只生物同时命中」的双扣，
 // 不改变战斗本身每 tick 结算的节奏（体伤/接触伤害都是每 tick 正常结算）。
 const FLOWER_HURT_INVULN = 0.2;

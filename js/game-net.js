@@ -214,7 +214,7 @@ _tickMobViews(dt) {
       // 位置/朝向每帧由【挂点函数】重算（绘制 / F3 / 服务端判定读同一个函数）：
       // 本体正在插值移动，尾针不能停在上一份快照的位置上。
       if (!hm.flight && !hm.exiting && typeof MobFX !== 'undefined') {
-        const hs = hm.drawSize || (m.drawSize * ((MobFX.hornetTail && MobFX.hornetTail.size) || 0.3));
+        const hs = hm.drawSize || (m.drawSize * (((MobFX.tailOf(m) || MobFX.hornetTail || {}).size) || 0.3));
         const pt = MobFX.hornetTailPoint(m, hs);
         hm.x = pt.x; hm.y = pt.y; hm.facing = pt.a;
         hm.px = pt.x; hm.py = pt.y;

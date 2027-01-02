@@ -44,10 +44,15 @@ def path_points(d, steps=8):
         c, a = m.group(1), nums(m.group(2))
         i = 0
         if c in 'Mm':
+            first = True
             while i + 1 < len(a):
                 x, y = a[i], a[i+1]; i += 2
                 if c == 'm': x += cx; y += cy
-                cx, cy, sx, sy = x, y, x, y; pts.append((x, y))
+                cx, cy = x, y; pts.append((x, y))
+                # 只有第一对是 moveto；m 后面跟的多对坐标是隐式 lineto，
+                # 不能重置子路径起点（否则 z 会回到错误位置，后续相对 m 整体偏移）。
+                if first:
+                    sx, sy = x, y; first = False
                 q_last = c_last = None
         elif c in 'Ll':
             while i + 1 < len(a):

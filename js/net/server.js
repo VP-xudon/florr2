@@ -75,26 +75,20 @@ class LocalServer {
     this._autoInit();
   }
 
-  // 默认初始化：服务器（含本地模拟服务器）一就位就按生成表铺一遍，
-  // 之后交给 spawnOne 维持。地图或玩家还没绑定就跳过，等另一侧就位时再触发。
-  _autoInit() {
-    if (this._inited || !this.map || !this.sessions.size) return false;
+  // 按生成表【一次性铺满整张图】：世界一创建就预装全图生物（不再等玩家进来、
+  // 也不再分帧懒铺）。force=true 时即使还没有玩家（开服预装）也执行。
+  _autoInit(force) {
+    if (this._inited || !this.map) return false;
+    // 实例世界（白蚁丘 @xxx）：复用基地图地形，生物由进入逻辑手工摆，不跑生成表。
+    if (this.name && String(this.name).includes('@')) return false;
+    if (!force && !this.sessions.size) return false;
     this._inited = true;
-    // 起始地图（garden）：启动阶段一次铺满 —— 那时还没人在玩，卡一下无所谓。
-    // 其它地图（ant_hill …）：第一次有人进来才铺，而且【分帧铺】（见 sysSpawn 的 _bootFill）。
-    // 一次性 initMap 会同步刷 1600 只生物，把整个进程卡住 1~2s —— 多地图之后
-    // 那不是"开服慢一点"，而是"所有人一起掉帧"；分帧期间玩家正好在转场黑屏里。
-    if (this.name === (this.bus ? this.bus.defaultWorld : null)) {
-      const res = this.initMap();
-      if (res && res.ok) {
-        console.info('[spawn] init ' + (this.map.name || 'map') + ': ' + res.spawned +
-          '/' + res.total + ' mobs, alive=' + this.aliveMobs());
-      }
-      return !!(res && res.ok);
+    const res = this.initMap();
+    if (res && res.ok) {
+      console.info('[spawn] init ' + (this.map.name || 'map') + ': ' + res.spawned +
+        '/' + res.total + ' mobs, alive=' + this.aliveMobs());
     }
-    this._bootFill = true;
-    this._bootIdle = 0;
-    return true;
+    return !!(res && res.ok);
   }
 
 
@@ -141,18 +135,9 @@ class LocalServer {
 
 
 
-  // 按 SPAWN_INTERVAL 从缺口最大的生成区补一个体；保留余量以维持真实生成频率。
+  // 按 SPAWN_INTERVAL 从缺口最大的生成区补人口（缺口大时一批多补几只，见 spawnOne）。
   sysSpawn(dt) {
-    // 新地图的"分帧铺满"：每 tick 补一小批，铺完再交回常规维持逻辑。
-    // 详见 _autoInit 里为什么不能一次性 initMap。
-    if (this._bootFill) {
-      if (this.bootFill(24)) {
-        this._bootFill = false;
-        console.info('[spawn] boot ' + ((this.map && this.map.name) || 'map') +
-          ': alive=' + this.aliveMobs());
-      }
-      return;
-    }
+    if (!this._inited) return;
     this.spawnT = (this.spawnT || 0) + dt;
     if (this.spawnT + 1e-9 < SPAWN_INTERVAL) return;
     this.spawnT = Math.max(0, this.spawnT - SPAWN_INTERVAL);
@@ -196,10 +181,6 @@ class LocalServer {
   // 刻意不读官方 Chat/MobSpawned* 模板，也不用 registry 里每只生物的 spawn 文本。
   _announceBossSpawn(m) {
     if (!m) return;
-    // 分帧铺满（新地图第一次有人）期间【不播报】：那是"把这张图本来就该有的生物
-    // 一次性补上"，不是"刚刚刷出来一只 boss"。播了就是几百条刷屏，
-    // 而玩家正好站在图里看着（以前只有起始图，铺图时没人，所以没暴露）。
-    if (this._bootFill) return;
     // 图里没人时不播报：开局 initMap 会把全图生物一次性补齐，那时刷出来的 super/eternal
     // 是"这张图本来就有"，不是"刚刚刷出来一只"。这些公告如果入队，会一直躺在 _events 里
     // 等第一个玩家进服时一次性砸给他（用户实测：刚进游戏聊天框蹦出一大坨 S 刷新播报）。

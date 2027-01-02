@@ -324,7 +324,23 @@ function buildPetalTypes() {
       summon: tr.summon || null,
       holdReloadUntilSummonDead: !!tr.holdReloadUntilSummonDead,
       identified: true,
-      auraUltra: !!tr.auraUltra
+      auraUltra: !!tr.auraUltra,
+      // ---- Jungle 花瓣能力声明 ----
+      rootArmor: !!tr.rootArmor,
+      goldenReload: !!tr.goldenReload,
+      burDebuff: !!tr.burDebuff,
+      cotton: !!tr.cotton,
+      monstera: !!tr.monstera,
+      bulb: !!tr.bulb,
+      battery: !!tr.battery,
+      yinYang: !!tr.yinYang,
+      rubber: !!tr.rubber,
+      // ---- Sewers 花瓣能力声明 ----
+      poo: !!tr.poo,
+      dust: !!tr.dust,
+      clay: !!tr.clay,
+      talisman: !!tr.talisman,
+      lotus: !!tr.lotus
     };
     if (tr.reloadTicks != null) t.reloadTicks = tr.reloadTicks;
     if (tr.reloadText) t.reloadText = tr.reloadText;
@@ -406,6 +422,20 @@ function petalStatsFor(type, rarity) {
     damageReflection: o.damageReflection || 0,    // Salt：反弹比例
     petalHealthBonus: o.petalHealthBonus || 0,    // Dead Leaf：花瓣血量加成
     reloadPercInc: o.reloadPercInc || 0,          // Dead Leaf：装填惩罚比例
+    // ---- Jungle 扩展属性 ----
+    poison: o.poison || 0,                        // 命中施加的中毒总量（Iris / Grapes）
+    poisonRate: o.poisonRate || 0,                // 中毒每秒伤害
+    selfDamage: o.selfDamage || 0,                // 生成时自伤（Blood Stinger）
+    armorDebuff: o.armorDebuff || 0,              // 命中护甲削弱（Bur，负值）
+    flowerArmor: o.flowerArmor || 0,              // 每层花朵护甲（Root）
+    limit: o.limit || 0,                          // 层数上限（Root）
+    flowerKnockback: o.flowerKnockback || 0,      // 受到的击退加成（Rubber）
+    reloadPerc: o.reloadPerc || 0,                // 装填缩减比例（Golden Leaf）
+    charges: o.charges || 0,                      // 充能次数（Battery）
+    // ---- Sewers 扩展属性 ----
+    mobAggroRange: o.mobAggroRange || 0,          // 生物仇恨距离缩减比例（Poo）
+    flowerEvasion: o.flowerEvasion || 0,          // 花朵闪避概率（Talisman）
+    poisonResistance: o.poisonResistance || 0,    // 每秒毒伤减免（Lotus）
     // 伤害/体质类型（官方 Attribute 类型标注；只存非 normal）
     types: o.types || {}
   });
@@ -436,6 +466,8 @@ function petalStatsFor(type, rarity) {
       activationTicks: null, broken: false, affectedByMagnets: false, canFindSquares: false, relicAura: false,
       extraDamage: 0, knockback: 0, lightning: 0, bounces: 0, period: 0, flowerHealthPercNeg: 0,
       damageHealed: 0, shield: 0, pickUpRange: 0, damageReflection: 0, petalHealthBonus: 0, reloadPercInc: 0,
+      poison: 0, poisonRate: 0, selfDamage: 0, armorDebuff: 0, flowerArmor: 0, limit: 0, flowerKnockback: 0,
+      reloadPerc: 0, charges: 0, mobAggroRange: 0, flowerEvasion: 0, poisonResistance: 0,
       types: s.types || {}
     };
   }
@@ -535,7 +567,7 @@ function buildMobTypes() {
     const rar = m.rarities || {};
     const base = rar.common || {};
     const i18nKey = MOB_I18N_ALIASES[slug] || sid || slug;
-    const defH = MOB_HOSTILITY[m.type] || 'neutral';
+    const defH = mt.hostility || MOB_HOSTILITY[m.type] || 'neutral';
     const hb = m.hostilityByRarity || null;
     const rarityStats = {};
     for (const rk in rar) {
@@ -602,7 +634,20 @@ function buildMobTypes() {
       shootCd: mt.shootCd || null,
       puffSalvo: mt.puffSalvo || null,
       pollenEvery: mt.pollenEvery || 0,
-      missileHp: 0, missileDmg: 0, missileDur: 0
+      missileHp: 0, missileDmg: 0, missileDur: 0,
+      // ---- Jungle 生物能力字段 ----
+      invincible: !!mt.invincible,
+      mound: !!mt.mound,
+      moundMaps: mt.moundMaps || null,
+      contactLightning: !!mt.contactLightning,
+      aggroMinRarity: mt.aggroMinRarity || null,
+      // ---- Sewers 生物能力字段 ----
+      aggroR: mt.aggroR || 0,
+      bulbProvoked: !!mt.bulbProvoked,
+      // 绑定生成：garbage.spawnWith={slug:'silverfish',bind:'carry'} 生成时必带一只抱持它的蠹虫；
+      // silverfish.boundTo='garbage' 表示不独立生成（生成表里直接剔除，不占权重）。
+      spawnWith: mt.spawnWith || null,
+      boundTo: mt.boundTo || null
     };
     out.push(t);
     MOB_BY_ID[id] = t;
@@ -1074,6 +1119,9 @@ function parseSpawnMobs(str) {
     }
     const t = MOB_TYPES.find((m) => m.slug === slug);
     if (!t) { out.push({ type: null, weight: w, missing: slug }); return; }
+    // 绑定型物种（boundTo，如蠹虫 boundTo='garbage'）：不独立生成，只随宿主生成时一起出现。
+    // 直接从生成表剔除（不占权重、不留空槽），其余物种的相对权重/密度不受影响。
+    if (t.boundTo) return;
     out.push({ type: t, weight: w });
   };
   for (const rawLine of String(str || '').split(/[;\n]+/)) {

@@ -2054,7 +2054,7 @@ const UI = {
           types: ((typeof combatTypeActive === 'function' && combatTypeActive(rarity)) ? (st.types || {}) : {}),
           // 持续回血的花瓣（healOverTime）治疗量是【每秒】计数单位，显示成 "3/s"；
           // Rose 等一次性治疗不显示 /s。
-          healPerSec: !!type.healOverTime || !!type.healStance || (type.healBelow > 0),
+          healPerSec: !!type.healOverTime || !!type.healStance || (type.healBelow > 0) || !!type.monstera,
           // 装填秒数：按【该稀有度】取（Shovel：15.0s -> 2.0s）并乘上 Reload 天赋倍率 ——
           // 走 reloadTimeOf（与实体计时同一个入口），所以"卡面写多少就是多少"，
           // 点了 Reload 天赋这里的数字也立刻跟着变（以前这里读死 petalReloadOf，
@@ -2104,6 +2104,20 @@ const UI = {
           damageReflection: st.damageReflection || 0,
           petalHealthBonus: st.petalHealthBonus || 0,
           reloadPercInc: st.reloadPercInc || 0,
+          // ---- Sewers 扩展属性 ----
+          mobAggroRange: st.mobAggroRange || 0,
+          flowerEvasion: st.flowerEvasion || 0,
+          poisonResistance: st.poisonResistance || 0,
+          flowerKnockback: st.flowerKnockback || 0,
+          charges: st.charges || 0,
+          // ---- Jungle 扩展属性 ----
+          poison: st.poison || 0,
+          poisonRate: st.poisonRate || 0,
+          selfDamage: st.selfDamage || 0,
+          armorDebuff: st.armorDebuff || 0,
+          flowerArmor: st.flowerArmor || 0,
+          limit: st.limit || 0,
+          reloadPerc: st.reloadPerc || 0,
           // 附注行（官方 Petal/Attribute/ExtraDropChance）：目前只有【传奇】幸运草有这一项。
           // 文案与格式都取自官方语言包（含 <c> 颜色标签，I18N.t 会剥掉标签，颜色由 tooltip 定）。
           perkText: (st.extraDrop > 0)
@@ -2179,12 +2193,20 @@ const UI = {
         hp: rs.hp || 0,
         dmg: rs.dmg || 0,
         armor: rs.armor || 0,
+        evasion: rs.evasion || 0,
         types: ((typeof combatTypeActive === 'function' && combatTypeActive(rarity)) ? (rs.types || {}) : {}),
         // 中毒（蜘蛛等）：poison = 总量，poisonRate = 每秒伤害（0 = 没有这一项）
         poison: rs.poison || 0,
         poisonRate: rs.poisonRate || 0,
         missileHp: rs.missileHp || 0,
         missileDmg: rs.missileDmg || 0,
+        // ---- Jungle 生物属性 ----
+        mantisPeaHp: rs.mantisPeaHealth || 0,
+        mantisPeaDmg: rs.mantisPeaDamage || 0,
+        armorDebuff: rs.armorDebuff || 0,
+        duration: rs.duration || 0,
+        lightning: rs.lightning || 0,
+        bounces: rs.bounces || 0,
         // 掉落物：一种花瓣一行，行内是该花瓣各掉落稀有度（卡面 + 下方概率）
         drops: (typeof mobDropRows === 'function') ? mobDropRows(mob.id, rarity) : [],
         anchor: el

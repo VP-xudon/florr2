@@ -30,6 +30,15 @@ _tickHornetProjectiles(dt) {
       // 挂载态（Dandelion 还没发射的绒球）：位置由母体每步重算，也不消耗 life ——
       // 它就是"挂在那儿的一个实体"，不是"飞出去才算数"的弹体。
       if (projectile.flight === false) continue;
+      // Wasp 曲线导弹：按正弦偏航更新方向与速度
+      if (projectile.curve && projectile.kind === 'wasp') {
+        const c = projectile.curve;
+        c.t += dt;
+        const ang = c.baseAng + Math.sin(c.t * c.freq) * c.amp;
+        projectile.vx = Math.cos(ang) * c.speed;
+        projectile.vy = Math.sin(ang) * c.speed;
+        projectile.facing = ang;
+      }
       projectile.x += projectile.vx * dt;
       projectile.y += projectile.vy * dt;
       projectile.life -= dt;
@@ -50,6 +59,13 @@ nextEntityId() { return this._idSeq++; },
 _addEnt(m) {
   this.ents.push(m); // Add entity to the list
   (this._act || (this._act = [])).push(m);
+  // 数据驱动：声明了 spawnWith 的物种生成时【必定】带一只绑定伙伴
+  //（Garbage → Silverfish：蠹虫抱起这个垃圾袋）。所有生成路径（自然生成 / 兜底生成 /
+  // /summon / 管理端）都汇到这里，所以不存在"某个入口忘了配对"。
+  if (m && m.type && m.type.spawnWith && !m._spawnWithDone) {
+    m._spawnWithDone = true;
+    if (typeof this._spawnMobWith === 'function') this._spawnMobWith(m);
+  }
   return m;
 },
 

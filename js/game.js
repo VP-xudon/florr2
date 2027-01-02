@@ -32,8 +32,12 @@ const UI_ZOOM_MAX = 1.6;
 // 客户端只预测"自主移动 + 击退"，接触推挤由服务端计算，所以每帧会有几像素偏差：
 // 用速率收敛代替"攒到 90px 再瞬移"，避免贴怪行走时的橡皮筋。
 const RECONCILE_RATE = 14;    // ≈70ms 时间常数，几乎不可感知
-const RECONCILE_SNAP = 120;   // 垂直走偏超过它直接对齐（沿运动方向的快照滞后不算走偏）
-const RECONCILE_HARD = 400;   // 总偏差超过它才视为"脱节/漏了传送事件"直接吸附
+const RECONCILE_HARD = 400;   // 偏离预测轨迹超过它才视为"脱节/漏了传送事件"直接吸附
+// 客户端预测轨迹（用于对账时把权威位置对齐到"同一时刻的预测位置"）：
+// 服务端拿到输入有延迟，它的位置天然落在我们几百毫秒前走过的轨迹上；
+// 保留 0.75s / 最多 240 个采样点足够覆盖常见 RTT（144Hz 下 0.75s ≈ 108 点）。
+const PRED_HIST_S = 0.75;
+const PRED_HIST_MAX = 240;
 
 // 高稀有度花瓣光环的冒粒子间隔。基准 0.09s，密度倍率 1.6 -> 0.05625s（每片热花瓣）。
 const AURA_INTERVAL = 0.09 / 1.6;
@@ -116,12 +120,32 @@ const EVT_HANDLERS = {
     }
     // 左上角状态框：从等级条位置迸发黄色方块粒子（粒子层在血条/等级条之下）
     if (typeof UI !== 'undefined' && UI.burstXpParticles) UI.burstXpParticles(46);
+    // 等级提升 = 基础生命/体伤成长 + 天赋点增加：天赋窗口开着就立刻刷新（不等 1.5s 轮询）
+    if (typeof TalentsUI !== 'undefined' && TalentsUI.isOpen && TalentsUI.isOpen()) TalentsUI.refresh();
+  },
+  // /set-level（仅静态模式）：服务端直接改等级并重算属性，随事件推一份最新天赋摘要过来。
+  // 收到即把天赋点/等级/属性面板刷新到最新，并让本地预测副本重算基础生命/体伤。
+  talentsSync(ev) {
+    const info = ev && ev.info;
+    if (typeof TalentsUI !== 'undefined') {
+      if (info && typeof TalentsUI._apply === 'function') TalentsUI._apply(info);
+      else if (TalentsUI.refresh) TalentsUI.refresh();
+    }
+    const p = this.player;
+    if (p && typeof p.recompute === 'function') p.recompute();
   },
   healDown(ev) {
     // 减疗（Dandelion 本体/绒球）：状态不进快照，靠这条事件在本地副本上挂同一份。
     const p = this.player;
     if (p && !p.dead && typeof StatusFX !== 'undefined') {
       StatusFX.add(p, 'heal_down', { durTicks: ev.durTicks || 750, value: ev.amount || 0.2 });
+    }
+  },
+  armorDown(ev) {
+    // 护甲削弱（Mantis 豌豆）：状态不进快照，靠事件在本地副本挂同款（可叠加）。
+    const p = this.player;
+    if (p && !p.dead && typeof StatusFX !== 'undefined' && ev) {
+      StatusFX.add(p, 'armor_down', { durTicks: ev.durTicks || 250, value: ev.value || 0 });
     }
   },
   chat(ev) {
@@ -199,7 +223,7 @@ const EVT_HANDLERS = {
     // 等 setMap 换好地图后再套用（否则会在旧地图上把主角瞬移到新图坐标）。
     if (this._warping && !force) { this._pendingRespawn = ev; return; }
     p.resetForSpawn(ev);
-    this._netPos = null;
+    this._netPos = null; this._predHist = [];
     this.camera.x = p.x; this.camera.y = p.y;
   },
   teleported(ev) {
@@ -207,7 +231,7 @@ const EVT_HANDLERS = {
     const p = this.player;
     if (!p) return;
     p.x = ev.x; p.y = ev.y; p.vx = 0; p.vy = 0;
-    this._netPos = null;
+    this._netPos = null; this._predHist = [];
     this.camera.x = ev.x; this.camera.y = ev.y;
     this.tpTarget = null;
   },
@@ -232,6 +256,7 @@ const EVT_HANDLERS = {
     p.reload = resize(p.reload, main.length, null);
     p.reloadHold = resize(p.reloadHold, main.length, false);
     p._petalGen = resize(p._petalGen, main.length, 0);
+    p.swapLock = main.map(() => 0);
     p.recompute();
     // 用这份刷新上行签名：槽位已经是服务端那份了，下一帧不要再把同一份发一遍。
     this._upSig = this._loadoutSig(p);
@@ -245,7 +270,7 @@ const EVT_HANDLERS = {
     // 传送门换图：服务端已经把这个会话搬到另一张地图了，客户端只负责表现
     //（黑屏收圆 -> 加载目标地图 -> 换图 -> 黑屏散开，见 js/game-map.js）。
     if (!ev || !ev.map) return;
-    this.warpTo(ev.map, ev.x, ev.y);
+    this.warpTo(ev.map, ev.x, ev.y, !!ev.instant);
   }
 };
 
@@ -273,7 +298,7 @@ class Game {
     this.sched = createScheduler({ hz: 60, maxSteps: 3, maxDt: 0.25,
       onStep: (dt) => this.update(dt) });
     this.selectedSlot = 0;
-    this._netPos = null;     // 服务端下发的权威位置（预测软校正的目标）
+    this._netPos = null; this._predHist = [];     // 服务端下发的权威位置（预测软校正的目标）
     this._snapDt = SNAP_DT;  // 最近一次快照覆盖的模拟时长（插值步长基准）
     // F3 调试屏幕用的运行时指标（只做累加/赋值，不做任何计算密集的事）
     this.perf = {
@@ -659,7 +684,7 @@ class Game {
       startMap: (typeof Tutorial !== 'undefined' && Tutorial.startMap) ? Tutorial.startMap() : null,
     })).then((res) => {
       if (res && res.name) this.player.name = res.name;
-      this._netPos = null;
+      this._netPos = null; this._predHist = [];
       this.netLocal = !!(this.net && this.net.isLocal);
       // 槽位权威版本号跟着会话走：重连接回原会话时服务端会重发一次（joined.slotEpoch）
       if (res && Number.isFinite(res.slotEpoch)) this._slotEpoch = res.slotEpoch;
@@ -779,6 +804,7 @@ class Game {
     };
     p.slots = grow(p.slots);
     p.subSlots = grow(p.subSlots);
+    if (Array.isArray(p.swapLock)) { while (p.swapLock.length < n) p.swapLock.push(0); }
     p.recompute();
     if (typeof UI !== 'undefined') this.syncInventory();
   }
@@ -927,7 +953,7 @@ class Game {
   _afterReconnect(info) {
     if (info && info.gone) { this.returnToStartScreen(); return; }
     this._clearNetLost();
-    this._netPos = null;
+    this._netPos = null; this._predHist = [];
     // 接回原会话时服务端会重发槽位权威版本号（掉线期间被管理端改过就会比手上这份新）
     if (info && Number.isFinite(info.slotEpoch)) this._slotEpoch = info.slotEpoch;
     if (this.remotePlayers) {
@@ -949,6 +975,9 @@ class Game {
       ? this.map.spawnCheckpointPoint(p.r || 22) : { x: 0, y: 0 };
     p.maxHp = FLOWER_BASE_HP;
     p.baseMaxHp = FLOWER_BASE_HP;   // Soil 加成以它为基准（重置时清掉旧加成）
+    // 预测轨迹清空：重生/换图/重连后旧轨迹作废，对账不能拿它当基准
+    this._predHist = [];
+    this._predT = 0;
     p.talentHpMul = 1;              // 天赋 Health 倍率由紧接着的 p.recompute() 重新乘上
     this._viewT = 0; this._viewVel = 0; this._viewSightMax = 0; this._sightShown = 0;
     // 移速 / 转速倍率是【服务端权威的玩家属性】：新会话的服务端玩家是默认值 1，
@@ -985,7 +1014,7 @@ class Game {
     // 单机与联机走同一条路径，不再有"同步取复活点"的特例。
     p.resetForSpawn(null);
     if (this.net) this.net.request('respawn').catch(() => {});
-    this._netPos = null;                           // 作废权威坐标缓存，避免复活当帧被拉回死亡点
+    this._netPos = null; this._predHist = [];                           // 作废权威坐标缓存，避免复活当帧被拉回死亡点
     this._deathShown = false;
     this._aggroCleared = false;      // 复位一次性标志：下次死亡要再清一次仇恨
     this.camera.x = p.x; this.camera.y = p.y;
@@ -1360,7 +1389,7 @@ class Game {
     this._upInAcc = 0;
     this._holdWorld = true;      // 转场期间把世界画面冻在最后一帧（render 用）
     this._kicked = false;
-    this._netPos = null;
+    this._netPos = null; this._predHist = [];
     this._lastSnapAt = 0;
     try { if (this.net && this.net.close) this.net.close(); } catch (e) { /* ignore */ }
     this.net = null;
@@ -1565,6 +1594,7 @@ class Game {
       }
     }
     // 残余偏差（快照滞后 / 插值位置不同）按速率收敛，避免攒到阈值再瞬移
+    this._predT = (this._predT || 0) + dt;      // 预测轨迹的时间基准（与模拟同一步长）
     this._reconcile(dt);
     if (this._netPos) {
       const ex = this._netPos.x - p.x, ey = this._netPos.y - p.y;
@@ -2387,6 +2417,13 @@ class Game {
       // 种类分派：Dandelion 绒球是圆形（程序化），Hornet 尾针走贴图
       try {
         if (projectile.kind === 'puff') MobFX.drawPuff(ctx, projectile, projectile.drawSize || 12, 1);
+        else if (projectile.kind === 'pea') {
+          // Mantis 豌豆：绿色小球（纯色填充 + 深色描边）
+          const r = (projectile.drawSize || 14) * 0.42;
+          ctx.beginPath(); ctx.arc(projectile.x, projectile.y, r, 0, TAU);
+          ctx.fillStyle = '#7fbf3f'; ctx.fill();
+          ctx.lineWidth = Math.max(1.5, r * 0.22); ctx.strokeStyle = '#3c6e1e'; ctx.stroke();
+        }
         else if (projectile.art === 'pearl') {
           // Shell 珍珠：用 pearl 花瓣素材（32.svg）画实体（纯色贴图，无渐变）
           const cv = (typeof CardRenderer !== 'undefined' && CardRenderer.artCanvas)
@@ -2628,17 +2665,21 @@ class Game {
         ctx.restore();
       }
 
-      // Hornet 尾针：发射前（挂载）和发射后（飞行）是【同一个实体】，
-      // F3 都要画出它真正的碰撞箱（11_missile.crb 的三角形，不是外接圆）。
-      const stingerCrb = (typeof CRB !== 'undefined') ? CRB.get('11_missile') : null;
+      // Hornet / Wasp 尾针：发射前（挂载）和发射后（飞行）是【同一个实体】，
+      // F3 都要画出它真正的碰撞箱（Hornet=11_missile / Wasp=56_missile 独有三角形，不是外接圆）。
       const drawStinger = (s, facing) => {
         if (!s || s.dead) return;
         const sz = s.drawSize || 16;
-        const rot = (facing || 0) - MISSILE_TIP_ANGLE;
+        const kind = s.kind || 'hornet';
+        const tip = (typeof MobFX !== 'undefined' && MobFX.missileTipAngle)
+          ? MobFX.missileTipAngle(kind) : MISSILE_TIP_ANGLE;
+        const crb = (typeof CRB !== 'undefined')
+          ? CRB.get(kind === 'wasp' ? '56_missile' : '11_missile') : null;
+        const rot = (facing || 0) - tip;
         const c = Math.cos(rot), sn = Math.sin(rot);
         ctx.beginPath();
-        if (stingerCrb) {
-          stingerCrb.pts.forEach(([px, py], i) => {
+        if (crb) {
+          crb.pts.forEach(([px, py], i) => {
             const X = s.x + (px * c - py * sn) * sz;
             const Y = s.y + (px * sn + py * c) * sz;
             if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
@@ -2656,25 +2697,26 @@ class Game {
         if (!m || m.dead || !s || s.dead || s.exiting || s.flight) continue;
         // 与绘制【同一个挂点函数】：位置与朝向都由本体姿态推出。
         // 旧代码用 `m.facing + π` 猜朝向，画出来就是那个"倒置的尾针碰撞箱"。
-        const ht = (typeof MobFX !== 'undefined') ? MobFX.hornetTail : null;
+        const ht = (typeof MobFX !== 'undefined' && MobFX.tailOf) ? (MobFX.tailOf(m) || MobFX.hornetTail) : null;
         const sz = s.drawSize || (m.drawSize * ((ht && ht.size) || 0.3));
         const pt = (typeof MobFX !== 'undefined' && MobFX.hornetTailPoint)
           ? MobFX.hornetTailPoint(m, sz)
           : { x: s.x, y: s.y, a: s.facing };
-        drawStinger({ x: pt.x, y: pt.y, drawSize: sz, radius: s.radius }, pt.a);
+        drawStinger({ x: pt.x, y: pt.y, drawSize: sz, radius: s.radius, kind: s.kind }, pt.a);
       }
       const shots = this.hornetProjectiles;        // 飞行态
       if (shots && shots.size) {
         for (const s of shots.values()) {
           if (!s || s.exiting || s.dead) continue;
-          // Dandelion 绒球是圆：用圆形碰撞箱（与 Hornet 尾针的多边形分开画）
-          if (s.kind === 'puff') {
-            ctx.beginPath();
-            ctx.arc(s.x, s.y, s.radius || 4, 0, TAU);
-            ctx.stroke();
+          // 只有 Hornet / Wasp 的尾针走 CRB 多边形碰撞箱；其余弹射物（Dandelion 绒球 /
+          // Mantis 豌豆 / Shell 珍珠…）实际判定是圆形，F3 也画对应的圆，不能都套成 Hornet 尾针。
+          if (s.kind === 'hornet' || s.kind === 'wasp') {
+            drawStinger(s, s.facing);
             continue;
           }
-          drawStinger(s, s.facing);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.radius || (s.kind === 'puff' ? 4 : 8), 0, TAU);
+          ctx.stroke();
         }
       }
       ctx.restore();
@@ -2755,10 +2797,32 @@ class Game {
     return null;
   }
 
+  // ---- 换卡锁（官方口径）----
+  // 换卡后一段时间内（基础 2.5s，Reload 天赋逐级缩短到 0）该卡槽不能再被切换；
+  // R 整排互换：只要任意一列还在锁定期，整次操作被忽略（不换、不播动画）。
+  _slotSwapLocked(p, i) {
+    if (!p) return false;
+    const l = p.swapLock;
+    return !!(l && l[i] > 0);
+  }
+  _anySlotSwapLocked(p) {
+    if (!p || !p.swapLock) return false;
+    for (let i = 0; i < p.swapLock.length; i++) if (p.swapLock[i] > 0) return true;
+    return false;
+  }
+  _lockSlotSwap(p, i) {
+    if (!p || i == null || i < 0) return;
+    if (!p.swapLock) p.swapLock = [];
+    const dur = (p.swapLockDur != null) ? p.swapLockDur : 63;
+    p.swapLock[i] = (dur > 0) ? dur : 0;
+  }
   // R 键：整排互换主槽 / 副槽（显式垂直交换动画，只动被交换的卡）
   swapSlotRows() {
     const p = this.player;
+    if (!p) return false;
+    if (this._anySlotSwapLocked(p)) return false;   // 任一列锁定期内 → 整次 R 忽略
     const t = p.slots; p.slots = p.subSlots; p.subSlots = t;
+    for (let i = 0; i < p.slots.length; i++) this._lockSlotSwap(p, i);
     p.recompute(); this.renderInventory();
     if (typeof UI !== 'undefined' && UI.animateRowSwap) UI.animateRowSwap(null);
     return true;
@@ -2766,8 +2830,11 @@ class Game {
   // 数字键 / 点击副槽：单列互换（主槽 i <-> 副槽 i）
   swapSlotColumn(i) {
     const p = this.player;
+    if (!p) return false;
     if (i < 0 || i >= p.slots.length) return false;
+    if (this._slotSwapLocked(p, i)) return false;   // 该列换卡锁定期内：忽略点按/数字键
     const t = p.slots[i]; p.slots[i] = p.subSlots[i]; p.subSlots[i] = t;
+    this._lockSlotSwap(p, i);
     p.recompute(); this.renderInventory();
     if (typeof UI !== 'undefined' && UI.animateRowSwap) UI.animateRowSwap([i]);
     return true;
@@ -2775,9 +2842,12 @@ class Game {
   // 任意主槽/副槽位置互换（拖拽跨行）
   moveSlotCard(mainIndex, subIndex) {
     const p = this.player;
+    if (!p) return false;
     if (mainIndex < 0 || mainIndex >= p.slots.length) return false;
     if (subIndex < 0 || subIndex >= p.subSlots.length) return false;
+    if (this._slotSwapLocked(p, mainIndex) || this._slotSwapLocked(p, subIndex)) return false;
     const t = p.slots[mainIndex]; p.slots[mainIndex] = p.subSlots[subIndex]; p.subSlots[subIndex] = t;
+    this._lockSlotSwap(p, mainIndex); this._lockSlotSwap(p, subIndex);
     p.recompute(); this.renderInventory(); return true;
   }
   moveInvToSub(invIndex, subIndex) {
@@ -2788,6 +2858,7 @@ class Game {
     const old = p.subSlots[subIndex];
     p.subSlots[subIndex] = card;
     p.invBar.splice(invIndex, 1);
+    this._lockSlotSwap(p, subIndex);
     if (old) this._slotCardToBag(subIndex, old, false, 'sub');
     this.renderInventory(); return true;
   }
@@ -2800,6 +2871,7 @@ class Game {
     takeOne(p.backpack, bagIndex);
     const old = p.subSlots[subIndex];
     p.subSlots[subIndex] = card;
+    this._lockSlotSwap(p, subIndex);
     if (old) this._slotCardToBag(subIndex, old, false, 'sub');
     this.renderInventory(); return true;
   }
@@ -2809,6 +2881,7 @@ class Game {
     if (from < 0 || from >= p.subSlots.length || to < 0 || to >= p.subSlots.length) return false;
     const a = p.subSlots[from], b = p.subSlots[to];
     p.subSlots[from] = b; p.subSlots[to] = a;
+    this._lockSlotSwap(p, from); this._lockSlotSwap(p, to);
     this.renderInventory(); return true;
   }
   moveSubToBag(subIndex) {
@@ -2829,6 +2902,7 @@ class Game {
     if (target.type === 'slot') {
       const old = p.slots[target.index];
       p.slots[target.index] = card;
+      this._lockSlotSwap(p, target.index);
       // 旧卡不吞掉：回背包画廊（数量 +1）并从卡槽位置播放飞回背包动画
       if (old) this._slotCardToBag(target.index, old, true);
       p.recompute(); this.renderInventory(); return true;
@@ -2836,6 +2910,7 @@ class Game {
     if (target.type === 'subslot') {
       const old = p.subSlots[target.index];
       p.subSlots[target.index] = card;
+      this._lockSlotSwap(p, target.index);
       // 旧卡不吞掉：回背包画廊（数量 +1）；副槽替换不播飞回动画（避免误导性的"飞回去"）
       if (old) this._slotCardToBag(target.index, old, false, 'sub');
       this.renderInventory(); return true;   // 副槽不参与装备，无需 recompute
@@ -2851,7 +2926,7 @@ class Game {
     if (target.type === 'flower') {
       const s = this.firstEmptySlot();
       if (s < 0) return false;
-      p.slots[s] = card; p.recompute(); this.renderInventory(); return true;
+      p.slots[s] = card; this._lockSlotSwap(p, s); p.recompute(); this.renderInventory(); return true;
     }
     return false;
   }
@@ -2963,6 +3038,7 @@ class Game {
     const old = p.slots[slotIndex];
     p.slots[slotIndex] = card;
     p.invBar.splice(invIndex, 1);
+    this._lockSlotSwap(p, slotIndex);
     // 旧卡飞回背包（数量 +1），不被吞掉
     if (old) this._slotCardToBag(slotIndex, old, true);
     p.recompute(); this.renderInventory(); return true;
@@ -2975,6 +3051,7 @@ class Game {
     takeOne(p.backpack, bagIndex);              // 消耗一张，归零移除并补位
     const old = p.slots[slotIndex];
     p.slots[slotIndex] = card;
+    this._lockSlotSwap(p, slotIndex);
     // 旧卡飞回背包（数量 +1），不被吞掉
     if (old) this._slotCardToBag(slotIndex, old, true);
     p.recompute(); this.renderInventory(); return true;
@@ -3020,8 +3097,10 @@ class Game {
     // 拖回原卡槽：数据本来就没变，但卡面在按下时被 visibility:hidden 了，
     // 必须重渲染让卡面重新出现，否则看起来"卡消失了"（要等下一次刷新才显示）。
     if (from === to) { this.renderInventory(); return true; }
+    if (this._slotSwapLocked(p, from) || this._slotSwapLocked(p, to)) return false;
     const a = p.slots[from], b = p.slots[to];
     p.slots[from] = b; p.slots[to] = a;
+    this._lockSlotSwap(p, from); this._lockSlotSwap(p, to);
     p.recompute(); this.renderInventory(); return true;
   }
   equipFirstEmptyFromInv(invIndex) {

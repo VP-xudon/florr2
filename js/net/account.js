@@ -49,9 +49,9 @@ const AccountSystem = {
     if (p) p.name = sess.name;
     // 权限位挂在玩家上：指令判定（chat-server.js）与快照都读它
     if (p) p.isAdmin = sess.isAdmin;
-    // 基础血量上限永远是 FLOWER_BASE_HP（客户端模板可能带着旧天赋放大后的 maxHp，
+    // 基础血量上限按等级算（客户端模板可能带着旧天赋放大后的 maxHp，
     // 不能拿它当 baseMaxHp，否则恢复 Health 天赋时会按倍率再乘一遍）。
-    if (p && typeof FLOWER_BASE_HP === 'number') p.baseMaxHp = FLOWER_BASE_HP;
+    if (p && typeof flowerBaseHpForLevel === 'function') p.baseMaxHp = flowerBaseHpForLevel(p.level);
 
     const st = (acc.state && typeof acc.state === 'object') ? acc.state : null;
     // 库版本号：写库时作为乐观锁的期望值（见 server.js 的 flushSession）。
@@ -167,7 +167,6 @@ const AccountSystem = {
       sess.taken = Object.create(null);
     }
     if (p) p.talents = sess.talents || Object.create(null);
-    if (p && typeof p.recompute === 'function') p.recompute();   // 天赋影响血量/伤害，必须重算
     if (p) {
       // 存档里的 level/xp 可能互相不自洽（管理端直接写库、老存档字段漂移），
       // 统一过 LevelMath 拉齐：等级升到经验撑得住的最高级，余量留在 xp。
@@ -175,9 +174,16 @@ const AccountSystem = {
       p.level = n.level;
       p.xp = n.xp;
       p.xpNext = n.xpNext;
-      // 血量上限按【基础 100 × Health 倍率 + Soil】对齐，避免模板里旧的 maxHp 与天赋重复叠乘。
-      const baseHp = (typeof FLOWER_BASE_HP === 'number') ? FLOWER_BASE_HP : 100;
-      const targetMax = baseHp * (p.talentHpMul || 1) + (p.soilHp || 0);
+    }
+    // 等级与天赋都就位后再重算：基础生命/体伤按等级成长，天赋倍率与装备加成叠在同一入口。
+    if (p && typeof p.recompute === 'function') p.recompute();
+    if (p) {
+      // 血量上限按【等级基础血量 × Health 倍率 + Soil】对齐，避免模板里旧的 maxHp 与天赋重复叠乘。
+      const baseHp = (p.baseMaxHp > 0)
+        ? p.baseMaxHp
+        : ((typeof flowerBaseHpForLevel === 'function') ? flowerBaseHpForLevel(p.level) : FLOWER_BASE_HP);
+      const targetMax = (baseHp * (p.talentHpMul || 1) + (p.soilHp || 0))
+        * (1 + (p.relicPerc || 0)) * (p.spongeK || 1);
       if (targetMax > 0 && Math.abs(p.maxHp - targetMax) > 0.01) {
         const ratio = (p.maxHp > 0) ? Math.max(0, Math.min(1, p.hp / p.maxHp)) : 1;
         p.maxHp = targetMax;
