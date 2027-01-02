@@ -1918,3 +1918,13 @@ https://www.luogu.com/paste/<id>?_contentOnly=1 —— 因为只有 .com 会返�
 - QQ 图标描边改淡灰 `#bdbdbd`（`dev/_test/gen_btn_icons.js` 重新生成 `btn-qq.png`；内板仍白底 + 企鹅位图）。
 - 论坛悬浮文案改走 i18n：`UI/Community/Forum`（`i18n-extra.js`：en_US `Join our community!` / zh_CN `加入我们的论坛！`）；QQ 仍固定中文 `加入我们的QQ群！`。
 - 验证：`dev/_test/community_buttons_test.js` 全 PASS；版本 css 230 / ui 239 / i18n-extra 88。
+
+## 层级修订（2027-01-02）
+- 死亡界面 `.death-overlay` z-index 900 → **20**（高于世界画布与晕影 10，低于全部 UI 45+ 与窗口 100）：
+  死着也能开背包/天赋/设置等窗口，窗口不会被死亡面板压住；Continue 仍可点。
+- 弹出窗口层统一抬到 **1300+**：`.amodal-wrap`（管理端玩家详情 / 账号合并）CSS 1300，`admin-modal._layout` 递增基数 1300+i；
+  `#lgModal` 950 → 1300；`.amodal-ghost` 900 → 1450；站内确认框 `.uicf-mask` 1200 → **1500**（最高，压在弹窗与幽灵之上）。
+- 教程光圈 `#tutRing` 不再固定 z-index 720：`Tutorial._layerOf(target)` 取目标最外层定位祖先的 z-index，
+  `_updateRing` 写 `z-index = layer + 1`（对准左下按钮 45→46、准备页按钮 48→49、窗口内元素 100→101、提示框内按钮 710→711），
+  与按钮同层，窗口/弹窗/死亡界面按各自层级正常遮挡它。
+- 验证：`dev/_test/layering_test.js` 全 PASS；版本 css 232 / tutorial 3 / admin-modal 13；check_versions 0/0。

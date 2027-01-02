@@ -552,6 +552,25 @@ const Tutorial = {
     return null;
   },
 
+  // 目标元素所在的根层 z-index：取最外层带 z-index 的定位祖先（#ui 自身不建层，子元素 z 直接参与根层）。
+  // 光圈与按钮同一层（+1 压在按钮上），不再固定置顶：窗口/弹窗/死亡界面按各自层级正常遮挡它。
+  _layerOf(el) {
+    let layer = 0;
+    let n = el;
+    while (n && n !== document.body && n.nodeType === 1) {
+      const cs = getComputedStyle(n);
+      const z = cs.zIndex;
+      if (z !== 'auto' && z !== '' && isFinite(+z)) {
+        const pos = cs.position;
+        const par = n.parentElement;
+        const flexItem = par && /flex|grid/.test(getComputedStyle(par).display || '');
+        if (pos !== 'static' || flexItem) layer = +z;   // 越往上越外层，最后留下根层那一档
+      }
+      n = n.parentElement;
+    }
+    return layer;
+  },
+
   _updateRing(target) {
     const ring = this._ringEl;
     if (!ring) return;
@@ -562,6 +581,7 @@ const Tutorial = {
     ring.style.top = Math.round(r.top - pad) + 'px';
     ring.style.width = Math.round(r.width + pad * 2) + 'px';
     ring.style.height = Math.round(r.height + pad * 2) + 'px';
+    ring.style.zIndex = String(this._layerOf(target) + 1);
     ring.classList.remove('hidden');
   },
 };

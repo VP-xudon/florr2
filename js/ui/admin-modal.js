@@ -95,7 +95,7 @@ const AdminModal = {
   _layout() {
     for (let i = 0; i < this._stack.length; i++) {
       const w = this._stack[i].wrap;
-      if (w) w.style.zIndex = String(700 + i);
+      if (w) w.style.zIndex = String(1300 + i);
     }
   },
 

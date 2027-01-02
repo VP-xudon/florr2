@@ -245,7 +245,9 @@ body {
   z-index: 9;    /* 高于 canvas(0)、低于死亡晕影(10) */
 }
 .death-overlay {
-  position: fixed; inset: 0; z-index: 900;
+  /* 死亡界面在晕影(10)/世界画布之上、所有 UI(45+) 与窗口(100) 之下：
+     死着也能开背包/天赋/设置等窗口，窗口不会被死亡面板压住。 */
+  position: fixed; inset: 0; z-index: 20;
   display: flex; align-items: center; justify-content: center;
   opacity: 0; transition: opacity 0.3s ease;
   pointer-events: none;            /* 容器不挡交互，仅 Continue 按钮可点（可继续操作背包/卡槽） */
@@ -1420,12 +1422,13 @@ body.touch-ui .chat-float { max-width: 46vw; }
    管理端「玩家详情」大弹窗（js/ui/admin-modal.js）
    · 独立于 .window 的互斥体系：自己挂在 body 上，打开它不关别的窗口，关别的窗口也不影响它。
    · 淡灰色蒙版铺满其余区域并吃掉所有点击，只有右上角 ✕ 能关。
-   · 允许叠加：每层 .amodal-wrap 的 z-index 由 JS 递增（700, 701, …）。
+   · 允许叠加：每层 .amodal-wrap 的 z-index 由 JS 递增（1300, 1301, …）。
+   · 弹出窗口层（1300+）压在所有 UI / 窗口 / 教程提示 / 转场之上；站内确认框(1500)再压其上。
    · 主色沿用账户窗口的红 #B24949 / #8F3A3A，面板底色用中性深灰让卡面跳出来。
    · 全部纯色，无渐变（项目硬规则）。
    ============================================================================ */
 .amodal-wrap {
-  position: fixed; inset: 0; z-index: 700;
+  position: fixed; inset: 0; z-index: 1300;
   display: flex; align-items: center; justify-content: center;
 }
 .amodal-mask {
@@ -1597,7 +1600,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .amodal-slot.amodal-drop { box-shadow: 0 0 0 3px #ffd43b inset; }
 /* 拖动幽灵：跟手、不参与命中测试（否则 elementFromPoint 永远只取到它自己） */
 .amodal-ghost {
-  position: fixed; left: 0; top: 0; z-index: 900;
+  position: fixed; left: 0; top: 0; z-index: 1450;
   width: 58px; height: 58px; transform: translate(-50%, -50%);
   pointer-events: none; opacity: .92;
 }
@@ -1720,13 +1723,12 @@ body.touch-ui .chat-float { max-width: 46vw; }
 #lgModal {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: 392px; max-width: calc(100vw - 32px);
-  /* 必须高于死亡界面(.death-overlay = 900)：否则死着点登录，弹窗会被
-     "你死于 xx / 继续" 整块盖住，连按钮都点不到。 */
+  /* 弹出窗口层（与管理/合并弹窗同层 1300）：压在所有 UI / 窗口 / 死亡界面之上。 */
   padding-top: 6px;
   /* 高度必须 fit-content：.window 的 height:auto 在 flex 上下文里会被拉高，
      弹窗底部会多出约 100px 空蓝块（实测 434 -> 335）。 */
   height: fit-content; max-height: calc(100vh - 32px);
-  z-index: 950;
+  z-index: 1300;
 }
 #lgModal.hidden { transform: translate(-50%, -40%); opacity: 0; }
 /* 行距放宽：每一条说明是一行独立信息，挤在一起读不下去 */
@@ -2048,7 +2050,7 @@ body.touch-ui .chat-float { max-width: 46vw; }
 
 /* ---- 站内确认框（ui/confirm.js）：危险操作专用，禁止原生 window.confirm ---- */
 .uicf-mask {
-  position: fixed; inset: 0; z-index: 1200;          /* 压在管理弹窗(700)与死亡界面(900)之上 */
+  position: fixed; inset: 0; z-index: 1500;          /* 最高层：压在管理/合并弹窗(1300+)与所有 UI 之上 */
   display: flex; align-items: center; justify-content: center;
   background: rgba(0, 0, 0, .45);
 }
@@ -2447,10 +2449,10 @@ body.touch-ui .chat-float { max-width: 46vw; }
 .tut-btn.on:active { transform: scale(.96); }
 /* 测量目标尺寸时禁用过渡（由 tutorial.js 的平滑缩放流程临时挂上） */
 #tutHint.tut-measure, #tutHint.tut-measure * { transition: none !important; }
-/* 白色光圈：与合成按钮就绪态同一路数 —— 纯白边框 + box-shadow 脉冲 + 轻微缩放 */
+/* 白色光圈：与合成按钮就绪态同一路数 —— 纯白边框 + box-shadow 脉冲 + 轻微缩放。
+   z-index 由 tutorial.js 按【目标按钮所在层 + 1】动态设置（不再固定置顶）。 */
 #tutRing {
   position: fixed;
-  z-index: 720;
   pointer-events: none;
   border: 3px solid #ffffff;
   border-radius: 10px;
